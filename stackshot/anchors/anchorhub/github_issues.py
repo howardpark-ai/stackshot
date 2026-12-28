@@ -85,9 +85,9 @@ class IssueDuty:
         try:
             try: i = self.gh(f"/repos/{repo}/issues/{n}", conditional=True)
             except Exception as e:
-                if not self.gone_404(e): self.errs.append(str(e))      # the issue read itself failed: what says, after the look, that GitHub refused the anchor (a failed CI or comment read does not: the anchor is read)
+                if not self.gone_404(e): self.look.errs.append(str(e))      # the issue read itself failed: what says, after the look, that GitHub refused the anchor (a failed CI or comment read does not: the anchor is read)
                 if self.gone_404(e):
-                    self.nothing[0] = True
+                    self.look.nothing = True
                     self.issue_gone.add(a_id)      # nothing under this number (yet): the pull request read leaves it alone until the issue read finds something
                     if a_id in self.state: self.suspect.setdefault(a_id, self.now())      # …and one that was read before may be gone for good: when it first showed is kept, and the server's anchor sweep is told only once another read of the repository has answered since (repos_record)
                 look_ci(None)
@@ -127,6 +127,6 @@ class IssueDuty:
             self.state[a_id] = self.snap(i)
         except Exception as e:
             log.warning("github %s: %s", a_id, str(e)[:120])
-            if not self.gone_404(e): self.failed[0] = True                 # nothing under that number is an answer (read again later by the poll's own schedule); any other failure is not a look
+            if not self.gone_404(e): self.look.failed = True                 # nothing under that number is an answer (read again later by the poll's own schedule); any other failure is not a look
             self.etags.pop(f"/repos/{repo}/issues/{n}", None)         # a read that failed after the issue's 200 (the comments, refused by the cap or GitHub) is made again next pass, not answered 304
             if "rate limit" in str(e).lower() or "403" in str(e): self.hub.hold("github", BACKOFF); self.sleep(BACKOFF)

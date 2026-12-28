@@ -31,6 +31,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import flock as _flock
 from stackshot.fleet import inbox as _inbox
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.core import atomic as _atomic
 
 log = logging.getLogger("stackshot.inbox")
 LEDGER_NAME = "holds-api.json"       # {"<kind>": {"<key>": {"since": epoch, "expires": epoch | 0}}} in the state's anchor-hub folder: the times of the keys in the API's own files
@@ -152,16 +153,7 @@ def _save_ledger(d: dict[str, dict[str, dict[str, float]]]) -> None:
             pass
         return
     tmp = _flags() / f".{LEDGER_NAME}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    _atomic.write_text(p, json.dumps(d), tmp=tmp, unlink_on_error=True, quiet_unlink=True)
 
 
 def _read(path) -> list[str]:
@@ -172,15 +164,7 @@ def _read(path) -> list[str]:
 def _write(path, lines: list[str]) -> None:
     data = "".join(f"{ln}\n" for ln in lines).encode("utf-8")        # a key that cannot be encoded raises here, before a temp file exists
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        tmp.write_bytes(data)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    _atomic.write_text(path, data, tmp=tmp, unlink_on_error=True, quiet_unlink=True)
 
 
 def _api_path(kind: str):
@@ -364,16 +348,7 @@ def _save_resume_seen(d: dict[str, dict[str, float]]) -> None:
             pass
         return
     tmp = _flags() / f".{RESUME_LEDGER_NAME}.tmp"
-    try:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(d, f)
-        os.replace(tmp, p)
-    except BaseException:
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
-        raise
+    _atomic.write_text(p, json.dumps(d), tmp=tmp, unlink_on_error=True, quiet_unlink=True)
 
 
 def _norm(d: dict[str, dict[str, float]]) -> str:

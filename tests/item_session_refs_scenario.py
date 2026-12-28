@@ -108,6 +108,20 @@ item(10, "[home] lifts a wait", mover=LEAD_OLD, wait_kind="relay", wait_event="t
 was = _load("a10"); now_ = json.loads(json.dumps(was)); now_["metadata"].pop("wait_kind"); now_["metadata"].pop("wait_event")
 note = cue_note.note("a10", was, now_)
 check("3 the cue note finds the other item of the same session whichever way each item names it", "a11" in note, note)
+import builtins
+def item_opens(fn):
+    """(what `fn` answers, the item files it opened)"""
+    seen, real_open = [], builtins.open
+    def spy(f, *a, **k):
+        seen.append(str(f)); return real_open(f, *a, **k)
+    builtins.open = spy
+    try: out = fn()
+    finally: builtins.open = real_open
+    return out, [p for p in seen if re.search(r"/[a-z]/\d+\.json$", p)]
+time.sleep(0.3)      # a file just written is not kept by the shared reader
+cue_note.note("a10", was, now_)
+again, reread = item_opens(lambda: cue_note.note("a10", was, now_))
+check("3 the cue note reads through the store's cache: no unchanged item file is opened again", "a11" in again and not reread, (again, reread[:5]))
 old = {"mover": PL, "ver": [1.0, 2.0], "restarts": 2}
 check("3 an episode of the hand-off audit is the same for the id and the current name (its count of the mover's confirms is kept)", ladder.enter(old, LEAD, [1.0, 2.0], 0.0).get("restarts") == 2)
 check("3 …and not for the builder", not ladder.enter(old, BUILD, [1.0, 2.0], 0.0).get("restarts"))

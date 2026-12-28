@@ -38,6 +38,7 @@ from stackshot.core import store as _cstore
 from stackshot.waits import wait_loop as _wl
 from stackshot.waits import watchers as _watch
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 CATEGORY = "wait-loop"
 RECORD_FILE = "wait-loops.json"          # the pass's record: findings with their send stamps, as filing.json
@@ -127,11 +128,7 @@ def read_raw(store: Path | None = None) -> tuple[dict[str, tuple[str, tuple[str,
 
 
 def _read_json(p: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return _statefile.read_object(p) or {}
 
 
 def _write_json(p: Path, d: dict[str, Any]) -> None:

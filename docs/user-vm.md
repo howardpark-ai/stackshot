@@ -6,7 +6,7 @@ backs its data disk up and restores it. The guest is Ubuntu Server 26.04
 write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
-sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--signins DIR] [--restore-from DIR] [--apply]
+sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--no-keys | [--signins DIR] [--restore-from DIR]] [--apply]
 sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--signins DIR] [--apply]
 sudo vm/create.py remove  NAME [--moved] [--apply]
 sudo vm/create.py adopt   NAME [--apply]
@@ -40,6 +40,9 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `maint` takes the operator's SSH key and has sudo.
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
+  `create --no-keys` makes neither, on the host or in the guest, for a VM that serves no listener; `rebuild` and `adopt` keep that.
+  `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
+  A VM made with `--no-keys` takes no sign-ins either: `create` and `rebuild` refuse `--signins` for it.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
 
 ## The VM's sign-ins
@@ -84,7 +87,7 @@ and `adopt` write, and `remove` deletes, close both gaps:
 
 | File | Read by | What it does |
 |---|---|---|
-| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | after this VM is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
+| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | before this VM starts (`prepare`), refuses it without its firewall rules; after it is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
 | `/etc/tmpfiles.d/stackshot-vm-NAME.conf` | systemd, at boot, before libvirt starts | makes them root's after a power cut, for a VM that is not started again |
 
 Both name the three files in full and follow no symlink. A hook of the host's own, `/etc/libvirt/hooks/qemu` or another file in `qemu.d`, stays as
@@ -101,7 +104,8 @@ If the hook fails, the VM still counts as off: the journal line then says which 
 ## What the guest may reach
 
 The rules are on the host, so nothing inside the guest can change them. They are one nftables table for each VM, loaded by a
-systemd unit at boot. libvirt requires that unit, so a host whose rules did not load starts no VM.
+systemd unit at boot, before libvirt starts. Each VM depends on its own unit alone: its hook refuses the start when its rules are not loaded,
+and libvirt and the other VMs start as usual.
 
 | From the guest | |
 |---|---|
@@ -308,12 +312,17 @@ Left out, wherever under `/home` they are:
 
 - `.credentials.json*`, `.claude.json*` (Claude Code's sign-in, the connectors' tokens and settings)
 - `client.token`, `client-tokens/*.token`, `agent-keys/` (machine tokens and agents' keys; `vm/keys.py` issues a VM's again)
-- in `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
-- `.cache/stackshot/gh-token`
+- in an account's `.config/stackshot/`, stackshot's secrets folder: every file and folder but `*.toml*`, `client.url`, `plugin.json`,
+  `test-launcher`, `clean-text-deny`, `frontdoor-members.json`, `translate-names.json`, `locales/`, `boards/` and `jobs/stackshot.toml`. That covers
+  `github-tokens.json`, `clients.json`, `keys*.json`, `oauth.env`, `*.key`, `*.token`, `portal/`, `anchor-hub/`, `render-cookie*`
+- `.config/stackshot/boards/<name>/secrets/`, whole (a hosted board's own secrets; the rest of the board's folder is kept)
+- in any `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
+- each file directly in an account's `.cache/stackshot/` (`gh-token`)
+- `.gbrain/config.json*`, `.gbrain-owner.json` (a database address, API keys, a token)
 - `.config/gh/hosts.yml`, `.config/gws/`, `.config/gcloud/`, `.config/rclone/rclone.conf`, `.codex/auth.json`
 - `.aws/credentials`, `.git-credentials`, `.netrc`, `.ssh/id_*`
 
-A link where one of these files or folders is expected stops the backup. The list is of names: a secret anywhere else, in a chat's transcript
+A link where one of these files or folders is expected stops the backup. A secret anywhere else (a file written to a path of your own with `--out`, say), in a chat's transcript
 or a project's `.env`, stays, so carry a copy as a secret.
 
 `restore` takes only a copy of this VM's own disk: the same name, account and filesystem (recorded in the VM's folder, `data.id`, by its
@@ -324,7 +333,8 @@ yours to keep: do not give a removed user's name to another.
 
 Root reads a copy to check it and again to write the disk, so `restore` and `--restore-from` take one only when no other account can
 change it in between: the folder and its files are root's and not writable by others, and every folder above it is root's and not writable
-by others (a sticky one such as `/tmp` will do). `backup` refuses a destination that would fail this. A copy carried from another host is
+by others (a sticky one such as `/tmp` will do). `backup` checks the folders above the destination before it starts and the finished copy as
+`restore` will, and fails on either. A copy carried from another host is
 made root's first (`sudo chown -R root:root DIR && sudo chmod -R go-w DIR`).
 
 Where copies go, how long they are kept and a nightly timer are not decided, so none is set up.
