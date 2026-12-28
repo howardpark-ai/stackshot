@@ -109,7 +109,7 @@ telling.tell_owner = _tell_owner_seen
 # the helpers in service/ and below are no hooks either: the update calls each on its module, so `make_hooks` puts the same recorder (or a case's own stand-in) there, under the name the hook had
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders
-from stackshot.service import agent_names, agents, asks, contacts, item_read, mover_steps, owner_words, wait_fixes, wait_gates, wake_event, wakes
+from stackshot.service import agent_names, agents, contacts, item_read, owner_words, wait_fixes, wait_gates, wake_event, wakes
 from stackshot.waits import wait_end
 BELOW = {m: (mod, "_" + m) for mod, names_ in (
     (agents, ("contact_main", "handoffs_in", "session_roster")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")), (contacts, ("contact_alive", "contact_fronts", "contact_same")),
