@@ -24,7 +24,7 @@ async def shown(request: Request) -> bool:
 
 async def hidden(request: Request, resp: Response) -> bool:
     """Whether the panel is to be taken out of `resp`. Asked of a page that has one, so no other answer costs a call to the sessions app."""
-    return request.method == "GET" and isinstance(resp, HTMLResponse) and b'id="panel' in resp.body and not await shown(request)
+    return isinstance(resp, HTMLResponse) and b'id="panel' in resp.body and not await shown(request)
 
 
 def strip(hide: bool, resp: Response) -> Response:
