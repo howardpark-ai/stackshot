@@ -424,7 +424,7 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     if held and _lv.running(held) and held.get("machine") not in (None, letter):
         # a transcript id lives on one machine. While the machine that holds it is online and reported it lately, another
         # machine's claim is not taken: its token must not be able to draw that session's lines to itself.
-        other = next((m for m in st["machines"].values() if m.get("letter") == held["machine"]), None)
+        other = max((m for m in st["machines"].values() if m.get("letter") == held["machine"]), key=_checked_in, default=None)
         if other and _lv.puller_online(other, now) and _lv.reported_lately(held.get("seen"), now):
             return None
     s = st["sessions"].get(uuid) or {"registered": _iso(now)}

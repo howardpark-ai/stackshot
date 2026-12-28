@@ -332,6 +332,14 @@ _records(lab_b=("lab-b", "1", 0), host_b=("box-b", "1", 86400))
 check("renamed, two records: the machine's card is online as its newest record says, the stale one sorting last", _card() is True, _clients.load()["machines"])
 _records(host_b=("box-b", "1", 86400), lab_b=("lab-b", "1", 0))
 check("renamed, two records: ...and in the other order", _card() is True, _clients.load()["machines"])
+def _claim(*records):
+    """Machine "a" reports a session that machine "b" holds and reported just now; `records` are b's, as (name, seconds since its puller). True when the report is taken."""
+    now, u = time.time(), "0f0f0f0f-0000-4000-8000-000000000001"
+    st = {"machines": {n: {"letter": "b", "puller": iso(now - ago)} for n, ago in records}, "sessions": {u: {"machine": "b", "name": "held", "seen": iso(now)}}}
+    return _clients._upsert(st, "a", {"uuid": u, "name": "held"}, "hook", now) is not None
+check("renamed, two records: the holder is online by its newest record, the stale one first", not _claim(("host-b", 86400), ("lab-b", 0)), None)
+check("renamed, two records: ...and in the other order", not _claim(("lab-b", 0), ("host-b", 86400)), None)
+check("renamed, two records: a holder with no record checked in lately does not keep the session", _claim(("host-b", 86400), ("lab-b", 3600)), None)
 # a name that two ids claim names neither machine
 _good = (T / "names.tsv").read_text()
 (T / "names.tsv").write_text("lab-b\tlab-b\tb\t\t\tid-2\tshared,box-b\nlab-c\tlab-c\tc\t\t\tid-3\tShared\n")
