@@ -20,13 +20,26 @@ def final_of(word: str) -> int | None:
 
 
 def name_final(name: str) -> int | None:
-    """`final_of` for a Latin name such as a session's, by how its last letters sound in Korean. None: a digit (`final_of` knows it) or an ending that may go either way."""
+    """`final_of` for a Latin name such as a session's, by how Korean says its end (the loanword spelling rules): 0 a vowel sound, else the final consonant. None: a digit (`final_of` knows it) or an ending said either way, which stays as written.
+    A stop (p, t, k) closes the syllable only after one short vowel (bot, app, deck); after another consonant it takes a vowel of its own (shift, desk, jump)."""
     low = name.lower()
+    if not low or not ("a" <= low[-1] <= "z"):
+        return None
     if low.endswith("ng"):
         return 21
-    if low.endswith(("a", "e", "i", "o", "u", "y", "r", "ch")):
-        return 0
-    return {"l": _RIEUL, "m": 16, "n": 4}.get(low[-1:])
+    if low.endswith(("le", "me", "ne")):                      # a silent e: pipeline, console, home
+        low = low[:-1]
+    last, before = low[-1], low[-2:-1]
+    if last in "lmn":
+        return {"l": _RIEUL, "m": 16, "n": 4}[last]
+    if low.endswith("ck"):
+        return 1
+    if last in "ptkbc":
+        if before and before not in "aeiou":
+            return 0
+        short = len(low) > 1 and before != "" and (len(low) < 3 or low[-3] not in "aeiou")
+        return {"p": 17, "t": 19, "k": 1}.get(last) if short else None
+    return 0
 
 
 def fit(word: str, rest: str, final: int | None = None) -> str:

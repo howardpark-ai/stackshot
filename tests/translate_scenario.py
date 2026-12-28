@@ -1605,6 +1605,13 @@ for name, written, fitted in ((M, EUN, NEUN), (K, EUN, NEUN), (M, I, GA), (B2, N
     got, calls, _ = asked(f"{name} stops the job", answers(lambda m: m + written + DO), names=(name,))
     check(f"option names: the particle after {name} takes the form its sound asks for ({written!r})", got == name + fitted + DO and calls == 1, (got, calls))
 
+# how a name's end is said decides the particle: a name ending in a stop after a consonant, or in a silent e, and one ending in a short vowel and a stop
+for name, written, fitted in (("acme-lab-night-shift", I, GA), ("acme-web-help-desk", EUN, NEUN), ("acme-ops-jump", I, GA), ("acme-data-pipeline", GA, I), ("acme-admin-console", NEUN, EUN),
+                              ("acme-chat-bot", NEUN, EUN), ("acme-mobile-app", GA, I), ("acme-test-deck", NEUN, EUN), ("acme-night-watch", I, GA), ("acme-all-logs", EUN, NEUN)):
+    for line, made in ((f"{name} stops the job", lambda m: m + written + DO), (f"The job is written by {name}, not by Dana", lambda m: W + " Dana " + m + written + DO)):
+        got, calls, _ = asked(line, answers(made), names=(name,))
+        check(f"option names: the particle after {name}, {'first' if line.startswith(name) else 'mid-line'}, fits how the name ends", got is not None and name + fitted + " " in got and calls == 1, (got, calls))
+
 SRC = f"{M} closes acme/widgets#12 and opens 2 smaller items for {K}"
 FINE = f"{M}{NEUN} acme/widgets#12{I} 2 {W}, {K}{GA} {W}"
 check("option check: a faithful line passes", tr.option_fault(SRC, FINE) == "", tr.option_fault(SRC, FINE))
