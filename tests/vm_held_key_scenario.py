@@ -164,6 +164,16 @@ allowed("complete its own item", "complete", {"item_id": "a3", **DONE})
 check("allowed: the completion is stored", json.loads(stored(3))["status"] == "completed", stored(3))
 e = call("update", {"item_id": "a4", "sender": THEM}); check("it still writes under no other name", "signed in as the agent" in e, e)
 
+# ---- 2b an anchor is not added for a pull request an own step names
+def anchored(): return (T / "store/anchors.json").read_text(encoding="utf-8")
+PULL = "https://github.com/o/r/pull/"
+allowed("create an item whose step names a pull request", "create", {"subject": "A second new thing works", "project": "projects/alpha", "description": GOAL, "goal": "A thing, finished when it works",
+                                                                    "next": f"{ME}: read [the pull request]({PULL}21)", "sender": ME})
+check("refused: create adds no anchor", PULL + "21" not in anchored(), anchored())
+put(9, mover=ME, next=f"{ME}: build it")
+allowed("name a pull request in an own step", "update", {"item_id": "a9", "next": f"{ME}: read [the pull request]({PULL}22)", "sender": ME})
+check("refused: update adds no anchor", PULL + "22" not in anchored(), anchored())
+
 # ---- 4 an ordinary key, and one from before the marks
 def unlimited(label, key):
     as_key(key); put(6, mover=THEM, next=f"{ME}: build it"); put(7, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")

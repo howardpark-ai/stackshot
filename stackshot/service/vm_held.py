@@ -1,10 +1,11 @@
 """vm_held.py: what a key the issuing side marked VM-held may do (the key store's `mark_of`). A key held inside a VM counts as readable by anything in that VM, so it never acts for a member.
 
 It may read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it. Everything else is refused, and so is a tool or an argument that
-`ALLOWED` does not name, so one added later is refused until it is listed here. Three places call this module, each one the single way in:
+`ALLOWED` does not name, so one added later is refused until it is listed here. These places call this module, each one the single way in:
   * web/middleware.py `_AgentKeys`, which every MCP tool call passes: `limit` (the tool and its arguments);
   * service/update.py `update_item`, under the item lock: `check_item` (whose item it is and what is open on it);
-  * service/writes.py `save`: `check_save` (the item's own write leaves a member's recorded steps and words as they were).
+  * service/writes.py `save`: `check_save` (the item's own write leaves a member's recorded steps and words as they were);
+  * web/tools/anchors.py `_pr_anchor_note`: a `create` or `update` adds no anchor of its own.
 A refusal is one `agent_key_refused` line (the agent, the board, the tool and which limit, never a value) and its text says what to do instead."""
 from __future__ import annotations
 
