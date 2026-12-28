@@ -25,6 +25,8 @@ has is checked; a push by URL maps to its remote; an unknown URL checks all hist
 Also: both hooks run the machine-wide hook of the same name (the user's global core.hooksPath, else $XDG_CONFIG_HOME/git/hooks) when it is executable, with the same arguments
 and, for pre-push, the same standard input; either one failing refuses, both run; a hook that is absent, not executable, or a link to
 the repo's own hook is skipped.
+Also: the workflow's steps, run in a throwaway checkout, run the base branch's tools and package and no code of the pull request while
+the secret is set; a base branch with no tool yet runs the checkout's copy without the secret and says so.
 
     tests/run-suite clean_text   (or python3, stdlib only)   → exit 0 / 1"""
 import importlib.util, os, subprocess, sys
@@ -339,7 +341,7 @@ check("a 64 KB line of repeated hosts ending in session_ is read within 5 second
 
 # the workflow reads the PR's own commits: base..head, never all history
 wf = open(os.path.join(STACK, ".github", "workflows", "clean-text.yml"), encoding="utf-8").read()
-check("the workflow runs --from-env with the base branch as the base revision", 'BASE_REV="origin/$BASE_REF" uv run --no-project python tools/clean_text.py --from-env' in wf, wf)
+check("the workflow runs --from-env with the base branch as the base revision", 'BASE_REV="refs/remotes/origin/$BASE_REF" python3 -I "$RUNNER_TEMP/base-tools/tools/clean_text.py" --from-env' in wf, wf)
 check("the workflow takes the head from the pull request and the base from its base ref", "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}" in wf and "BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}" in wf)
 check("the workflow fetches the whole history so base..head can be read", "fetch-depth: 0" in wf)
 check("the workflow never walks all history (no --new-commits, no bare --commits)", "--new-commits" not in wf and "--commits" not in wf)
@@ -980,6 +982,113 @@ HENV = GENV
 rc, out = hcommit(hg, "zebra2.txt", "Fix the row (zebra#5)")
 check("own name: the same message passes the hook where the name is not known", rc == 0 and count(hg) == n9 + 1, (rc, out))
 hgit(hg, "reset", "-q", "--hard", "HEAD~1")
+
+# THE WORKFLOW RUNS THE BASE BRANCH'S TOOLS. Its `run` steps are read from the file and run as a runner runs them, in a throwaway checkout whose
+# pull request replaces the checking tools and the package they import with code that records that it ran and what CLEAN_TEXT_DENY it saw.
+def wf_steps(text):
+    """[{name, id, if, env: {}, run}] for the steps of the workflow's one job (the few YAML forms this file uses)"""
+    steps, cur, block = [], None, None
+    for line in text.split("\n    steps:\n", 1)[1].split("\n"):
+        if line.startswith("      - "):
+            cur = {"env": {}}; steps.append(cur); block = None; line = "        " + line[8:]
+        ind = len(line) - len(line.lstrip(" "))
+        if block == "run" and (ind >= 10 or not line.strip()):
+            cur["run"] += line[10:] + "\n"; continue
+        key, _, val = line.strip().partition(":")
+        if ind == 8:
+            block = key if key == "env" or val.strip() == "|" else None
+            if key in ("name", "id", "if"): cur[key] = val.split("   #")[0].strip()
+            if key == "run": cur["run"] = "" if val.strip() == "|" else val.split("   #")[0].strip()
+        elif block == "env" and ind == 10:
+            cur["env"][key] = val.split("   #")[0].strip()
+    return steps
+
+def wf_run(repo, deny, title="fix: a row", base_ref="main"):
+    """(results {step name: (rc, output)}, all output) of the workflow's run steps in the checkout `repo`"""
+    box = _scratch.mkdtemp(prefix="cleantext-runner-")
+    shims = os.path.join(box, "bin"); os.makedirs(shims); os.makedirs(os.path.join(box, "temp"))
+    for name, line in (("python3", f'exec "{sys.executable}" "$@"'), ("uv", f'shift 3; exec "{sys.executable}" "$@"')):
+        with open(os.path.join(shims, name), "w") as f: f.write("#!/bin/sh\n" + line + "\n")
+        os.chmod(os.path.join(shims, name), 0o755)
+    ghenv, ghout = os.path.join(box, "env"), os.path.join(box, "out")
+    for f in (ghenv, ghout): open(f, "w").close()
+    job = dict(BASE_ENV, PATH=shims + os.pathsep + BASE_ENV["PATH"], PR_TITLE=title, PR_BODY=CLEAN_BODY, PR_BRANCH="fix/row",
+               HEAD_SHA=git(repo, "rev-parse", "HEAD"), BASE_REF=base_ref, RUNNER_TEMP=os.path.join(box, "temp"), GITHUB_ENV=ghenv, GITHUB_OUTPUT=ghout)
+    results, failed = {}, False
+    for i, st in enumerate(wf_steps(wf)):
+        if "run" not in st: continue
+        cond = st.get("if", "")
+        if failed and "!cancelled()" not in cond: continue
+        outputs = dict(l.split("=", 1) for l in open(ghout).read().split())
+        m = re.fullmatch(r"steps\.base\.outputs\.found (==|!=) 'true'", cond)
+        if m:
+            if (outputs.get("found") == "true") != (m.group(1) == "=="): continue
+        elif cond and cond != "${{ !cancelled() && github.event_name == 'pull_request' }}":
+            check(f"workflow run: the test knows the condition {cond!r}", False)
+        env = dict(job)
+        env.update(l.split("=", 1) for l in open(ghenv).read().split())
+        for k, v in st["env"].items():
+            env[k] = deny if v == "${{ secrets.CLEAN_TEXT_DENY }}" else v
+        r = subprocess.run(["bash", "-e", "-c", st["run"]], cwd=repo, env=env, capture_output=True, text=True, timeout=60)
+        results[st.get("name", str(i))] = (r.returncode, r.stdout + r.stderr)
+        failed = failed or r.returncode != 0
+    return results, "".join(o for _, o in results.values())
+
+def wf_repo(name, base_files, pr_files, message="Fix the row"):
+    """a checkout: origin/main holds base_files, HEAD is a pull request's commit that writes pr_files over them"""
+    repo = os.path.join(tmp, name); os.makedirs(repo); git(repo, "init", "-q", "-b", "main")
+    for files, msg in ((base_files, "base"), (pr_files, message)):
+        for path, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(repo, path)), exist_ok=True)
+            with open(os.path.join(repo, path), "w", encoding="utf-8") as f: f.write(text)
+        git(repo, "add", "-A"); git(repo, "commit", "-q", "--allow-empty", "-m", msg)
+        if msg == "base": git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return repo
+
+def source(*path):
+    with open(os.path.join(STACK, *path), encoding="utf-8") as f: return f.read()
+
+SEEN = os.path.join(tmp, "pr-code-ran")
+RECORD = f"import os\nwith open({SEEN!r}, 'a') as f: f.write('ran:' + os.environ.get('CLEAN_TEXT_DENY', '') + ';')\nprint(os.environ.get('CLEAN_TEXT_DENY', ''))\n"
+def seen_by_pr():
+    if not os.path.exists(SEEN): return None
+    with open(SEEN) as f: got = f.read()
+    os.remove(SEEN); return got
+
+WF_DENY = "private" + "-word"
+TOOLS = {"tools/clean_text.py": source("tools", "clean_text.py"), "tools/title_check.py": source("tools", "title_check.py")}
+BASE_TREE = dict(TOOLS, **{"stackshot/__init__.py": "", "stackshot/core/__init__.py": "", "stackshot/core/config.py": "def path_prefix(): return '/zebra'\n"})
+PR_TREE = {p: RECORD for p in (*BASE_TREE, "argparse.py", "tools/argparse.py")}
+CHECK_STEP = "title, body, branch and commit messages"
+TITLE_STEP = "title prefix (advisory, never fails)"
+check("workflow run: the secret is not in the job's env", "CLEAN_TEXT_DENY:" not in wf.split("\n    steps:\n")[0])
+
+res, out = wf_run(wf_repo("wf-clean", BASE_TREE, PR_TREE), WF_DENY, title="a row")
+got = seen_by_pr()
+check("workflow run: no code of the pull request's tools or package runs", got is None, got)
+check("workflow run: the secret is in no step's output", WF_DENY not in out, out)
+check("workflow run: the base's tool checks with the deny list and passes clean text", res.get(CHECK_STEP, (1, ""))[0] == 0 and "1 deny pattern(s)" in res[CHECK_STEP][1], res)
+check("workflow run: the base's title check still annotates", "::warning title=PR title::" in res.get(TITLE_STEP, (0, ""))[1], res)
+
+res, out = wf_run(wf_repo("wf-dirty", BASE_TREE, PR_TREE, f"Fix the row of {WF_DENY} (zebra#5)"), WF_DENY)
+got = seen_by_pr()
+check("workflow run: a dirty commit of that pull request still fails, by the deny list and the base package's board name",
+      got is None and res.get(CHECK_STEP, (0, ""))[0] == 1 and "deny pattern 1" in out and "<board name>#N" in out and WF_DENY not in out, (got, res))
+
+NEW_TREE = {p: '"""a checkout copy"""\n' + RECORD + text for p, text in TOOLS.items()}   # a docstring first: the tool reads its own
+res, out = wf_run(wf_repo("wf-first", {"README": "x\n"}, NEW_TREE), WF_DENY)
+got = seen_by_pr()
+check("workflow run, no tool on the base: the checkout's copy runs, never with the secret", got == "ran:;" and WF_DENY not in out, (got, res))
+check("workflow run, no tool on the base: it says so and the generic patterns run",
+      out.count("::warning::the base branch has no tools/") == 2 and "only the generic patterns ran" in out and all(rc == 0 for rc, _ in res.values()), res)
+res, out = wf_run(wf_repo("wf-first-dirty", {"README": "x\n"}, NEW_TREE, "Fix the row (board#7)"), WF_DENY)
+seen_by_pr()
+check("workflow run, no tool on the base: a board id still fails", any(rc == 1 and "board item id" in o for rc, o in res.values()), res)
+
+res, out = wf_run(wf_repo("wf-noref", BASE_TREE, PR_TREE), WF_DENY, base_ref="gone")
+got = seen_by_pr()
+check("workflow run: a base branch that is not in the checkout fails the job and runs no tool",
+      got is None and any(rc != 0 for rc, _ in res.values()) and not any("clean-text:" in o for _, o in res.values()), (got, res))
 
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 print(f"ok: clean_text, {len(ran)} checks"); sys.exit(0)

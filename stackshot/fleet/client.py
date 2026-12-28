@@ -673,9 +673,19 @@ def _write_private(path: str, text: str) -> None:
         if os.path.exists(tmp): os.unlink(tmp)
 
 
+class Unreadable(ValueError):
+    """The token record is there and cannot be read, so nothing writes over it."""
+
+
 def _clients() -> dict:
-    try: return json.load(open(CLIENTS, encoding="utf-8"))
-    except Exception: return {}
+    """The token record; empty only when there is none."""
+    try:
+        with open(CLIENTS, encoding="utf-8") as f: d = json.load(f)
+        if not isinstance(d, dict): raise ValueError("not a JSON object")
+    except (OSError, ValueError) as e:
+        if isinstance(e, FileNotFoundError) and not os.path.islink(CLIENTS): return {}
+        raise Unreadable(f"the token record {CLIENTS} cannot be read ({type(e).__name__}): it was left as it is. Fix or restore it, then run this again.") from None
+    return d
 
 
 def _mintable(machine: str, member: str, operations: bool, jobs_only: bool) -> None:
@@ -757,7 +767,9 @@ def setup_mint(name: str, rotate: str, named: str, member: str, operations: str)
     """`stackshot client mint` (cli.py cmd_client_mint runs this in a process of its own, so every argument is text; "1" is yes): `command_mint`. Prints one JSON line: {"refused": <why>} for a
     name that has a token and no rotate, else {"path", "rotated"}."""
     name = name.strip()
-    if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
+    try: jobs_only = _clients().get(name, {}).get("jobs_only")
+    except Unreadable: jobs_only = False    # `command_mint` below refuses it, and logs that
+    if jobs_only:    # that command takes no --jobs-only: name the one that does
         _log_command_mint(name, "refused")
         sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --rotate --jobs-only` "
                  f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
@@ -779,8 +791,9 @@ def forget(machine: str) -> bool:
 
 def revoke(machine: str) -> bool:
     """Forget the machine's token and its client-state record (a revoked box leaves no record, so it cannot be named stale later). → True when there was a token."""
+    _clients()      # first: a record that cannot be read refuses before anything is forgotten
     forget(machine)
-    d = _clients()
+    d = _clients()      # again: `forget` waits on the client-state lock, and a revoke or mint may land meanwhile
     if machine not in d: return False
     del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
     try: os.remove(os.path.join(TOKENS, machine + ".token"))
@@ -2930,11 +2943,15 @@ def main(argv: list[str]) -> int:
             print(str(e), file=sys.stderr); return 1
         print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
-        print("revoked" if command_revoke(argv[2]) else "no token for that machine"); return 0
+        try: had = command_revoke(argv[2])
+        except Unreadable as e: print(e, file=sys.stderr); return 1
+        print("revoked" if had else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":
-        for name, v in sorted(_clients().items()): print(f"{name}  since {str(v.get('created', ''))[:16]}" + ("  jobs-only" if v.get("jobs_only") else ""))
+        try: held = _clients()
+        except Unreadable as e: print(e, file=sys.stderr); return 1
+        for name, v in sorted(held.items()): print(f"{name}  since {str(v.get('created', ''))[:16]}" + ("  jobs-only" if v.get("jobs_only") else ""))
         return 0
     if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only these two through)
         if argv[2] == "holds": return holds_all()

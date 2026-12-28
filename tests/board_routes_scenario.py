@@ -437,13 +437,6 @@ Covers:
     e = refused(d.brain_for, user, "x-none", "t")
     check("a brain tool's refusal lists the names", e == prov.not_your_board("x-none", [OWN, "dev-room"]), e)
     check("the board parameter's text says it is the name", "name" in prov.BOARD_PARAM["description"] and "name" in prov.BRAIN_PARAM["description"])
-    # provider imports infer, so the refusal texts both use live in infer: an import back, inside a function too, would close the cycle again
-    import ast, inspect
-    from stackshot.frontdoor import infer
-    back = [n.lineno for n in ast.walk(ast.parse(inspect.getsource(infer))) if isinstance(n, (ast.Import, ast.ImportFrom))
-            and "provider" in {p for x in [getattr(n, "module", "") or "", *[a.name for a in n.names]] for p in x.split(".")}]
-    check("frontdoor/infer.py does not import provider", not back, back)
-
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
 

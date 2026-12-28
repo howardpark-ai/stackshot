@@ -35,7 +35,6 @@ from typing import Any
 from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg
 from stackshot.model import item_project as _iproj
-from stackshot.router import page_debt as _page_debt
 from stackshot.projects import pages as _pages
 from stackshot.projects import project_registry as _pr
 from stackshot.projects import project_verbs as _verbs

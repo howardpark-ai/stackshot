@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import fcntl
 import json
 import sys
 import threading
@@ -32,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 from stackshot.core.store import is_test
 from stackshot.model import item_project as _item_project
 from stackshot.model import title_label as _tl
@@ -70,12 +70,8 @@ def _locked() -> Iterator[None]:
     """The state file's lock: the thread lock, and a file lock for the runner when it is another process."""
     with _LOCK:
         p = state_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p.with_suffix(".lock"), "a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+        with _flock.held(p.with_suffix(".lock"), mode="a"):
+            yield
 
 
 def _load() -> dict[str, dict[str, Any]]:

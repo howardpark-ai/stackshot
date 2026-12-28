@@ -177,7 +177,7 @@ The object it returns is shared with every other caller of the same file: a call
 FRESH_NS rule decides what is kept (a coarse clock is the one assumption: a write always moves a file's time by more than FRESH_NS, or its size or inode), and a writer in this process may `drop` it at once.
 
 `read_json_dir(folder)` is for a folder of item files (core/store.py `read_items`), which holds more files than MAX_FILES keeps and whose readers write into what they get. It keeps each file's parse as bytes (`marshal`), so every call hands out a
-new object the caller owns, under a stamp that also holds the change time (no program can set it back). It keeps one entry for each file the folder holds now: a removed file leaves at the next call.
+new object the caller owns, under a stamp that also holds the change time (no program can set it back). It keeps one entry for each file the folder holds now: a removed file leaves at the next call. `read_json_copy(path)` gives one file of such a folder from the same kept entries (service/store.py `_load_open`), and raises as `open` and `json.load` do.
 Standard library only: every layer may import it.
 
 ## frontdoor_config.py

@@ -94,7 +94,8 @@ def _auth():
             if _keys.is_key(token):
                 # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` observe or enforce; otherwise (and for a key the
                 # store does not hold) it is refused, never passed on to the Google check below and never taken for the machine token or the owner: a key is nobody's Google token and does not leave the board.
-                got = _keys.sign_in(token, others=_asked_among_others())
+                from stackshot.service import member_scope as _scope      # at the call, as the key store above
+                got = _keys.sign_in(token, owns=_scope.owns_agent, others=_asked_among_others())
                 if got is None:
                     return None
                 marked = {**({"member": got.member} if got.member else {}), **({"vm_held": True} if got.vm_held else {})}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not

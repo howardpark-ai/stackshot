@@ -25,7 +25,6 @@ from __future__ import annotations
 import re
 import subprocess
 import time
-from pathlib import Path
 
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg

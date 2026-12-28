@@ -42,6 +42,7 @@ from __future__ import annotations
 from stackshot.core import timing as _timing
 
 import asyncio
+import datetime
 import ipaddress
 import os
 import re
@@ -212,7 +213,7 @@ async def chat_first(request: Request) -> Response | None:
         return None
     if query and request.headers.get("sec-fetch-dest") != "document":      # a client that does not say may be a frame, and a redirect there would load /board inside /board for ever
         return None
-    who, early = await proven_address(request, script=True)
+    who, early = await proven_address(request, script=True, say=False)
     if early is not None or not is_owner(who) or not who.isprintable() or not KEY.get(_conf.settings().key_file):
         return None
     if not query and request.headers.get("sec-fetch-site") != "same-origin":
@@ -236,7 +237,7 @@ async def framed_open(request: Request) -> Response | None:
     path = raw.decode("latin-1").split("?", 1)[0]
     if not _framed(path, bool(request.scope.get("board_own_address"))) or request.query_params.get("chat") == "down" or request.headers.get("sec-fetch-dest") != "document" or not _signin._ui_is_navigation(request):
         return None
-    who, early = await proven_address(request, script=True)
+    who, early = await proven_address(request, script=True, say=False)
     if early is not None or not is_owner(who) or not who.isprintable() or not KEY.get(_conf.settings().key_file):
         return None
     held = _HELD.match(path)
@@ -361,20 +362,38 @@ def _cross_origin(request: Request) -> bool:
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
 
 
+_ROUTE_WORDS = frozenset("api app-signin assets board call-record chat harness jobs lane machines new overview push s sessions side find start static terminal tty usage".split())
+
+
+def log_refused(reason: str, path: str) -> None:
+    """The one line of a refused sign-in check: the reason, the route and the time, nothing else. The route is the path's first word, two under
+    /sessions, /api and /app-signin, and any part that is no word of ours is `*`: a path can name a session or a person."""
+    parts = path.strip("/").split("/")
+    parts = parts[:2 if parts[0] in ("sessions", "api", "app-signin") else 1]
+    route = "/".join(p if p in _ROUTE_WORDS else "*" for p in parts)
+    print(f"sign-in refused: reason={reason} route=/{route} time={datetime.datetime.now(_cfg.tz()):%Y-%m-%d %H:%M:%S %Z}", file=sys.stderr, flush=True)
+
+
 @_timing.timed("auth")
-async def proven_address(request: HTTPConnection, script: bool = False) -> tuple[str, Response | None]:
+async def proven_address(request: HTTPConnection, script: bool = False, say: bool = True) -> tuple[str, Response | None]:
     """(the address that is calling, None), or ("", the answer to give instead). The board's own sign-in says who; when that names nobody and the sala app's cookie is here, sala says who it is (an app's
-    request is never sent to the sign-in page: 401, or 503 when sala did not answer). `script` marks a route that is only ever called by a script (the app's root calls): never the sign-in page either."""
+    request is never sent to the sign-in page: 401, or 503 when sala did not answer). `script` marks a route that is only ever called by a script (the app's root calls): never the sign-in page either. `say`: False where no answer is refused (the caller serves the page it was asked for), so no refusal is logged."""
     who = _signin._ui_signed_address(request)
     sala_cookie = _sala.cookie_of(request) if not who and _sala.enabled() else None
     if sala_cookie is not None:
         v = await _sala.verify(sala_cookie)
         if v.kind == "down":
+            if say:
+                log_refused("sala_down", request.url.path)
             return "", PlainTextResponse("sala did not answer", status_code=503, headers={**_NO_STORE, "Retry-After": str(_sala.RETRY_AFTER_SECONDS), _sala.UNREACHABLE_HEADER[0]: _sala.UNREACHABLE_HEADER[1]})
         if v.kind == "no":
+            if say:
+                log_refused("app_cookie_refused", request.url.path)
             return "", _text(401, "signed out: open the app to sign in again")
         who = v.email
     if not who:
+        if say:
+            log_refused("signed_out", request.url.path)
         if script or not _signin._ui_is_navigation(request):
             return "", _text(401, "signed out: open the board in the browser to sign in again")
         nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
@@ -388,7 +407,7 @@ class _Account:
     the connection. Members that cannot be read, sala not answering, its listener refusing our key and the relay being off say nothing about the account and keep it open."""
 
     def __init__(self, conn: HTTPConnection, who: str) -> None:
-        self.who = who
+        self.who, self.path = who, conn.url.path
         email, sub, issued = _signin._ui_cookie_account(conn)
         # by the rule `proven_address` let it in by: the board's sign-in when it holds, else the app's cookie (an old board cookie of the same address may sit beside it)
         self.cookie = None if _signin._ui_signed_address(conn) == who or not _sala.enabled() else _sala.cookie_of(conn)
@@ -412,7 +431,7 @@ class _Account:
         return None if _door_members.failed_reads != failed else False
 
     async def removed(self, what: str) -> None:
-        """Returns once the account no longer stands, after logging that `what` is closed for it. A check that fails keeps the connection and is logged once."""
+        """Returns once the account no longer stands, after logging the refusal; `what` names the connection when it cannot be checked. A check that fails keeps the connection and is logged once."""
         said = False
         while True:
             await asyncio.sleep(RECHECK_SECONDS)
@@ -424,7 +443,7 @@ class _Account:
                     print(f"sessions_proxy: could not check the account of {what} ({e.__class__.__name__}), which stays open", file=sys.stderr, flush=True)
                 continue
             if stands is False:
-                print(f"sessions_proxy: closed {what}: its account has no access any more", file=sys.stderr, flush=True)
+                log_refused("access_ended", self.path)
                 return
 
 
@@ -468,6 +487,7 @@ async def _gate(request: Request) -> tuple[_conf.Settings, str, Response | None]
         return s, "", early
     if not is_owner(who):
         _admin.log_refusal(who, request.url.path.strip("/").split("/")[0])      # /board too, though root_page then sends the member on to their own board
+        log_refused("not_owner", request.url.path)
         return s, "", _text(403, "forbidden")
     if _ro.is_read_only():
         return s, "", _text(503, _ro.REFUSAL)
@@ -595,8 +615,7 @@ async def sessions_socket(ws: WebSocket) -> None:
     who, early = await proven_address(ws, script=True)
     if early is None and not is_owner(who):
         _admin.log_refusal(who, ws.url.path.strip("/").split("/")[0])
-        if who:
-            print("sessions socket refused: not an instance admin", file=sys.stderr, flush=True)
+        log_refused("not_owner", ws.url.path)
         return await refuse()
     if early is not None:
         return await refuse()
