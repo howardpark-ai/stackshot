@@ -11,6 +11,7 @@ output: every character of the source is in a slice, with the source's outline, 
 import hashlib
 import io
 import json
+import sys
 import urllib.request
 import zipfile
 
@@ -97,7 +98,7 @@ def drawn(font, glyphs, codepoint):
     return pen.value, program.getBytecode() if program else b"", font["hmtx"][name]
 
 
-def main():
+def main(argv: list[str] | None = None) -> int:
     with urllib.request.urlopen(URL, timeout=120) as r:
         archive = r.read()
     if hashlib.sha256(archive).hexdigest() != SHA256:
@@ -129,7 +130,8 @@ def main():
     if covered != codepoints:
         raise SystemExit(f"font_slices: {len(codepoints - covered)} characters of the source are in no slice")
     (out / "slices.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

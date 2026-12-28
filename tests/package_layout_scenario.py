@@ -271,9 +271,7 @@ check("web/server.py is the entry only: under 400 lines, no `noqa: F401` re-expo
       _srv_lines < 400 and not _srv_f401 and not _srv_writers, (_srv_lines, _srv_f401, _srv_writers))
 
 # ---- one signature for a module's main: main(argv: list[str] | None = None, ...) -> int, started by main() with no argv of its own (None reads sys.argv)
-NOT_YET = {"anchors/anchor_hub.py", "anchors/anchor_hub_google_auth.py", "audit/stale_waits.py", "fleet/client.py", "fleet/connectors.py", "fleet/puller.py", "fleet/push.py",
-           "health/run.py", "projects/move_pages.py", "projects/pages.py", "projects/projects.py", "tools/board_report.py",
-           "tools/drop_renamed_pending.py", "tools/font_slices.py", "tools/refusal_report.py", "tools/rulebook_scan.py", "tools/stamp_phase.py"}
+NOT_YET = {"audit/stale_waits.py", "fleet/client.py", "fleet/puller.py", "projects/pages.py"}
 def one_signature(src):
     """None when the module has no main() started under `__main__`, else whether it has the one signature and is started without an argv."""
     tree = ast.parse(src)

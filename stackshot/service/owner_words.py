@@ -1,10 +1,10 @@
 """owner_words.py: what a write says about the owner's own words and who wrote it: the refusal of a session that names itself the owner (`_sender_not_owner`), the reply's lines on what a write recorded (`_said_note`), what shows
 the owner's words behind a long wait (`_owner_words_on`, `_owner_quote_on`), the records of those words and of a wait's basis (`_cap_ok_put`, `_cap_ok_drop`, `_basis_put`), the mention-safe text of a mirrored comment (`_no_ping`),
-and the writers the client routes call for a script: the sender of a script's call (`_script_sender`), the record of the owner's words behind a wake (`_cap_words_entry`, `_record_cap_words`), the description rewritten as bullets
-(`_rebullet_write`) and the retired state route (`_state_write`). How an item may end (`OUTCOMES`), the sentence a refused close ends with (`_RELAUNCH`) and the words the wait-basis gate names a park by (`_BASIS_WORDS`)
+and the writers the client routes call for a script: the sender of a script's call (`_script_sender`), the record of the owner's words behind a wake (`_cap_words_entry`, `_record_cap_words`)
+and the retired state route (`_state_write`). How an item may end (`OUTCOMES`), the sentence a refused close ends with (`_RELAUNCH`) and the words the wait-basis gate names a park by (`_BASIS_WORDS`)
 are values of the write path that sit here beside them.
 
-A service module: it reads the store, the config, the record of what was said and the clock, and writes an item only through `writes.save` and the update path, under the item lock. The debounced publish of the board and the
+A service module: it reads the store, the config, the record of what was said and the clock, and writes an item only through `writes.save`, under the item lock. The debounced publish of the board and the
 board's words for a time and its time zone are the surface's, reached through service/save_hooks.py."""
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
-from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
 from stackshot.fleet import sessions_registry as _sr
@@ -23,10 +22,8 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
-from stackshot.model import rebullet as _rebullet
 from stackshot.model import said as _said
 from stackshot.model.bullet_text import _clip_line
-from stackshot.model.field_gates import _bullets_on, _description_limits
 from stackshot.model.ids import _norm_id
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
@@ -255,43 +252,6 @@ def _record_cap_words(spec: dict[str, Any], machine: str) -> dict[str, Any]:
         _writes.save(gid, item, note=f"his words recorded for the wake {wake}: {_no_ping(_clip_line(text, 200))} ({_no_ping(src)}), by {_no_ping(by)}")
         _hooks().publish()
     return {"item": _gh.shown(gid), "wake": wake, "quote": text, "source": src, "action": "set"}
-
-
-def _rebullet_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
-    """tools/rebullet_descriptions.py: one open item's description rewritten as short bullets, through the update path (its gates, its History line, the
-    the search), under the item lock, as the author `rebullet`. The body: item, sender, old (the description the rewrite was made from) and description
-    (the rewrite). This is the only writer of the pass: the caller's token must be a machine in [model] rebullet_machines (default: the server box); the item must be open and its
-    description still the `old` the rewrite was made from (a session's edit since then wins and the rewrite is dropped); and rebullet.verdict judges the rewrite here too,
-    so a lossy one (a link, a number, a date or a quote gone) is refused whoever sends it. The write is a filing edit (the `reformat` mark): the item's state clock and its confirm stay (its `updated` time does move), no page
-    is owed and no one is told. `sender` must not name a session. → {"item", "action": set | already, "result"}; refusals raise ToolError."""
-    allowed = _cfg.get("model", "rebullet_machines", default=[])
-    allowed = [allowed] if isinstance(allowed, str) else [str(x) for x in allowed] if isinstance(allowed, list) else []
-    if not machine or machine not in allowed:
-        raise ToolError("Refused: the re-bullet pass writes only from the server box (a machine in [model] rebullet_machines; none is set when the list is empty)")
-    by = _script_sender(spec, machine)
-    if one_line(spec.get("sender")).casefold() in _mg.Ctx().roster():
-        raise ToolError("Refused: sender names a session; the pass writes as itself (rebullet), never as a session")
-    gid = _norm_id(str(spec.get("item") or ""))
-    old, new = spec.get("old"), spec.get("description")
-    if not isinstance(old, str) or not isinstance(new, str) or not new.strip():
-        raise ToolError("Refused: old (the description the rewrite was made from) and description (the rewrite) are required strings")
-    with _writes.ITEM_LOCK:
-        item = _svcstore._load(gid)
-        if not is_open(item):
-            raise ToolError(f"Refused: {_gh.shown(gid)} is not open; a closed item is left alone")
-        cur = str(item.get("description") or "")
-        if cur.strip() == new.strip():
-            return {"item": _gh.shown(gid), "action": "already", "result": ""}
-        if cur.strip() != old.strip():
-            raise ToolError(f"Refused: the description of {_gh.shown(gid)} changed since the rewrite was made from it; nothing was written")
-        why = _rebullet.verdict(cur, new, max_lines=int(_cfg.CFG["description"].get("max_lines", 8)), line_max=_description_limits()[1], strict=_bullets_on(), forbid=list(_cfg.CFG["description"].get("forbid_tokens", [])),
-                                  subject=str(item.get("subject") or ""))
-        if why:
-            raise ToolError(f"Refused: {why}")
-        from stackshot.service import update as _update_svc      # at the call: it imports this module
-        with _writes.reformat_write():
-            out = _update_svc._update(gid, description=new, sender=by)
-    return {"item": _gh.shown(gid), "action": "set", "result": out.splitlines()[0] if out else ""}
 
 
 def _state_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:

@@ -449,7 +449,8 @@ from stackshot.core import xlock as _xlock      # noqa: E402
 _run_lock = _xlock.XLock("health-run")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(prog="stackshot health run", description="One run of the board health check on this board.")
     ap.add_argument("--item", default="", help="look at this item only (an id as stored, g12)")
     ap.add_argument("--minutes-a", type=float, default=None)
@@ -475,4 +476,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -489,7 +489,7 @@ def parser():
     p.add_argument("--to-name", default=""); p.add_argument("--why", default="the project's pages moved to the new brain.")
     return p
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     a = parser().parse_args(argv)
     src, dst = Side("source", a.from_home, a.from_env), Side("target", a.to_home, a.to_env)
     if (os.path.abspath(os.path.expanduser(a.from_home)), a.from_env) == (os.path.abspath(os.path.expanduser(a.to_home)), a.to_env):

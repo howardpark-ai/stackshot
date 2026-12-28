@@ -1,8 +1,8 @@
 """anchorhub.gworkspace — Google Drive and Gmail: push channels (Drive changes.watch, Gmail Pub/Sub) with cursor polling behind them."""
-import json, os, glob, hmac, threading, time, uuid
+import json, os, glob, threading, time
 from stackshot.anchors import sent_mail as _sm
-from . import google_gmail
-from .core import Hub, HEALTH, HOOK_URL, PollSchedule, _anc, _cfg, _ts, drain, guarded_loop, http_status, log, now_iso, now_iso_at, read_env, transient
+from . import google_drive, google_gmail
+from .core import Hub, HEALTH, HOOK_URL, PollSchedule, _anc, _cfg, drain, guarded_loop, log, now_iso, now_iso_at, read_env, refusal, transient
 from .google_gmail import poll_gmail, saved_gmail, saved_hist, saved_q
 
 GDIR = str(_cfg.secrets("anchor-hub", "google"))
@@ -16,9 +16,6 @@ def mailbox_labels(emails) -> dict:
     cfg = _cfg.get("anchor_hub", "gmail_names") or {}
     given = {str(v).strip().lower(): str(k).strip() for k, v in cfg.items() if _cfg.GMAIL_LABEL.match(str(k).strip()) and _cfg.GMAIL_ADDR.match(str(v).strip())} if isinstance(cfg, dict) else {}   # the entries gmail_names_notes says are skipped
     return dict(sorted((given.get(e.lower(), e), e) for e in emails))      # by name: the anchors service's status file and the server's text agree on the order
-def saved_page(v) -> str | None:
-    """A Drive page token from the saved state: a non-empty string; anything else is no position."""
-    return v if isinstance(v, str) and v else None
 # One lock around every Google API call. google-api-python-client sits on httplib2, which is not
 # thread-safe: each account's drive/gmail service shares one connection, and the poll loop, the renewal thread and the
 # label resolvers can use it at the same moment during startup — interleaved TLS records can corrupt the connection and even
@@ -50,13 +47,13 @@ class GoogleReceiver:
             if not creds.valid: creds.refresh(Request())
             drive = build("drive", "v3", credentials=creds, cache_discovery=False)
             gmail = build("gmail", "v1", credentials=creds, cache_discovery=False)
-            page = drive.changes().getStartPageToken(supportsAllDrives=True).execute()["startPageToken"]
+            page = google_drive.start_token(drive)
             hist = gmail.users().getProfile(userId="me").execute()["historyId"] if (not gmail_only or email in gmail_only) else None
             saved_all = self.hub.saved.get("google") if isinstance(self.hub.saved, dict) else None
             sv = saved_all.get(email) if isinstance(saved_all, dict) else None
             if not isinstance(sv, dict): sv = {}                    # a saved state of another shape is no saved state
             resume = set()                                          # the kinds whose saved cursor this start keeps: the first pass leaves it alone instead of resetting it to now
-            if saved_page(sv.get("page")): page = sv["page"]; resume.add("drive")                  # resume from the saved cursor, so a downtime's changes replay
+            if google_drive.saved_page(sv.get("page")): page = sv["page"]; resume.add("drive")                  # resume from the saved cursor, so a downtime's changes replay
             if hist and saved_hist(sv.get("hist")): hist = sv["hist"]; resume.add("gmail")         # (a Gmail history id older than about a week 404s → resync to now)
             self.accounts.append({"email": email, "drive": drive, "gmail": gmail if (not gmail_only or email in gmail_only) else None, "page": page, "hist": hist, **saved_gmail(sv),
                              "resume": resume, "parents": {}})
@@ -72,35 +69,7 @@ class GoogleReceiver:
         threading.Thread(target=self.loop, daemon=True).start()
         threading.Thread(target=self.renewals, daemon=True).start()
     def kept(self, kind): return self.state["first"] or kind in self.state["active"]
-    def drive_seen(self, a, fid, f):
-        """Newest change by someone else: a folder's newest child (direct children only — Drive cannot query deeper),
-        else the file itself, reaching back through its revisions when the owner made the last edit."""
-        def other(x): return ((x.get("lastModifyingUser") or {}).get("emailAddress") != a["email"]) or os.environ.get("ANCHOR_HUB_ALLOW_SELF")
-        try:
-            if f.get("mimeType") == "application/vnd.google-apps.folder":
-                xs = a["drive"].files().list(q=f"'{fid}' in parents and trashed = false", orderBy="modifiedTime desc", pageSize=50,
-                                             fields="files(modifiedTime,lastModifyingUser(emailAddress))",
-                                             supportsAllDrives=True, includeItemsFromAllDrives=True).execute().get("files", [])
-            elif other(f): xs = [f]
-            else:
-                xs = a["drive"].revisions().list(fileId=fid, pageSize=1000, fields="revisions(modifiedTime,lastModifyingUser(emailAddress))").execute().get("revisions", [])[::-1]
-            t = next((x["modifiedTime"] for x in xs if other(x)), None) or (xs[0]["modifiedTime"] if xs and f.get("mimeType") == "application/vnd.google-apps.folder" else f.get("modifiedTime"))
-            return now_iso_at(_ts(t)) if t else None
-        except Exception as e: log.warning("drive seen %s: %s", fid, str(e)[:120]); return None
-    def refusal(self, e):
-        """True when Google itself says this account may not have the thing (not found, forbidden, a malformed id), or the
-        account has no client for that service; False for anything else (the network, a 5xx, an expired token)."""
-        if isinstance(e, AttributeError): return True                       # a["gmail"] is None: Gmail is not read on this account
-        return http_status(e) in (400, 403, 404)
-    def res_drive(self, a_id):
-        fid = a_id[6:]; refused = True
-        for a in self.accounts:
-            try:
-                f = a["drive"].files().get(fileId=fid, fields="name,webViewLink,mimeType,modifiedTime,lastModifyingUser(emailAddress)", supportsAllDrives=True).execute()
-                a["parents"]["_name_" + fid] = f["name"]
-                return {"title": f"\"{f['name']}\"", "url": f.get("webViewLink", ""), "seen": self.drive_seen(a, fid, f)}
-            except Exception as e: refused = refused and self.refusal(e)
-        return {"url": "", **({"unreadable": "none of the hub's Google accounts can open it (" + ", ".join(a["email"] for a in self.accounts) + "); it has to be shared with one of them"} if refused else {})}
+    def res_drive(self, a_id): return google_drive.resolve(self.accounts, a_id)
     def res_gmail(self, a_id):
         q = _anc.gmail_query(a_id)
         if q is not None:      # a query: named by its terms and the mailboxes it reads; a scope naming a mailbox that is gone reads nothing and says so
@@ -117,81 +86,20 @@ class GoogleReceiver:
                 ms = [int(m["internalDate"]) for m in t["messages"] if not {"SENT", "DRAFT"} & set(m.get("labelIds", []))]   # newest mail not from the owner
                 ms = ms or [int(m["internalDate"]) for m in t["messages"]]
                 return {"title": f"\"{subj[:60]}\"", "url": f"https://mail.google.com/mail/u/0/#all/{tid}", "seen": now_iso_at(max(ms) / 1000) if ms else None}
-            except Exception as e: refused = refused and self.refusal(e)
+            except Exception as e: refused = refused and refusal(e)
         return {"url": "", **({"unreadable": "the thread is in none of the mailboxes the hub reads (" + ", ".join(a["email"] for a in self.accounts if a["gmail"]) + ")"} if refused else {})}
     def boxes(self) -> dict:
         """{label: address} of the mailboxes whose mail the anchors service reads (GMAIL_ACCOUNTS names them, or all accounts when it is empty)."""
         return mailbox_labels([a["email"] for a in self.accounts if a["gmail"] is not None])
 
-    def parents_of(self, a, fid, depth=0):
-        """all ancestor folder ids of a file (cached), so a folder anchor catches changes anywhere below it"""
-        if depth > 8: return set()
-        if fid in a["parents"]: return a["parents"][fid]
-        try: ps = a["drive"].files().get(fileId=fid, fields="parents", supportsAllDrives=True).execute().get("parents", [])
-        except Exception: ps = []
-        out = set(ps)
-        for p in ps: out |= self.parents_of(a, p, depth + 1)
-        a["parents"][fid] = out
-        return out
 
-    def poll_drive(self, a):
-        try:
-            r = a["drive"].changes().list(pageToken=a["page"], spaces="drive", supportsAllDrives=True, includeItemsFromAllDrives=True, pageSize=100,
-                fields="newStartPageToken,nextPageToken,changes(fileId,removed,time,file(name,mimeType,webViewLink,createdTime,modifiedTime,lastModifyingUser(displayName,emailAddress)))").execute()
-        except Exception as e:
-            if http_status(e) != 404: raise     # as for Gmail: only Google's own 404 says the saved position is gone; any other failure leaves it, and the next poll tries again
-            a["page"] = a["drive"].changes().getStartPageToken(supportsAllDrives=True).execute()["startPageToken"]      # a saved page token Google no longer knows → from now
-            return
-        for c in r.get("changes", []):
-            f = c.get("file") or {}
-            who = (f.get("lastModifyingUser") or {})
-            if who.get("emailAddress") == a["email"] and not os.environ.get("ANCHOR_HUB_ALLOW_SELF"): continue
-            fid = c.get("fileId")
-            if not fid: continue        # a change about a shared drive itself carries a driveId, no file: nothing to bind to, and it must not stop the page token
-            a["parents"].pop(fid, None)
-            targets = {fid} | self.parents_of(a, fid)
-            with self.hub.lock: hits = [t for t in targets if f"drive:{t}" in self.hub.bindings]
-            for t in hits:
-                aname = a["parents"].get("_name_" + t) or self.folder_name(a, t)
-                if t == fid:
-                    text = "removed it" if c.get("removed") else "changed it"
-                else:
-                    # Drive keeps the uploaded file's own modifiedTime, so "added" = created within 10 min of this change
-                    added = f.get("createdTime") and abs(_ts(c.get("time")) - _ts(f["createdTime"])) < 600
-                    verb = "removed" if c.get("removed") else ("added" if added else "changed")
-                    text = f"{verb} \"{f.get('name', fid)}\""
-                self.hub.event(f"drive:{t}", {"title": f"\"{aname}\"", "who": who.get("displayName") or "someone", "text": text,
-                                         "url": f.get("webViewLink") or f"https://drive.google.com/open?id={fid}", "ts": c.get("time")}, kind="drive")
-        a["page"] = r.get("nextPageToken") or r.get("newStartPageToken") or a["page"]
-        if r.get("nextPageToken"): self.hub.trigger("drive", a["email"])      # more pages than one poll reads (after a downtime): go on from this one at once, as Gmail does
-
-    def folder_name(self, a, fid):
-        try: n = a["drive"].files().get(fileId=fid, fields="name", supportsAllDrives=True).execute()["name"]
-        except Exception: n = fid
-        a["parents"]["_name_" + fid] = n
-        return n
+    def poll_drive(self, a): google_drive.poll(self.hub, a)
 
     def poll_gmail(self, a):
         if a["gmail"] is not None: poll_gmail(self.hub, a, self.boxes)
 
     def drive_watch(self, a):
-        """Register (or renew) the Drive changes channel for this account. Returns True on success."""
-        with GAPI: return self._drive_watch(a)       # the loop and the renewal thread may both get here; one at a time
-    def _drive_watch(self, a):
-        w = self.hub.watches.get("drive:" + a["email"])
-        cid, secret = str(uuid.uuid4()), uuid.uuid4().hex
-        body = {"id": cid, "type": "web_hook", "address": f"{HOOK_URL}/hook/drive", "token": secret,
-                "expiration": str(int((time.time() + 86000) * 1000))}
-        try:
-            r = a["drive"].changes().watch(pageToken=a["page"], supportsAllDrives=True, includeItemsFromAllDrives=True, body=body).execute()
-        except Exception as e:
-            log.warning("drive watch %s: %s", a["email"], str(e)[:160]); self.hub.push.setdefault("drive", {})[a["email"]] = {"mode": "poll", "error": str(e)[:120]}; return False
-        if w.get("channel") and w.get("resource"):
-            try: a["drive"].channels().stop(body={"id": w["channel"], "resourceId": w["resource"]}).execute()
-            except Exception: pass
-        new = {"channel": cid, "resource": r.get("resourceId"), "secret": secret, "expires": int(r.get("expiration", 0)) // 1000}
-        self.hub.watches.put("drive:" + a["email"], new); self.hub.push.setdefault("drive", {})[a["email"]] = {"mode": "push", "expires": now_iso_at(new["expires"])}
-        log.info("drive watch %s: channel until %s", a["email"], self.hub.push["drive"][a["email"]]["expires"]); return True
+        with GAPI: return google_drive.watch(self.hub, a)       # the loop and the renewal thread may both get here; one at a time
 
     def gmail_watch(self, a):
         with GAPI: return self._gmail_watch(a)
@@ -209,14 +117,7 @@ class GoogleReceiver:
         self.hub.push.setdefault("gmail", {})[a["email"]] = {"mode": "push", "expires": now_iso_at(new["expires"])}
         log.info("gmail watch %s: until %s", a["email"], self.hub.push["gmail"][a["email"]]["expires"]); return True
 
-    def hook_drive(self, h, body):
-        cid, tok, state = h.get("X-Goog-Channel-ID"), h.get("X-Goog-Channel-Token"), h.get("X-Goog-Resource-State")
-        for a in self.accounts:
-            w = self.hub.watches.get("drive:" + a["email"])
-            if cid and cid == w.get("channel") and tok and hmac.compare_digest(tok, w.get("secret", "")):
-                if state != "sync": self.hub.trigger("drive", a["email"])
-                return 200, "ok"
-        return 401, "unknown channel"
+    def hook_drive(self, h, body): return google_drive.hook(self.hub, self.accounts, h)
     def hook_gmail(self, h, body):
         # Pub/Sub push: verify the Google-signed OIDC token, then read emailAddress from the message data
         auth = h.get("Authorization", "")
@@ -260,7 +161,7 @@ class GoogleReceiver:
             for a in self.accounts:                          # a kind with a saved cursor keeps it (what arrived while the service was stopped is read from it), one with none starts from now
                 try:
                     if kind == "drive":
-                        if not (first and "drive" in a["resume"]): a["page"] = a["drive"].changes().getStartPageToken(supportsAllDrives=True).execute()["startPageToken"]
+                        if not (first and "drive" in a["resume"]): a["page"] = google_drive.start_token(a["drive"])
                         self.drive_watch(a)
                     if kind == "gmail" and a["gmail"] is not None:
                         if not (first and "gmail" in a["resume"]): a["hist"] = a["gmail"].users().getProfile(userId="me").execute()["historyId"]; a["retry"] = []; a["split"], a["threads"] = [], {}; a["q"] = {**saved_q(None), "known": []}      # from now: the history delivers nothing from before it, a failed get saved from before included; every query anchor bound is new, and the backfill reads its past
