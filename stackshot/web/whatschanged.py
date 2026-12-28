@@ -25,6 +25,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import atomic as _atomic
 from stackshot.core import datewords as _datewords
 from stackshot.web import snapshot_dir as _snapshot_dir
+from stackshot.core.text import one_line
 
 HISTORY = "tool_text.history.json"
 RELEASED = "tool_text.released.json"
@@ -58,7 +59,7 @@ def entries(path: Path | None = None) -> list[tuple[dt.date, str]]:
     out: list[tuple[dt.date, str]] = []
     for e in data if isinstance(data, list) else []:
         try:
-            out.append((dt.date.fromisoformat(str(e["date"])), " ".join(str(e["text"]).split()).rstrip(". ")))
+            out.append((dt.date.fromisoformat(str(e["date"])), one_line(str(e["text"])).rstrip(". ")))
         except (KeyError, TypeError, ValueError):
             continue
     return sorted((x for x in out if x[1]), key=lambda x: x[0], reverse=True)
