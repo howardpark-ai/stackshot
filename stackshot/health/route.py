@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Callable
+from stackshot.core.text import one_line
 
 RUNGS = ("operator", "keeper", "lead", "board operator")
 NOBODY = "nobody is awake"
@@ -104,4 +105,4 @@ def parse_answer(text: str, listed: list[str], same: Callable[[Any, Any], bool] 
     hit = next((n for n in listed if same(n, to)), "")
     if not hit:
         return None
-    return {"action": act, "to": hit, "text": " ".join(str(v.get("text") or "").split())[:400]}
+    return {"action": act, "to": hit, "text": one_line(v.get("text"))[:400]}

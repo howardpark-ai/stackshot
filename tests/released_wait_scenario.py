@@ -51,10 +51,9 @@ from stackshot.web import server; from stackshot.waits import waiting as W, unti
 from stackshot.anchors import anchors as _anc
 from stackshot.service import store as _service_store
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import update as _wt_update
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 BACK = "team-back"
 def bupd(i, **kw):
     if kw.get("wake") or kw.get("until") or kw.get("ask_by") or kw.get("wait_kind"): kw.setdefault("wait_reason", "the vendor replies only after that date")

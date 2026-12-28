@@ -92,7 +92,6 @@ Covers:
     from stackshot.fleet import clients as _clients
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.service import telling
@@ -107,7 +106,7 @@ Covers:
         p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
     def unstamp(who): stamp_file(who).unlink(missing_ok=True)
     _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
     OWNER = _cfg.owner()
     for name in NAMES:
@@ -395,7 +394,6 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     from stackshot.service import gates
     from stackshot.web import server  # noqa: F401  (installs the gates' hooks, as the real server does at its import)
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import create as _wt_create
@@ -403,7 +401,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
     from stackshot.service import request_item as _ri
     from fastmcp.exceptions import ToolError
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     def load_fixture_roster():
         """The roster of the fixture's roster.json, in the model's own types (what the roster build hands the readers on the real board)."""
@@ -1016,7 +1014,6 @@ A board with `[front] agent` and the board's `back` field sends what is for the 
     from stackshot.service import wakes
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.service import telling
@@ -1031,7 +1028,7 @@ A board with `[front] agent` and the board's `back` field sends what is for the 
         p = stamp_file(who); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
     def unstamp(who): stamp_file(who).unlink(missing_ok=True)
     _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
     OWNER = _cfg.owner()
     for name in NAMES:

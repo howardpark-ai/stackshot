@@ -83,7 +83,7 @@ button. The command goes inside the line of the step that runs it, with words th
 looks like (restart the sync, `the command`; good: it prints ok); a line
 that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes, types or sends (a URL, a URI, an id, a name or message with spaces, or a command) stands alone in
 backticks and shows as a copy box (`paste `https://…``); one with spaces follows the word that hands it over (enter the
-name `…`, send `…`), so that it is not read as a command (a line that names a shell reads it as one), which alone names the machine it runs on; a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
+name `…`, send `…`), so that it is not read as a command (a line that names a shell reads it as one), which alone names the machine it runs on; a name he clicks is written without backticks or in bold and stays inline, never a box. A web address he opens is written [name](url), never in backticks (a chrome:// one goes in backticks, since the board draws no link for it). A line that starts
 `{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
 value alone in backticks so it shows as a copy box. A URL he only opens is no value to paste: write it `[words](url)`, a link, never in backticks. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
 as run, type, execute, enter, or a place phrase such as {{P_EX}}; a line where someone else runs it, "say go and I
@@ -164,7 +164,7 @@ against your transcript as before. (2) Proof he did a step {kind: "acted", quote
 session} with no tag: a message he sends while your session is working is an attachment entry (type queued_command,
 origin human): msg is that entry's uuid, quote a piece of its attachment.prompt verbatim; any other entry is refused.
 It is stored as Done-by, kind acted, and counts only as proof of steps he did within 24 hours after its date, never as
-his words or his decision.
+his words or his decision. An agent key marked VM-held is refused said, of either kind: the member answers on the board.
 
 ## text CHECK_FORM trail
 check: what closes this item once the work handed to another session is done, a check the server runs itself every

@@ -54,6 +54,7 @@ from stackshot.model import model as _model
 from stackshot.model import states as _states
 from stackshot.waits import waiting as _wt
 from stackshot.model.item import is_open, meta_of
+from stackshot.core.text import one_line
 
 MINUTES = 10.0          # [stall] minutes: how long a mover's pane may have no turn running before a step is taken
 EVERY = 20.0            # [stall] every_seconds: how often the pass runs (the runner ticks every 60 s, so a smaller value runs at every tick)
@@ -179,7 +180,7 @@ def log_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
 def note(meta: dict[str, Any], now: float, text: str, keep: int = 8, width: int = 240) -> None:
     """Write a step onto the item's metadata (History shows each new entry as a line, cut at `width` characters)."""
     log = log_of(meta)
-    log.append({"at": now, "text": " ".join(str(text).split())[:width]})
+    log.append({"at": now, "text": one_line(str(text))[:width]})
     meta["stall"] = {"log": log[-keep:]}
 
 

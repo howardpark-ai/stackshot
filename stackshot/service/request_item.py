@@ -33,7 +33,6 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import roster as _roster_mod
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import field_gates as _fg
 from stackshot.model import model as _model
@@ -48,6 +47,7 @@ from stackshot.service import front_turn as _front_turn
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.items import loaded_rows as _loaded_rows
 from stackshot.waits import stall_alarm as _stall_alarm
 from stackshot.model.item import is_completed, is_open, meta_of
 from stackshot.core.text import one_line, text_or_empty
@@ -218,13 +218,7 @@ def _digest(to: str, text: str) -> str:
 def _filed() -> list[tuple[str, dict[str, Any]]]:
     """Every item that was filed from a message, as (gid, item). Test items are left out."""
     out = []
-    for gid, p in _item_files():
-        try:
-            if f'"{KEY}"' not in p.read_text(encoding="utf-8"):
-                continue
-            item = _svcstore._load(gid)
-        except Exception:  # noqa: BLE001  — one unreadable file hides no other
-            continue
+    for gid, _p, item in _loaded_rows():          # an unreadable file is left out and hides no other
         if isinstance((meta_of(item)).get(KEY), dict):
             out.append((gid, item))
     return out
