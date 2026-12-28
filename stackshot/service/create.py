@@ -30,7 +30,7 @@ from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import members as _members
-from stackshot.core.store import _item_files, _next_id
+from stackshot.core.store import _next_id
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model.ask_shape import _ASK_NONE
@@ -64,6 +64,7 @@ from stackshot.service import elsewhere_address_note as _elsewhere_address_note
 from stackshot.service import size_notice as _size_notice
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import readable_rows
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
 from stackshot.service import asks as _asks
@@ -108,14 +109,8 @@ def similar_note(gid: str, subject: str, project: str, description: str = "") ->
             return ""
 
         def stored():
-            for g, p in _item_files():
-                try:
-                    with open(p, encoding="utf-8") as f:
-                        it = json.load(f)
-                except Exception:
-                    continue
-                if isinstance(it, dict):
-                    yield g, it
+            for g, _p, it in readable_rows():
+                yield g, it
 
         try:
             reg = _anc.registry()

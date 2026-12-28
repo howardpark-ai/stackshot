@@ -48,36 +48,25 @@ def _decision_block(gid: str) -> tuple[str, str]:
     return _ui_canvas.item_block(gid, fit=True)
 
 
-_PART_LABEL = {      # the label of each part, in the page's language (a literal key each, so the catalog check finds it asked for)
-    "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "next": lambda: _t("brief.part.next"),
-    "risk": lambda: _t("brief.part.risk"), "searched": lambda: _t("brief.part.searched"), "now": lambda: _t("brief.part.now"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
-    "answer": lambda: _t("brief.part.answer"),
-}
-
 _RESULT_LABEL = {"done": lambda: _t("brief.result.done"), "dropped": lambda: _t("brief.result.dropped"), "superseded": lambda: _t("brief.result.superseded")}
 
 _IN_BOX = ("answer", "question", "recommendation", "risk")      # the parts of a brief the now box draws; Next goes under it, the rest is background
+_HOW_PARTS = ("", "check")      # text with no label and How to check: in the box too while the viewer has a step, which they tell how to do
 
 
 def _lines(board: Any, gid: str, body: str) -> str:
-    return "<br>".join(board.md_line(line, gid) for line in body.split("\n"))      # the card's own text-to-HTML (ui/render_home.py question_html, md_line), so a link reads the same on both
+    return "<br>".join(board.md_line(line, gid) for line in body.split("\n"))      # as board.brief_part_html draws a part's lines
 
 
-def _part(board: Any, gid: str, key: str, body: str) -> str:
-    """One part of the item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) under the label the page's language gives it, any other text as it is."""
-    label = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if key in _PART_LABEL else ""
-    return f'<div class="bpart{" bpart-" + key if key else ""}">{label}<div class="bpt">{_lines(board, gid, body)}</div></div>'
-
-
-def _sorted_brief(text: str, closed: bool, asks: bool) -> tuple[dict[str, str], str, list[tuple[str, str]]]:
+def _sorted_brief(text: str, closed: bool, asks: bool, step: bool) -> tuple[dict[str, str], str, list[tuple[str, str]]]:
     """(the parts the now box draws, what comes next, the parts for the Background fold) of one brief. A closed item asks nothing any more, so all of its brief is background. An open one that asks the
     viewer nothing (`asks`: no step and no decision of theirs) draws only the Answer in its box: the question there was answered, so the box says what the item holds now and Next is the item's own
-    next step, not the Next that was written for that question."""
+    next step, not the Next that was written for that question. With a step of the viewer's (`step`) the box also draws the parts that tell how to do it (_HOW_PARTS)."""
     box: dict[str, str] = {}
     coming: list[str] = []
     rest = []
     for key, body in _bt.parts(text):
-        if not closed and key in (_IN_BOX if asks else ("answer",)):
+        if not closed and key in (_IN_BOX + (_HOW_PARTS if step else ()) if asks else ("answer",)):
             box[key] = f"{box[key]}\n{body}" if key in box else body
         elif not closed and asks and key == "next":
             coming.append(body)
@@ -90,7 +79,7 @@ def _background(board: Any, gid: str, parts: list[tuple[str, str]], canvas: str 
     """The closed Background fold: the brief's parts the panel does not otherwise draw, and a canvas article() keeps out of the now box; "" when there is neither."""
     if not parts and not canvas:
         return ""
-    brief = f'<section class="bbrief">{"".join(_part(board, gid, k, body) for k, body in parts)}</section>' if parts else ""
+    brief = f'<section class="bbrief">{"".join(board.brief_part_html(gid, k, body) for k, body in parts)}</section>' if parts else ""
     return f'<details class="bmore bback-old"><summary>{esc(_t("brief.background"))}</summary>{brief}{canvas}</details>'
 
 
@@ -150,8 +139,8 @@ def _unsaid(board: Any, p: dict[str, Any]) -> str:
 def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, str], form: str, canvas: str, has_canvas: bool) -> str:
     """The one box that says what the item holds now: the viewer's step, the decision asked of them, or who or what it is with. `form` is the answer form that belongs in it ("" for a comment box, which stays at the foot of the panel)."""
     gid = r["gid"]
-    answer = _part(board, gid, "answer", mine["answer"]) if "answer" in mine else ""
-    risk = _para("nr warnline", _lines(board, gid, mine["risk"]), _PART_LABEL["risk"]()) if "risk" in mine else ""
+    answer = board.brief_part_html(gid, "answer", mine["answer"]) if "answer" in mine else ""
+    risk = _para("nr warnline", _lines(board, gid, mine["risk"]), _t("brief.part.risk")) if "risk" in mine else ""
     question = f'<p class="bq nq"><span>{_lines(board, gid, mine["question"])}</span></p>' if "question" in mine else ""
     reco = _para("breco nr", _lines(board, gid, mine["recommendation"]), _t("item.ask.recommend")) if "recommendation" in mine else ""
     if p["step"]:
@@ -159,10 +148,11 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
         block, mark, tail = p["step"].partition('<form class="ianswer" data-step')
         block = block.replace(f'<b>{_t("item.your_step")}</b>', "", 1)      # the box's label says it
         form = mark + tail
+        how = "".join(board.brief_part_html(gid, k, mine[k]) for k in _HOW_PARTS if k in mine)
         if question:      # the step's own block is how to do it, and Done is never offered without it: it goes only when it says nothing but the question again
-            body = question + reco + risk + (p["stepdraft"] if _repeats(p["step_written"], mine["question"]) else block)
+            body = question + how + reco + risk + (p["stepdraft"] if _repeats(p["step_written"], mine["question"]) else block)
         else:
-            body = block + reco + risk
+            body = block + how + reco + risk
         body += canvas + p["draft"]
     elif p["ask"] or " data-cards " in p["box"]:
         label, cls = _t("brief.box.decide"), " you"
@@ -266,7 +256,7 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
         return ('<header class="bhead">' + _ui.top(href=_r.item_href(r), rid=_r.rid(r), title=title, age_html=age, new_tab=False, project_html=line, heading=heading, title_id="brief-title") + '</header>')
     age = board.stamp(since, "ir-age") if since else ""
     asks = bool(p["step"] or p["ask"] or " data-cards " in p["box"])
-    mine, after, background = _sorted_brief(_bt.kept(r), p["closed"], asks)
+    mine, after, background = _sorted_brief(_bt.kept(r), p["closed"], asks, bool(p["step"]))
     canvas, earlier = _decision_block(r["gid"])
     has = bool(canvas)
     form = _box(p["box"], key, board.where_text(r, answer, True))
