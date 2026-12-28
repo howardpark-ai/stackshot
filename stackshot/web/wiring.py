@@ -20,7 +20,6 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.waits import waiting as _wt
 from stackshot.model import queued as _queued
-from stackshot.model import holders as _holders
 from stackshot.waits import handoff as _ho
 from stackshot.service import runner as _runner
 from stackshot.service import wakes as _wakes
@@ -63,7 +62,6 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
-from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
