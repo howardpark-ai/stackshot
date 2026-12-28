@@ -1740,8 +1740,8 @@ def _move(store: Path, old: str, new: str, n: int, p: Path, it: dict[str, Any]) 
             raise GitHubError(0, f"{old}: nothing to move (no file under {old} or {new})")
         record_issue(new, n, store, was=old)
         for _ in range(3):                      # the old file: removed, after a last look (a write that reached it while the move ran is taken first)
-            late = read(p) if p.exists() else None
-            if late is not None and _updated(late) > _updated(read(q)):
+            late = _statefile.read_object(p) if p.exists() else None
+            if late is not None and _updated(late) > _updated(_statefile.read_object(q)):
                 take(late)
             p.unlink(missing_ok=True)
             if not p.exists():
@@ -1754,11 +1754,11 @@ def _move(store: Path, old: str, new: str, n: int, p: Path, it: dict[str, Any]) 
     for _ in range(_REKEY_SCANS):
         seen = listing()
         for f in seen:
-            if not names_old(read(f)):      # found without the lock (a read); the ones that name `old` are read again and rewritten under it, one at a time
+            if not names_old(_statefile.read_object(f)):      # found without the lock (a read); the ones that name `old` are read again and rewritten under it, one at a time
                 continue
             with _xlock.XLock("item"):
                 g = _item_file(store, resolve(f.parent.name + f.stem, store))      # by id, as the map has it now: a re-key that moved this item since the scan left nothing at `f`, and its `after` list is where the map says it is
-                x = read(g)
+                x = _statefile.read_object(g)
                 if not names_old(x):
                     continue
                 x["metadata"]["after"] = [new if i == old else i for i in x["metadata"]["after"]]
