@@ -1,20 +1,9 @@
 """filecache.py: a file that is read often is read and parsed again only when it changed.
 
-`read_json(path)` gives the parsed JSON of a file. The parse is kept under the file's stamp (`stamp`: modification time in nanoseconds, size and inode), so a second look at a file that was
-not written costs one stat, not an open and a parse; a file written in between (an atomic rewrite brings a new inode, an in-place one a new time or size) is read again at once. A read
-that fails is never kept: the error is the caller's, as with `json.load`, and the next call tries again.
+See docs/core-modules.md, "filecache.py": the stamp, the fresh window and each reader.
 
-One case is never kept: a file whose stamp is younger than `FRESH_NS`. A clock that ticks in coarse steps can give two writes of the same size one stamp, so a file written a moment ago may
-still change without its stamp moving; it is read again on each call until it has aged past the window, then kept.
-
-The object it returns is shared with every other caller of the same file: a caller that changes it takes a copy first (`copy.deepcopy`).
-
-`derived(name, files, token, build)` keeps what is worked out from several files (and from settings, the `token`) the same way: under the stamps of the files, so it is built again only when one was written. The same
-FRESH_NS rule decides what is kept (a coarse clock is the one assumption: a write always moves a file's time by more than FRESH_NS, or its size or inode), and a writer in this process may `drop` it at once.
-
-`read_json_dir(folder)` is for a folder of item files (core/store.py `read_items`), which holds more files than MAX_FILES keeps and whose readers write into what they get. It keeps each file's parse as bytes (`marshal`), so every call hands out a
-new object the caller owns, under a stamp that also holds the change time (no program can set it back). It keeps one entry for each file the folder holds now: a removed file leaves at the next call.
-Standard library only: every layer may import it."""
+The object `read_json` returns is shared: copy it before changing it.
+"""
 from __future__ import annotations
 
 import glob

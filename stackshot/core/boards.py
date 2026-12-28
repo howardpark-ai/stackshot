@@ -1,18 +1,9 @@
 """boards.py: the boards kept on this machine's disk, so a reader of the board store can look at every board and not only the one its config names.
 
-The main board is the config the process already runs with (`MAIN`, its [paths] store and state). Every other board is a folder of
-`[board_create] boards_dir` (`~/.config/stackshot/boards` by default, the folder `stackshot board-create` makes boards in) that holds a `stackshot.toml`:
-its name is the folder's name, its store and state are that file's [paths] store and state. A folder that holds no `stackshot.toml` is no board.
+See docs/core-modules.md, "boards.py": what counts as a board and `client_config`.
 
-`listing()` returns the boards and, beside them, one `(name, why)` for each folder that is a board by its file but cannot be read (an unreadable or broken toml, no
-[paths] store, a store that is no readable folder): a reader logs the second list and goes on with the first, so one broken board never stops the others.
-
-A box that only pulls a board's notices (the agents box) holds, for that board, a folder with `puller/stackshot.toml` and no `stackshot.toml`: no store or state to read, but the board's server can be asked. `listing(client_only=True)` also returns such a
-folder, as a Board whose `store` and `state` are None; only the release lookup (fleet/client.py released) asks for it, since every other reader of `listing()` needs a store.
-
-`client_config` is the file a call made AS A CLIENT of that board reads its address and token from: the board's `puller/stackshot.toml` when it has one (a box that only
-pulls the board's notices, its [client] url and secrets), else its own `stackshot.toml`. The main board's is "" (the process's own config).
-Stdlib and core/config.py only, except `address_of` (the roster's name for a board), which reads core/board_addresses.py and core/frontdoor_config.py at its call."""
+A board that cannot be read is listed with its reason and never stops the others.
+"""
 from __future__ import annotations
 
 import json
