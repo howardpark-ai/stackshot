@@ -212,7 +212,10 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     # ---- 5. the member record
     ms = {p.name: p for p in _members.build({"members": TWO})}
     check("the member record keeps personal_board, empty when the config writes none", getattr(ms["member-a"], "personal_board", None) == "member-a-home" and getattr(ms["member-b"], "personal_board", None) == "" and getattr(_members.Person("x"), "personal_board", None) == "")
-    check("the tool text (the members note, said only with several members) says who files such a wait", "only by that member or an agent in their" in (pathlib.Path(STACK) / "stackshot/web/tools/text.py").read_text(encoding="utf-8"))
+    import importlib
+    from stackshot.web.tools import text as _wt_text
+    _cfg.CFG["members"] = TWO
+    check("the tool text (the members note, said only with several members) says who files such a wait", "only by that member or an agent in their" in importlib.reload(_wt_text)._MEMBERS_NOTE)
 
     print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

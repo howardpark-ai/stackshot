@@ -116,10 +116,10 @@ def read_raw(store: Path | None = None) -> tuple[dict[str, tuple[str, tuple[str,
             if hit is not None and hit[0] == sig:
                 raw[gid] = hit[1]
                 continue
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError:
             continue
-        if isinstance(d, dict) and not _cstore.is_test(d):      # a test item is no loop to warn of
+        d = _statefile.read_object(p)
+        if d is not None and not _cstore.is_test(d):      # a test item is no loop to warn of
             raw[gid] = row = row_of(d)
             cache[gid] = (sig, row)
     for gone in [g for g in cache if g not in raw]:
