@@ -476,6 +476,7 @@ CONFIG = ('import os, sys\nif sys.argv[1:] == ["state", "releases"]: print(os.en
           ' def release_deploy_ssh():\n  return os.environ.get("RT_DEPLOY_SSH", "")\n'
           'def release_deploy_request(): return os.environ.get("RT_DEPLOY_REQUEST") == "on"\n'   # [release] deploy_request: RT_DEPLOY_REQUEST = on; unset = off
           'def release_deploy_units(): return (os.environ.get("RT_REQUEST_UNIT", ""), os.environ.get("RT_CHECKOUT_UNIT", ""))\n'   # [release] deploy_request_unit, deploy_checkout_unit; unset = ""
+          'def release_head_check():\n if os.environ.get("RT_HEADCHECK_CFG") == "crash": raise ValueError("config unreadable")\n return os.environ.get("RT_HEADCHECK", "").split()\n'   # [release] head_check_cmd, as words: RT_HEADCHECK (unset = none); RT_HEADCHECK_CFG = crash (the call raises)
           'if os.environ.get("RT_WARM_CFG") != "missing":\n'                        # [release] suitemap_warm_cmd, as words: RT_WARM (unset = none); RT_WARM_CFG = crash (the call raises) | missing (a config.py that predates the key)
           ' def release_suitemap_warm():\n  if os.environ.get("RT_WARM_CFG") == "crash": raise RuntimeError("config unreadable")\n  return os.environ.get("RT_WARM", "").split()\n')
 CLIENT = ('import os, sys\nif sys.argv[1:2] == ["released"]:\n r = os.environ["RT_DIR"] + "/remote/releases/last-good"; open(os.environ["RT_DIR"] + "/remote_at_released", "a").write((open(r).read().strip() if os.path.isfile(r) else "-") + "\\n")\n'   # the server box's record at the moment it is asked
@@ -726,6 +727,9 @@ SYSTEMD_RUN = ('#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + SYSRUN_AFTER + 'n=$(
                '[ "$n" != "${RT_START_FAIL:-}" ] || { echo "Failed to start transient service unit: Unit stackshot-release-$n.service was already loaded" >&2; exit 1; }\n'
                'echo "$n" >> "$RT_DIR/started"\necho "start:$n" >> "$RT_DIR/order.log"\necho "$*" >> "$RT_DIR/started-args"\n')   # started-args: what each unit was asked to run (a group's PRs follow --run-group)
 
+# the command [release] head_check_cmd names in the scenarios (RT_HEADCHECK="headcheck ..."): logs where it ran and what it was given, and refuses a head that RT_HEADCHECK_REFUSE names (or every head, "all")
+HEADCHECK = ('#!/bin/sh\necho "$PWD $*" >> "$RT_DIR/headcheck.log"\nfor a in "$@"; do head=$a; done\n'
+             'case " ${RT_HEADCHECK_REFUSE:-} " in *" $head "*|*" all "*) echo "no review on $head" >&2; exit 1 ;; esac\n')
 REVIEW_GATE = """import os, sys
 with open(os.environ["RT_DIR"] + "/gate.log", "a") as f: f.write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1] in os.environ.get("RT_GATE_REFUSE", "").split():
@@ -781,6 +785,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.get("deploy_request"): (box / "tools").mkdir(exist_ok=True); (box / "tools/deploy_unit.py").write_text(DEPLOY_UNIT)   # a stand-in for both sides (deploy_unit_scenario runs the real one)
     (d / "bin/ssh").write_text(SSH); (d / "bin/ssh").chmod(0o755)   # what [release] deploy_ssh runs (RT_DEPLOY_SSH)
     if env.get("killtee"): shutil.copy(shutil.which("tee"), d / "bin/tee")   # RT_KILLTEE: the log's tee is the scenario's own copy of the real one, so the stub that ends it finds it by its executable, never by name
+    (d / "bin/headcheck").write_text(HEADCHECK); (d / "bin/headcheck").chmod(0o755)   # what [release] head_check_cmd names (RT_HEADCHECK)
     (d / "bin/warmcmd").write_text(WARMCMD); (d / "bin/warmcmd").chmod(0o755)   # what [release] suitemap_warm_cmd names (RT_WARM)
     if env.pop("flock_log", False):   # every flock call's arguments go to flock_args and its parent's name to flock_parents (a `timeout` around flock shows only there), then the real flock runs on the same file descriptors
         (d / "bin/flock").write_text(f'#!/bin/sh\necho "$*" >> "$RT_DIR/flock_args"\nread -r parent < /proc/$PPID/comm; echo "$parent" >> "$RT_DIR/flock_parents"\nexec {shutil.which("flock")} "$@"\n'); (d / "bin/flock").chmod(0o755)

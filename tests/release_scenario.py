@@ -2000,4 +2000,20 @@ s = fast("second-review-refused", merge="ok", gate_refuse="23")
 check("second review: a refusal merges and deploys nothing", s["rc"] != 0 and not merges(s) and not s["deployed"], (s["rc"], merges(s), s["log"][-900:]))
 check("second review: the log says the step and why", "FAILED at second review: PR #23 is not released: it changes a sensitive path and no verify comment" in s["log"], s["log"][-900:])
 
+# ---- [release] head_check_cmd (the instance's own check): run with the repository and the head about to be enqueued; anything but exit 0 merges nothing
+def headchecks(s): return (s["dir"] / "headcheck.log").read_text().splitlines() if (s["dir"] / "headcheck.log").exists() else []
+s = fast("head-check-unset", merge="ok")
+check("head check: none set, none run, the PR is enqueued as before", s["rc"] == 0 and not headchecks(s) and "head check" not in s["log"] and len(enqueues(s)) == 1, (s["rc"], headchecks(s), s["log"][-600:]))
+s = fast("head-check-pass", merge="ok", headcheck="headcheck --fixed")
+seen = headchecks(s)[0].split() if headchecks(s) else []
+check("head check: run once from / with its own words, then the repository and the exact head that is enqueued", s["rc"] == 0 and len(headchecks(s)) == 1 and seen[:3] == ["/", "--fixed", "example-owner/stackshot"] and len(seen) == 4
+      and len(seen[3]) == 40 and len(enqueues(s)) == 1 and seen[3] in enqueues(s)[0] and "head check passed" in s["log"], (s["rc"], seen, enqueues(s), s["log"][-600:]))
+s = fast("head-check-refused", merge="ok", headcheck="headcheck", headcheck_refuse="all")
+check("head check: a non-zero exit merges and deploys nothing, and the log says why", s["rc"] != 0 and not enqueues(s) and not merges(s) and not s["deployed"]
+      and "FAILED at head check: the head check headcheck refused" in s["log"] and "no review on " in s["log"], (s["rc"], enqueues(s), s["log"][-900:]))
+s = fast("head-check-missing", merge="ok", headcheck="no-such-head-check")
+check("head check: a set command that does not exist refuses the head", s["rc"] != 0 and not enqueues(s) and not merges(s) and not s["deployed"] and "refused" in s["log"] and "(status 127)" in s["log"], (s["rc"], s["log"][-900:]))
+s = fast("head-check-config", merge="ok", headcheck_cfg="crash")
+check("head check: a config that cannot be read refuses the head", s["rc"] != 0 and not enqueues(s) and not merges(s) and "head_check_cmd cannot be read" in s["log"], (s["rc"], s["log"][-900:]))
+
 finish()
