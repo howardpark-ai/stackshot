@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
-"""tools/example_toml_parts.py: stackshot.example.toml is the most edited file of the repo, so it is written in fragments and the file at the old path is generated from them.
-
-stackshot.example.toml.d/NNN-<table>.toml are the fragments of stackshot.example.toml: `000-header.toml` holds the comment header, every other fragment is one top-level
-table in reading order, with its sub-tables ([github.moved], [runners.labels]) and its rows ([[members]], [[machines_panel.packages]]), the comment lines that go with a key
-and the blank line that ends the table. The file is the fragments joined in file-name order with nothing added or removed, so each fragment keeps its own trailing blank
-line, and a fragment ends with a newline. The numbers have three digits and run in steps of 10: a new table takes a free number between two (`015-x.toml` sits between
-`010-` and `020-`), and the three digits keep the file-name order the numeric order. Two pull requests that change two tables change two fragments and no longer conflict.
-The file's text is the fragments' text: a test, a regex patch or a reader of stackshot.example.toml (and the link tests/example_base.toml) reads the generated file.
+"""tools/example_toml_parts.py: stackshot.example.toml is written in fragments (stackshot.example.toml.d/) and generated from them.
 
     python3 tools/example_toml_parts.py               write stackshot.example.toml
-    python3 tools/example_toml_parts.py --check       exit 1 when the file is not what its fragments make (a fragment changed without regenerating, or the file edited by hand)
-    python3 tools/example_toml_parts.py --out DIR     write the file into DIR instead of the repo root (a scenario compares it with the committed one)
+    python3 tools/example_toml_parts.py --check       exit 1 when the file is not what its fragments make
+    python3 tools/example_toml_parts.py --out DIR     write the file into DIR instead of the repo root
 
-The file is listed in `.github/single-writer-files`, so a pull request that edits it passes only when it is what this command writes (tools/single_writer.py).
-Standard library only."""
+Full notes: docs/tool-notes.md, "tools/example_toml_parts.py".
+"""
 from __future__ import annotations
 
 import argparse

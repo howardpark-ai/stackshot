@@ -78,10 +78,9 @@ git("init", "-q"); git("config", "user.email", "t@example.org"); git("config", "
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 import uvicorn; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.auth import signin as _signin
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 
 fails, ran = [], []

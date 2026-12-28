@@ -105,7 +105,7 @@ from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_ti
 from stackshot.service import wakes as wakes_svc
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 # section 15's invariant, checked after every save of the run: an OPEN record never names someone but the item's mover (handoff.stale)
 _real_save = writes.save
 INV_BAD = []; INV_SAVES = [0]

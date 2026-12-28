@@ -1,20 +1,7 @@
 """subagent_tie.py: which running subagent of a mover is at work on WHICH item (the tie, used by the hourly audit and the busy-hold guard), and the public interface of the producer-side rule for which subagents are running (`running`, in audit/subagent_reader.py).
 
-A step status in progress (silence.subagent_running) is something the mover wrote: a claim, and one mover can carry it on several items while one subagent runs. The pane being busy is
-the same sort of claim about the mover, not about an item. The audit therefore asks the subagent itself: the subagents a mover has running come from the fleet's session manager (audit/agent_state.py: its last
-snapshot, `POST /client/agent-state`), each with its description and the first part of the brief its mover gave it. The audit tick never calls `running`; it ties what the snapshot lists.
-
-THE TIE. `tied(subagents, shown, keys)` says whether one of them is on an item: its description or its brief names the item (its shown id, `board` and `#` and its number, whole: item 12 is not item 123) or a pull request
-anchored to the item (`keys`, "owner/repo#n", by its URL or by `PR n` / `#n`, as merge_tie names a pull request for an item that speaks of its repository). A subagent that names neither is on no item the
-audit can tell. What that means for an item (audit/hourly.py): a subagent tied to another item leaves this one idle (part F, audit/hand_idle.py, hands it on); a running subagent tied to NONE of the mover's
-items (a brief that names no item and no pull request yet, "Build part D") leaves the mover's items UNKNOWN, not idle, since any of them may be what it builds. So does anything that cannot be read: a mover whose state
-the snapshot cannot give (`Unreadable`), a subagent entry the sender could not read (listed with no words).
-
-THE PRODUCER RULE is audit/subagent_reader.py. The session manager (the sender of the agent-state snapshot) calls it on the box that holds the panes, and the server does not use it for its own audit pass: the sender imports
-THIS module and calls `running(session_id, roots, now)` and reads `RUNNING_S`. THESE NAMES ARE A PUBLIC INTERFACE of this module (`running`, `RUNNING_S`, and the helpers `running` uses: `pending_tasks`, `read_parent`,
-`resumes`, `interrupted`, `Unreadable`): a change to one is a change to the sender, made with it (tests/subagent_tie_scenario.py pins them).
-
-Stdlib plus the repo's modules; the tie reads no file."""
+The module note is in docs/audit-modules.md. Warning: `running`, `RUNNING_S`, `pending_tasks`, `read_parent`, `resumes`, `interrupted` and `Unreadable` are a public interface the snapshot sender imports: change them together with the sender.
+"""
 from __future__ import annotations
 
 import re

@@ -1,15 +1,6 @@
 """all_boards.py: the scheduled audit over every board of the registry, from the one registry-level unit (stackshot-audit.timer, hourly with `[audit] at = "hourly"`).
 
-There is one unit for the machine, not one per board. Each run reads `boards.listing()` (the main board, then every folder of `[board_create] boards_dir` that holds a readable stackshot.toml), so a board
-made by `stackshot board-create` is audited from its next hour with no step and no unit of its own. For each board the run starts `audit.py cue scheduled --registry` as a process of its own, with
-STACKSHOT_CONFIG set to that board's toml (the main board keeps the environment's), one board after the other: the same checks and the same outputs (the run record under the board's own state, the
-findings sent from its own server) as when the board had a unit, and one board's failure never stops the next. `--registry` makes a board with no [audit] table an audited board; a board that says
-`[audit] enabled = false` is left out, and a run already in progress on a board is skipped (exit 0), as the cue's own guard says.
-
-  run(runner=None, boards=None, dry=False)   -> [(board name, exit code | None, text)]
-  after_scans(runner=None, boards=None, dry=False) -> [(board name, scan, exit code | None, text)]: the three scans the unit runs after the audit (SCANS), for each board, one process each, with that board's own config; then MAIN_SCANS, once, with the main board's
-  main(argv)                                 `audit.py boards [--after-scans] [--dry-run]` -> 0 once every board it was asked to run has run (a board whose run failed or timed out is named on stderr and counted in the last line, and does not
-                                             fail the run, so the unit's scans after it still happen); 1 only when the runner cannot run (the board list cannot be read, or it holds no board); 2 for a usage error
+The module note is in docs/audit-modules.md. Warning: one board's failure never stops the next.
 """
 from __future__ import annotations
 

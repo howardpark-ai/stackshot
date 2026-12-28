@@ -9,7 +9,6 @@ import sys
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _same_sess
 from stackshot.fleet.sessions_registry import _store_ref
@@ -20,6 +19,7 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service import agents as _agents
+from stackshot.service.items import loaded_rows as _loaded_rows
 from stackshot.model.item import is_open
 
 
@@ -125,11 +125,7 @@ def _contact_fall(name: str, why: str) -> list[str]:
     """Every open item whose stored contact is `name` takes the project's -main agent as the pages list it without `name`, else the configured one front, else no contact; `why` is the History word. → the ids changed."""
     moved: list[str] = []
     try:
-        for gid, _p in _item_files():
-            try:
-                it = _svcstore._load(gid)
-            except Exception:  # noqa: BLE001
-                continue
+        for gid, _p, it in _loaded_rows(open_only=True):
             meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
             c = str(meta.get("contact") or "").strip()
             if not is_open(it) or not c or not _contact_same(c, name):
@@ -148,11 +144,7 @@ def _contact_follow_rename(old: str, new: str) -> list[str]:
     stored as a permanent id needs no change (the name shown follows the session). → the ids of the items changed. Never raises."""
     moved: list[str] = []
     try:
-        for gid, _p in _item_files():
-            try:
-                it = _svcstore._load(gid)
-            except Exception:  # noqa: BLE001
-                continue
+        for gid, _p, it in _loaded_rows(open_only=True):
             c = str((it.get("metadata") if isinstance(it.get("metadata"), dict) else {}).get("contact") or "").strip()
             if is_open(it) and c and c.casefold() == old.casefold() and _contact_set(gid, _store_ref(new), c, f"contact {old} is now {new}"):
                 moved.append(_gh.shown(gid))
@@ -180,11 +172,7 @@ def _contact_backfill(dry: bool = True) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     counts = {r: 0 for r in _contact.RULES}
     written = 0
-    for gid, _p in _item_files():
-        try:
-            it = _svcstore._load(gid)
-        except Exception:  # noqa: BLE001
-            continue
+    for gid, _p, it in _loaded_rows():
         meta = it.get("metadata") if isinstance(it.get("metadata"), dict) else {}
         project = str(meta.get("project") or "")
         creator = str(meta.get("owner") or "").strip()

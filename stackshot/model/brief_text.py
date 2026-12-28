@@ -174,7 +174,7 @@ _NONE_FOUND = re.compile(
 SEARCHED_MIN_WORDS = 4                         # a value that names a search and what it found takes at least this many words
 SEARCHED_WANT = ("a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. "
                  "Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found")
-SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". {lacks} Add or fix it in the brief in this same call. If an earlier decision of his already "
+SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". {lacks} Add or fix it in the brief and send the whole call again, brief= and happened= included: a refused call keeps none of it. If an earlier decision of his already "
                     "settles the question, raise no new ask. Nothing was written.")
 SEARCHED_CITE = ("Refused: {what} asks a question that closed decision(s) {ids} may already have settled, and its Searched: line does not name {each}. Open {each} and name {each} in the Searched: line with what "
                  "it settled, e.g. Searched: {first} settles the order, so no new ask; or Searched: {first} does not settle this because ... . If one settles the question, raise no new ask. Nothing was written.")

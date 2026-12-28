@@ -1,17 +1,7 @@
 """interp.py — start a stackshot script as a child process even when the interpreter this process runs on is gone.
 
-stackshot.service, anchor-hub.service and the audit timer run `uv run --project <checkout> --locked stackshot <program>`, so `sys.executable` is
-<checkout>/.venv/bin/python (the project environment; a script run on its own, with `uv run --script`, has one in ~/.cache/uv/environments-v2/<name>-<hash>/).
-A clean-up of that environment deletes it under a running
-process: the process keeps going (its interpreter is loaded), but every child started as [sys.executable, "push.py", …]
-fails with "[Errno 2] No such file or directory: '…/bin/python'", and the notice is not delivered.
-
-`resilient(argv)` takes the argv of such a child, [interpreter, script, *args], and returns it unchanged while the
-interpreter exists (the fast path: one os.path.exists, no process). When it is gone it returns the way the unit runs the
-script instead, `uv run --quiet --no-project --script <script> *args` (no --locked: push.py has no lock file, and uv warns on stderr then) (uv found on PATH or at ~/.local/bin/uv), or, with no uv, the
-system python3 (every script started this way, push.py, is standard-library only). With neither, argv comes back unchanged
-and the child fails as before: the callers already turn a failed start into their undelivered / queued record.
-`interpreter_status()` is the cheap self-check for /healthz. Standard library only."""
+See docs/core-modules.md, "interp.py": why the interpreter can be gone and what `resilient` returns.
+"""
 from __future__ import annotations
 
 import os

@@ -12,10 +12,9 @@ import re
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
-from stackshot.service.store import _load_open
+from stackshot.service import items as _items
 from stackshot.waits import wait_list as _wl
 from stackshot.model.item import is_open, meta_of
 
@@ -65,13 +64,10 @@ def note(gid: str, item_was: dict[str, Any], item: dict[str, Any]) -> str:
         return ""
     cues = {norm(e) for _k, e in lifted if norm(e)}
     hits: list[str] = []
-    for other, _p in _item_files():
+    for other, _p, it in _items.open_items():
         if other == gid:
             continue
         try:
-            it = _load_open(other)
-            if it is None:
-                continue
             m = meta_of(it)
             if not _anc.same_session(_model.pick_who(m.get("mover")), mover):
                 continue

@@ -34,7 +34,6 @@ from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
-from stackshot.service import agents as _agents
 from stackshot.service import audit_notice as _notice
 from stackshot.waits import stall as _stall
 from stackshot.model.item import is_open, meta_of

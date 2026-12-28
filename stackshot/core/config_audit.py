@@ -185,8 +185,8 @@ def audit_hourly_line() -> bool:
 def agent_state_shared_path() -> str:
     """[agent_state] shared_path: the agent-state snapshot of ANOTHER board on the same box (its `<paths.state>/agent-state.json`), read by the audit when this board has no snapshot of its own (audit/agent_state.py `snapshot`).
     A text path, `~` expanded; empty, missing or not a text (the default) = off. Read at use."""
-    v = _get("agent_state", "shared_path", default="")
-    return v.strip() if isinstance(v, str) else ""
+    from stackshot.core import config as _c
+    return _c.AGENT_STATE_SHARED_PATH.value()
 
 
 def audit_hand_idle() -> bool:

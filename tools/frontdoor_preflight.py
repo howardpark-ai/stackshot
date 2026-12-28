@@ -5,19 +5,7 @@ checkout's Python environment up to date when it is behind (FRONTDOOR_SWITCH_PYT
 
     python3 tools/frontdoor_preflight.py (--backup-dir DIR | --backup-log FILE) [--baseline FILE] [--confirm NAME ...]
 
-One line per check. PASS or FAIL for what the script reads itself; MANUAL for what only a person can see, until --confirm NAME says it holds:
-    go            the owner's go for the switch is given
-    token-choice  the owner's answer on accept_portal_token is written down
-    ssh           a second ssh session to the board's machine is open
-    signed-in     the owner is signed in on a second device
-    no-long-call  no long tool call is running (the front door's replay window is 300 s)
-
-Where today's backup of the board shows (one of the two at least; with both, either one passes the line), "today" being in [instance] timezone:
---backup-dir (or FRONTDOOR_BACKUP_DIR) is a folder of the board's daily backups: the newest file there is not empty and dated today.
---backup-log (or FRONTDOOR_BACKUP_LOG) is the log of a backup job that keeps its copy elsewhere, one line a run, tab-separated: the time (ISO 8601 with
-its UTC offset), the job, ok|skipped|failed, the bytes sent, a note. The last line of the job "stackshot" is ok, of more than 0 bytes and dated today.
-Only the log is read: the copy itself is not fetched or checked. Neither the cut-over nor the way back reads a daily backup, so none has to be on this machine.
---baseline is a saved list of the config notes to compare with; without it the notes are printed (the snapshot script saves them as the baseline).
+Full notes: docs/frontdoor-switch-scripts.md, "tools/frontdoor_preflight.py".
 
 Exit 0: every line passes. 1: a check failed. 2: the script cannot run. 3: every check passes and MANUAL lines are left.
 """

@@ -168,6 +168,27 @@ check("listed: …nor with a pending agent", not by("ops/notebook")["listed"], b
 d = idfile(); d["pending_agents"] = {}; (T / "store/project-record.json").write_text(json.dumps(d))
 check("listed: bad item files (metadata that is a string, a project that is a list, an updated that is not a number, null metadata, a list) are skipped, not fatal", prj.recent_items(reg(), NOW) is not None
       and (fresh(), prj.recent_items(reg(), NOW))[1].get("projects/alpha/sub") == 1)
+from stackshot.core import filecache as _filecache
+def pin_file(name): return T / f"store/a/{name}.json"
+def pin_item(n, status="open", **meta): pin_file(n).write_text(json.dumps({"id": str(n), "subject": "recent-marker", "status": status, "metadata": {"project": "projects/pin-recent", **meta}, "updated": NOW}))
+def recent(): fresh(); return prj.recent_items(reg(), NOW).get("projects/pin-recent")
+pin_item(960); pin_item(961, status="completed"); pin_item(962, test=True)
+pin_file(963).write_text("{"); pin_file(964).write_text("[1]"); pin_file(".965").write_text(pin_file(960).read_text()); pin_file("notes").write_text(pin_file(960).read_text())
+check("listed: the count takes open and completed item files; a test, unreadable, non-object, hidden or unnumbered file is none", recent() == 2, recent())
+pin_item(966)
+check("listed: an item written since the last count is in the next one", recent() == 3, recent())
+fresh_ns, _filecache.FRESH_NS = _filecache.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next count is warm
+recent()
+parsed, loads = [], json.loads
+def counting(s, *a, **kw):
+    if "recent-marker" in str(s): parsed.append(s)
+    return loads(s, *a, **kw)
+json.loads = counting
+try: warm = recent()
+finally: json.loads, _filecache.FRESH_NS = loads, fresh_ns
+check("listed: a warm count parses no unchanged item file", warm == 3 and not parsed, (warm, len(parsed)))
+for n in (960, 961, 962, 963, 964, ".965", "notes", 966): pin_file(n).unlink()
+fresh()
 check("listed: the rule is the page registry's (is_sub_page: an ancestor key that is itself a page)", prj.is_sub_page("a/b/c", {"a/b": {}}) and not prj.is_sub_page("a/b", {"a/b": {}}) and not prj.is_sub_page("a/b/c", {"a/x": {}}))
 prj.set_mark(by("projects/iota")["id"], on_purpose="2026-03-13T00:00:00Z")
 check("listed: a mark made on purpose lists a project, by on_purpose; agents and items win the label", by("projects/iota")["listed_by"] == "on_purpose" and by("projects/alpha")["listed_by"] == "agents")

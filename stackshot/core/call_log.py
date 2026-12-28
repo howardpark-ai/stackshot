@@ -57,6 +57,7 @@ from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
 from stackshot.core import atomic as _atomic
 from stackshot.core.text import one_line
+from stackshot.core import statefile as _statefile
 
 COUNTED = ("create", "update", "complete", "confirm", "message")      # the write tools whose calls get a correction pass and are counted in the weekly report (every other tool's calls are logged too: see `record`)
 TOOL_MAX = 30                                                         # characters of a tool's name kept
@@ -76,6 +77,7 @@ _LOCK = threading.Lock()
 OPEN_WINDOW = 3600.0            # a fix is open to a bounce-back for this long: the writer's next move on the item (a later write after it is no reaction to the fix)
 OPEN_KEEP = 100                 # fixes kept open for one writer at once (that writer's oldest go first: another writer's fixes never push one out)
 OPEN_TOTAL = 2000               # fixes kept open in all (the oldest go first): the bound of the file, however many writers there are
+NO_RESEND |= {"wake", "next-relisted"}      # a time read into the stored form is read the same when sent again (another moment is another value); a marked step's line left out of next is left out again
 NO_RESEND |= {"status-closed", "work-waiting", "row-text"}      # two words read as the one the tool takes (a close's status, a status line's state): sent again they are read the same, and no later write tells a send-back
 
 
@@ -169,7 +171,7 @@ def handled_of(fixes: list[tuple[str, str]] | None) -> tuple[str, str]:
 
 # ---------------------------------------------------------------------------------------------------------------- bounce-backs: the writer undoes or redoes what the server did
 # A bounce-back is the writer reacting to a fix it was told about: a later write by the same writer, on the same item, within OPEN_WINDOW, that undoes the fix or writes the fixed field again as it wants it.
-# A plain retry after a refusal is none (nothing was fixed). The middleware keeps each fix that has a check open (`remember`) and asks of each later write by that writer on that item whether it undid one (`bounces`).
+# A plain retry after a refusal is none (nothing was fixed), and neither is a later write the server puts right the same way again (the writer wrote in the same form, it took nothing back; web/middleware.py). The middleware keeps each fix that has a check open (`remember`) and asks of each later write by that writer on that item whether it undid one (`bounces`).
 # The check per kind is cheap and reads only the later call's arguments against what the fix left:
 #   wake, subject-prefix, description-bullet, outcome-bullet, bullet-wrap, outcome-wrap, description-url   the later call writes the same field with a value other than the one the server stored and the one the writer sent first (the same text again is no send-back)
 #   wake_park                                  the later call sends clear_hold or clear_wake, or a wake other than the parked one
@@ -210,11 +212,7 @@ def _open_file() -> Path:
 
 
 def _read_open() -> dict[str, list[dict[str, Any]]]:
-    try:
-        d = json.loads(_open_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return _statefile.read_object(_open_file()) or {}
 
 
 def _trim(d: dict[str, list[dict[str, Any]]], limit: int, group: Any) -> dict[str, list[dict[str, Any]]]:
@@ -279,7 +277,7 @@ def bounces(item: str, sender: str, args: dict[str, Any], now: float | None = No
         return []
 
 
-_FIELD_OF = {"wake": "the wake", "subject-prefix": "the subject", "item-id": "the item id"}      # what a fix put right, in the words of the line that tells how to keep it as written
+_FIELD_OF = {"subject-prefix": "the subject", "item-id": "the item id"}      # what a fix put right, in the words of the line that tells how to keep it as written
 
 
 def reply_note(fixes: list[tuple[str, str]]) -> str:
@@ -456,6 +454,8 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"bad item id", "an item id in the wrong form"),
     (r"needs names more than one mover", "needs naming more than one mover"),
     (r"reword: step", "a reword of another session's step"),
+    (r"next still lists ", "a step marked done or dropped that next still lists"),
+    (r"brief was written for an earlier step", "a step changed over the brief written for the earlier one"),
     (r"leaves .* open with no open step|new item has no open step", "an open item left with no open step"),
     (r"this update hands ", "a hand-off with no check or date"),          # before the front agent kind: that refusal names the sessions handed to, none is a front agent
     (r"contact=\S+ is not a front agent", "a contact that is not a front agent"),      # before the next: that refusal says "user-facing agent" too, and asks for the opposite

@@ -1,8 +1,9 @@
 """create.py: the `create` tool: a new board item, its text, parameters and the call into the create service."""
 from __future__ import annotations
 
+import dataclasses
 import inspect
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 from fastmcp.exceptions import ToolError
 from pydantic import Field
@@ -86,33 +87,47 @@ def stackshot_create(
     test: Annotated[bool, Field(description=_T.param("test"))] = False,
 ) -> str:
     who = _oauth._who()
-    if any(ord(c) < 32 or ord(c) == 127 for c in request_id):      # plain text, as the question routes require of theirs
+    call, fix_note, gloss_note, owner_note = _prepare(CreateArgs.from_names(locals()), sender)
+    with _rlive.reading():      # one write: a [released.repos] checkout its waits name is read once, before the lock, and the gate under it uses that read
+        _evwait_preread(call.wait_kind, call.wait_event)      # an event wait's facts (GitHub, git) are read before the item lock, not under it
+        for phrase_ in _wlw.event_phrases(call.waits):      # …and those of every event line of a list
+            _evwait_preread("event", phrase_)
+        with _writes.session_write():
+            reply = _create(call) + fix_note + gloss_note + owner_note + _off_map_note(call.owner, call.project)
+    return reply + _job_alert.create_line(call.subject, call.description, who)      # after the write and outside its locks: a read of every board's files
+
+
+class _Prepared(NamedTuple):
+    """What the tool settles before the item lock: the call the write gets, and the notes the reply ends with about what was changed in it."""
+    call: CreateArgs
+    fix_note: str
+    gloss_note: str
+    owner_note: str
+
+
+def _prepare(call: CreateArgs, sender: str) -> _Prepared:
+    """The tool's gates before the item lock, in their order, on the call as the tool was handed it; `sender` is the tool's own parameter, which becomes the call's `owner`. A refusal is a ToolError."""
+    if any(ord(c) < 32 or ord(c) == 127 for c in call.request_id):      # plain text, as the question routes require of theirs
         raise ToolError("request_id = a random string of yours, without control characters")
-    note = _owner_param("create", owner)           # step 4b: owner is accepted with a note until [model] owner_param_until, then refused
+    owner_note = _owner_param("create", call.owner)           # step 4b: owner is accepted with a note until [model] owner_param_until, then refused
     _sender_not_owner(sender)
-    owner = str(sender or "").strip() or str(owner or "").strip()    # the creator: the record's keeper
+    owner = str(sender or "").strip() or str(call.owner or "").strip()    # the creator: the record's keeper
     if not owner:
         raise ToolError("Refused: pass sender=<your own session name or id>: the server records the sender as the item's creator. "
                         f"Say who moves the item with mover=<a session, {_model.member_word()} or the project's background agent>. The item model: {_MODEL_PAGE}.")
-    subject, description, gloss_note = _glossary.apply(subject, description)      # a retired role word with one term is rewritten; one with several is saved as written and the reply names its terms
+    subject, description, gloss_note = _glossary.apply(call.subject, call.description)      # a retired role word with one term is rewritten; one with several is saved as written and the reply names its terms
     fixes: list[tuple[str, str, str]] = []; fix_note = ""
-    vals = {"mover": mover, "then": then}
-    words_ = _gates.lazy_said(said, owner)
+    vals = {"mover": call.mover, "then": call.then}
+    words_ = _gates.lazy_said(call.said, owner)
     for f_, v_ in list(vals.items()):
-        vals[f_], n_, fx_ = _gates.fix_front_mover(f_, v_, owner, project, "", None, words_, "create")       # a front agent gets no hand-off notice: another session's value becomes the project's builder, and the reply says so
+        vals[f_], n_, fx_ = _gates.fix_front_mover(f_, v_, owner, call.project, "", None, words_, "create")       # a front agent gets no hand-off notice: another session's value becomes the project's builder, and the reply says so
         fix_note += n_; fixes += fx_
-    mover, then = vals["mover"], vals["then"]
-    _why_browser = _browser_wait.refusal([wait_reason, wait_event], sets_wait=bool(until.strip() or ask_by.strip() or after or waits or wait_kind.strip() or wait_event.strip()))      # a wait that waits on a browser being connected (waits/browser_wait.py), before any model is asked
+    call = dataclasses.replace(call, subject=subject, description=description, owner=owner, fixes=fixes, **vals)
+    _why_browser = _browser_wait.refusal([call.wait_reason, call.wait_event], sets_wait=bool(call.until.strip() or call.ask_by.strip() or call.after or call.waits or call.wait_kind.strip() or call.wait_event.strip()))      # a wait that waits on a browser being connected (waits/browser_wait.py), before any model is asked
     if _why_browser:
         raise ToolError(_why_browser)
-    _gates.gate_self_wait("", owner, next_text=next, mover=mover, needs=needs, after=after, wait_kind=_wlw.judged_as(waits) if _wlw.passed(waits) and not _wlw.clearing(waits) else wait_kind, wait_reason=wait_reason, creating={"subject": subject, "project": project})   # before the item lock: it may ask a model; a list names its blockers (its lines that are not dates)
-    with _rlive.reading():      # one write: a [released.repos] checkout its waits name is read once, before the lock, and the gate under it uses that read
-        _evwait_preread(wait_kind, wait_event)      # an event wait's facts (GitHub, git) are read before the item lock, not under it
-        for phrase_ in _wlw.event_phrases(waits):      # …and those of every event line of a list
-            _evwait_preread("event", phrase_)
-        with _writes.session_write():
-            reply = _create(CreateArgs.from_names(locals())) + fix_note + gloss_note + note + _off_map_note(owner, project)
-    return reply + _job_alert.create_line(subject, description, who)      # after the write and outside its locks: a read of every board's files
+    _gates.gate_self_wait("", owner, next_text=call.next, mover=call.mover, needs=call.needs, after=call.after, wait_kind=_wlw.judged_as(call.waits) if _wlw.passed(call.waits) and not _wlw.clearing(call.waits) else call.wait_kind, wait_reason=call.wait_reason, creating={"subject": call.subject, "project": call.project})   # before the item lock: it may ask a model; a list names its blockers (its lines that are not dates)
+    return _Prepared(call, fix_note, gloss_note, owner_note)
 
 
 def _create(*args: Any, **kwargs: Any) -> str:

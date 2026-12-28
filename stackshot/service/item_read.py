@@ -3,7 +3,7 @@
 item's project (`_hub_sessions`) and the two switches of the item model (`_model_guards_on`, `_switchover_on`, `_old_wait_off`).
 
 A service module: it reads the store (the items an `after` names, one item by id), the registry and the config, and writes nothing. The pure rules of a hold (the stored flag, what is on hold) are model/holders.py's.
-Two rules are the board renderer's (web/render.py: what is parked, and the lane the needs give), and a service module cannot import the surface: `Hooks` carries them, and web/wiring.py fills it once with `install` (web/server.py calls it at its import). A hook
+Two rules are the board renderer's (web/ui/state_shared.py: what is parked, and the lane the needs give), and a service module cannot import the surface: `Hooks` carries them, and web/wiring.py fills it once with `install` (web/server.py calls it at its import). A hook
 leaves this table when the renderer's rule moves under model/."""
 from __future__ import annotations
 
@@ -30,10 +30,10 @@ from stackshot.model.item import is_open, meta_of
 
 @dataclass(frozen=True)
 class Hooks:
-    """What the item readers still reach outside service/: the renderer's two rules, by the names they have in web/render.py (`is_held`, `needs_kind`). web/wiring.py builds one and gives it to `install`; a hook is looked up
-    on web/render.py when it runs, so a suite that replaces one there reaches the readers."""
-    is_held: Callable[..., Any]  # web.render.is_held: what the board draws as parked
-    needs_kind: Callable[..., Any]  # web.render.needs_kind: the lane the needs give ("call", "relay" or "")
+    """What the item readers still reach outside service/: the renderer's two rules, by the names they have in web/ui/state_shared.py (`is_held`, `needs_kind`). web/wiring.py builds one and gives it to `install`; a hook is looked up
+    on web/ui/state_shared.py when it runs, so a suite that replaces one there reaches the readers."""
+    is_held: Callable[..., Any]  # web.ui.state_shared.is_held: what the board draws as parked
+    needs_kind: Callable[..., Any]  # web.ui.state_shared.needs_kind: the lane the needs give ("call", "relay" or "")
 
 
 _hooks_: Hooks | None = None

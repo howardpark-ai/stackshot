@@ -314,8 +314,6 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 SPAN = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 TOOL = re.compile(r"(?<![\w.\-/])(?P<pre>(?:mcp__[\w-]*?stackshot[\w-]*__|codemode\.[\w-]*?stackshot[\w-]*?_|stackshot_)?)(?P<tool>[a-z][a-z_]*)(?P<after>\(|,\s)")
 SALA = re.compile(r"(?<![\w-])(?:salamander|sala)\s+(?P<verb>[a-z][a-z-]*)\b(?P<rest>[^`|;&\n]*)")
-PARAM_EQ = re.compile(r"(?<![\w.\"'-])([a-z_][a-z0-9_]*)\s*=(?!=)")
-PARAM_KEY = re.compile(r"""(?<![\w.-])["']?([a-z_][a-z0-9_]*)["']?\s*:(?!:)""")
 
 
 def regions(text: str) -> list[tuple[int, str]]:

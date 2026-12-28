@@ -1,57 +1,7 @@
 """audit.py — the server side of the daily board audit (a script; the audit agent is the alternative mode).
 
-Two modes, `[audit] mode`. "script" (the default): the audit is a script, audit_run.py, in code where a check reads only item fields and one `claude -p` call per suspect item where it needs
-judgment; it writes the run record and sends the findings. "agent": the audit is done by a Claude Code session, the audit agent ([audit] agent), which reads the board, writes the record
-and reports; this module only cues it. Switching `mode` back to "agent" is the rollback. In both modes the record is read the same way (audit/run_records.py):
-
-    <paths.state>/audit/run-<YYYY-MM-DD>-<HHMMSS>.json   one per run, the start time in the [instance] timezone (a script run; a second run the same day, as the twice-a-day timer makes, keeps the first one's record), or
-    <paths.state>/audit/run-<YYYY-MM-DD>.json            the agent's plain name; readers take the newest of a day by its `started`. Written by the run (the agent or audit_run.py):
-        {"started": epoch | ISO-8601, "finished": epoch | ISO-8601 | null while in progress, "items_read": int,
-         "findings": [{"id", "project", "owner", "category"}, …], "by_session": {name: count}, "by_category": {category: count}}
-        (a script run adds detail and source to each finding, and idle_pass, stuck, judged, calls and messages beside them; a run that died has `error` and is finished)
-    <paths.state>/audit/cues.jsonl              one line per cue, whatever its outcome, and one per script run that ends (finished or died): {"ts", "reason", "code", "text"}
-    <paths.state>/audit/cue.lock                the exclusive lock a cue (and `audit.py run`) takes around the check "is a run in progress" and the writing of the running record
-    <paths.state>/audit/run.log                 the output of the detached run the button starts
-
-A cue comes from the timer (stackshot-audit.timer → `audit.py boards`, which cues every board of the registry, at each time of [audit] at: `at = "hourly"` is the top of every hour) or from the board's "Audit now" button (POST /audit/now → cue("button")). In script
-mode the timer's `audit.py cue scheduled` runs the audit in its own process, and the button's cue writes the running record and starts `audit.py run` as a detached process (the call
-returns at once); in agent mode a cue is one line pushed to the agent through push.py, the same delivery the wake pass uses. Either way: 202 started or delivered · 409 a run is in
-progress · 404 [audit] enabled is false · 503 the run could not start (agent mode: the agent is not live; push.py's own answer is in the text). A record whose `finished` is null and
-whose `started` is two hours old or more is a crashed run, not a running one: it does not hold a new cue back.
-
-    audit.py cue <reason>     start the audit now (the mode decides how); prints the outcome, exit 0 on 202, 1 otherwise
-    audit.py boards [--dry-run]  the scheduled audit over every board of the registry (all_boards.py): one `cue scheduled --registry` per board, each with that board's own config; --dry-run lists the boards
-    audit.py run [--dry-run]  one script-mode run now (audit_run.py), refused (exit 1) while a run is in progress, when [audit] enabled is false or when the mode is "agent"; --dry-run lists
-                              the field findings and the suspects, makes no model call, sends nothing, writes no record, and is never refused
-    audit.py status           print GET /audit/status's JSON
-    audit.py red-minutes      print the red-minutes numbers (red_minutes.view, the `red_minutes` of GET /audit/status): per board the items red now and the minutes red today and on the three days before
-    audit.py scan [--weekly] [--dry-run] the rulebook scan (tools/rulebook_scan.py): the instruction files sessions read are checked for
-                              stackshot tools, parameters, sala verbs and flags and retired terms that no longer exist, and each file's keeper gets
-                              one note (a message through client.py, as a script's message); [rulebook_scan] enabled gates it, --dry-run only prints.
-                              The timer's unit runs tools/rulebook_scan.py run --weekly just after the cue (ExecStartPost: after the run and its page checks; its failure never fails the unit); --weekly scans only in the first run of each Monday-to-Sunday week.
-                              No model, no tokens.
-    audit.py refusals [--dry-run] [--force] [--week DATE]  the weekly count of refused board writes (tools/refusal_report.py): the last full week, Monday to Sunday, sent once to [refusal_report] to
-                              (default [audit] summary_to) as a message that asks nothing; [refusal_report] enabled gates it, --dry-run only prints. The timer's unit runs it after the run. No model, no tokens.
-                              It then runs the daily analysis (refusals and retries of every tool's calls, 24 hours and 7 days, tokens, the kinds that repeat with a hint each), once per day, to the same place; `refusals daily` runs that alone.
-    audit.py catches [--dry-run] [--force] [--day DATE]  the daily count of a hook's catches (tools/catch_report.py): yesterday, per source, beside the day before, with the panes and senders caught most, sent once to
-                              [catch_report] to (default [audit] summary_to) as a message that asks nothing; [catch_report] enabled gates it, --dry-run only prints. The timer's unit runs it after the run. No model, no tokens.
-    audit.py crossings [--dry-run] [--force] [--day DATE]  the daily line of cross-board requests, requests that could not be filed, and board-rule refusals (tools/crossing_report.py): yesterday, over every board's access log, sent once to
-                              [crossing_report] to (default [audit] summary_to) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
-    audit.py next-check [--line|--json]   the open items that break the Next rules N1 to N7 (tools/next_report.py): read only, the
-                              audit agent lists each as a finding of the category `next rules`. Closed items are left as they are. No model, no tokens.
-    audit.py board-check [--line|--json]  the open items that are held for no concrete reason or carry the wrong state (tools/board_report.py):
-                              read only, the audit agent lists each as a finding of the category `board checks`, naming the item's mover. No model, no tokens.
-    audit.py page-agents [--line|--json]  the lines of a project page's `agents:` map, `agent:` and `display-name:` that name a session sala no longer knows
-                              (audit/page_agents.py): read only, nothing is sent. The daily run (audit_run.py, script mode) sends each page's -main agent one message
-                              listing its page's leftovers. Nothing is flagged when sala's session list cannot be read or is empty. No model, no tokens.
-    audit.py registry [--line|--json]  what is wrong with the project record and the pages it points at, each problem with the command that fixes it (tools/registry_report.py): a page with no project, a
-                              project whose page is gone, page lines that differ from the record, an agent on no live session, items whose project id or key no project has, two live projects on one page.
-                              Read only, nothing is sent. The daily run puts the findings on its record, and sends each project's -main agent one message a day only with `[registry_audit] send = true` (off by default). Not checked
-                              when the record has no projects. No model, no tokens.
-    audit.py orphans [--apply]  the open items whose mover is a session that is gone (a project's last agent retired, say) and the closest live agent each would go to (successor.py): a dry run, nothing
-                              written and nobody told; --apply hands them over, as the daily run's first stage does ([audit] orphan_handover: "report" the default, which lists and moves nothing even with --apply; "apply" to hand over; "off"). An item an owner moves is never
-                              listed, and one with no live agent to take it stays and is listed as such. Needs the server reached: it makes the check and the writes. No model, no tokens.
-Stdlib only: imported by the server, run by the timer's unit."""
+The module note is in docs/audit-modules.md. Warnings: a run record with a null `finished` that started two hours or more ago is a crashed run and holds no new cue back. Switching `[audit] mode` back to "agent" is the rollback.
+"""
 from __future__ import annotations
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable

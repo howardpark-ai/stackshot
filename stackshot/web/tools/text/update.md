@@ -110,7 +110,7 @@ the item to mark done.
 New words for open steps of your own next: a mapping from a step (1-based position, or the exact text of its first
 line, as done takes them) to its new text, e.g. {"3": "my-x: wait for the new build"}; the step keeps its number, place and
 stays open, and the new text is one step that opens with who takes it (the rules are under Parameter reword in the
-description). A step of his is reworded as drop plus add: the old step stays dropped with its number, the new words are a new step with a new number, drawn where the old line stood.
+description). Another session's step is not yours to reword: replace it with dropped=[n] and a new line of yours. A step of his is reworded as drop plus add: the old step stays dropped with its number, the new words are a new step with a new number, drawn where the old line stood.
 
 ## param WORK
 The status of your open step, one line per call: {"text": "PR 83 up", "state": "in progress"}. It replaces the status
@@ -160,7 +160,7 @@ Never write when, after or once in a line: a line is an action; set the wait wit
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
 reword an open step to add progress. The order of your lines is the order of the steps: a new line stands where you write it among your open lines. next="none" removes your open lines; an empty next is next not passed. A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL. A value he pastes, types or sends (URL, URI, id, name, message, command) stands alone in
-backticks (a copy box), one with spaces right after that word; a name he clicks goes without backticks or in bold. A step for him that names a time ahead parks itself.
+backticks (a copy box), one with spaces right after that word; a name he clicks goes without backticks or in bold. A step for him that names a time ahead parks itself. A line of your own dated later than today ("tomorrow" and "next week" too) is a wait: pass wait_reason= in the same call. A new or reworded line opening with `{{OWNER}}:` on an item that has a brief takes a new brief= (or clear_brief=true) in the same call.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,

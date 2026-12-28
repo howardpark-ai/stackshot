@@ -433,8 +433,8 @@ with group("the kept draws are bounded"):
 
 # ---- 4. a wait that ends on a member's move
 with group("a wait that ends"):
-    from stackshot.service import watching, telling
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    from stackshot.service import watching
+    _env.no_push()
 
     def fire(i, cause):
         watching.watch_fire(f"a{i}", cause, time.time(), {})

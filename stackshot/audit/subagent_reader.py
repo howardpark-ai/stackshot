@@ -1,14 +1,7 @@
 """subagent_reader.py: which subagents of a session are running (`running`), read from the transcripts on the box that runs the panes. Which ITEM one is at work on is audit/subagent_tie.py.
 
-THE PRODUCER RULE. `running(session, roots, now)` lists a session's subagents that are running as the transcript Claude Code keeps on the box that runs the panes shows them:
-
-  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.meta.json    {"description": "...", "finished": true once it ended, ...}
-  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.jsonl        its transcript, the first line the brief the mover gave it
-
-No `finished` flag and the transcript written within `RUNNING_S`, or a `finished` flag that only says the subagent is PARKED (see `running`). A subagent whose pane was recycled or killed leaves neither a flag nor a
-later write, so it stops counting after that window (the same 90 minutes the step status is trusted for: silence.SUBAGENT_S).
-
-The sender of the agent-state snapshot imports these names through audit/subagent_tie.py, which is their public interface. Stdlib plus the repo's modules; `running` and its helpers read files."""
+The module note is in docs/audit-modules.md. Its public interface is audit/subagent_tie.py, which the snapshot sender imports.
+"""
 from __future__ import annotations
 
 import json

@@ -14,7 +14,6 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
 from stackshot.core import behind_door_members as _door_members
-from stackshot.core import config as _cfg
 from stackshot.web import all_boards_view, i18n as _i18n, landing_live
 from stackshot.web.auth import signin as _signin
 from stackshot.web.ui import PREFIX, attach, brief_assets, colortool, explain, render as _render, render_chrome, render_css, render_js, send_js, under

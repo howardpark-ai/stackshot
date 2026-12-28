@@ -1,25 +1,8 @@
 """board_fields.py: the agents a board itself names, stored in its project record and published in its roster.
 
-The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] builder` and `main`). A board owns them now: the section `board` of `<store>/project-record.json`, written by
-`project.py board-set` (projects/project_verbs.py `board_set`), read by the roster (core/roster.py `fields`, published as `fields` in roster.json) and by the readers that used to ask the settings.
+See docs/core-modules.md, "board_fields.py": each field and when a stored name is followed.
 
-    front          the board's one front agent: the contact of a project that lists no front, the agent a script's question or item is filed under
-    back           the front's own back agent: while set, the front takes no background work (fleet/front_door.py). A server from before this field reads a section that holds it as damaged, so take it
-                   off (`board-set back ""`) before going back to one
-    audit_agent    the session that runs the board's audit and writes its run record
-    builder        who the audit's build findings go to, and its unmoved findings for a project with no builder
-
-    front_agent    the front's own entry, one object {name, mandate_line, keeper} beside `front` (`name` is the front's name). It stands in for the front's line on the `agents` map of the project the front serves
-                   (lay_front_agent) when that map does not list it, so the front's mandate text, keeper mark and membership of the project do not depend on a line of the project's entry
-
-`front` and `back` each have the session's permanent id kept beside them, in the record's own top-level key `board_ids` ({field: {id, name}}), not in `board`: a server from before it reads `board` as it always did
-and carries `board_ids` through a rewrite. An id counts only while its `name` is the one `board` stores, so such a server's rename or board-set wins. A reader gets the name that session has now, never the id (`current`):
-the board follows a renamed session with no alias and no write. With no id, no registry or an id it does not hold, the stored name stands. It stands too, with one log line, when following would do what a rename refuses or could not tell the session (`current`): the new name is not that session's alone, another live session holds the
-stored name, the new name is the other of front and back (for `back`, also the `[front] agent` setting's), or a project lists it. The registry is above core/: fleet/sessions_registry.py sets NAME_OF and WHY_NOT when imported,
-and the modules that answer from these fields import it (projects/project_registry.py and, through it, the server and the page tools); a process that loads core/ alone reads the stored names.
-
-A setting left in the file still wins (`[front] agent`, `[audit] agent`, `[audit] builder`, `[audit] main`) until it is deleted; with none, a reader asks here. Stdlib and core only: nothing here
-imports a higher layer, so the settings readers of core/ can ask it. A record that is missing, does not parse or holds no such section answers "" for every field, never an error.
+A setting left in the file still wins. A missing or damaged record answers "" for every field, never an error.
 """
 from __future__ import annotations
 
@@ -39,6 +22,7 @@ ID_FIELDS = (FRONT, BACK)
 NAME_OF: Callable[[str], str | None] | None = None      # permanent id -> the session's name now; fleet/sessions_registry.py sets it (core/ may not import it)
 WHY_NOT: Callable[[str, str, str], str] | None = None   # (permanent id, stored name, name now) -> why the registry does not let the field follow, "" when it does; set beside NAME_OF
 ENTRIES = "projects"                                     # the record's top-level key of the project entries (projects/project_registry.py SECTION)
+CARRIERS: Callable[[str], set[str]] | None = None   # name -> permanent ids of the sessions that go or went by it, in any case; set beside NAME_OF
 _TOLD: set[tuple[str, str, str, str]] = set()            # the followed and refused names already logged, one line each a process
 FIELDS = (FRONT, BACK, AUDIT_AGENT, BUILDER)             # the fields that hold one agent name
 _AGENT_KEYS = ("name", "mandate_line", "keeper")

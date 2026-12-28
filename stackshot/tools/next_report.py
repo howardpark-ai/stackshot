@@ -49,6 +49,7 @@ from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core.nums import float_or_zero as _float
 from stackshot.model.answer_code import AnswerKind
+from stackshot.core.text import one_line
 
 CATEGORY = "next rules"
 # (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the earliest commit
@@ -73,7 +74,7 @@ def num(gid: str) -> int:
 
 
 def _clip(text: Any, n: int = 70) -> str:
-    t = " ".join(_steps.first_line(text).split())
+    t = one_line(_steps.first_line(text))
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
@@ -210,7 +211,7 @@ def line(rep: dict[str, Any]) -> str:
     return f"Next rules: {rep['items']} item(s) break a rule · {per}"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="The open items that break the Next rules N1 to N7 (read only).")
     ap.add_argument("--line", action="store_true", help="the one line of counts the brief carries")
     ap.add_argument("--json", action="store_true", help="the report as JSON")
@@ -234,4 +235,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch
+import _env, _scratch
 from invites_access_scenario import ADMIN, MEMBER, NEW, build, text_of
 from members_only_scenario import Board
 
@@ -192,9 +192,9 @@ def main():
 
         # ---------------------------------------------------------------- one removal, one invite; a session renewed by a visit
         now = signin._ui_now
-        signin._ui_now = lambda: now() + 7200
+        restore_clock = _env.clock(lambda: now() + 7200, "signin")
         renewed = set_by(req("GET", "/", cookies={"stackshot_ui": second[0]}, headers=NAV)).get("stackshot_ui", "")
-        signin._ui_now = now
+        restore_clock()
         check("a visit renews the session", bool(renewed) and renewed != second[0] and web_status(renewed) == 200, web_status(renewed))
         invite(NEW, remove=True)
         check("removed: neither sign-in opens the board", web_status(second[0]) == 302 and not reads(second[1]), web_status(second[0]))

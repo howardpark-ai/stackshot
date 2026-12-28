@@ -45,6 +45,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.tools import migrate_model as MM  # noqa: E402  — the migration script's pieces: the copy guard, the appliers, the report table
+from stackshot.core import atomic as _atomic  # noqa: E402
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "stamp-dryrun"
 DEFAULT_RUN = Path.home() / ".local" / "share" / "stackshot-runs" / "stamp-run"
 BATCH = 40
@@ -141,11 +142,7 @@ def write_atomic(path: Path, obj: Any) -> None:
     """The file written whole and fsynced, then moved into place, and the folder fsynced: what is on disk when this returns is complete."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(obj, indent=1, ensure_ascii=False) + "\n", tmp=tmp, fsync=True)
     fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)

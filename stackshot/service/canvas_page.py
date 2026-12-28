@@ -22,6 +22,7 @@ from html.parser import HTMLParser
 from stackshot.model.ids import item_head
 from stackshot.service import decision_block as _decision
 from stackshot.core import theme as _theme   # the page colors, read from core/theme.css
+from stackshot.core.text import one_line
 
 FIRST_PART = 2000          # characters of the page, comments, styles and scripts out, in which the item link must be
 SCREEN_CHARS = 1200        # about one phone screen of text
@@ -229,7 +230,7 @@ class _Text(HTMLParser):
         self.board = board if board.strip() else ""
 
     def flush(self) -> None:
-        line = " ".join("".join(self.buf).split())
+        line = one_line("".join(self.buf))
         if line:
             self.lines.append(line)
         self.buf = []
