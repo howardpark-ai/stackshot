@@ -254,6 +254,17 @@ try:
     fake("hang"); p = start_beat(os.getpid()); sending = until(lambda: lines(FAKE / "pids")); t0 = time.monotonic(); rc, out = stop(p, 10); took = time.monotonic() - t0
     gone = until(lambda: not any(alive(x) for x in lines(FAKE / "pids")), 5)
     check("4 stopped in the middle of a send, the sender ends at once and takes that ssh with it", sending and rc == 0 and took < 8 and gone, (sending, rc, took, gone))
+    # the signal right after the spawn, before the caller has the ssh: sent as Popen's constructor ends, in a process of its own, which keeps every Popen it made and ends what is left itself
+    SPAWNED = (f"import json, signal, subprocess, sys\nsys.path.insert(0, {STACK!r})\nfrom stackshot.core import release_running as rr\n"
+               "made, real = [], subprocess.Popen.__init__\n"
+               "def init(self, *a, **k):\n    real(self, *a, **k); made.append(self); signal.raise_signal(signal.SIGTERM)\n"
+               "subprocess.Popen.__init__ = init\n"
+               "try:\n    code = 'returned'\n"
+               "    try: rr.beat('box-b', 12, sys.argv[1], parent=int(sys.argv[2]), every=0.1, limit=20.0)\n    except SystemExit as e: code = e.code\n"
+               "    print(json.dumps([code, [p.poll() is None for p in made]]))\n"
+               "finally:\n    for p in made: p.kill(); p.wait()\n")
+    fake("hang"); c = subprocess.run([sys.executable, "-c", SPAWNED, log, str(os.getpid())], env=FENV, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    check("4 stopped as the ssh of a send is spawned, the sender ends and takes that ssh with it", c.returncode == 0 and c.stdout.strip() == "[0, [false]]", (c.returncode, c.stdout, c.stderr))
     fake("ok"); p = start_beat(1)
     try: rc = p.wait(timeout=15)
     except subprocess.TimeoutExpired: rc = None; stop(p)
