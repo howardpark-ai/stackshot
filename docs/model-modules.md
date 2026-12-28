@@ -100,7 +100,7 @@ Who is the contact:
   - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main).
 ```
 
-Why `contact` and not `owner`: `owner` is a retired term (tests/retired_terms.toml: it once meant the item's mover, then the keeper of record), `metadata.owner` is still the stored
+Why `contact` and not `owner`: `owner` is a retired term (tests/retired_terms.toml: it once meant the item's mover, later the stored creator), `metadata.owner` is still the stored
 creator, and the deprecated `owner` parameter of create and update is accepted until [model] owner_param_until. A second meaning for the same key or the same word would make every old
 reader and every old session read the wrong thing. `contact` is free, and says what the person does with it.
 
@@ -471,7 +471,7 @@ The seven words, as an older item stored them:
   your-step  step: one line (a summary; what the owner runs is in the lines of next that start with his name, step_commands.py), of the single thing only the owner does
   outside    needs holds external, party (who, free text) and chase (YYYY-MM-DD, the day to chase)
   blocked    after names an item, and supplies: one line, what that item's output gives this one
-  parked     on hold with a wake date (a date alone is a wait until it, outside a hand-off, and states no park), and either the owner's recorded words for it (cap_ok) or a wait_basis
+  parked     waiting with a wake date (a date alone is a wait until it, outside a hand-off, and states no park), and either the owner's recorded words for it (cap_ok) or a wait_basis
   verifying  proof (one line: what proves it works) and end (YYYY-MM-DD, today to 30 days out, when the checking ends); needs names an agent session.
              A stored `end` is no date of a wait: the model and the watchers read none
 ```
