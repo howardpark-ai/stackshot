@@ -160,7 +160,7 @@ def _here(ros: Any, name: str) -> str:
 
 def stand_in_page() -> str:
     """`[front] request_stand_in_page`: the page whose keeper takes other boards' requests on a board with no front agent; "" (the default) for none."""
-    v = _cfg.get("front", "request_stand_in_page", default="")
+    v = _cfg.FRONT_REQUEST_STAND_IN_PAGE.raw()
     return text_or_empty(v)
 
 
