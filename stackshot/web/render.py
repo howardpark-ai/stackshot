@@ -16,7 +16,7 @@ from stackshot.core import behind_door_members as _bdm   # the name this board i
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
 from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
 from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN, _HOST_RX,   # the ask line, its options
-                                        mockup_hit as mockup_hit, mockup_hosts, options_of, parse_ask)   # and the mockup rule (ask_shape.py)
+                                        mockup_hit as mockup_hit, mockup_hosts, options_of, parse_ask as parse_ask)   # and the mockup rule (ask_shape.py)
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
@@ -108,10 +108,10 @@ _BOARD_MENTION = r"board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*|<B>#[1-9]\d*"   # an is
 
 from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
-from stackshot.web.ui.state_shared import (receiver_type as receiver_type, due_of, sort_key, needs_of as needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words as state_words, after_open, is_parked, is_verifying as is_verifying, is_held,
-    wake_of, wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
-    held_only_for_recycle, answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of, _vtime, shown_full as shown_full, shown, rid_full, proj_key, proj_top as proj_top,
-    NO_OUTCOME as NO_OUTCOME, outcome_word, outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
+from stackshot.web.ui.state_shared import (receiver_type as receiver_type, due_of as due_of, sort_key, needs_of as needs_of, needs_sessions as needs_sessions, needs_kind, shown_ref as shown_ref, same_ref, after_of, state_words as state_words, after_open, is_parked, is_verifying as is_verifying, is_held,
+    wake_of, wait_date_of as wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
+    held_only_for_recycle, answers_of as answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of as ask_of, _vtime as _vtime, shown_full as shown_full, shown, rid_full, proj_key, proj_top as proj_top,
+    NO_OUTCOME as NO_OUTCOME, outcome_word as outcome_word, outcome_of as outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
 # and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
