@@ -498,7 +498,7 @@ left out when it is one of the commands the steps already show. Next keeps every
     check("7 a command that a line of his already shows is not drawn twice, the other is drawn at its place", len(l12) == 3 and b12.count("ssh -t box-a &#x27;uptime&#x27;") == 1 and b12.count("ssh -t box-a &#x27;tmux ls&#x27;") == 1
           and "read the output" in l12[0] and "read the list" in l12[1] and l12[2] == "say done on the item", (l12, b12))
     b13 = block(page(13)); l13 = lis(b13)
-    check("7 a line with nothing after his name keeps its step and the command under it", len(l13) == 2 and l13[0].startswith("Run") and b13.count("<li>") == 2 and b13.count(ec("uv run x y")) == 1 and l13[1] == "then say done", (l13, b13))
+    check("7 a line with nothing after his name keeps its step and the command under it", len(l13) == 3 and l13[0] == "Run the command" and l13[1].startswith("Run the command below") and b13.count("<li>") == 3 and b13.count(ec("uv run x y")) == 1 and l13[2] == "then say done", (l13, b13))
     check("7 the next list still holds all of them", nextlist(page(13)).count("<li") >= 3 and "uv run x y" in nextlist(page(13)), nextlist(page(13)))
     b14 = block(page(14))
     check("7 a Slack post under a summary that says e-mail, in a channel named email-alerts, is a message", '<b class="dlab">Message to paste</b>' in b14 and "Email text" not in b14, b14)
