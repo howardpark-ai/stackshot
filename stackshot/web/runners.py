@@ -114,6 +114,7 @@ DEFAULTS: dict[str, Any] = {
     "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
+    "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job

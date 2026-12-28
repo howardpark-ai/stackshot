@@ -85,7 +85,7 @@ def _meta(item: Item | None) -> Metadata:
 def _words(v: Any) -> str:
     """One line of at most MAX_WHAT characters: control and format characters (a newline, an escape, a zero-width mark) become spaces, runs of spaces one."""
     text = "".join(" " if unicodedata.category(ch)[0] == "C" else ch for ch in str(v or ""))
-    return " ".join(text.split())[:MAX_WHAT]
+    return one_line(text)[:MAX_WHAT]
 
 
 def clean(c: Any, now: float | None = None) -> dict[str, Any] | None:

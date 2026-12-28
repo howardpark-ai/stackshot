@@ -11,6 +11,7 @@ from stackshot.model import states as _states   # an open item's stored state, o
 from stackshot.model.ask_shape import options_of
 from stackshot.model.item import is_completed, is_open, meta_of
 from stackshot.model.schema import NEEDS_KINDS
+from stackshot.core.text import one_line
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 
 
@@ -138,7 +139,7 @@ def hold_by(r):
     """Who set a hold, as one clean line for board.md, the brief and get: whitespace and newlines collapsed, at most 80 characters;
     "" when there is no record."""
     v = hold_set_of(r).get("by")
-    return " ".join(str(v).split())[:80] if isinstance(v, str) else ""
+    return one_line(v)[:80] if isinstance(v, str) else ""
 def new_holds(rows, now, hours=24):
     """The items on hold whose hold was set in the last `hours` hours (`now` a datetime), newest first, for the briefings: the
     board.md head, the brief shown at the start of a session and the `brief` tool's head. A hold with no record (set before it) never counts as new."""

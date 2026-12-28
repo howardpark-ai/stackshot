@@ -713,7 +713,7 @@ def handled_lines(meta: dict[str, Any]) -> set[str]:
 
 def _line_key(text: Any) -> str:
     """A physical line of next as the wait-end rule and the generic wait words both see it: marker and opener off, spaces folded."""
-    return " ".join(_steps.strip_opener(_steps.first_line(text)).split())
+    return one_line(_steps.strip_opener(_steps.first_line(text)))
 
 
 def covered_lines(meta: dict[str, Any], gaps: list[Any]) -> set[str]:

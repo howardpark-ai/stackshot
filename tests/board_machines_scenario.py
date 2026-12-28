@@ -9,8 +9,12 @@ and nothing runs on the server in its place.
 Then the pullers: the four boards with a machine are served over HTTP, each machine runs the real puller.py with a member's token of its own board, and the same session name and id live on every
 machine. Pass: each machine's session is handed its own board's message and no other; a machine's token is refused by every other board's server.
 
+Last, the agent state (`POST /client/agent-state`): barn's entry names its machine's token with `client`, mill's names none. Pass: barn stores that member token's push and no other, so the owner's push does not
+replace it; another member token keeps its 403; neither server reads the other's token; barn reads no `[agent_state] shared_path`; every stored and refused push is logged with no token in the line; mill,
+with no `client`, refuses a member's token, stores any other and reads shared_path.
+
     tests/run-suite board_machines        -> exit 0 / 1"""
-import hashlib, json, os, pathlib, re, socket, subprocess, sys, threading, time
+import hashlib, json, os, pathlib, re, socket, subprocess, sys, threading, time, urllib.error, urllib.request
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -45,6 +49,7 @@ def check(name, cond, got=None):
 
 ENTRIES = f"""
 [agents_box.boards.barn]
+client = "barn-box"
 ssh = "{host_of('barn')}"
 ssh_options = ["-i", "barn-key"]
 control_persist = 0
@@ -77,6 +82,7 @@ def make_config(root, name):
                      (r'(?m)^slack_command = ""', 'slack_command = "post-slack"'), (r'(?m)^command = \["claude"\]', 'command = ["model-cli"]')):
         toml, n = re.subn(pat, rep, toml, count=1); assert n == 1, pat
     toml = _instance._set(toml, "router", "login_shell", "false")
+    toml = _instance._set(toml, "agent_state", "shared_path", f'"{root / "shared.json"}"')
     toml = _instance._set(toml, "autospawn", "enabled", "true")
     toml = _instance._set(toml, "autospawn", "sala", '"sala"')
     if name == "main":      # the other boards take the main one's
@@ -163,6 +169,8 @@ def board(name, d, short):
     from stackshot.service import autospawn, foryou_slack
     _env.no_publish()
     out = {"withheld": ab.withheld()}
+    from stackshot.service import agent_state
+    out["shared"] = agent_state.load_shared() is not None
 
     def tried(probe):
         ab._SPECS.clear(); ab._GLOB.clear(); ab._DOWN[0] = 0.0
@@ -239,15 +247,63 @@ def pull(machine, board_name):
                           env={**env, "HOME": str(home), "STACKSHOT_CONFIG": str(cfg)})
 
 
+def post_state(board_name, token, agent):
+    """One `post agent-state` at the server of `board_name` -> (status, the answer's text)."""
+    body = {"schema": 1, "written": time.time(), "agents": {agent: {"state": "busy", "read": True}}}
+    req = urllib.request.Request(f"http://127.0.0.1:{ports[board_name]}/client/agent-state", data=json.dumps(body).encode(), headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def stored(board_name):
+    p = root / board_name / "state/agent-state.json"
+    return sorted(json.loads(p.read_text(encoding="utf-8"))["agents"]) if p.exists() else []
+
+
+def agent_states(tokens, logs):
+    """The writes of the two boards' machines, of another token of their member and of the owner's fleet, at the running servers of barn (`client = "barn-box"`) and mill (no `client`)."""
+    st, body = post_state("barn", tokens["barn"], "from-barn")
+    check("state barn: its machine's member token is stored", st == 200 and stored("barn") == ["from-barn"], (st, body, stored("barn")))
+    st, body = post_state("barn", tokens["fleet"], "from-owner")
+    check("state barn: the owner's push is answered ignored and replaces nothing", st == 200 and "ignored" in body and stored("barn") == ["from-barn"], (st, body, stored("barn")))
+    st, body = post_state("barn", tokens["laptop"], "from-laptop")
+    check("state barn: another token of the same member keeps its 403", st == 403 and stored("barn") == ["from-barn"], (st, body))
+    st, body = post_state("mill", tokens["barn"], "from-barn")
+    check("state mill: barn's machine token is not its own", st == 401 and stored("mill") == [], (st, body))
+    st, body = post_state("mill", tokens["mill"], "from-mill")
+    check("state mill, no client: a member token is refused", st == 403 and stored("mill") == [], (st, body))
+    st, body = post_state("mill", tokens["fleet"], "from-owner")
+    check("state mill, no client: a token with no member is stored", st == 200 and "ignored" not in body and stored("mill") == ["from-owner"], (st, body))
+    text = {}
+    for b in ("barn", "mill"):
+        logs[b].seek(0)
+        text[b] = logs[b].read()
+    lines = [ln for ln in text["barn"].splitlines() if ln.startswith("agent-state: board barn:")]
+    want = [("stored", "barn-box"), ("not stored", "fleet-box"), ("refused", "pia-laptop")]
+    check("state barn: one line for each push, naming the machine", len(lines) == len(want) and all(w in ln and repr(m) in ln for ln, (w, m) in zip(lines, want, strict=False)), lines)
+    check("state: no log holds a token", not any(t in text[b] for t in tokens.values() for b in text))
+    check("state mill, no client: no line of its own", "agent-state: board" not in text["mill"], text["mill"][-900:])
+
+
 def pullers():
     member = {"main": "ada", "barn": "pia", "mill": "noa", "den": "ada"}
     got, procs, logs = {}, [], {}
+    tokens = {"fleet": "token-of-fleet-" + "f" * 32, "laptop": "token-of-laptop-" + "l" * 32}
     try:
         link.symlink_to(root / "main/stackshot.toml")      # the instance config and the machines' ssh again, for the servers
         os.environ["PATH"] = f"{bin_}{os.pathsep}{keep_path}"
         for b, m in HOME_OF.items():
             got[m], tok = make_puller(m, short)
-            (root / b / "secrets/clients.json").write_text(json.dumps({f"{m}-box": {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": "2026-01-01T00:00:00", "member": member[b]}}))
+            tokens[b] = tok
+            clients = {f"{m}-box": (tok, member[b])}
+            if b in ("barn", "mill"):      # the owner's fleet keeps a token with no member; barn's member has a second one
+                clients["fleet-box"] = (tokens["fleet"], "")
+            if b == "barn":
+                clients["pia-laptop"] = (tokens["laptop"], member[b])
+            (root / b / "secrets/clients.json").write_text(json.dumps({n: {"sha256": hashlib.sha256(t.encode()).hexdigest(), "created": "2026-01-01T00:00:00", **({"member": who} if who else {})} for n, (t, who) in clients.items()}))
             ports[b] = free_port()
             logs[b] = open(root / f"{b}.server.log", "w+", encoding="utf-8")
             procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--serve", str(root / b), str(ports[b])], stdout=logs[b], stderr=subprocess.STDOUT))
@@ -283,6 +339,7 @@ def pullers():
             text = "".join(got[m])
             check(f"puller {b}: its machine is handed its line", f"PULLED{b.upper()}" in text, got[m])
             check(f"puller {b}: and no other board's", not any(f"PULLED{o.upper()}" in text for o in HOME_OF if o != b), got[m])
+        agent_states(tokens, logs)
     finally:
         for p in procs:
             p.terminate()
@@ -300,6 +357,7 @@ def pullers():
 # ------------------------------------------------------------------------------------------------ the run
 root = pathlib.Path(_scratch.mkdtemp(prefix="board-machines-"))
 short = pathlib.Path(_scratch.mkdtemp(prefix="bm-", short=True))
+(root / "shared.json").write_text(json.dumps({"schema": 1, "written": time.time(), "agents": {}}))
 (root / "members.json").write_text(json.dumps({k: {"boards": v, "emails": [f"{k}@example.invalid"]} for k, v in MEMBERS.items()}))
 for n in BOARDS:
     make_config(root, n)
@@ -355,6 +413,8 @@ for n in ("barn", "mill", "den"):
     check(f"{n}: its line reaches no pane of the server", not lines[n] and r["push"][0] == 4, (lines[n], r["push"]))
     check(f"{n}: the instance's ssh options are not inherited", "2200" not in argv, argv)
     check(f"{n}: the server's key agent is not forwarded", "ForwardAgent=no" in argv, argv)
+check("shared_path: not read on the board that names its machine's token, read as before on the others",
+      {n: results[n]["shared"] for n in HOME_OF} == {"main": True, "barn": False, "mill": True, "den": True}, {n: results[n]["shared"] for n in HOME_OF})
 check("barn: its own ssh options are used", "barn-key" in results["barn"]["argv"], results["barn"]["argv"])
 check("main: the server's pane gets its line as before", len(lines["main"]) == 1 and not results["main"]["withheld"], (lines["main"], results["main"]["push"]))
 main_argv = results["main"]["argv"]

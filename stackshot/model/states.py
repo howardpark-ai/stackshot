@@ -29,7 +29,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.waits import waiting as _wt
-from stackshot.core.text import one_line as clean
+from stackshot.core.text import one_line, one_line as clean
 from stackshot.model.item import is_completed, meta_of
 from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
@@ -72,7 +72,7 @@ def step_text(v: Any) -> str:
             out.append(s)
         elif s.strip():
             lead = s[:len(s) - len(s.lstrip())]
-            out.append(lead + " ".join(s.split()))
+            out.append(lead + one_line(s))
     return "\n".join(out).strip("\n")
 
 
