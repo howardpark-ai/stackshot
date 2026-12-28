@@ -266,7 +266,7 @@ check("words recorded for another wake do not cover this one", not W.words_of(rd
 
 
 # ---- 5b. the records of his words behind a wake: kept for that wake, dropped when it changes or goes, and the texts that teach the cap
-item(29, su=now0 - DAY, due=day(20), wake=day(10), hold=True, cap_ok={"wake": day(10), "by": "a board answer", "due": day(20), "due_by": "a board answer"})
+item(29, su=now0 - DAY, due=day(20), wake=day(10), hold=True, cap_ok={"wake": day(10), "quote": "keep it on hold until then", "by": "a board answer", "due": day(20), "due_by": "a board answer"})
 _update_svc._update("a29", due=day(22), sender="home-owner")
 co = rd(29)["metadata"].get("cap_ok") or {}
 check("…changing the due leaves the wake's record (no record is kept for a due date any more)", wk_(co) == day(10), rd(29)["metadata"])
