@@ -1,0 +1,135 @@
+{
+ "end/a bare hold on a member's move": [
+  "ToolError: Refused: needs holds decision together with a park: an item on Oliver's call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits (needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver: it shows as waiting until the date, and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).",
+  "stored: {}"
+ ],
+ "end/a kind with no date takes the server's day": [
+  "updated a221.",
+  "(note: wait_kind=relay came with no date, so until=<today+1>, set to tomorrow, since the item's words give no date and nothing else suggests one; change it with until=<date>, or clear_wait=true if the item should not wait)",
+  "(anchor offer: a221 waits on the reply of the bank and no anchor watches their thread for it, so a reply there reaches no one before the wait ends. To watch it: anchors(project=\"projects/alpha\", add=[\"<their Slack thread or Drive file link, or gmail:q:from:<their address>>\"], items=[\"a221\"]))",
+  "stored: {\"until\": \"<today+1>\", \"wait_event\": \"the reply of the bank\", \"wait_kind\": \"relay\"}"
+ ],
+ "end/a mark goes when the wait is cleared": [
+  "updated a224.",
+  "stored: {}"
+ ],
+ "end/a park with its basis and no date": [
+  "updated a219.",
+  "stored: {\"until\": \"<today+2>\", \"until_server\": \"<today+2>\", \"wait_basis\": {\"by\": \"home-front\", \"text\": \"the export window ends <today+2>\", \"wake\": \"<today+2>\"}}"
+ ],
+ "end/a park with its basis and no date, waiting on the member": [
+  "_Combined: Refused: 2 problems in this call; fix all of them and send the call once more.",
+  "(1) needs holds decision together with a park: an item on Oliver's call is on his move, and a park is not. To park the call for a date, hand the item to the session that waits (needs=[<session>]; the ask and options stay on the item as written) and park it with until=YYYY-MM-DD, wait_kind=\"time\", wait_basis=<what it waits for, with its date> and mover=Oliver: it shows as waiting until the date, and at the date it is his call again, needs decision with its ask, if it had one, and its options, no rewrite. Or keep the item on his move and release the park (clear_hold=true).",
+  "(2) wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or Oliver's words give) and the basis with it",
+  "stored: {}"
+ ],
+ "end/an earlier mark goes with another day": [
+  "updated a223.",
+  "stored: {\"needs\": [\"external\"], \"until\": \"<today+4>\", \"wait_event\": \"the reply of the bank\", \"wait_kind\": \"relay\"}"
+ ],
+ "end/an earlier mark stays while the day does": [
+  "updated a222.",
+  "stored: {\"needs\": [\"external\"], \"until\": \"<today+2>\", \"until_server\": \"<today+2>\", \"wait_event\": \"the reply of the bank\", \"wait_kind\": \"relay\"}"
+ ],
+ "fold/a date alone": [
+  "updated a200.",
+  "stored: {\"until\": \"<today+2>\"}"
+ ],
+ "fold/a date for a relay": [
+  "updated a202.",
+  "(anchor offer: a202 waits on the reply of the bank and no anchor watches their thread for it, so a reply there reaches no one before the wait ends. To watch it: anchors(project=\"projects/alpha\", add=[\"<their Slack thread or Drive file link, or gmail:q:from:<their address>>\"], items=[\"a202\"]))",
+  "stored: {\"until\": \"<today+2>\", \"wait_event\": \"the reply of the bank\", \"wait_kind\": \"relay\"}"
+ ],
+ "fold/a date for a time wait": [
+  "ToolError: Refused: a204 waits on a time (until <today+2>) with no reason: a time wait carries Oliver's words (his answer on the item, or said=[{tag: Acked-by, quote, msg}] with a quote that parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). A park of 7 days or less needs Oliver's recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"<today+2>\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; (2) Oliver's sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; (4) said=[{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}]. Or set no date: a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot).",
+  "stored: {}"
+ ],
+ "fold/a new date replaces the stored one": [
+  "updated a206.",
+  "stored: {\"until\": \"<today+4>\"}"
+ ],
+ "fold/a write of no wait leaves a stored date": [
+  "updated a205.",
+  "stored: {\"until\": \"<today+2>\"}"
+ ],
+ "fold/the older ask_by for a relay": [
+  "updated a203.",
+  "(anchor offer: a203 waits on the reply of the bank and no anchor watches their thread for it, so a reply there reaches no one before the wait ends. To watch it: anchors(project=\"projects/alpha\", add=[\"<their Slack thread or Drive file link, or gmail:q:from:<their address>>\"], items=[\"a203\"]))",
+  "stored: {\"until\": \"<today+2>\", \"wait_event\": \"the reply of the bank\", \"wait_kind\": \"relay\"}"
+ ],
+ "fold/the older wake": [
+  "updated a201.",
+  "stored: {\"until\": \"<today+2>\"}"
+ ],
+ "handoff/a date beside a hand-off": [
+  "updated a210.",
+  "(step 1 done: team-back: do the thing)",
+  "(its mover home-front has been told)",
+  "(the next step is team-other's: a210 is handed to team-other, who is told)",
+  "stored: {\"needs\": [\"team-other\"], \"wake\": \"<today+2>\"}"
+ ],
+ "handoff/a failed reading on a bare until keeps the wait, a new date": [
+  "updated a214.",
+  "(step 1 done: team-back: do the thing)",
+  "(the item was waiting until <today+2>: this hand-off ends that wait. The date stays as the hand-off's backstop, and the item is active in the new mover's lane)",
+  "(its mover home-front has been told)",
+  "(home-front has been told it is handed a214)",
+  "(the next step is team-other's: a214 is handed to team-other, who is told)",
+  "stored: {\"needs\": [\"team-other\"], \"wake\": \"<today+4>\"}"
+ ],
+ "handoff/a failed reading on a bare until keeps the wait, the same date": [
+  "updated a213.",
+  "(step 1 done: team-back: do the thing)",
+  "(the item was waiting until <today+2>: this hand-off ends that wait. The date stays as the hand-off's backstop, and the item is active in the new mover's lane)",
+  "(its mover home-front has been told)",
+  "(home-front has been told it is handed a213)",
+  "(the next step is team-other's: a213 is handed to team-other, who is told)",
+  "stored: {\"needs\": [\"team-other\"], \"wake\": \"<today+2>\"}"
+ ],
+ "handoff/a failed reading on a write that hands nothing on says nothing": [
+  "updated a216.",
+  "stored: {\"until\": \"<today+2>\"}"
+ ],
+ "handoff/a failed reading with no stored date keeps a backstop": [
+  "updated a215.",
+  "(step 1 done: team-back: do the thing)",
+  "(its mover home-front has been told)",
+  "(the next step is team-other's: a215 is handed to team-other, who is told)",
+  "stored: {\"needs\": [\"team-other\"], \"wake\": \"<today+2>\"}"
+ ],
+ "handoff/it ends the wait a bare date stood for": [
+  "updated a212.",
+  "(step 1 done: team-back: do the thing)",
+  "(the item was waiting until <today+2>: this hand-off ends that wait. The date stays as the hand-off's backstop, and the item is active in the new mover's lane)",
+  "(its mover home-front has been told)",
+  "(home-front has been told it is handed a212)",
+  "(the next step is team-other's: a212 is handed to team-other, who is told)",
+  "stored: {\"needs\": [\"team-other\"], \"wake\": \"<today+4>\"}"
+ ],
+ "handoff/the older ask_by beside a hand-off": [
+  "ToolError: Refused: this update hands a211 to team-other (a line of next in the form `<session>: <action>`) and nothing would close the item once that work is done. Add check=<what closes it> (one of: pr_merged <owner>/<repo>#<n> (or the PR's URL) | item_closed <item id> | lane <session> <lane> | unit_active <unit>.service (a systemd user unit on the server box; .timer, .socket, .path, .target, .mount too) | delivered <session> <message id> (only an item that came from a request: its sender and the id of its message; the server sets it when the mover closes the item, and closes it once the reply that carried the result is drawn on the person's screen); check=\"none\" clears it): the server then closes it when the check passes, no session turn spent. Only when no check fits, add a date, until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM, +04), as the backstop of this hand-off: because the write hands the item on, the date is no wait, the item stays active in the new mover's lane and the hand-off is recorded (the same date with no hand-off is a wait, and the item waits until then). (A front agent's hand-off is not asked for either: its mover's close or hand-back lands the result through stackshot.) Pass the same update again with the check, or with the date alone if none fits. If this tool shows no check parameter, this session's cached tool list predates it: pass the date, or call mcp__stackshot__update if you have it, else the portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({item_id, sender, next, check})).",
+  "stored: {}"
+ ],
+ "hold/a hold that waits on a recycle keeps its flag beside its date": [
+  "updated a208.",
+  "stored: {\"hold\": true, \"hold_set\": \"set\", \"until\": \"<today+2>\", \"wait_basis\": {\"by\": \"home-front\", \"text\": \"the export window ends <today+2>\", \"wake\": \"<today+2>\"}}"
+ ],
+ "hold/a stored hold on a recycle keeps who set it": [
+  "updated a209.",
+  "stored: {\"hold\": true, \"hold_set\": \"set\", \"until\": \"<today+4>\", \"wait_basis\": {\"by\": \"home-front\", \"text\": \"the export window ends <today+4>\", \"wake\": \"<today+4>\"}}"
+ ],
+ "item/a date beside a new after link": [
+  "updated a207.",
+  "stored: {\"after\": [\"a901\"], \"until\": \"<today+2>\", \"wait_kind\": \"item\"}"
+ ],
+ "list/a list with its backstop day": [
+  "updated a217.",
+  "(event wait: the server watches for the next recycle; the fleet tool reports it at the end of a recycle (client.py recycled). The stall pass does not run for it while it is open; the item comes back to the mover who takes it when the event arrives, or on its backstop date if it never does.)",
+  "(wait list: 2 waits, any: the date <today+2>; a fleet event (recycle); backstop day <today+4>)",
+  "stored: {\"until\": \"<today+4>\", \"wait_kind\": \"list\", \"wait_mode\": \"any\", \"waits\": [{\"kind\": \"time\", \"until\": \"<today+2>\"}, {\"event\": \"recycle\", \"kind\": \"event\"}]}"
+ ],
+ "list/a time line past the backstop": [
+  "ToolError: Refused: waits[1] is a date (<today+4>) later than the backstop day <today+2>, so it could never arrive before the item comes back: give an earlier date or a later until",
+  "stored: {\"until\": \"<today+6>\", \"wait_kind\": \"list\", \"wait_mode\": \"any\", \"waits\": [{\"kind\": \"time\", \"until\": \"<today+4>\"}, {\"event\": \"recycle\", \"kind\": \"event\"}]}"
+ ]
+}
