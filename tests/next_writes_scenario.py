@@ -284,7 +284,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
             "the commit hash 015cc0de01", '"home-agent: merge 015cc0de01 after the checks"', "project page", "a link", i=hj)
     for text, kind in (("rerun the suite, 12 tests passed so far", "a test count"), ("merged to main", "a past-tense report"), ("PR #12 merged, release it", "a past-tense report"),
                        ("the export is merged and live; tell the reviewer", "a past-tense report")):
-        refused(f"N7: a new line that reads as a report is refused: {text!r}", lambda: upd(hj, next=f"home-agent: {text}", dropped=[1]), "reads like a report", kind, "project page", i=hj)
+        refused(f"N7: a new line that reads as a report is refused: {text!r}", lambda t=text: upd(hj, next=f"home-agent: {t}", dropped=[1]), "reads like a report", kind, "project page", i=hj)
     n7("N7: a since-time stamp is noted", "watch the deploy, at work since 23:28", False, "a since-time stamp", "since 23:28")
     n7("N7: `since 23:28` alone is noted", "review the run since 23:28", False, "a since-time stamp")
     n7("N7: `at work since` is noted", "builder at work since the PR went up", False, "a since-time stamp")
