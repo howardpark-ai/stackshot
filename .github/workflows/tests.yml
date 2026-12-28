@@ -280,6 +280,11 @@ jobs:
           # a pull request plans its selection alone (an empty one plans nothing: `--only` with no name); a merge-queue entry plans its picks and slice (the select step never hands on an empty one: that is every suite); main's push plans every suite
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = merge_group ] && [ -n "$SELECTED" ]; }; then only="--only $SELECTED"; fi
           uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --runs 10 --map .suitemap/map.json $only | tee -a "$GITHUB_OUTPUT"
+      # A pull request with a large selection only: the lint ratchet of the `suites` job, run here as well, so that a new finding stops the run before the shards start (`measure` needs this job) instead of after they ran.
+      # The `suites` job still runs it and is still what gates: it fails at its own step on the same commit. The base is the pull request's, HEAD^1, as there.
+      - name: no new lint finding, before the shards start
+        if: github.event_name == 'pull_request' && steps.plan.outputs.large == 'true'
+        run: uv run --locked --only-group tests python tools/lint_ratchet.py check --base HEAD^1
   measure:
     needs: [proof, shards]
     if: ${{ !cancelled() && needs.shards.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.shards.outputs.large == 'true')) }}   # as `shards`, and only when the plan was made; a pull request only for a large selection
@@ -404,6 +409,9 @@ jobs:
           GATE_SHARDS: ${{ needs.shards.result }}
           GATE_MEASURE: ${{ needs.measure.result }}
         run: python3 tools/fastlane.py judge
+      # `review` is one commit status, posted from outside this repository: no job here takes the name and no step posts it (tools/review_name.py).
+      - name: no workflow takes the name review
+        run: uv run --locked --only-group tests python tools/review_name.py
       - name: uv.lock is current
         run: uv lock --check
       - name: every script's lock is present and current

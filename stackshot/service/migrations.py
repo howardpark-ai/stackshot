@@ -57,7 +57,7 @@ from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.passes_hooks import hooks as _hooks
-from stackshot.service.store import _load, _path
+from stackshot.service.store import _load, _open_files, _path
 from stackshot.waits import handoff as _ho
 from stackshot.waits import members_pass as _members_pass
 from stackshot.waits import until_pass as _until_pass
@@ -76,8 +76,8 @@ def migrate_owner_mover() -> list[str]:
     One stderr line per item; nothing is posted to GitHub (mirror off). [model] guards = false skips the mover part, [model] handoff = false the record part. → the gids rewritten."""
     out = []
     after = lambda i_: _hooks().after_open(meta_of(i_))
-    for gid, p in _item_files():
-        with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
+    for gid, p, _ in _open_files():
+        with _writes.ITEM_LOCK:         # read again, changed and saved under the item lock: a write that lands meanwhile (a request, a pass in another process) is kept
             try:
                 with open(p, encoding="utf-8") as f:
                     it = json.load(f)
@@ -135,14 +135,9 @@ def _retire_rank_pass(apply: bool = True) -> list[dict[str, Any]]:
     for a queued item, `state cleared (was queued)`. `apply=False` is the dry run: the same rows, nothing written.
     → [{gid, item, rank, queued}] in id order, the items cleaned (apply) or that would be; `rank` is the stored value or None, `queued` whether the stored state was `queued`."""
     out: list[dict[str, Any]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                head = json.load(f)
-        except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
-            continue
+    for gid, _, head in _open_files():
         hm = head.get("metadata")
-        if not is_open(head) or not isinstance(hm, dict) or ("rank" not in hm and hm.get("state") != "queued"):
+        if not isinstance(hm, dict) or ("rank" not in hm and hm.get("state") != "queued"):
             continue
         try:
             with _writes.ITEM_LOCK:
@@ -239,14 +234,9 @@ def _nested_steps_pass(apply: bool = True) -> list[dict[str, Any]]:
     → [{gid, item, lead, items, left}] in id order, the lists nested (apply) or that would be."""
     out: list[dict[str, Any]] = []
     unrecorded = 0
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                head = json.load(f)
-        except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
-            continue
-        hm = head.get("metadata") if isinstance(head, dict) else None
-        if not isinstance(hm, dict) or not is_open(head) or not hm.get("step_lines") or not str(hm.get("step") or "").strip():
+    for gid, _, head in _open_files():
+        hm = head.get("metadata")
+        if not isinstance(hm, dict) or not hm.get("step_lines") or not str(hm.get("step") or "").strip():
             continue
         try:
             with _writes.ITEM_LOCK:
@@ -283,14 +273,9 @@ def _mover_backfill_pass(apply: bool = True) -> list[dict[str, Any]]:
     (_handoff.handoff_repair_pass), which runs right after. An item whose project names no builder and no -main agent is left and counted in the stderr line.
     `apply=False` is the dry run: the same rows, nothing written. → [{gid, item, project, mover, creator}] in id order, the items given a mover (apply) or that would be; `mover` is "" for the ones no agent can be named for."""
     out: list[dict[str, Any]] = []
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                head = json.load(f)
-        except Exception:  # noqa: BLE001  — an unreadable file is not this pass's to judge
-            continue
+    for gid, _, head in _open_files():
         hm = meta_of(head)
-        if not is_open(head) or _model.norm_who(hm.get("mover")) or _needs_sessions(hm):
+        if _model.norm_who(hm.get("mover")) or _needs_sessions(hm):
             continue
         try:
             with _writes.ITEM_LOCK:

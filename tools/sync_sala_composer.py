@@ -1,19 +1,12 @@
 #!/usr/bin/env python3
-"""tools/sync_sala_composer.py — the pinned copy of sala's composer code, and the record that guards it. Stdlib only (Python 3.11+).
-
-The reply box's attachment module (the paperclip, the chips, the uploads) is sala's code: sala is the source, stackshot keeps a pinned copy
-(shared/attach.js, shared/attach.css) and the record shared/sala-composer.lock.json: for each copied file its path in sala, sala's commit, the sha256 of
-sala's text and the sha256 of the copy, and the few marked blocks that are stackshot's own (the pin note at the top, a reworded comment). The copy may
-differ from sala only in those blocks, which the record names with the text on both sides. docs/composer-pin.md says how to update and why CI never fetches sala.
+"""tools/sync_sala_composer.py: the pinned copy of sala's composer code, and the record that guards it (docs/composer-pin.md).
 
     python3 tools/sync_sala_composer.py [--sala ~/salamander] [--apply] [--allow-dirty]
 
-  dry run (the default): per file, whether the copy is what sala's working tree gives (sala's text with the own blocks applied); exit 0 when every file
-                         matches, 1 when one differs or an own block no longer applies. Changes nothing.
-  --apply:               rewrites the copy and the record from sala's working tree. Refused when sala has a changed tracked file (an untracked file does not count)
-                         or its HEAD is not on its main line (an ancestor of main or origin/main), unless --allow-dirty.
+A dry run by default: it changes nothing.
 
-`verify(root)` is the check CI runs (tests/sala_composer_scenario.py): the record against the copy only, no network, no sala checkout."""
+Full notes: docs/tool-notes.md, "tools/sync_sala_composer.py".
+"""
 from __future__ import annotations
 
 import argparse

@@ -205,9 +205,8 @@ text is used as before (its uuid, its time); the structured form is unchanged; a
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.service import update as _update_svc
     from stackshot.waits import waiting as W; from stackshot.web import publish as _web_publish; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-    from stackshot.service import telling
     _env.no_publish()
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 
     def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
@@ -370,9 +369,8 @@ leave none; a refused write leaves none. Fixture data, no network, the transcrip
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.service import gates; from stackshot.web import server; from stackshot.service import owner_words as _owner_words; from stackshot.service import update as _update_svc
     from stackshot.waits import waiting as W; from stackshot.web import publish as _web_publish; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-    from stackshot.service import telling
     _env.no_publish()
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 
     def uid(n): return f"00000000-0000-4000-8000-{n:012d}"

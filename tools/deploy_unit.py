@@ -1,21 +1,12 @@
 #!/usr/bin/env python3
 """tools/deploy_unit.py: the fixed deploy step, run by units/stackshot-deploy.service from the server's own checkout (docs/deploy-unit.md).
 
-    python3 tools/deploy_unit.py                                  the unit: no arguments. Reads the deploy request from GitHub, deploys it, writes the records.
-    python3 tools/deploy_unit.py write <target> <rollback|-> [<checkout>]  release.sh: write the request ref from <checkout> (default: the one this file is in). Prints the request id.
-    python3 tools/deploy_unit.py result <id>                      release.sh: what the unit did with that request. Prints its output, exits with its status.
+    python3 tools/deploy_unit.py                                          the unit: reads the deploy request from GitHub, deploys it, writes the records.
+    python3 tools/deploy_unit.py write <target> <rollback|-> [<checkout>]  release.sh: write the request ref. Prints the request id.
+    python3 tools/deploy_unit.py result <id>                              release.sh: what the unit did with that request.
 
-The request is a commit (empty tree, no parent) at the ref REF on origin. Its message is exactly
-
-    stackshot deploy request 1
-
-    target <full commit id>        the commit to deploy
-    rollback <full commit id | ->  where to go back to when that deploy fails; equal to target, the checkout elsewhere: go back to it now
-    nonce <32 hex>
-
-Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice: the target and the rollback must be on origin/main's own line (its first parents, not a commit inside a merged branch), and before anything
-moves each of them is either a commit this server knows as good (its HEAD, or its last-good record) or one on which the unit asks GitHub itself whether main's run passed. Anything else, an answer it cannot get included, is refused
-and recorded. Standard library only."""
+Full notes: docs/tool-notes.md, "tools/deploy_unit.py".
+"""
 from __future__ import annotations
 
 import fcntl

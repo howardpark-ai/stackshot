@@ -23,7 +23,6 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.health import parked as _parked

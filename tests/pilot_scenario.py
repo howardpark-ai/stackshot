@@ -158,18 +158,19 @@ _wt_route._route(nid, "dropped", reason="overruled: noise", sender="work-osprey"
 n = next(x for x in routing.read("projects/alpha") if x["id"] == nid); check("a later ruling wins", (n["ruling"], n["reason"], n["ruled_by"]) == ("dropped", "overruled: noise", "work-osprey"), n)
 
 # ---- 4. an agent's board write is the keeper's
+def settle():
+    """Return once every push started so far has landed. The server sends each notice from its own daemon thread (telling.tell_woken,
+    pilot_relay), and one write can start two: a close by an agent sends the keeper the page-owed relay and the "was completed"
+    line, a needs edit by the owner sends the relay and the "has decided" line. Those threads are the only ones beside the main
+    thread in this process (_publish is a no-op here), so once they have ended nothing more can arrive: a check that nothing was
+    sent holds as surely as one that something was. A thread still alive after 30 s fails the run."""
+    deadline = time.time() + 30
+    while others := [t for t in threading.enumerate() if t is not threading.current_thread()]:
+        assert time.time() < deadline, f"a push thread did not end: {others}"
+        others[0].join(max(0, deadline - time.time()))
 def wait_push(n):
-    """The push log once it holds n lines and every push started so far has landed (5 s at most). The server sends each notice
-    from its own daemon thread (telling.tell_woken, pilot_relay), and one write can start two: a close by an agent sends the
-    keeper the page-owed relay and the "was completed" line, a needs edit by the owner sends the relay and the "has decided"
-    line. They land in either order, so a wait on the count alone returns between them under load and the late one shows up in
-    the next step's slice. Those threads are the only ones beside the main thread in this process
-    (_publish is a no-op here), so the log is complete when none is alive."""
-    deadline = time.time() + 5
-    while time.time() < deadline:
-        lines = push_log.read_text().splitlines() if push_log.exists() else []
-        if len(lines) >= n and threading.active_count() == 1: break
-        time.sleep(0.05)
+    """The push log after settle(). `n` is how many lines the caller expects; the check that follows asserts it."""
+    settle()
     return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
 res = _update_svc._update("a1", next="call the vendor", sender="work-osprey-main")
 check("agent told it was charged to the keeper", "charged to the keeper work-osprey" in res and "[nag]" not in res, res)
@@ -1908,38 +1909,38 @@ check("create: a background agent may create an item: no refusal; the creator is
 # notices: the wake goes to the session named in needs; a front agent owner hears no move to decision, and its keeper a close
 # and a reopen by another session
 it = rd(gl); it["metadata"].update(hold=True, wake=D(-1)); (T / f"store/{gl[0]}/{gl[1:]}.json").write_text(json.dumps(it))
-time.sleep(0.5); n0 = len(wait_push(0)); wakes_svc.wake_pass(); time.sleep(0.5); p = wait_push(n0 + 1)
+n0 = len(wait_push(0)); wakes_svc.wake_pass(); p = wait_push(n0 + 1)
 wk = [m for m in p[n0:] if f" {gl} woke" in m[1]]
 check("needs: the wake goes to the session named (its mover); the creator and the keeper hear nothing", len(wk) == 1 and wk[0][0] == ya and "keeper of record" not in wk[0][1]
       and not [m for m in p[n0:] if m[0] in (A, S)], p[n0:])
 check("keeper: the page's marked agent, builder or not", telling.project_keeper("projects/alpha", A) == "work-osprey" and telling.project_keeper("projects/beta", B) == "home-beta", (telling.project_keeper("projects/alpha", A), telling.project_keeper("projects/beta", B)))
 # the board item D2: every notice about an item goes to its mover alone; the creator (here A, a front agent) is told nothing of a move to decision, a close or a reopen, and no reply names a keeper of record
 n0 = len(wait_push(0))
-res = _update_svc._update(gl, needs="decision", ask=ASKO, options=OPTS, sender="work-osprey-y"); time.sleep(0.7); p = wait_push(0)
+res = _update_svc._update(gl, needs="decision", ask=ASKO, options=OPTS, sender="work-osprey-y"); p = wait_push(0)
 check("D2: a move to needs=decision tells the creator nothing, and the reply names no keeper of record",
       not [m for m in p[n0:] if m[0] == A] and "keeper of record" not in res, (res[-500:], p[n0:]))
 # a mover that is a keeper (here S, with an item of its own) still hears the move to decision, with the ask and the options, unmarked
 item(74, "projects/alpha", S)
 n0 = len(wait_push(0))
-res = _update_svc._update("a74", needs="decision", ask=ASKO, options=OPTS, sender="work-osprey-y"); wait_push(n0 + 2); time.sleep(0.5); p = wait_push(0)
+res = _update_svc._update("a74", needs="decision", ask=ASKO, options=OPTS, sender="work-osprey-y"); wait_push(n0 + 2); p = wait_push(0)
 mo_ = [m for m in p[n0:] if m[0] == S and "a74 now needs" in m[1]]
 check("D2: a move to needs=decision by another agent reaches the mover, with the ask and the options, unmarked", len(mo_) == 1
       and mo_[0][1].startswith(f"[stackshot] a74 now needs {_own_members.first_name()}'s call") and ASKO in mo_[0][1] and "Vendor A (recommended): Cheaper" in mo_[0][1]
       and "set by work-osprey-y" in mo_[0][1] and _wt_text._FOR_OWNER not in mo_[0][1] and "keeper of record" not in res, (p[n0:], res))
-_wt_complete.stackshot_complete("a74", sender="work-osprey", outcome="dropped", reason="test item", description="- Goal: Dropped"); time.sleep(0.5)
-n0 = len(wait_push(0)); res = _update_svc._update(gl, next="a next step", sender="work-osprey-y"); time.sleep(0.5)
+_wt_complete.stackshot_complete("a74", sender="work-osprey", outcome="dropped", reason="test item", description="- Goal: Dropped"); settle()
+n0 = len(wait_push(0)); res = _update_svc._update(gl, next="a next step", sender="work-osprey-y"); settle()
 check("D2: an ordinary edit by the agent tells the creator nothing", not [m for m in wait_push(0)[n0:] if m[0] == A], wait_push(0)[n0:])
-n0 = len(wait_push(0)); res = _wt_update.stackshot_update(gl, status="completed", sender="work-osprey-y", outcome="done", reason="Vendor A was picked", description="- Goal: Picked", done=[1]); time.sleep(0.7); p = wait_push(0)      # the open step names the front agent: this close marks it itself (done=[1]), as a close no longer settles another session's step
+n0 = len(wait_push(0)); res = _wt_update.stackshot_update(gl, status="completed", sender="work-osprey-y", outcome="done", reason="Vendor A was picked", description="- Goal: Picked", done=[1]); p = wait_push(0)      # the open step names the front agent: this close marks it itself (done=[1]), as a close no longer settles another session's step
 check("D2: a close by another session is told to the item's mover alone, never to its creator, and the reply names no keeper of record",
       not [m for m in p[n0:] if m[0] == A] and "keeper of record" not in res and not any("keeper of record" in m[1] for m in p[n0:]), (p[n0:], res))
-n0 = len(wait_push(0)); res = _update_svc._update(gl, status="open", next="look again", sender="work-osprey-y"); time.sleep(0.7); p = wait_push(0)
+n0 = len(wait_push(0)); res = _update_svc._update(gl, status="open", next="look again", sender="work-osprey-y"); p = wait_push(0)
 check("D2: a reopen by another session tells the creator nothing either", not [m for m in p[n0:] if m[0] == A] and "keeper of record" not in res, (p[n0:], res))
-n0 = len(wait_push(0)); res = _wt_complete.stackshot_complete(gl, sender="work-osprey-bld", outcome="done", reason="closed by the builder", description="- Goal: Closed"); time.sleep(0.7); p = wait_push(0)
+n0 = len(wait_push(0)); res = _wt_complete.stackshot_complete(gl, sender="work-osprey-bld", outcome="done", reason="closed by the builder", description="- Goal: Closed"); p = wait_push(0)
 check("D2: a close by the builder tells the creator nothing", not [m for m in p[n0:] if m[0] == A] and "keeper of record" not in res, (p[n0:], res))
-n0 = len(wait_push(0)); res = _update_svc._update(gl, status="open", next="look once more", sender="work-osprey-bld"); time.sleep(0.7); p = wait_push(0)
+n0 = len(wait_push(0)); res = _update_svc._update(gl, status="open", next="look once more", sender="work-osprey-bld"); p = wait_push(0)
 check("D2: a reopen by the builder tells the creator nothing", not [m for m in p[n0:] if m[0] == A] and "keeper of record" not in res, (p[n0:], res))
 _update_svc._update(gl, clear_needs=True, sender="work-osprey-y")
-n0 = len(wait_push(0)); res = _update_svc._update(gl, needs=["decision", "work-osprey-y"], ask=ASK, sender="home-beta"); time.sleep(0.7); p = wait_push(0)
+n0 = len(wait_push(0)); res = _update_svc._update(gl, needs=["decision", "work-osprey-y"], ask=ASK, sender="home-beta"); p = wait_push(0)
 check("D2: a move to decision naming a session in needs tells the creator nothing", not [m for m in p[n0:] if m[0] == A] and "keeper of record" not in res, (p[n0:], res))
 # the item: when decision leaves needs,
 # the sessions still named are told at once; a session added beside it gets the "now needs you" line instead
@@ -1964,7 +1965,7 @@ _rg3 = json.loads((T / "store/projects.json").read_text()); _rg3["pages"]["proje
 _stored_roles.backfill((T / "store/projects.json").parent)
 _kr = telling.pilot_charge("projects/alpha/kept", B)
 check("a front agent keeper is passed by: the charge goes to the keeper's role, so the writer owes it and the keeper gets it past the grace", _kr == (S, "name"), _kr)
-n0 = len(wait_push(0)); r_ = telling.pilot_relay("projects/alpha/kept", "a4", rd("a4"), "changed (next)", B, "work-osprey-x", "agent"); time.sleep(0.5)
+n0 = len(wait_push(0)); r_ = telling.pilot_relay("projects/alpha/kept", "a4", rd("a4"), "changed (next)", B, "work-osprey-x", "agent"); settle()
 check("pilot_relay sends a front agent no page-owed notice", r_ == "" and not [m for m in wait_push(0)[n0:] if m[0] == "work-osprey-x"], wait_push(0)[n0:])
 _rg3["pages"]["projects/alpha"]["agents"].pop("work-osprey-x"); (T / "store/projects.json").write_text(json.dumps(_rg3))
 _stored_roles.backfill((T / "store/projects.json").parent)
@@ -2202,7 +2203,7 @@ t0 = time.time(); _update_svc._update(g4, next="pick one", sender="home-beta"); 
 pubs = []; _pub_ = _web_publish._publish; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: pubs.append(1)
 setf("a1", confirmed=1000.0, updated=2000.0, state_updated=2000.0); before = rd("a1")
 led0 = json.dumps(_web_page_debts._owed_load(), sort_keys=True); n0 = len(wait_push(0)); t0 = time.time()
-res = _wt_complete.stackshot_confirm("a1", sender="work-osprey-main"); after_ = rd("a1"); time.sleep(0.5)
+res = _wt_complete.stackshot_confirm("a1", sender="work-osprey-main"); after_ = rd("a1"); settle()
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _pub_
 check("confirm: sets confirmed only (updated, state_updated, metadata, status as they were); the writer stamps beside it (written_at: when the session last wrote the item; mover_wrote_at: when its mover did, and this sender is the mover) are the other fields that move",
       after_["confirmed"] >= t0 and after_.get("written_at", 0) >= t0 and after_.get("mover_wrote_at", 0) >= t0 and {k: v for k, v in after_.items() if k not in ("confirmed", "written_at", "mover_wrote_at")} == {k: v for k, v in before.items() if k not in ("confirmed", "written_at", "mover_wrote_at")}, (before, after_))
@@ -2768,7 +2769,7 @@ _web_page_debts._page_ts = lambda key: 0.0; _pg.ct_changed_since = lambda key, t
 _web_page_debts._owed_save({}); _cfg.CFG["pilot"]["writer_owes_page"] = True
 (T / "store/a/40.json").write_text(json.dumps({"id": "40", "subject": "[home] item 40", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": A, "project": "projects/alpha"}, "updated": 1.0}))
 n0 = len(wait_push(0))
-res = _update_svc._update("a1", next="call the vendor again", sender="work-osprey-main"); time.sleep(0.5)
+res = _update_svc._update("a1", next="call the vendor again", sender="work-osprey-main"); settle()
 e = _web_page_debts._owed_load().get("projects/alpha", {})
 check("a next-only write is the writer's, any page write settles it", list(e) == [A] and e[A].get("settle") == "any" and e[A].get("moves") == S, e)
 check("the keeper is not told at once", len(wait_push(0)) == n0, wait_push(0)[n0:])
@@ -2842,12 +2843,12 @@ check("closing an item with scoped anchors: the writer owes Current state", list
 check("and the keeper is told for the anchors, owing nothing",
       len(p) == n0 + 1 and p[-1][0] == S and "a1 completed (done) by work-osprey-main" in p[-1][1] and "no page update is owed by you (work-osprey-main writes it); this notice is for the anchors scoped to a1" in p[-1][1], p[-1:])
 n0 = len(wait_push(0))
-_update_svc._update("a40", status="completed", sender="work-osprey-main", outcome="dropped", reason="no longer needed", description="- Goal: Nothing more is needed here"); time.sleep(0.5)
+_update_svc._update("a40", status="completed", sender="work-osprey-main", outcome="dropped", reason="no longer needed", description="- Goal: Nothing more is needed here"); settle()
 check("a close without anchors tells nobody", len(wait_push(0)) == n0, wait_push(0)[n0:])
 res = _update_svc._update("a4", next="the kept page's item, switch on", sender="work-osprey-main")
 check("a sub-page an agent keeps still charges that agent", "charged to the agent work-osprey-x" in res and X in _web_page_debts._owed_load().get("projects/alpha/kept", {}), res)
 res = _wt_create._create(subject="[home] a new thing", description="- Goal: A new thing\n- It lives here\n- Done when done", project="projects/alpha", owner="work-osprey-main")
-gid_new = re.search(r"created ([a-z]\d+)", res).group(1); time.sleep(0.3)
+gid_new = re.search(r"created ([a-z]\d+)", res).group(1); settle()
 check("a create by an agent is its own debt, Current state", _web_page_debts._owed_load()["projects/alpha"][A].get("item") == gid_new and _web_page_debts._owed_load()["projects/alpha"][A]["settle"] == "ct" and "its Current state" in res, res)
 res = _update_svc._update(gid_new, next="the keeper's own step", sender="work-osprey")
 check("the keeper's own write is its own, as before", S in _web_page_debts._owed_load()["projects/alpha"] and "moves" not in _web_page_debts._owed_load()["projects/alpha"][S] and "page update is yours in this turn" not in res, res)
@@ -2859,18 +2860,18 @@ item(60, "projects/alpha", S); item(61, "projects/alpha", A)
 def keeper_told(n0, gid): return [m for m in wait_push(0)[n0:] if m[0] == S and m[1].startswith(f"[board] {gid} ")]
 for kw, label in (({"description": "- Goal: The same thing, said again\n- It lives here\n- Done when done"}, "description"), ({"needs": "decision", "ask": "Decide: whether to pick the first vendor · Recommend: yes · Stakes: a week · By: no date"}, "needs")):
     _web_page_debts._owed_save({}); n0 = len(wait_push(0))
-    _update_svc._update("a60", sender="work-osprey-main", **kw); time.sleep(0.5)
+    _update_svc._update("a60", sender="work-osprey-main", **kw); settle()
     check(f"keeper moves the item: another session's {label}-only write sends the keeper no page-owed notice", not keeper_told(n0, "a60"), wait_push(0)[n0:])
     check(f"…and the page debt of that write stays marked ({label})", A in _web_page_debts._owed_load().get("projects/alpha", {}) or S in _web_page_debts._owed_load().get("projects/alpha", {}), _web_page_debts._owed_load())
     item(60, "projects/alpha", S)
 _web_page_debts._owed_save({}); n0 = len(wait_push(0))
-_update_svc._update("a60", sender="work-osprey-main", hold=True, wake=D(2)); time.sleep(0.5); p_ = keeper_told(n0, "a60")
+_update_svc._update("a60", sender="work-osprey-main", hold=True, wake=D(2)); settle(); p_ = keeper_told(n0, "a60")
 check("keeper moves the item: a park by another session still notifies the keeper", len(p_) == 1 and "parked" in p_[0][1], wait_push(0)[n0:])
 item(60, "projects/alpha", S); _web_page_debts._owed_save({}); n0 = len(wait_push(0))
-_update_svc._update("a60", status="completed", outcome="done", reason="finished here", sender="work-osprey-main", description="- Goal: Done here"); time.sleep(0.5); p_ = keeper_told(n0, "a60")
+_update_svc._update("a60", status="completed", outcome="done", reason="finished here", sender="work-osprey-main", description="- Goal: Done here"); settle(); p_ = keeper_told(n0, "a60")
 check("keeper moves the item: a complete by another session still notifies the keeper", len(p_) == 1 and "completed" in p_[0][1], wait_push(0)[n0:])
 _web_page_debts._owed_save({}); n0 = len(wait_push(0))
-_update_svc._update("a61", sender="work-osprey-x", description="- Goal: Another thing\n- It lives here\n- Done when done"); time.sleep(0.5)
+_update_svc._update("a61", sender="work-osprey-x", description="- Goal: Another thing\n- It lives here\n- Done when done"); settle()
 check("an item the keeper does not move: a text-only write still notifies the keeper", len(keeper_told(n0, "a61")) == 1, wait_push(0)[n0:])
 (T / "store/a/60.json").unlink(missing_ok=True); (T / "store/a/61.json").unlink(missing_ok=True)
 _web_page_debts._page_ts, _pg.ct_changed_since = _pts0, _ct0
@@ -2981,7 +2982,7 @@ mk2 = lambda **kw: gid_of(_wt_create.stackshot_create(**{"subject": "[home] afte
 o1 = mk2(observers=["work-osprey-x", "work-osprey-main"]); xs = ("work-osprey-x", X)
 check("observers: stored as given; get shows them", rd(o1)["metadata"].get("observers") == ["work-osprey-x", "work-osprey-main"] and "\nobservers: work-osprey-x, work-osprey-main\n" in _wt_get.stackshot_get(o1), _wt_get.stackshot_get(o1))
 e = refusal(lambda: mk2(observers=["nobody-at-all"])); check("observers: an unknown session is refused", e.startswith("Refused: observer 'nobody-at-all' names no session"), e)
-n0 = len(wait_push(0)); _update_svc._update(o1, next="a step", sender="home-beta"); time.sleep(0.4)
+n0 = len(wait_push(0)); _update_svc._update(o1, next="a step", sender="home-beta"); settle()
 check("observers: an ordinary edit tells them nothing", not [m for m in wait_push(0)[n0:] if m[0] in xs or m[0] == S], wait_push(0)[n0:])
 from stackshot.waits import held; held.mark_client(X, "work-osprey-x")      # the rollout gate: its hook fetches held lines
 n0 = len(wait_push(0)); res = _wt_complete.stackshot_complete(o1, sender="home-beta", outcome="done", reason="landed", description="- Goal: Done"); p = wait_push(n0 + 2)
@@ -3012,7 +3013,7 @@ e = refusal(lambda: _update_svc._update(a1_, after=[a1_], sender="home-beta")); 
 e = refusal(lambda: _update_svc._update(a1_, after=["a2"], sender="home-beta")); check("after: a closed item is refused, naming its outcome", "is already completed" in e and "after names open items" in e, e)
 e = refusal(lambda: _update_svc._update(a1_, after=["z999"], sender="home-beta")); check("after: an unknown id is refused", "does not exist" in e, e)
 check("after: every idle pass skips it", _item_read._after_open(rd(a1_)["metadata"]) == [a2_, a3_])
-n0 = len(wait_push(0)); res = _wt_complete.stackshot_complete(a2_, sender="home-beta", outcome="dropped", reason="not needed", description="- Goal: Dropped"); time.sleep(0.4)
+n0 = len(wait_push(0)); res = _wt_complete.stackshot_complete(a2_, sender="home-beta", outcome="dropped", reason="not needed", description="- Goal: Dropped"); settle()
 msgs_ = [m for m in wait_push(0)[n0:] if a1_ in m[1]]
 check("after: a dropped prerequisite leaves the list; the item still waits on the other and is not released, and its wait did not fail (one rule: another blocker is open): nothing recorded, nobody told",
       rd(a1_)["metadata"].get("after") == [a3_] and "released" not in res and "wait_failed" not in rd(a1_)["metadata"] and not msgs_, (res, rd(a1_)["metadata"], msgs_))
@@ -3064,7 +3065,7 @@ check("work: the pane hook counts it as filing only (no touch)", pages.touch_mcp
 e = refusal(lambda: _update_svc._update(w1, work={"text": "migrating the ids", "state": "in progress"}, sender="work-osprey-main"))   # a front agent: a background agent's first write names it and passes (auto-name, below)
 check("work: a session neither owner nor named in needs is refused, with the way in", e.startswith(f"Refused: the status of a step on {w1} is written by its mover (home-beta) or a session named in its needs (none named); work-osprey-main is neither.")
       and "name you in needs" in e and tags_of(w1)[0][3] == "in progress", e)
-_update_svc._update(w1, needs=["work-osprey-x"], sender="home-beta"); time.sleep(0.3)
+_update_svc._update(w1, needs=["work-osprey-x"], sender="home-beta"); settle()
 res = _update_svc._update(w1, work={"text": "PR 83 up", "state": "in progress"}, sender="work-osprey-x")
 check("work: a session named in needs with no open step of its own gets one made from the text, with that status; needs unchanged; the owner's step keeps its status",
       tags_of(w1) == [("home-beta", "open", "migrating the ids", "in progress"), ("work-osprey-x", "open", "PR 83 up", "in progress")] and rd(w1)["metadata"]["needs"] == ["work-osprey-x"]
@@ -3108,7 +3109,7 @@ w1c = mk2()
 for i in range(41): _update_svc._update(w1c, work={"text": f"stage 11: round {i}"}, sender="home-beta")
 check("work: 41 writes on one step leave one step with the last status (the list does not grow)", tags_of(w1c) == [("home-beta", "open", "stage 11: round 40", "in progress")] and rd(w1c)["metadata"]["next"] == "home-beta: carry on", (tags_of(w1c), rd(w1c)["metadata"]["next"]))
 # the board: the row shows the statuses in progress with the agent's short name (the project keeper's prefix dropped), "+N" for the rest; the item page shows each on its step
-wa = mk2(project="alpha", owner="work-osprey-main"); _update_svc._update(wa, needs=["work-osprey-x"], sender="work-osprey-main"); time.sleep(0.3)
+wa = mk2(project="alpha", owner="work-osprey-main"); _update_svc._update(wa, needs=["work-osprey-x"], sender="work-osprey-main"); settle()
 _update_svc._update(wa, work={"text": "migrating the ids", "state": "in progress"}, sender="work-osprey-x")
 bW = ui_render.Board(str(T / "store")); hW = "".join(bW.routing_html(k) for k in bW.proj)      # the item lines live on the project pages
 check("work: the words of work in progress are no part of the home page's row, which the project page's lists share: the item has its row, without them",
@@ -3140,15 +3141,15 @@ _sj46 = json.loads((T / "fleet/a/sessions.json").read_text()); _sj46["55555555-5
 (T / "fleet/a/sessions.json").write_text(json.dumps(_sj46))
 def mk46(**kw):                      # a create on the pilot project relays to the keeper in the background: let that push land before counting
     g = gid_of(_wt_create.stackshot_create(**{"subject": "[home] auto-name test", "description": "- Goal: A thing\n- It lives here\n- Done when done", "project": "projects/alpha", "owner": "work-osprey-main", "mover": kw.get("owner", "work-osprey-main"), "next": "work-osprey-main: carry on", **kw}))
-    time.sleep(0.6); return g
+    settle(); return g
 needs46 = lambda g: rd(g)["metadata"].get("needs")
 # moment 1: a handover by the message tool
 h1 = mk46(); n0 = len(wait_push(0))
-res = _messaging._message("work-osprey-x", f"please take {h1}: build the thing", "work-osprey-main"); wait_push(n0 + 1); time.sleep(0.4); p = wait_push(0)
+res = _messaging._message("work-osprey-x", f"please take {h1}: build the thing", "work-osprey-main"); wait_push(n0 + 1); p = wait_push(0)
 check("auto-name: a message to a background agent that names an item names the agent in its needs; the sender's reply says so",
       needs46(h1) == ["work-osprey-x"] and f"(named work-osprey-x in {h1}'s needs: handover message from work-osprey-main)" in res, (needs46(h1), res))
 check("auto-name: …the owner handed it over itself, so only the message went out (no owner line, no 'now needs you')", [m[0] for m in p[n0:]] == ["work-osprey-x"] and "now needs you" not in p[n0][1], p[n0:])
-res = _messaging._message("work-osprey-x", f"again about {h1}", "work-osprey-main"); time.sleep(0.3)
+res = _messaging._message("work-osprey-x", f"again about {h1}", "work-osprey-main"); settle()
 check("auto-name: never twice", needs46(h1) == ["work-osprey-x"] and "(named" not in res, (needs46(h1), res))
 h2, h3 = mk46(), mk46(); n0 = len(wait_push(0))
 res = _messaging._message("work-osprey-x", f"{_core_instance.BOARD_URL}/items/{h2} and {h3.upper()}: both to build; p1 is no item", "home-beta"); p = wait_push(n0 + 3)
@@ -3160,7 +3161,7 @@ check("auto-name: a handover by another session tells the owner once per item, t
       and "its keeper work-osprey-bld has been told instead" in res, (ow, res))
 h4 = mk46(); n0 = len(wait_push(0))
 _messaging._message("work-osprey-main", f"{MK} a900 {h4} needs your look", "home-beta"); _messaging._message("work-osprey", f"{h4} for the keeper", "home-beta"); _messaging._message("projects/alpha", f"{h4} for the project", "home-beta"); wait_push(n0 + 3)
-_messaging._message("work-osprey-x", f"{h4} failed its run", "cron", auth="machine:testbox", origin="testbox"); wait_push(n0 + 4); time.sleep(0.3)
+_messaging._message("work-osprey-x", f"{h4} failed its run", "cron", auth="machine:testbox", origin="testbox"); wait_push(n0 + 4)
 check("auto-name: a message to a front agent, to the keeper or to the project page names nobody; nor does a script's message", "needs" not in rd(h4)["metadata"], rd(h4)["metadata"])
 d1 = mk46(owner="home-beta"); n0 = len(wait_push(0))
 _d1 = rd(d1); _d1["metadata"]["project"] = "projects/alpha"; writes.save(d1, _d1)   # home-beta's create is refiled to projects/beta ("Refile itself"): an item filed before the rule
@@ -3184,11 +3185,11 @@ _real = [f"hand-off of {q1}", f"{q1}: do X", f"({q1})", f"{q1}.", f"[{q1}]({_cor
          f"**{q1}**", f"see {_core_instance.BOARD_URL}/items/{q1} for it", f"line one\n{q1}\nline three", f"{q1.upper()} is yours", f"{q1}—the build"]
 check("plain id: the real handover forms still name (hand-off of, id: do X, (id), id., a markdown link, a possessive, a page link)", not _missed(_real, [q1]), _missed(_real, [q1]))
 n0 = len(wait_push(0))
-res = _messaging._message("work-osprey-x", f"the test `{q1}_scenario` failed; e.g. \"1 {q1}@1791800000\"; see {q1}/x and \"{q1}: a close by …\"", "work-osprey-main"); wait_push(n0 + 1); time.sleep(0.3)
+res = _messaging._message("work-osprey-x", f"the test `{q1}_scenario` failed; e.g. \"1 {q1}@1791800000\"; see {q1}/x and \"{q1}: a close by …\"", "work-osprey-main"); wait_push(n0 + 1)
 check("plain id: a message to a background agent that cites an id only in code, quotes or glued names nobody", "needs" not in rd(q1)["metadata"] and "(named" not in res, (rd(q1)["metadata"], res))
 n0 = len(wait_push(0))
 res = _messaging._message("work-osprey-x", f"Build job, {q2}, from Oliver's words (Wed Jun 10th 09:40 +00). Context: `{q3}` carried recycle=true, which only flags it.", "work-osprey-main")
-wait_push(n0 + 1); time.sleep(0.3)
+wait_push(n0 + 1)
 check("plain id: a sala-style handover names the job's item and not the item its context line cites in backticks",
       needs46(q2) == ["work-osprey-x"] and "needs" not in rd(q3)["metadata"] and res.count("(named work-osprey-x") == 1, (needs46(q2), rd(q3)["metadata"], res))
 check("plain id: the message tool's description says how a handover writes the id, and that a context-only id goes in backticks",
@@ -3202,7 +3203,7 @@ check("auto-name: an update by a background agent not named in needs names it; t
 check("auto-name: …and the owner is told through the owner path", any(m[0] == "work-osprey-bld" and f"[stackshot] {w1} (mover work-osprey-main, a front agent) now names work-osprey-x in its needs, after its update by work-osprey-x: " in m[1] for m in p[n0:]), p[n0:])
 res = _update_svc._update(w1, next="still building", sender="work-osprey-x"); check("auto-name: a second write names nothing again", needs46(w1) == ["work-osprey-x"] and "(named" not in res, res)
 w3 = mk46(owner="home-beta"); n0 = len(wait_push(0))
-res = _update_svc._update(w3, work={"text": "migrating the ids"}, sender="work-osprey-x"); time.sleep(0.3)
+res = _update_svc._update(w3, work={"text": "migrating the ids"}, sender="work-osprey-x"); settle()
 check("auto-name: an unnamed background agent's first status passes the status-writer gate, since the naming runs before it, and leaves it named; the step is made from the text",
       needs46(w3) == ["work-osprey-x"] and [(_stp.opener(x["text"]), (x.get("tag") or {}).get("text")) for x in rd(w3)["metadata"].get("steps") or []][-1] == ("work-osprey-x", "migrating the ids")
       and f"(named work-osprey-x in {w3}'s needs: update by work-osprey-x)" in res, (needs46(w3), rd(w3)["metadata"].get("steps"), res))
@@ -3212,7 +3213,7 @@ check("auto-name: …while a front agent's status is still refused by that gate 
 w2 = mk46(); _update_svc._update(w2, next="x", sender="work-osprey"); _update_svc._update(w2, next="y", sender="work-osprey-main")
 check("auto-name: a write by the keeper or a front agent names nobody", "needs" not in rd(w2)["metadata"], rd(w2)["metadata"])
 c1 = mk46(needs=["work-osprey-ops"]); wait_push(len(wait_push(0))); n0 = len(wait_push(0))
-res = _update_svc._update(c1, next="joining", sender="work-osprey-x"); p = wait_push(n0 + 2); time.sleep(0.3); p = wait_push(0)
+res = _update_svc._update(c1, next="joining", sender="work-osprey-x"); p = wait_push(n0 + 2); p = wait_push(0)
 check("auto-name: a conflict keeps the session already named, adds the agent after it, and tells the owner once", needs46(c1) == ["work-osprey-ops", "work-osprey-x"]
       and f"(named work-osprey-x in {c1}'s needs: update by work-osprey-x; work-osprey-ops stays named)" in res
       and len([m for m in p[n0:] if m[0] == "work-osprey-bld" and "now names work-osprey-x in its needs too (work-osprey-ops was already named), after its update by work-osprey-x" in m[1]]) == 1, (needs46(c1), res, p[n0:]))
@@ -3299,11 +3300,11 @@ check(f"auto-name: a status whose text the update path rewrites (g9999 → board
       needs46(e7) == ["work-osprey-x"] and "(named" in res and ("work-osprey-x", "open", f"wait for board#{BID_B} now") in st46(e7), (needs46(e7), st46(e7), res))
 wait_push(0)
 z1 = mk46(); _wt_complete.stackshot_complete(z1, sender="work-osprey-main", outcome="done", reason="landed", description="- Goal: Done")
-res = _update_svc._update(z1, priority="p1", sender="work-osprey-x"); res2 = _messaging._message("work-osprey-x", f"look at {z1}", "home-beta"); time.sleep(0.3)
+res = _update_svc._update(z1, priority="p1", sender="work-osprey-x"); res2 = _messaging._message("work-osprey-x", f"look at {z1}", "home-beta"); settle()
 check("auto-name: a closed item is never touched, by a write or by a message", "needs" not in rd(z1)["metadata"] and rd(z1)["status"] == "completed" and "(named" not in res and "(named" not in res2, (rd(z1)["metadata"], res, res2))
 x1 = mk46(); n0 = len(wait_push(0))
 # the open step names the front agent: the close marks it itself (done=[1]), as a close no longer settles another session's step
-res = _wt_update.stackshot_update(x1, status="completed", sender="work-osprey-x", outcome="done", reason="built", description="- Goal: Built", done=[1]); p = wait_push(n0 + 2); time.sleep(0.3); p = wait_push(0)
+res = _wt_update.stackshot_update(x1, status="completed", sender="work-osprey-x", outcome="done", reason="built", description="- Goal: Built", done=[1]); p = wait_push(n0 + 2); p = wait_push(0)
 check("auto-name: a close by an unnamed background agent names it first (the record), then closes with no needs; the owner hears the close only",
       rd(x1)["status"] == "completed" and "needs" not in rd(x1)["metadata"] and f"(named work-osprey-x in {x1}'s needs: close by work-osprey-x)" in res
       and not [m for m in p[n0:] if "now names work-osprey-x" in m[1]] and any(f"{x1} (mover work-osprey-main, a front agent) was completed (done: built) by work-osprey-x" in m[1] for m in p[n0:]), (res, p[n0:]))
@@ -3319,11 +3320,11 @@ _rg46["pages"]["projects/alpha"]["agents"]["work-osprey-ops"] = "back"; _rg46["p
 (T / "store/projects.json").write_text(json.dumps(_rg46)); _cfg.CFG["pilot"]["never_named"] = ["work-osprey-ops"]
 _stored_roles.backfill((T / "store/projects.json").parent)
 m_a = mk46(); n0 = len(wait_push(0))
-res = _messaging._message("work-osprey-ops", f"release PR #102, which touches {m_a} in passing", "home-beta"); wait_push(n0 + 1); time.sleep(0.3)
+res = _messaging._message("work-osprey-ops", f"release PR #102, which touches {m_a} in passing", "home-beta"); wait_push(n0 + 1)
 check("never_named: a message-tool handover to a listed background agent that names an item names nobody", "needs" not in rd(m_a)["metadata"] and "(named" not in res, (rd(m_a)["metadata"], res))
-res = _update_svc._update(m_a, next="released", sender="work-osprey-ops"); time.sleep(0.3)
+res = _update_svc._update(m_a, next="released", sender="work-osprey-ops"); settle()
 check("never_named: …nor does an update by that agent; the write still lands", "needs" not in rd(m_a)["metadata"] and "(named" not in res and rd(m_a)["metadata"].get("next", "").endswith("\nreleased"), (rd(m_a)["metadata"], res))
-res = _messaging._message("work-osprey-x", f"please take {m_a}", "home-beta"); time.sleep(0.3)
+res = _messaging._message("work-osprey-x", f"please take {m_a}", "home-beta"); settle()
 check("never_named: an unlisted background agent is still named, with the list set", needs46(m_a) == ["work-osprey-x"] and f"(named work-osprey-x in {m_a}'s needs" in res, (needs46(m_a), res))
 m_b = mk46(); res = _update_svc._update(m_b, next="x", sender="work-osprey-x")
 check("never_named: …and an update by it still names it", needs46(m_b) == ["work-osprey-x"] and f"(named work-osprey-x in {m_b}'s needs: update by work-osprey-x)" in res, (needs46(m_b), res))
@@ -3332,7 +3333,7 @@ check("never_named: a listed agent can still be named by hand through needs=", n
 _cfg.CFG["pilot"]["never_named"] = []; v4 = mk46(); res = _update_svc._update(v4, next="x", sender="work-osprey-ops")
 check("never_named: read at each naming (a reload applies it): off the list, the same agent is named again", needs46(v4) == ["work-osprey-ops"] and "(named work-osprey-ops" in res, (needs46(v4), res))
 (T / "fleet/a/sessions.json").write_text(_fl46)
-time.sleep(0.4); (T / "store/projects.json").write_text(_reg46)
+settle(); (T / "store/projects.json").write_text(_reg46)
 _stored_roles.backfill((T / "store/projects.json").parent)
 
 # ---- 47. green release.sh results are log-only (the turn rule):
@@ -3354,7 +3355,7 @@ _ge, _goc = _ghs.enabled, _ghs.on_change
 _ghs.enabled = lambda: True; _ghs.on_change = lambda gid, before, after, name="", sid="", note="", background=False: comments.append((gid, before == {k: ({kk: vv for kk, vv in v.items() if kk not in ("phase", "project_id")} if k == "metadata" else v) for k, v in after.items() if k not in ("activity",)}, name, note, after.get("activity")))      # an item from before the activity clock gains the field (and the record's project id) at its first save (seeded from its last update, so a server note moves nothing), and an open item gains its stored phase: the item is otherwise unchanged
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
 _ghs.enabled, _ghs.on_change = _ge, _goc
-time.sleep(0.3)
+settle()
 m47 = re.search(r"notice ([0-9a-f]{12}) on projects/alpha", str(body.get("result")))
 check("green release: answered as logged, not delivered, ruled by stackshot (auto), kept on the routing page",
       st == 200 and m47 and "not delivered" in body["result"] and "ruled merged by stackshot (auto)" in body["result"] and "it stays on the routing page" in body["result"] and "digest" not in body["result"], (st, body))
@@ -3372,7 +3373,7 @@ check("green release: the open item anchored to the PR is saved with the item un
       and rd("a33")["updated"] == 5.0 and rd("a33")["status"] == "open", comments)
 check("green release: no page is owed", json.dumps(_web_page_debts._owed_load(), sort_keys=True) == owed0, _web_page_debts._owed_load())
 _prm = checks_svc.pr_merged; checks_svc.pr_merged = lambda ref, now, gh_st: (ref == "example-owner/stackshot#113", "")
-checks_svc.CHECK_LAST[0] = 0; closed47 = checks_svc.check_tick(); checks_svc.pr_merged = _prm; time.sleep(0.3)
+checks_svc.CHECK_LAST[0] = 0; closed47 = checks_svc.check_tick(); checks_svc.pr_merged = _prm; settle()
 check("green release: the item waiting on the PR still closes on its pr_merged check",
       "a33" in closed47 and rd("a33")["status"] == "completed" and rd("a33")["metadata"].get("reason") == "done check passed: pr_merged example-owner/stackshot#113", (closed47, rd("a33")))
 check("…and the close releases the item after it", rd("a39")["status"] == "open" and "after" not in rd("a39")["metadata"], rd("a39")["metadata"])
@@ -3614,7 +3615,7 @@ _update_svc._update("a54", hold=False, sender="work-osprey-main")
 item48(57, check="pr_merged example-owner/stackshot#116", next="work-osprey-x: merge PR #116"); item48(58, after=["a57"], next="after the merge")
 got, ln = ev48(A48, "pr_merged", "merged it"); auto48.append(ln["id"])
 _prm = checks_svc.pr_merged; checks_svc.pr_merged = lambda ref, now, gh_st: (ref == "example-owner/stackshot#116", "")
-checks_svc.CHECK_LAST[0] = 0; closed48 = checks_svc.check_tick(); checks_svc.pr_merged = _prm; time.sleep(0.3)
+checks_svc.CHECK_LAST[0] = 0; closed48 = checks_svc.check_tick(); checks_svc.pr_merged = _prm; settle()
 check("pr_merged: the item checked on the PR closes on its check as before, and the item after it is released",
       "a57" in closed48 and rd("a57")["status"] == "completed" and rd("a58")["status"] == "open" and "after" not in rd("a58")["metadata"], (closed48, rd("a58")["metadata"]))
 wait_push(0)
@@ -3906,36 +3907,36 @@ def told_owner(to, g):
     return [m for m in wait_push(0) if m[0] == to and m[1].startswith(f"[board] {g} home · item ")]
 for i_, o_ in ((78, B), (79, B), (93, _own_members.first_name()), (94, "Kim Lee")): item(i_, "projects/beta", o_)
 item(95, "projects/alpha", A)
-time.sleep(0.3); n0 = len(wait_push(0))
-res = _update_svc._update("a78", next="Live since 09:15", sender=Xn); wait_push(n0 + 1); time.sleep(0.3)
+n0 = len(wait_push(0))
+res = _update_svc._update("a78", next="Live since 09:15", sender=Xn); wait_push(n0 + 1)
 t1 = told_owner(B, "a78")
 check("tell owner: a non-owner's change to next tells the owner once, in the notice's form, with the item's link",
       len(t1) == 1 and t1[0][1] == "[board] a78 home · item 78: work-osprey-x set next: Live since 09:15 → https://stackshot.example.com/items/a78"
       and "(its mover home-beta has been told)" in res, (t1, res[:900]))
-n1 = len(wait_push(0)); res = _update_svc._update("a78", next="Rolled back at 09:40\nsecond line", sender=Xn); time.sleep(0.5)
+n1 = len(wait_push(0)); res = _update_svc._update("a78", next="Rolled back at 09:40\nsecond line", sender=Xn); settle()
 check("tell owner: a second change inside ten minutes sends no second notice, and the reply says nothing of it", len(told_owner(B, "a78")) == 1 and len(wait_push(0)) == n1 and "has been told" not in res, (told_owner(B, "a78"), res[-200:]))
 telling.OWNER_HEARD[("a78", B)] -= 601; n1 = len(wait_push(0))
-res = _update_svc._update("a78", next="Rolled back at 09:50\nsecond line", sender=Xn); wait_push(n1 + 1); time.sleep(0.3)
+res = _update_svc._update("a78", next="Rolled back at 09:50\nsecond line", sender=Xn); wait_push(n1 + 1)
 t3 = told_owner(B, "a78")
 check("tell owner: after the ten minutes the next change is told again, naming only the first line of next", len(t3) == 2 and "set next: Rolled back at 09:50 →" in t3[1][1] and "second line" not in t3[1][1], t3)
 telling.OWNER_HEARD[("a78", B)] -= 601; n1 = len(wait_push(0))
-res = _update_svc._update("a78", priority="p1", sender=Xn); time.sleep(0.5)
-res2 = _update_svc._update("a78", description="- Goal: A thing\n- It lives here, now live\n- Done when it is on the board", sender=Xn); time.sleep(0.5)
+res = _update_svc._update("a78", priority="p1", sender=Xn); settle()
+res2 = _update_svc._update("a78", description="- Goal: A thing\n- It lives here, now live\n- Done when it is on the board", sender=Xn); settle()
 check("tell owner: a filing edit (priority) and a rewritten description send nothing", len(told_owner(B, "a78")) == 2 and len(wait_push(0)) == n1, (told_owner(B, "a78"), wait_push(0)[n1:]))
-n1 = len(wait_push(0)); res = _update_svc._update("a78", needs=["external"], sender=Xn); wait_push(n1 + 1); time.sleep(0.3)
+n1 = len(wait_push(0)); res = _update_svc._update("a78", needs=["external"], sender=Xn); wait_push(n1 + 1)
 t5 = told_owner(B, "a78")
 check("tell owner: a change of needs is told (the window had expired), as 'changed needs: …'", len(t5) == 3 and "work-osprey-x changed needs: external →" in t5[2][1], t5)
 telling.OWNER_HEARD[("a78", B)] -= 601; n1 = len(wait_push(0))
-res = _update_svc._update("a78", next="its own step", sender="home-beta"); time.sleep(0.5)
+res = _update_svc._update("a78", next="its own step", sender="home-beta"); settle()
 check("tell owner: the owner's own update sends nothing", len(told_owner(B, "a78")) == 3 and len(wait_push(0)) == n1 and "has been told" not in res, (told_owner(B, "a78"), res[-200:]))
-n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a78", sender=Xn, outcome="done", reason="it is live", description="- Goal: The thing is live"); wait_push(n1 + 1); time.sleep(0.3)
+n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a78", sender=Xn, outcome="done", reason="it is live", description="- Goal: The thing is live"); wait_push(n1 + 1)
 t6 = [m for m in wait_push(0) if m[0] == B and m[1].startswith("[stackshot] a78 was completed")]
 check("tell owner: a non-owner's close tells the owner at once even inside the window, though the item is closed, with the outcome and the reason (every page is a router page: the close notice of tell_owner, once, and no second '[board]' line)",
       len(told_owner(B, "a78")) == 3 and len(t6) == 1 and t6[0][1] == "[stackshot] a78 was completed (done: it is live) by work-osprey-x: home · item 78 → https://stackshot.example.com/items/a78" and rd("a78")["status"] == "completed", (t6, told_owner(B, "a78")))
-n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a79", sender=Xn, outcome="dropped", reason="not needed", description="- Goal: Dropped"); wait_push(n1 + 1); time.sleep(0.3)
+n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a79", sender=Xn, outcome="dropped", reason="not needed", description="- Goal: Dropped"); wait_push(n1 + 1)
 t7 = [m for m in wait_push(0) if m[0] == B and m[1].startswith("[stackshot] a79 was completed")]
 check("tell owner: …and a close with no change before it is told too", len(t7) == 1 and "(dropped: not needed) by work-osprey-x" in t7[0][1] and not told_owner(B, "a79"), (t7, told_owner(B, "a79")))
-n1 = len(wait_push(0)); _update_svc._update("a93", next="a step", sender=Xn); _update_svc._update("a94", next="a step", sender=Xn); time.sleep(0.5)
+n1 = len(wait_push(0)); _update_svc._update("a93", next="a step", sender=Xn); _update_svc._update("a94", next="a step", sender=Xn); settle()
 check("tell owner: an item Oliver moves, or one whose mover is no session, tells no one named Oliver or Kim; the project's default holder (here its keeper) hears the one change", not told_owner(_own_members.first_name(), "a93") and not told_owner("Kim Lee", "a94") and len(wait_push(0)) <= n1 + 2, wait_push(0)[n1:])
 
 def to_page(n1): return [m for m in wait_push(0)[n1:] if "may need to act" in m[1]]
@@ -3953,58 +3954,58 @@ _sj = json.loads((T / "fleet/a/sessions.json").read_text()); _sj[P_] = {"name": 
 def item2(i, proj, owner, **m): (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "A thing. It lives here. Done when done.", "status": "open", "metadata": {"owner": owner, "mover": owner, "project": proj, "next": "orig", **m}, "updated": 1, "state_updated": 1, "confirmed": 1}))
 mine = lambda g: [m for m in wait_push(0) if m[1].startswith(f"[board] {g} home · item ")]
 item2(10, "projects/alpha", P_)
-n1 = len(wait_push(0)); res = _update_svc._update("a10", next="builder step", sender="work-osprey-y"); time.sleep(0.7)
+n1 = len(wait_push(0)); res = _update_svc._update("a10", next="builder step", sender="work-osprey-y"); settle()
 to_p = [m for m in wait_push(0)[n1:] if m[0] in (P_, "plain-owner")]
 check("tell owner: a background agent's first write names it in needs and tells the owner once ('now names'), not again as a needs change",
       len(to_p) == 1 and "a10 now names work-osprey-y in its needs" in to_p[0][1] and not mine("a10") and res.count("its mover plain-owner has been told") == 1, (to_p, res[-300:]))
 item2(12, "projects/alpha", P_, needs=["decision", P_], ask="Decide: pick · Recommend: a · Stakes: none · By: no date")
-n1 = len(wait_push(0)); res = _update_svc._update("a12", needs=[P_], sender="plain-y"); time.sleep(0.7)
+n1 = len(wait_push(0)); res = _update_svc._update("a12", needs=[P_], sender="plain-y"); settle()
 to_p = [m for m in wait_push(0)[n1:] if m[0] in (P_, "plain-owner")]
 check("tell owner: the decision leaving the needs tells the named owner once ('has decided'), not again as a needs change",
       len(to_p) == 1 and "a12: " in to_p[0][1] and "has decided" in to_p[0][1] and not mine("a12"), (to_p, res[-300:]))
 item2(15, "projects/alpha", A); item2(16, "projects/alpha", A); item2(17, "projects/alpha", A)
-n1 = len(wait_push(0)); res = _update_svc._update("a15", next="the keeper changes the front owner's next", sender="work-osprey"); time.sleep(0.7)
+n1 = len(wait_push(0)); res = _update_svc._update("a15", next="the keeper changes the front owner's next", sender="work-osprey"); settle()
 check("tell owner: the project's keeper changing a front agent owner's next sends nothing to the page key", not to_page(n1) and "went to projects/alpha" not in res, (wait_push(0)[n1:], res[-200:]))
-n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a16", sender="work-osprey", outcome="done", reason="the keeper closes", description="- Goal: Done"); time.sleep(0.7)
+n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a16", sender="work-osprey", outcome="done", reason="the keeper closes", description="- Goal: Done"); settle()
 check("tell owner: the keeper closing a front agent owner's item sends nothing to the page key, the quiet line standing", not to_page(n1) and "went to projects/alpha" not in res, (wait_push(0)[n1:], res[-200:]))
-n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a17", sender="plain-y", outcome="done", reason="plain closes", description="- Goal: Done"); time.sleep(0.7)
+n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a17", sender="plain-y", outcome="done", reason="plain closes", description="- Goal: Done"); settle()
 check("tell owner: a close by another session on a front agent's item that is also its project's keeper (no builder) reaches the owner in its one line, with no owner mark (tell_owner_close) and sends nothing to the page key",
       not to_page(n1) and [m[1] for m in wait_push(0)[n1:] if m[0] == A] == ["[stackshot] a17 work · item 17: closed by plain-y: done (plain closes) → https://stackshot.example.com/items/a17"], (wait_push(0)[n1:], res[-200:]))
 # a front agent owner whose write no relay carried (outside the pilot): the page key, through its keeper or stand-in, once
 _NOTE = lambda g, n, what: f"[board] {g} work · item {n[1:]}: plain-y {what} (mover work-osprey-main may need to act) → https://stackshot.example.com/items/{g}"
 item2(18, "projects/delta", A)
 general(True)
-n1 = len(wait_push(0)); res = _update_svc._update("a18", next="the front owner's next", sender="plain-y"); time.sleep(0.7); got_res_delta = res
+n1 = len(wait_push(0)); res = _update_svc._update("a18", next="the front owner's next", sender="plain-y"); settle(); got_res_delta = res
 got = to_page(n1)
 nd = [x for x in routing.read("projects/delta") if x["kind"] == "message" and "may need to act" in x["text"]]
 check("tell owner: a front agent owner's change that no relay carried (a next change is no state change) goes to the project's page key once, saying the owner may need to act: held for the router in the routing log, stashed for it, nobody pushed",
       not got and len(nd) == 1 and nd[0]["to"] == "" and nd[0].get("live") is True and _NOTE("a18", "a18", "set next: the front owner's next") in (router_live.stashed(nd[0]["id"]) or "") and "the notice went to projects/delta, where the router rules it" in res
       and "not told; the board shows it" not in res, (wait_push(0)[n1:], nd, res[-300:]))
 check("tell owner: …naming no builder in the item's needs (the page key's delivery is not the message tool's)", "needs" not in rd("a18")["metadata"], rd("a18")["metadata"])
-n1 = len(wait_push(0)); _update_svc._update("a18", next="a second front change", sender="plain-y"); time.sleep(0.5)
+n1 = len(wait_push(0)); _update_svc._update("a18", next="a second front change", sender="plain-y"); settle()
 check("tell owner: …and a second change inside ten minutes sends no second inbound", not to_page(n1) and len([x for x in routing.read("projects/delta") if x["kind"] == "message" and "may need to act" in x["text"]]) == 1, wait_push(0)[n1:])
-item2(19, "projects/delta", A); n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a19", sender="plain-y", outcome="done", reason="front owner's item closed", description="- Goal: Done"); time.sleep(0.7)
+item2(19, "projects/delta", A); n1 = len(wait_push(0)); res = _wt_complete.stackshot_complete("a19", sender="plain-y", outcome="done", reason="front owner's item closed", description="- Goal: Done"); settle()
 check("tell owner: a close of a front agent owner's item no relay carried is told to the owner itself, once, unmarked, and not also to the page key; the 'not told' line is gone",
       not to_page(n1) and [m[1] for m in wait_push(0)[n1:] if m[0] == A] == ["[stackshot] a19 work · item 19: closed by plain-y: done (front owner's item closed) \u2192 https://stackshot.example.com/items/a19"]
       and "not told; the board shows it" not in res and "told at once that it was closed" in res, (wait_push(0)[n1:], res[-300:]))
 # a builder's step on a front agent owner's item is never pushed to the owner
 item2(129, "projects/alpha", A, needs=[Xn], next=f"{Xn}: w"); item2(142, "projects/alpha", A, needs=["external", Xn])
-n1 = len(wait_push(0)); res1 = _update_svc._update("a129", work={"state": "done"}, sender=Xn); time.sleep(0.7); res2 = _update_svc._update("a142", needs=["external"], next="builder done", sender=Xn); time.sleep(0.7)
+n1 = len(wait_push(0)); res1 = _update_svc._update("a129", work={"state": "done"}, sender=Xn); settle(); res2 = _update_svc._update("a142", needs=["external"], next="builder done", sender=Xn); settle()
 check("tell owner: a builder marking its last step done by a status done, or taking itself out of needs, sends the front agent owner nothing and the reply promises nothing (no step line)",
       not [m for m in wait_push(0)[n1:] if m[0] in (A, "work-osprey-main") and re.search(r"a987[01]\b", m[1])] and "told at once" not in res1 + res2 and "step came back" not in res1 + res2, (wait_push(0)[n1:], res1[-200:], res2[-200:]))
 general(False)      # a page with no agent of its own and no scope general behind it
-item2(20, "projects/epsilon", A); n1 = len(wait_push(0)); res = _update_svc._update("a20", next="no page behind it", sender=Xn); time.sleep(0.5)
+item2(20, "projects/epsilon", A); n1 = len(wait_push(0)); res = _update_svc._update("a20", next="no page behind it", sender=Xn); settle()
 check("tell owner: a front agent owner's item on a page with no keeper or stand-in sends nothing and records no undelivered notice", not to_page(n1) and "undelivered" not in rd("a20")["metadata"] and "went to" not in res, (wait_push(0)[n1:], rd("a20")["metadata"]))
 _rec = routing.record
 def _boom(*a, **k): raise OSError("disk full")
 routing.record = _boom
-item2(22, "projects/delta", A); n1 = len(wait_push(0)); res = _update_svc._update("a22", next="when the log cannot be written", sender="plain-y"); time.sleep(0.5)
+item2(22, "projects/delta", A); n1 = len(wait_push(0)); res = _update_svc._update("a22", next="when the log cannot be written", sender="plain-y"); settle()
 routing.record = _rec
 general(False)
 check("tell owner: when the routing record cannot be written nothing is pushed (no fall-through to a push naming a builder), and the write goes through",
       not to_page(n1) and rd("a22")["metadata"]["next"].endswith("when the log cannot be written") and "needs" not in rd("a22")["metadata"], (wait_push(0)[n1:], rd("a22")["metadata"]))
 _cfg.CFG["board"]["tell_owner"] = False; item(95, "projects/beta", B); n1 = len(wait_push(0))
-_update_svc._update("a95", next="with the switch off", sender=Xn); _wt_complete.stackshot_complete("a95", sender=Xn, outcome="done", reason="closed with it off", description="- Goal: Done"); time.sleep(0.5)
+_update_svc._update("a95", next="with the switch off", sender=Xn); _wt_complete.stackshot_complete("a95", sender=Xn, outcome="done", reason="closed with it off", description="- Goal: Done"); settle()
 check("tell owner: with [board] tell_owner = false neither a next change nor a close sends a '[board]' line: the close is told once by the older close notice alone",
       not told_owner(B, "a95") and [m[1] for m in wait_push(0)[n1:] if m[0] == B] == ["[stackshot] a95 was completed (done: closed with it off) by work-osprey-x: home · item 95 \u2192 https://stackshot.example.com/items/a95"], wait_push(0)[n1:])
 _cfg.CFG["board"]["tell_owner"] = True
@@ -4018,26 +4019,26 @@ FRONTS = {A, "work-osprey-main", "home-beta-main", "home-beta-two"}
 QB = "(its mover {} is a front agent: not told; the board shows it)"
 def to_front(n1): return [m for m in wait_push(0)[n1:] if m[0] in FRONTS]
 replies = []
-item2(23, "projects/beta", "home-beta-main"); n1 = len(wait_push(0)); res = _update_svc._update("a23", next="x step", sender="plain-y"); time.sleep(0.7); replies.append(res)
+item2(23, "projects/beta", "home-beta-main"); n1 = len(wait_push(0)); res = _update_svc._update("a23", next="x step", sender="plain-y"); settle(); replies.append(res)
 check("tell owner: a front agent owner who is also the page key's stand-in is pushed nothing: the notice goes to the page key, where the router rules it (once), not 'the board shows it'",
       not to_front(n1) and not to_page(n1) and res.count("the notice went to projects/beta, where the router rules it") == 1 and QB.format("home-beta-main") not in res, (wait_push(0)[n1:], res[-300:]))
-item2(24, "projects/beta", "home-beta-two"); n1 = len(wait_push(0)); res = _update_svc._update("a24", next="x step", sender="plain-y"); time.sleep(0.7); replies.append(res)
+item2(24, "projects/beta", "home-beta-two"); n1 = len(wait_push(0)); res = _update_svc._update("a24", next="x step", sender="plain-y"); settle(); replies.append(res)
 check("tell owner: a second front agent owner, the page key's stand-in being the -main agent, is pushed nothing, and the reply says the router has it",
       not to_front(n1) and not to_page(n1) and res.count("the notice went to projects/beta, where the router rules it") == 1 and QB.format("home-beta-two") not in res, (wait_push(0)[n1:], res[-300:]))
-item2(26, "projects/beta", "home-beta-main"); n1 = len(wait_push(0)); res = _update_svc._update("a26", next="bg step", sender="home-beta-ops"); time.sleep(0.7); replies.append(res)
+item2(26, "projects/beta", "home-beta-main"); n1 = len(wait_push(0)); res = _update_svc._update("a26", next="bg step", sender="home-beta-ops"); settle(); replies.append(res)
 check("tell owner: a background agent's first write on a front agent owner's item (it names itself in needs) pushes nothing to a front agent, and the reply says once that the router has it",
       not to_front(n1) and not to_page(n1) and res.count("the notice went to projects/beta, where the router rules it") == 1 and "not told" not in res, (wait_push(0)[n1:], res[-400:]))
 item2(27, "projects/beta", "home-beta-main"); n1 = len(wait_push(0))
-res = _update_svc._update("a27", needs=["decision"], ask="Decide: a or b · Recommend: yes · Stakes: none · By: no date", sender="plain-y"); time.sleep(0.7); replies.append(res)
+res = _update_svc._update("a27", needs=["decision"], ask="Decide: a or b · Recommend: yes · Stakes: none · By: no date", sender="plain-y"); settle(); replies.append(res)
 check("tell owner: a move to needs=decision on a front agent owner's item outside the pilot is told to nobody, and the reply says so once",
       not to_front(n1) and not to_page(n1) and res.count("not told; the board shows it") == 1, (wait_push(0)[n1:], res[-300:]))
 item2(28, "projects/alpha", A); n1 = len(wait_push(0))
-res = _update_svc._update("a28", needs=["decision"], ask="Decide: a or b · Recommend: yes · Stakes: none · By: no date", sender="plain-y"); time.sleep(0.7); replies.append(res)
+res = _update_svc._update("a28", needs=["decision"], ask="Decide: a or b · Recommend: yes · Stakes: none · By: no date", sender="plain-y"); settle(); replies.append(res)
 check("tell owner: …and in the pilot too (the older rule), with no 'may need to act' line", not to_page(n1) and not [m for m in wait_push(0)[n1:] if m[0] == A], (wait_push(0)[n1:], res[-300:]))
 # a reopen is told inside the window that a close opened
 item2(29, "projects/beta", P_); n1 = len(wait_push(0))
 _update_svc._update("a29", next="n1", sender="plain-y"); _wt_complete.stackshot_complete("a29", sender="plain-y", outcome="done", reason="r", description="- Goal: Done")
-res = _update_svc._update("a29", status="open", next="reopened step", sender="plain-y"); wait_push(n1 + 3); time.sleep(0.5); replies.append(res)
+res = _update_svc._update("a29", status="open", next="reopened step", sender="plain-y"); wait_push(n1 + 3); replies.append(res)
 t_ = [m[1] for m in wait_push(0)[n1:] if m[0] in (P_, "plain-owner", B, "home-beta-main", "home-beta-ops") and m[1].startswith(("[board] a29 home · item ", "[stackshot] a29 "))]
 check("tell owner: set next and the close are told to the mover (each once); the reopen is not: a close drops the mover, the item falls to the project's default holder, a front agent, which is not pushed",
       len(t_) == 2 and sum(m_.startswith("[board] a29") and "set next: n1 \u2192" in m_ for m_ in t_) == 1 and sum(m_.startswith("[stackshot] a29 was completed (done: r) by plain-y") for m_ in t_) == 1

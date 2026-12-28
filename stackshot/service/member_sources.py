@@ -78,7 +78,7 @@ def _held_sessions() -> set[str]:
 
 def refusal(tool: str, args: Any, who: str) -> str:
     """Why this call of `who` is refused, "" when it is not."""
-    if (tool == "message" and _scope.held_member(who)) or _cfg.board_kind() != "shared" or not restricted(who) or not isinstance(args, dict):      # a member's message is refused whole (service/messaging.py)
+    if (tool == "message" and _scope.held_member(who)) or _cfg.board_kind() != "shared" or not restricted(who) or not isinstance(args, dict):      # a member's message is judged whole by service/messaging.py
         return ""
     sessions = {m for s in _strings(args) for m in _CLOUD.findall(s)}
     if sessions and (new := sorted(sessions - _held_sessions())):

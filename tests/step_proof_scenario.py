@@ -182,9 +182,7 @@ def fake_pr_merged(ref, now_, gh_st):
     return st == "merged", err
 REAL_PR_MERGED = checks_svc.pr_merged
 checks_svc.pr_merged = fake_pr_merged
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_pushed = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
@@ -194,7 +192,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return _pushed()
 def pushes_for(gid): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}: ")]
 check("home-builder is a front agent, so the notices below go through the front gate", telling.front_sender(U["home-builder"]))
 check("his own step reads as his, a session's does not", _steps.is_his(f"{OWNER}: release PR #42", unnamed_is_his=False) and not _steps.is_his("home-builder: release PR #42", unnamed_is_his=False))

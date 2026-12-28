@@ -24,6 +24,7 @@ from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import asset, item_words as _words, render as _r
 from stackshot.model.item import meta_of
+from stackshot.model.answer_code import AnswerKind
 
 esc = _r.esc
 _QUIET = ("empty", "emptynote", "toolong", "nomover")      # the answer path's codes that record nothing and leave the question standing: the frame stays open with the notice
@@ -38,7 +39,7 @@ def _when_ts(rec: dict[str, Any]) -> float:
 
 def last_answer(r: dict[str, Any]) -> dict[str, Any] | None:
     """The latest recorded answer to a question on the item: a decision, never a comment, a Done or a note on a step, or a step the server ticked on a mail; None when there is none."""
-    return next((a for a in reversed(_r.answers_of(r)) if a.get("kind") == "decision" and not a.get("step") and a.get("via") != "mail"), None)
+    return next((a for a in reversed(_r.answers_of(r)) if a.get("kind") == AnswerKind.DECISION and not a.get("step") and a.get("via") != "mail"), None)
 
 
 def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float | None, member: str = "") -> tuple[str, Any]:
