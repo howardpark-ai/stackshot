@@ -1,6 +1,6 @@
 """item_read.py: reading items and the facts about one item that other code asks for: the items an `after` names that are still open (`_after_open`), the item as the model reads it (`_model_of`), the anchors scoped to it
 (`_scoped_anchors`, `_scoped_anchor_exists`), what the board draws as parked (`_is_parked`) and the wait on one date alone (`_date_parked`), one item by id or none (`_load_or_none`, `_open_item_named`), the sessions of an
-item's project (`_hub_sessions`) and the two switches of the item model (`_model_guards_on`, `_switchover_on`, `_old_wait_off`).
+item's project (`_hub_sessions`), who moves an item now (`_item_mover`, `_item_mover_model`) and the two switches of the item model (`_model_guards_on`, `_switchover_on`, `_old_wait_off`).
 
 A service module: it reads the store (the items an `after` names, one item by id), the registry and the config, and writes nothing. The pure rules of a hold (the stored flag, what is on hold) are model/holders.py's.
 Two rules are the board renderer's (web/ui/state_shared.py: what is parked, and the lane the needs give), and a service module cannot import the surface: `Hooks` carries them, and web/wiring.py fills it once with `install` (web/server.py calls it at its import). A hook
@@ -193,3 +193,18 @@ def _model_of(item: dict[str, Any]) -> "_model.Model":
     gid, m = str(item.get("gid") or item.get("id") or ""), meta_of(item)
     return _model.derive(item, after_open=lambda i_: _after_open(meta_of(i_)),
                          anchored=lambda i_: bool(_GID.match(gid) and _scoped_anchors(str(m.get("project") or ""), gid)))
+
+
+def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
+    """(who moves the item now as _item_mover reads it, whether the item is alive): "" and False when the reading fails or the item is closed."""
+    try:
+        mod = _model_of(dict(item, gid=str(item.get("gid") or item.get("id") or "")))
+        alive = mod.state == _model.ALIVE
+        return (mod.mover if alive else (mod.wait.mover if mod.wait else "")), alive
+    except Exception:  # noqa: BLE001
+        return "", False
+
+
+def _item_mover(item: dict[str, Any]) -> str:
+    """Who moves the item now, as stored or derived (the model's mover, else for a waiting item who takes it when the wait ends); "" for a closed item or when the reading fails."""
+    return _item_mover_model(item)[0]
