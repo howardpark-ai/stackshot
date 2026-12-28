@@ -1,4 +1,4 @@
-"""vm_held.py: what a key the issuing side marked VM-held may do (agent_key_store.mark_of). A key held inside a VM counts as readable by anything in that VM, so it never acts for a member.
+"""vm_held.py: what a key the issuing side marked VM-held may do (the key store's `mark_of`). A key held inside a VM counts as readable by anything in that VM, so it never acts for a member.
 
 It may read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it. Everything else is refused, and so is a tool or an argument that
 `ALLOWED` does not name, so one added later is refused until it is listed here. Three places call this module, each one the single way in:

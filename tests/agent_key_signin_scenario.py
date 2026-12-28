@@ -1009,9 +1009,9 @@ try:
     check("member: a refused switch is a line of the access log, the agent its actor", rows and (rows[0]["actor"], rows[0]["outcome"], rows[0].get("tool")) == ("agent:home-front", "refused", "put_page"), rows[:1])
     asyncio.run(membership())
 
+    put_members(MEMBERS)
+    who = signed_identity(ks.issue("home-front", member="pat", mark=ks.VM_HELD))
     async def vm_held_agent():
-        put_members(MEMBERS)
-        key = ks.issue("home-front", member="pat", mark=ks.VM_HELD); who = signed_identity(key)
         check("member: a VM-held key's identity names the member and says it is held", ident.agent_member(who) == "pat" and ident.agent_vm_held(who), who)
         async with door.client(who) as c:
             names = {t.name for t in await c.list_tools()}

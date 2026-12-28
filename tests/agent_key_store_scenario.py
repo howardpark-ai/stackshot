@@ -139,7 +139,7 @@ with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
 check("no_leak: the store's own calls print nothing", buf_out.getvalue() == "" and buf_err.getvalue() == "", (buf_out.getvalue()[:100], buf_err.getvalue()[:100]))
 state_text = everything_under_state()
 check("no_leak: no key of this run is in any file of the state folder (the store, its lock, the logs)", not any(k and k in state_text for k in (k1, k2, k_team, ka, kb, kc, tk, tk2, k9)))
-check("no_leak: no file under the state folder but the store and its lock has been made", sorted(p.name for p in STATE.iterdir() if p.is_file()) == sorted([ks.FILE, ks.FILE + ".lock"]), sorted(p.name for p in STATE.iterdir()))
+check("no_leak: no file under the state folder but the store, its lock and the time of the marks has been made", sorted(p.name for p in STATE.iterdir() if p.is_file()) == sorted([ks.FILE, ks.FILE + ".lock", ks.SINCE_FILE]), sorted(p.name for p in STATE.iterdir()))
 # 10 not wired
 users = []
 for sub in ("stackshot/web", "stackshot/router", "stackshot/service", "stackshot/core", "stackshot/model", "stackshot/projects"):
