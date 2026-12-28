@@ -344,11 +344,10 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -547,11 +546,10 @@ def part_dated_step_park():
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -736,11 +734,10 @@ def part_second_open_step():
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     OWNER = _own_members.first_name()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"

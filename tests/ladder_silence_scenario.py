@@ -79,14 +79,13 @@ from stackshot.core import config as _cfg
 from stackshot.service import store as _service_store
 from stackshot.github import ghsync as _gh
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import telling
 from stackshot.model import model_cuts as _MC; _MC.STALL_COLD_SKIP = False      # this suite pins the ladder with its cold step; the cut's own suite is stall
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken

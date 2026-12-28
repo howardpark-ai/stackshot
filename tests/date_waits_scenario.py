@@ -55,7 +55,6 @@ holds that every reader takes it, and that an item without one reads as it alway
     from stackshot.service import recycle as recycle_svc
     from stackshot.service import update as _update_svc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc, watching as watching_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
@@ -253,7 +252,7 @@ holds that every reader takes it, and that an item without one reads as it alway
     import logging
     logging.disable(logging.INFO)
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     def sitem(i, status="open", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": status, "updated": now - 10 * DAY,
@@ -387,10 +386,9 @@ which is alive: the wait wins ...", and the advice it gave (a bare hold=true wit
     from stackshot.anchors import anchors as _anc
     from stackshot.service import store as _service_store
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     BACK = "team-back"
     def bupd(i, **kw):
         if kw.get("wake") or kw.get("until") or kw.get("ask_by") or kw.get("wait_kind"): kw.setdefault("wait_reason", "the vendor replies only after that date")
@@ -506,7 +504,6 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     from stackshot.core import config as _cfg
     from stackshot.anchors import anchors as _anc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import runner as runner_svc
     from stackshot.web.tools import brief as _wt_brief
     from stackshot.web.tools import complete as _wt_complete
@@ -520,7 +517,7 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
     def wk(offset):                                     # a wake as a session writes it, minute resolution, in the instance timezone
@@ -643,7 +640,6 @@ def part_wait_reason():
     from stackshot.core import config as _cfg
     from stackshot.anchors import anchors as _anc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import runner as runner_svc
     from stackshot.web.tools import brief as _wt_brief
     from stackshot.web.tools import complete as _wt_complete
@@ -657,7 +653,7 @@ def part_wait_reason():
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
     def wk(offset):                                     # a wake as a session writes it, minute resolution, in the instance timezone

@@ -122,12 +122,11 @@ def part_list():
     from stackshot.projects import pages as _pages
     from stackshot.github import ghsync as _gh
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import wakes as wakes_svc, watching as watching_svc, event_waits as evwaits_svc
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     SENT: list[tuple[str, str, str, str]] = []
     _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     NOTES: list[tuple[str, str]] = []                      # the History line of every save the server makes on its own (writes.save's note)
@@ -1016,12 +1015,11 @@ def part_write():
     from stackshot.core import store as _store
     from stackshot.github import ghsync as _gh
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import brief as _wt_brief
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     telling.front_sender = lambda who: False
     from stackshot.waits import wait_list as WL, wait_list_write as WLW, event_waits as EW
     from stackshot.web.tools import create as _wt_create, get as _wt_get

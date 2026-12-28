@@ -8,6 +8,7 @@ Pure: stdlib only. The matcher is narrow on purpose (it judges words, not intent
 from __future__ import annotations
 
 import re
+from stackshot.core.text import one_line
 
 _WORDS = re.compile(
     r"\b(approv\w*|decid\w*|decision|go[- ]?ahead|sign(?:s|ed)?[- ]?off|green[- ]?light\w*|"
@@ -25,7 +26,7 @@ def reads_as_event(text: object) -> bool:
 
 def refusal(text: object) -> str:
     """The refusal of a relay wait whose words read as a decision or an event and name no item or anchor."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     t = t if len(t) <= 80 else t[:79] + "…"
     return (f"Refused: the relay wait {t!r} waits on a decision or an event but names none, so nothing could wake the item when it happens and it would sleep past it. Only a wait that "
             + HOW)

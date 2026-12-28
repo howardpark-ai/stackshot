@@ -103,12 +103,11 @@ person on the list, the route passes the signed-in person to the answer path, an
     from stackshot.model import owner_steps as _hs
     from stackshot.web import answers as _web_answers
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     telling.tell_comment = lambda *a, **k: []
@@ -286,14 +285,14 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server  # noqa: F401  (installs the hooks the services reach the web side through)
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.service import answer as answer_svc, github_events as ghev_svc, update as update_svc, telling
     from stackshot.model import note_read, ask_read
     from stackshot.web.ui import render, answer_frame as ui_frame
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, sid, note, tag="wake": told.append((gid, sid, note)))
     telling.front_sender = lambda who: False

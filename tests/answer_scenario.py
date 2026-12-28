@@ -196,7 +196,6 @@ from stackshot.model import owner_steps as _hs
 import datetime as dt
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import wakes as wakes_svc, watching as watching_svc
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import get as _wt_get
@@ -211,7 +210,7 @@ wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 from stackshot.web.ui import render as ui_render
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 def jobs(): return [json.loads(p.read_text()) for p in G.pending()]

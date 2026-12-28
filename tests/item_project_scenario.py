@@ -72,7 +72,6 @@ from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
@@ -80,7 +79,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.web.ui import render as R2
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 telling.front_sender = lambda who: False
 CFGM = _cfg.CFG.setdefault("model", {})
