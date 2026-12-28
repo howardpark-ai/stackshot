@@ -22,7 +22,7 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.model import canvas_field as _cfield
 from stackshot.model import brief_text as _bt, bullet_text as _bullets
-from stackshot.web import home as _home
+from stackshot.web import home as _home, live as _live
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import asset
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
@@ -136,11 +136,18 @@ def _repeats(block: str, question: str) -> bool:
     return not said or f" {said} " in f" {words(question)} "
 
 
+def _current(board: Any, p: dict[str, Any]) -> str:
+    """What the box of an item with nothing to ask says is being done: the step (p["now"]) and since when, as a clock time, which stays true while the page is open."""
+    ts = p["now_since"]
+    since = _t("item.since", when=_tl.when(ts, board.now)) if ts else ""
+    return _para("nq nnow", p["now"]) + (_para("bstate bsince", since) if p["now"] else "")
+
+
 def _unsaid(board: Any, p: dict[str, Any]) -> str:
     """What the item page's state line says that the panel's head, with its state tag and age, does not: a since that reads as another age than the head's, and a hand-off nobody took yet."""
     def age(ts: float) -> str:
         return board.stamp(datetime.datetime.fromtimestamp(ts, board.now.tzinfo)) if ts else ""
-    own, head = age(p["own_since"]), age(p["head_since"])
+    own, head = "" if p["now"] else age(p["own_since"]), age(p["head_since"])      # the current step says its own since
     bits = [_t("item.since", when=own)] if own and _plain(own) != _plain(head) else []
     if p["not_taken"]:
         bits.append(f'<span class="iwarn">{_t("item.not_taken")}</span>')
@@ -176,8 +183,9 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
             body = (f'<div class="iask">{asked}</div>' if asked else "") + canvas + p["draft"]
     else:
         label, cls = _t("brief.box.now"), ""
-        body = (_para("nq", p["holder"], _t("item.mover")) + _para("nq", p["waiting_on"]) + _para("nr", p["until"])
-                + _para("bstate", _unsaid(board, p)) + canvas + p["draft"])
+        said = _current(board, p) + _para("nq", p["holder"], _t("item.mover")) + _para("nq", p["waiting_on"]) + _para("nr", p["until"])
+        said = said or answer or _para("nq nnow", esc(_t("brief.now_none")))      # never a label over nothing
+        body = said + _para("bstate", _unsaid(board, p)) + canvas + p["draft"]
     return f'<div class="nbox{cls}"><b class="nl">{esc(label)}</b>{answer}{body}{form}</div>'
 
 
@@ -205,7 +213,9 @@ def _timeline(board: Any, r: dict[str, Any], p: dict[str, Any], box: str, after:
         items += f'<li class="end">{tt(p["ended"])}<div class="tx">{box}</div></li>'
     else:
         items += f'<li class="now"><div class="tx">{box}</div></li>'
-        coming = _lines(board, gid, after) if after else p["nline"] or p["then"]
+        coming = _lines(board, gid, after) if after else ""
+        if not coming or p["now"] and _plain(coming).casefold() == _plain(p["now"]).casefold():      # the brief's Next naming the step under way is no next step
+            coming = p["nline"] or p["then"]
         if coming:
             items += f'<li class="nx"><span class="tt">{esc(_t("brief.next_label"))}</span><div class="tx">{coming}</div></li>'
     return f'{label}<ol class="tl">{items}</ol>'
@@ -289,7 +299,7 @@ def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) 
     recorded = " ".join(c for c, v in codes.items() if v[0] == "ok")
     sent = f'<div class="bsent" data-ok="{1 if known[0] == "ok" else 0}">{p["sent"]}{_after(board, r, p) if known[0] == "ok" else ""}</div>' if known else ""
     unaged = re.sub(r'<span class="tt">[^<]*</span>', "", drawn)
-    attrs = (f' data-key="{esc(key)}" data-fp="{_r._blk_fp(drawn_head("") + unaged)}"'      # without the head's age and the rows' times (a date takes a time's place at midnight): a time passing is no change to the item
+    attrs = (f' data-key="{esc(key)}" data-fp="{_r._blk_fp(drawn_head("").replace("h1", "h2") + unaged)}"'      # without the head's age and the rows' times (a date takes a time's place at midnight): a time passing is no change to the item
              f' data-keep="{" ".join(_frame._QUIET)}"'      # the notices that mean nothing was written, so the box stays as it is
              f' data-recorded="{recorded}"')      # the notices that mean something was written, so the draft ends
     help_ = f'<span class="bhelp">{_xp.explain(f"brief-help-{key}", _t("brief.help"), _t("brief.help_name"))}</span>'      # the "?" at the panel's top right corner: what the panel reads like, and where the rest is
@@ -333,5 +343,5 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
             + _r._frame_open('class="briefpage" id="top"') + header
             + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div>{_STICK_JS}</main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
-            + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_assets.JS}</script>{keep}'
+            + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_live.WATCH_JS}</script><script>{_assets.JS}</script>{keep}'
             + (f'<script>{_COUNTS_JS}</script>' if counts_later else "") + '</body></html>')
