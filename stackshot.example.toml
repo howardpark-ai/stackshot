@@ -1357,3 +1357,4 @@ machine = ""                                        # the name of the one machin
 app_dir = ""                                        # the folder with app.json (app_id, installations = owner -> installation id) and the App's private key (*.pem)
 write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
 read = []                                           # ["owner/name"]: read only. One owner cannot be in both lists
+sessions = []                                       # the session names assigned to that machine. While [web] client_api_under_name is on, its token polls and acks for these alone
