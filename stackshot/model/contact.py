@@ -4,7 +4,6 @@ The module note is in docs/model-modules.md. Warnings: `contact` is not `owner`,
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
