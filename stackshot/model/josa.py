@@ -19,6 +19,16 @@ def final_of(word: str) -> int | None:
     return _DIGIT_FINAL[int(c)] if c and c in "0123456789" else None
 
 
+def name_final(name: str) -> int | None:
+    """`final_of` for a Latin name such as a session's, by how its last letters sound in Korean. None: a digit (`final_of` knows it) or an ending that may go either way."""
+    low = name.lower()
+    if low.endswith("ng"):
+        return 21
+    if low.endswith(("a", "e", "i", "o", "u", "y", "r", "ch")):
+        return 0
+    return {"l": _RIEUL, "m": 16, "n": 4}.get(low[-1:])
+
+
 def fit(word: str, rest: str, final: int | None = None) -> str:
     """`rest`, the text that follows `word`, with the particle it opens with in the form `word` takes. Unchanged when it opens with none or the sound of `word` is not known."""
     final = final_of(word) if final is None else final
