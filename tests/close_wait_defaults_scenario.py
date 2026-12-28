@@ -38,7 +38,7 @@ def item(i, owner=None, status="open", su=None, letter="a", subject=None, desc=N
     su = now0 - 10 * DAY if su is None else su
     (T / f"store/{letter}/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject or f"[home] item {i}", "description": desc or DESC, "status": status,
                                                               "updated": su, "state_updated": su, "confirmed": su,
-                                                              "metadata": {"owner": owner or U["home-front"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                              "metadata": {"owner": owner or U["home-front"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
 def rd(i, letter="a"): return json.loads((T / f"store/{letter}/{i}.json").read_text())
 fails = []; ran = []
 def check(name, cond, got=None):
