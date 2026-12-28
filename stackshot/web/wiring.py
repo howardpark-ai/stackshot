@@ -383,7 +383,7 @@ def install_late() -> None:
 
     # What a create reaches above the service layer (service/create.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the session id of a name and the publish.
     _create_svc.install(_create_svc.Hooks(
-        fmt=_late_in(_tool_get, "_fmt"),
+        fmt=_late_in(_tool_get, "fmt_reply"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
@@ -410,7 +410,7 @@ def install_late() -> None:
     # What an update reaches above the service layer (service/update.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the renderer's rules, the session id of a name, the publish
     # and the time zone.
     _update_svc.install(_update_svc.Hooks(
-        fmt=_late_in(_tool_get, "_fmt"),
+        fmt=_late_in(_tool_get, "fmt_reply"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
