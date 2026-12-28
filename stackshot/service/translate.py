@@ -809,7 +809,7 @@ class Prepared:
 # (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
 def _lines_of(source: str, parts: list[Any]) -> Iterator[tuple[int, str, str]]:
     """(index, list or heading marker, rest) of each line of `source` that is sent; `parts` is its `prepare`, one entry a line."""
-    for i, (line, part) in enumerate(zip(source.strip().split("\n"), parts)):
+    for i, (line, part) in enumerate(zip(source.strip().split("\n"), parts, strict=True)):
         if not isinstance(part, str):
             prefix, body = _PREFIX.match(line.rstrip()).groups()
             yield i, prefix, body.strip()
@@ -835,7 +835,7 @@ def _labeled(source: str, out: str) -> Iterator[tuple[str, str, str]]:
         return
     a, b = source.split(_ASK_SEP), out.split(_ASK_SEP)
     if _ASK_LABEL.match(source) and len(a) == len(b):
-        for x, y in zip(a, b):
+        for x, y in zip(a, b, strict=True):
             if _ASK_LABEL.match(x) and (m := label.match(y)):
                 yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip(), ""
 
@@ -845,7 +845,7 @@ def _store_lines(c: dict[str, Any], prepared: Prepared, out: str, remade: bool) 
     a, b = prepared.source.strip().split("\n"), out.split("\n")
     if len(a) != len(b) or len(a) != len(prepared.parts):
         return
-    for line, got in zip(a, b):
+    for line, got in zip(a, b, strict=True):
         prefix, body = _PREFIX.match(line.rstrip()).groups()
         body, ko = body.strip(), got[len(prefix):].strip()
         if not got.startswith(prefix) or not _LATIN.search(body) or not _HANGUL.search(ko):      # a line kept as written, or left in English
