@@ -224,6 +224,7 @@ _CALL = re.compile(r"\s*\.\s*([A-Za-z_$][\w$]*)\s*\(")
 _NUM = re.compile(r"-?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)")
 _KW = re.compile(r"(?:true|false|null|undefined)(?![\w$])")
 _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
+_CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")   # after the u of a \u{…} escape
 
 
 def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
@@ -357,7 +358,10 @@ def read_args(src: str) -> tuple[dict, bool, str]:
         return {}, True, ""
     if p.peek() != "{":
         return {}, False, "the argument is not an object literal"
-    return p.obj()
+    args, clean, note = p.obj()
+    if p.bad_escape:
+        return args, False, "; ".join(filter(None, (note, "a bad \\u{…} escape")))
+    return args, clean, note
 
 
 class _Lit:
@@ -365,6 +369,7 @@ class _Lit:
 
     def __init__(self, s: str):
         self.s, self.i, self.n = s, 0, len(s)
+        self.bad_escape = False
 
     def peek(self) -> str:
         return self.s[self.i] if self.i < self.n else ""
@@ -524,8 +529,12 @@ class _Lit:
                 elif e == "x" and re.match(r"[0-9a-fA-F]{2}", self.s[self.i + 1:self.i + 3]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 3], 16))); self.i += 3
                 elif e == "u" and self.s[self.i + 1:self.i + 2] == "{":
-                    j = self.s.find("}", self.i)
-                    out.append(chr(int(self.s[self.i + 2:j], 16))); self.i = j + 1
+                    m = _CODE_POINT.match(self.s, self.i + 1)
+                    if m and int(m.group(1), 16) <= 0x10FFFF:
+                        out.append(chr(int(m.group(1), 16))); self.i = m.end()
+                    else:
+                        self.bad_escape = True
+                        out.append(e); self.i += 1
                 elif e == "u" and re.match(r"[0-9a-fA-F]{4}", self.s[self.i + 1:self.i + 5]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 5], 16))); self.i += 5
                 else:
