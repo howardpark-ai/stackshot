@@ -1376,7 +1376,7 @@ def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
         act = x.get("action")
         what = (f"{x.get('item')} shows it live already" if act == "already"
                 else f"{d.get('proof') or 'live check passed at ' + opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
-        out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
+        out.append(f"stackshot: {f'[{board}] ' if board else ''}{'PR #' + str(x['pr']) if x.get('pr') else ref}: {what} — {x.get('subject') or ''}"[:400])
     return out
 
 
@@ -2916,6 +2916,8 @@ def main(argv: list[str]) -> int:
                 member = argv[5].strip() if len(argv) == 6 else ""
                 if member and not _names_a_member(member):      # its passes would all be refused
                     print(f"no board here has a member {member!r}: give a member's name, alias or sign-in address. Nothing was changed"); return 1
+                if not member and len(_members.members()) > 1 and _keys.unheld(argv[3]):
+                    print("this board has several members: say whose machine holds the key, with --member <member>. Nothing was changed"); return 1
                 fp, e = _keys.approve(argv[3], member=member)
                 if not fp:
                     print("no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 1

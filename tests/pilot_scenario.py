@@ -3896,7 +3896,7 @@ finally:
 # session's item, or a non-owner's close, is told to the owner at once). The switch is off for every check above.
 _cfg.CFG["board"]["tell_owner"] = True
 _cfg.CFG["pilot"]["writer_owes_page"] = True     # every page is the router's, so a write would also relay a page-owed notice to the keeper at once; the writer owes it here, and the pushes counted below are the owner notices only
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 Xn = "work-osprey-x"
 _rgt = json.loads((T / "store/projects.json").read_text())      # this section reads a page whose session is on its name line only: no mark, no agents map on beta
 _rgt["pages"]["projects/beta"].update(session="", role=""); [_rgt["pages"]["projects/beta"].pop(f_, None) for f_ in ("agents", "back_agents")]

@@ -89,8 +89,6 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
-from stackshot.service import event_activity as _event_activity
-from stackshot.service import sent_match as _sent_match
 from stackshot.audit import audit_checks as _ac
 
 _HOST: Any = None       # the server module, set by `install_early`: the first owner of the passes' `S` (`pass_host` below)
@@ -275,30 +273,17 @@ def install_late() -> None:
         publish_every=_late_in(_pubmod, "_publish_every"),
     ))
 
-    # What the wake passes, the watchers and the event waits still reach on this module (service/wakes.py, service/watching.py and service/event_waits.py): the item model's readers that other areas share, the
-    # proof and release readers, the renderer's answers, the publish and the time zone. A hook leaves this table when the area that holds it moves under service/.
+    # What the wake passes, the watchers and the event waits reach above the service layer (service/wakes.py, service/watching.py and service/event_waits.py call what sits lower themselves): the renderer's answers, the publish, the
+    # session ids and the time zone; and the item's mover model, whose module they cannot import yet.
     _wake_hooks.install(_wake_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        event_activity_tick=_late_in(_event_activity, "_event_activity_tick"),
-        follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
-        hold_flag=_late_in(_holders, "_hold_flag"),
-        is_held=_late_in(_holders, "_is_held"),
         item_mover_model=_late_in(_client_reads, "_item_mover_model"),
-        load_or_none=_late_in(_item_read, "_load_or_none"),
-        merge_progress_tick=_late_in(_merge_progress, "_merge_progress_tick"),
-        merge_tied=_late_in(_merge_progress, "_merge_tied"),
-        model_of=_late_in(_item_read, "_model_of"),
-        old_wait_off=_late_in(_item_read, "_old_wait_off"),
-        own_repo=_late_in(_rlive, "_own_repo"),
         publish=_late_in(_pubmod, "_publish"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
         rmod_options_of=lambda *a, **k: _rmod.options_of(*a, **k),
         rmod_parse_ask=lambda *a, **k: _rmod.parse_ask(*a, **k),
         rmod_whose=lambda: _rmod.WHOSE,
-        sent_mail_tick=_late_in(_sent_match, "sent_mail_tick"),
         session_id=_late_in(_pdebts, "_session_id"),
-        state_end=_late_in(_holders, "_state_end"),
         zone=lambda: _wttext.ZONE,
     ))
 
@@ -330,8 +315,8 @@ def install_late() -> None:
     ))
 
     # What the page-debt call, the migrations, the fleet events, the client reads and the recycle bookkeeping still reach on this module (service/page_debt.py, service/migrations.py, service/fleet_events.py,
-    # service/client_reads.py, service/recycle.py): the ledger of the page debts, the grace minutes, the session ids, the migration route's write ops, and for the client reads and the recycle the
-    # renderer's words and tests, the home page's list rule and wait end, the rulebook text, the notice's ruling and the holds report, the page's time and the queue map. A hook leaves this table when the area that holds it moves under service/.
+    # service/client_reads.py, service/recycle.py): the ledger of the page debts, the grace minutes, the session ids, and for the client reads and the recycle the
+    # renderer's words and tests, the home page's list rule and wait end, the rulebook text, the notice's ruling and the holds report, and the page's time. A hook leaves this table when the area that holds it moves under service/.
     _passes_hooks.install(_passes_hooks.Hooks(
         grace_min=_late_in(_pdebts, "_grace_min"),
         holds_report=lambda *a, **k: _tool_notes._holds_report(*a, **k),
@@ -348,10 +333,7 @@ def install_late() -> None:
         owed_settle=_late_in(_pdebts, "_owed_settle"),
         page_ts=lambda *a, **k: _pdebts._page_ts(*a, **k),      # the owner module's own function, looked up at each call: a suite that puts a page's time in place of the real one sets it on page_debts
         pass_host=lambda: _stamp_svc.PassHost(_HOST, _stamp_svc, _retire_passes, _merge_progress, PASS_NAMES),
-        pid_write_op=_late_in(_stamp_svc, "_pid_write_op"),
         publish=_late_in(_pubmod, "_publish"),
-        queue_map=_late_in(_audit_ticks, "_queue_map"),
-        retire_write_op=_late_in(_retire_passes, "_retire_write_op"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_held_only_for_recycle=lambda *a, **k: _rmod.held_only_for_recycle(*a, **k),
         rmod_recycle_due=lambda *a, **k: _rmod.recycle_due(*a, **k),
@@ -364,7 +346,6 @@ def install_late() -> None:
         session_id=_late_in(_pdebts, "_session_id"),
         shown_needs=lambda *a, **k: _pdebts._shown_needs(*a, **k),
         shown_ref=lambda *a, **k: _pdebts._shown_ref(*a, **k),
-        stamp_write_op=_late_in(_stamp_svc, "_stamp_write_op"),
         zone=lambda: _wttext.ZONE,
     ))
 

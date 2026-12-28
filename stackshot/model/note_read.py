@@ -28,6 +28,7 @@ import datetime as dt
 import hashlib
 import re
 from typing import Any, Callable, Iterable
+from stackshot.core.text import one_line
 
 ASK_MARKS = ("?", chr(0xFF1F))      # the question mark and its full-width form (the router reads a notice that asks something by the same two)
 _CLOSERS = "\"')]}*_`" + chr(0x201D) + chr(0x2019) + chr(0xFF09) + chr(0x300D)      # what may follow a sentence's last mark
@@ -157,7 +158,7 @@ def is_question(text: str, takes_stance: Callable[[str], bool], option_names: It
 
 def _description_mark(description: Any) -> str:
     """A short digest of a description's words (a change of spacing or line breaks alone changes nothing)."""
-    return hashlib.sha256(" ".join(str(description or "").split()).encode("utf-8", "replace")).hexdigest()[:16]
+    return hashlib.sha256(one_line(description).encode("utf-8", "replace")).hexdigest()[:16]
 
 
 def question_fields(description: Any) -> dict[str, Any]:
@@ -172,7 +173,7 @@ def answered_on_item(rec: dict[str, Any], description: Any) -> bool:
 
 def is_done(text: str) -> bool:
     """The whole note says he did the step."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return bool(t) and len(t) <= 80 and "?" not in t and bool(_DONE_RX.match(t) or _DONE_ITS_RX.match(t))
 
 
@@ -185,7 +186,7 @@ def _part(low: str) -> str:
 
 def until(text: str, now: dt.datetime, parse_date: Callable[[str, dt.date], str]) -> str:
     """The later time the note names, "" when it is not a first-person future with one: it names none, asks something, speaks of the past, is negated, is a deadline, says "go ahead" or is conditional."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     low = t.lower()
     if t and len(t) <= _TEXT_MAX and _KO_HANGUL_RX.search(t) and (ko := _until_ko(t, now)):      # a Korean park note: its own reading; a note it does not claim goes on to the English gate below, as before
         return ko

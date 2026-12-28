@@ -68,7 +68,6 @@ from stackshot.service import asks as asks_svc, wait_gates as wait_gates_svc, an
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import fleet_events as fleetev
 from stackshot.service import migrations as migsvc
 from stackshot.service import stamp as stamp_svc
@@ -85,7 +84,7 @@ from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import wakes as wakes_svc
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken

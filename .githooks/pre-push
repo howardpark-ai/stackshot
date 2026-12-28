@@ -14,8 +14,8 @@
 # same name through the chain-global helper beside it (the user's global core.hooksPath, else the XDG hook directory), with the
 # same arguments and the same lines on standard input. Both run, so every refusal shows; the push is refused if either refuses.
 # Nothing happens when there is no such hook.
-# When a pushed commit is the checked-out one it also runs `tools/prepush --hook` (the retired-terms lint, a few seconds, no
-# test suite): that lint reads the files here, so for any other pushed commit it is not run, and the hook says so.
+# When a pushed commit is the checked-out one it also runs `tools/prepush --hook` (the retired-terms lint and the lint ratchet,
+# seconds, no test suite): both read the files here, so for any other pushed commit they are not run, and the hook says so.
 # For each pushed branch but main it also runs tools/single_writer.py (CI's single-writer job: a generated file edited by
 # hand) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
 # Only its refusal (exit 1) stops the push; when it cannot judge (no origin/main, or a generator's check that cannot run),
@@ -96,7 +96,7 @@ if [ -f "$root/tools/prepush" ]; then
         python3 "$root/tools/prepush" --hook </dev/null >&2 ||
             { status=1; echo "pre-push: the push was refused: tools/prepush --hook failed (above)." >&2; }
     elif [ -n "$elsewhere" ]; then
-        echo "prepush: the pushed commit is not the checked-out one, so the retired-terms lint was not run" >&2
+        echo "prepush: the pushed commit is not the checked-out one, so the retired-terms lint and the lint ratchet were not run" >&2
     fi
 fi
 exit "$status"
