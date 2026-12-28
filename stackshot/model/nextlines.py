@@ -25,6 +25,7 @@ import re
 from typing import Any, Callable
 
 from stackshot.model import line_forms as _forms
+from stackshot.core.text import one_line
 
 NONE_WORDS = ("none", "clear", "-")      # next="none" removes the sender's lines, as it does for due, wake, needs and ask
 _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
@@ -32,7 +33,7 @@ _MARKER = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+")
 
 def norm(text: Any) -> str:
     """A line as compared (steps.key is this): its text on one line, the list marker of its first line and the bold marks left out."""
-    return " ".join(_MARKER.sub("", str(text or "").strip(), count=1).replace("**", "").split())
+    return one_line(_MARKER.sub("", str(text or "").strip(), count=1).replace("**", ""))
 
 
 def key_of(entry: str) -> str:

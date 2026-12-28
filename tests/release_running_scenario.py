@@ -13,15 +13,12 @@ no systemd call, no GitHub.
     tests/run-suite release_running        -> exit 0 / 1"""
 from _release_harness import *
 import resource, stat
-import _scratch, _instance
+import _scratch, _instance, _env
 from _odd_files import MB_MAX, ODD, reads
 
 TMP = pathlib.Path(_scratch.mkdtemp(prefix="relrun-")); STATE = TMP / "state"; RUNDIR = STATE / "releases/running"
-toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml, n = re.subn(r'(?m)^state = "[^"]*"', f'state = "{STATE}"', toml); assert n == 1
-(TMP / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(TMP, _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")), timezone=None)
 (TMP / "home").mkdir(); (TMP / "home/stackshot").symlink_to(STACK)      # what `cd ~/stackshot` finds on the "server box"
-os.environ["STACKSHOT_CONFIG"] = str(TMP / "stackshot.toml")
 sys.path.insert(0, STACK)
 from stackshot.audit import busy_hold
 from stackshot.core import release_running as rr
