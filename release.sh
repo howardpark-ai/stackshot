@@ -172,7 +172,7 @@ QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's 
 RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
 POLL_QUEUE="${RELEASE_POLL_QUEUE:-60}"      # seconds between two reads of the PR's merge-queue state while wait_merged waits (every read is a GitHub call from one shared hourly budget)
 QUEUE_GRACE="${RELEASE_QUEUE_GRACE:-180}"   # seconds after the enqueue call that GitHub may take to show the entry (eventually consistent); read every 10 s meanwhile, past it a PR that never showed is a failure
-START_MAX=4                                 # queued releases running at once (release.sh queue): release.sh's own number, not a setting
+START_MAX=6                                 # queued releases running at once (release.sh queue): release.sh's own number, not a setting
 [ -z "$OTHER" ] || START_MAX="$(cfg_of merge.start_max)"   # another repository's is its release.toml's
 WAIT_MAIN="${RELEASE_WAIT_MAIN:-5400}"   # seconds a covering run of main may be going (main_green: counted from when it starts, status in_progress). 90 min: main's full run, every suite plainly in six shards, can be slow on a loaded host, so 60 min (3600) let a slow run end a release
 CAP_MAIN="${RELEASE_CAP_MAIN:-10800}"    # seconds from the merge, at most, that main_green waits for a run that covers it (3 h): a run queued behind others uses none of WAIT_MAIN, this keeps it from waiting forever
@@ -2020,7 +2020,7 @@ mq_plain() {   # stdin to stdout: the words a waiter on a release log looks for 
 }
 
 # THE RELEASE QUEUE. Several PRs have to reach GitHub's merge queue together to be tested together, and each release then waits for the merge queue, the deploy lock and main's full run. `release.sh queue N [N...]` records PR numbers
-# in order in $QUEUE, and starts the plain `release.sh <pr>` (its own unit) of every waiting one at once, START_MAX (4) running at a time: a single PR counts as running from its start until GitHub has merged it (a group, until it is deployed), and a PR
+# in order in $QUEUE, and starts the plain `release.sh <pr>` (its own unit) of every waiting one at once, START_MAX (6) running at a time: a single PR counts as running from its start until GitHub has merged it (a group, until it is deployed), and a PR
 # stays in $QUEUE until then (a killed release is still listed, and --resume starts it again). $QUEUE.started names the PRs whose release the queue started. A single release leaves the queue at its merge (q_handoff merged:
 # the deploy never holds a slot), a group at "deployed" (qg_handoff deployed), the point after which it only waits on main's run; the next waiting PRs start up to the cap. A release that fails BEFORE its merge (checks failed, a conflict, a closed PR, removed from the merge queue, a lock not had) is reported as ever and skipped: it leaves the
 # queue and starts the next one at its failure, so the queue goes on. A release the queue started that fails AFTER its merge (main's run failed: merged and not deployed, or rolled back after a deploy at the merge; a deploy that failed;

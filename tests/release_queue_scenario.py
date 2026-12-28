@@ -14,7 +14,7 @@ The CI-run poller (section 15): while it waits for the PR's checks and for main'
 GitHub call at all (no `gh pr checks`, no git fetch, no `gh run list`/`view`); the cap and WAIT_MAIN still end the wait. A run listed as completed (whatever its conclusion), no run of the sha
 listed, exit 3, 4 or 5, output that is not JSON, or no salamander on PATH: the GitHub read, which alone passes or fails the release (never the poller). Main's wait counts only push runs.
 
-The release queue (section 16): `release.sh queue N...` starts every waiting PR's release at once (four at a time), so GitHub's merge queue gets them together; the deploy lock
+The release queue (section 16): `release.sh queue N...` starts every waiting PR's release at once (six at a time), so GitHub's merge queue gets them together; the deploy lock
 serializes the deploys. A PR that fails before its merge (checks, a conflict, removed from the merge queue) is skipped and the queue goes on; a failed main run for a merged one pauses it.
 
 The two merge queues (section 18): GitHub's merge queue is the default; the salamander merge queue (`salamander mq`) is used when the host file says `mode = "on"` and names the deploy lock.
@@ -231,7 +231,7 @@ s = scenario("pr-wait-cache-private", merge="ok", checks="pass", extra={"RELEASE
 check("PR checks: the cache folder is private to the user (mode 700)", oct((s["dir"] / "releases/gh-cache").stat().st_mode & 0o777) == "0o700", oct((s["dir"] / "releases/gh-cache").stat().st_mode & 0o777))
 
 # ---- 16. the release queue. GitHub's merge queue tests PRs together only when they reach it together, so `release.sh queue N [N...]` records PR numbers in order and starts the plain release of EVERY waiting one at once
-# (4 running at a time, release.sh's own number); each release enqueues its PR, waits for GitHub's merge, takes the deploy lock for its deploy (which serializes them), and when it is deployed leaves the queue and lets the next
+# (6 running at a time, release.sh's own number); each release enqueues its PR, waits for GitHub's merge, takes the deploy lock for its deploy (which serializes them), and when it is deployed leaves the queue and lets the next
 # waiting PRs start. One that fails before its merge (checks, a conflict, removed from the merge queue) is skipped and the queue goes on; a failed main run for a merged one pauses it.
 def q(name, *args, **kw):   # the front door: release.sh queue ...
     return scenario(name, args=args, front=True, pr="queue", **{"units": "", **kw})
@@ -244,7 +244,7 @@ check("queue: PRs are recorded in order (one queued twice stays where it is) and
 check("queue: each PR it queues prints one `log <path>` line right after `queued PR #n`, the path the release writes (not for a PR queued already)",
       s["out"].splitlines()[:5] == ["queued PR #25", f"log {s['dir']}/releases/pr-25.log", "queued PR #35", f"log {s['dir']}/releases/pr-35.log", "PR #25 is queued already"], s["out"])
 s2 = q("q-add-more", "37", reuse=s, units="25 35")
-check("queue: a PR added while others run starts at once too (the cap is four)", s2["rc"] == 0 and s2["started"] == ["25", "35", "37"] and s2["queue"] == ["25", "35", "37"] and s2["started_marks"] == ["25", "35", "37"], (s2["started"], s2["queue"], s2["out"]))
+check("queue: a PR added while others run starts at once too (the cap is six)", s2["rc"] == 0 and s2["started"] == ["25", "35", "37"] and s2["queue"] == ["25", "35", "37"] and s2["started_marks"] == ["25", "35", "37"], (s2["started"], s2["queue"], s2["out"]))
 s3 = q("q-list", "--list", reuse=s2, units="25 35 37")
 check("queue --list: the queued PRs in order, each running", s3["rc"] == 0 and "release queue, in order: 25 35 37" in s3["out"] and s3["out"].count("running (its release starts the next waiting one when it is deployed)") == 3, s3["out"])
 s3 = q("q-drop", "--drop", "35", reuse=s2, units="25 35 37")
@@ -257,17 +257,19 @@ for nm, a in (("q-bad-number", ("abc",)), ("q-bad-empty", ()), ("q-bad-drop", ("
 s3 = q("q-start-fail", "25", "35", start_fail="25")
 check("queue: a PR whose release cannot be started is logged and skipped (out of the queue), and the next one starts", s3["rc"] == 0 and s3["started"] == ["35"] and s3["queue"] == ["35"] and s3["started_marks"] == ["35"]
       and "could not start the release of PR #25" in s3["out"], (s3["started"], s3["out"]))
-# the cap: four releases run at once, the others wait; a release that is deployed lets the next waiting one start
-s = q("q-cap", "41", "42", "43", "44", "45", "46")
-check("queue: at most four releases run at once: the first four start, the others wait in the queue", s["rc"] == 0 and s["started"] == ["41", "42", "43", "44"] and s["queue"] == ["41", "42", "43", "44", "45", "46"]
-      and s["started_marks"] == ["41", "42", "43", "44"] and "4 of at most 4 running" in s["out"] or "release queue, in order: 41 42 43 44 45 46" in s["out"], (s["started"], s["queue"], s["out"]))
-s2 = q("q-cap-more", "47", reuse=s, units="41 42 43 44")
-check("queue: with four running a PR added waits (nothing more starts)", s2["rc"] == 0 and s2["started"] == ["41", "42", "43", "44"] and s2["queue"][-1] == "47" and "nothing to start (4 of at most 4 running" in s2["out"], (s2["started"], s2["out"]))
-s2 = q("q-cap-list", "--list", reuse=s, units="41 42 43 44")
-check("queue --list: the running ones and the waiting ones are told apart", "PR #41: running" in s2["out"] and "PR #45: waiting" in s2["out"] and "PR #46: waiting" in s2["out"], s2["out"])
-s = fast("q-cap-handoff", merge="ok", files=QF(["23", "25", "26", "27", "28", "29"], started=["23", "25", "26", "27"]), units="25 26 27")
-check("queue: when a release is deployed it leaves the queue and the next waiting PR starts, up to four running (25, 26 and 27 still run: only 28 starts)",
-      s["rc"] == 0 and s["started"] == ["28"] and s["queue"] == ["25", "26", "27", "28", "29"] and s["started_marks"] == ["25", "26", "27", "28"] and "release queue: started the release of PR #28 (4 of at most 4 running" in s["log"], (s["started"], s["queue"], s["log"][-400:]))
+# the cap: six releases run at once, the others wait; a release that is deployed lets the next waiting one start
+six = ["41", "42", "43", "44", "45", "46"]
+s = q("q-cap", *six, "47", "48")
+check("queue: at most six releases run at once: the first six start, the others wait in the queue", s["rc"] == 0 and s["started"] == six and s["queue"] == six + ["47", "48"]
+      and s["started_marks"] == six and "6 of at most 6 running" in s["out"], (s["started"], s["queue"], s["out"]))
+s2 = q("q-cap-more", "49", reuse=s, units=" ".join(six))
+check("queue: with six running a PR added waits (nothing more starts)", s2["rc"] == 0 and s2["started"] == six and s2["queue"][-1] == "49" and "nothing to start (6 of at most 6 running" in s2["out"], (s2["started"], s2["out"]))
+s2 = q("q-cap-list", "--list", reuse=s, units=" ".join(six))
+check("queue --list: the running ones and the waiting ones are told apart", "PR #41: running" in s2["out"] and "PR #47: waiting" in s2["out"] and "PR #48: waiting" in s2["out"], s2["out"])
+held = ["23", "25", "26", "27", "28", "29"]
+s = fast("q-cap-handoff", merge="ok", files=QF(held + ["30", "31"], started=held), units="25 26 27 28 29")
+check("queue: when a release is deployed it leaves the queue and the next waiting PR starts, up to six running (25 to 29 still run: only 30 starts)",
+      s["rc"] == 0 and s["started"] == ["30"] and s["queue"] == held[1:] + ["30", "31"] and s["started_marks"] == held[1:] + ["30"] and "release queue: started the release of PR #30 (6 of at most 6 running" in s["log"], (s["started"], s["queue"], s["log"][-400:]))
 # queue refuses a PR with a failing check row (the releaser read `gh pr checks N` by hand before; now the command does): one read of the rows per PR not queued yet, refused with the failing rows printed, nothing queued, no bypass
 def gh_checks(s): return [l.split()[2] for l in s["gh"].splitlines() if l.startswith("pr checks")]
 s3 = q("q-check-fail", "25", "35", checks="fail")

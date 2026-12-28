@@ -26,7 +26,7 @@ lock_s = 900                                    # DEPLOY_LOCK_WAIT
 
 [merge]
 mode = "auto"
-start_max = 4                                   # a number in release.sh, not a setting
+start_max = 6                                   # a number in release.sh, not a setting
 host_mq = true                                  # the host file's salamander merge queue is read
 
 [review]
