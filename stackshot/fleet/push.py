@@ -46,10 +46,6 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
-try:
-    import fcntl
-except ModuleNotFoundError:      # Windows has no flock: the file lock below is then not taken (a module the puller's box may import must load there)
-    fcntl = None  # type: ignore[assignment]
 import contextvars
 import glob
 import ipaddress
@@ -62,6 +58,7 @@ import time
 
 from stackshot.core import agentbox as _ab  # noqa: E402  — withheld(): a board that may not use the owner's panes or sign-in
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import flock as _flock  # noqa: E402
 from stackshot.fleet import fleet as _fleet  # noqa: E402  — publisher(): the box that runs this server
 from stackshot.fleet import inbox as _inbox  # noqa: E402  — label(): the `from:` line
 from stackshot.fleet import stale_notice as _stale  # noqa: E402  — the screen a queued notice passes before delivery
@@ -148,20 +145,9 @@ def note_fallback(name: str, sender: str) -> None:
         pass
 
 
-class _queue_lock:
+def _queue_lock():
     """One lock for the queue directory: an append and the rewrite that drops stale lines never interleave (a line appended while a rewrite runs would be lost)."""
-    def __enter__(self):
-        os.makedirs(Q, exist_ok=True)
-        self.f = open(os.path.join(Q, ".lock"), "w")
-        if fcntl is not None:
-            fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *a):
-        if fcntl is not None:
-            fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
-        return False
+    return _flock.held(os.path.join(Q, ".lock"))
 
 
 def enqueue(name: str, text: str, sender: str = "") -> None:

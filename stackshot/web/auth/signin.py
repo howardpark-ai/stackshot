@@ -145,9 +145,14 @@ def _ui_signed_address(request: Request) -> str:
 
 
 def _ui_cookie_account(request: Request) -> tuple[str, str, Any]:
+    """`_ui_account_of` the request's session cookie."""
+    return _ui_account_of(request.cookies.get(_UI_COOKIE, ""))
+
+
+def _ui_account_of(value: str) -> tuple[str, str, Any]:
     """(address, Google account id, issue time) of an unexpired session cookie this server signed, else ('', '', None). It reads no members: whether the sign-in still holds is `_ui_signed_address`'s answer."""
     try:
-        d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
+        d = json.loads(_ui_unsign(value) or "{}")
         return (str(d.get("email") or ""), str(d.get("sub") or ""), d.get("iat")) if d.get("exp", 0) > _ui_now() else ("", "", None)
     except Exception:
         return "", "", None
@@ -166,10 +171,13 @@ def _ui_person(request: Request) -> str:
     return who if who and _door_members.listed(who) else ""
 
 
-def _ui_set_session(resp, email: str, sub: str = "", secs: int | None = None, fixed: bool = False, issued: float | None = None) -> None:
+def _ui_set_session(resp, email: str, sub: str = "", secs: int | None = None, fixed: bool = False, issued: float | None = None, *, request: Request) -> None:
     """Put the board's session cookie on a response: signed, for [auth] ui_session_days from now (`secs` instead when given). `sub`: the Google account's id, kept for an invited address.
+    `request`: the one being answered. A signed cookie of another person in it is replaced by this one, which ends that person's sign-in in this browser (`_ui_tell_signed_out`).
     `fixed`: the session is marked `fix`, and `_ui_renewed` never extends it (web/app_root_session.py, a session that lasts no longer than the sala app's own sign-in).
     `issued`: when the sign-in was made (now unless given), which a removal is measured against (core/invites.py `session_standing`); a renewal keeps it."""
+    if _ui_signed_once(request).get("email", email) != email:
+        _ui_tell_signed_out(request)
     secs = 86400 * _ui_days() if secs is None else int(secs)
     resp.set_cookie(_UI_COOKIE, _ui_sign(json.dumps({"email": email, "exp": _ui_now() + secs, "iat": _ui_now() if issued is None else issued, **({"sub": sub} if sub else {}), **({"fix": 1} if fixed else {})})), max_age=secs,
                     httponly=True, secure=str(_cfg.CFG["auth"]["base_url"]).startswith("https"), samesite="lax", path="/")
@@ -207,7 +215,7 @@ def _ui_renewed(request: Request, resp):
             return resp
         d = _ui_session(request)
         if d and not d.get("ro") and not d.get("fix") and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:      # a read-only render cookie (web/auth/render_cookie.py) is never renewed: it keeps its own 30 days and is never replaced by a full session; a `fix` session (web/app_root_session.py) keeps its own end
-            _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""), issued=d.get("iat") or 0)
+            _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""), issued=d.get("iat") or 0, request=request)
             if _access.once("renew:" + str(d["email"])):      # a person's visits renew the session often: one line an hour
                 _access.event("session_renew", "ok", actor=str(d["email"]), account=str(d["email"]), board=_board())
     except Exception as e:  # noqa: BLE001
@@ -392,10 +400,36 @@ async def _ui_callback(request: Request):
         _access.refusal("signin", "refused", actor=email, account=email, board=_board(), reason=why)
         return PlainTextResponse(f"{email} is not let in. {_ident.REFUSALS[why]}", status_code=403)
     r = RedirectResponse(_safe_next(flow.get("next")), status_code=302)
-    _ui_set_session(r, email, _invites.session_account(email, sub))
+    _ui_set_session(r, email, _invites.session_account(email, sub), request=request)
     r.delete_cookie(_UI_FLOW, path="/ui")
     _access.event("signin", "ok", actor=email, account=email, board=_board(), reason="" if _members.person_of_email(email) else "other_board")
     return r
+
+
+def _ui_signed_once(request: Request) -> dict[str, Any]:
+    """The payload of a session cookie this server signed for an address, run out or not, {} for none or anything else. Only for ending what that person has open: it lets nobody in."""
+    try:
+        d = json.loads(_ui_unsign(request.cookies.get(_UI_COOKIE, "")) or "{}")
+    except Exception:
+        return {}
+    return d if isinstance(d, dict) and d.get("email") else {}
+
+
+SIGNED_OUT: list = []      # called with the payload of the session cookie whose sign-in ended (web/routes/user_shell.py ends that person's shell sessions)
+
+
+def _ui_tell_signed_out(request: Request) -> None:
+    """Tell `SIGNED_OUT` whose sign-in this request's signed cookie was."""
+    if d := _ui_signed_once(request):
+        for told in SIGNED_OUT:
+            told(d)
+
+
+def _ui_end_session(request: Request, resp) -> None:
+    """End the request's sign-in on a response: its cookie is deleted, and what the person has open ends. With `_ui_set_session` the only code that writes or deletes the board's cookie, so no way to
+    sign in or out can leave the person before it something open (tests/user_shell_scenario.py looks for others)."""
+    _ui_tell_signed_out(request)
+    resp.delete_cookie(_UI_COOKIE, path="/")
 
 
 async def ui_logout(request: Request):
@@ -408,7 +442,7 @@ async def ui_logout(request: Request):
     if who and _access.hourly("signout:" + who):      # a visit with no session of ours signs nobody out: no line; a cookie that stays valid is not a line for each visit: one an hour per account
         _access.event("signout", "ok", actor=who, account=who, board=_board())
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
-    r.delete_cookie(_UI_COOKIE, path="/")
+    _ui_end_session(request, r)
     return r
 
 

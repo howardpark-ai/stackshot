@@ -124,14 +124,14 @@ def _auth_mode(cfg: dict[str, Any] | None) -> str:
     return os.environ.get("STACKSHOT_AUTH") or os.environ.get("BOARD_MCP_AUTH") or str(_cfg.get("auth", "mode", cfg=cfg) or "")
 
 
-def _admins(t: Any) -> tuple[str, ...]:
-    raw = t.get("admins") if isinstance(t, dict) else None
+def _admins(cfg: dict[str, Any] | None) -> tuple[str, ...]:
+    raw = _cfg.INVITES_ADMINS.raw(cfg)
     return tuple(dict.fromkeys(a.strip() for a in raw if isinstance(a, str) and a.strip())) if isinstance(raw, list) else ()
 
 
 def wanted(cfg: dict[str, Any] | None = None) -> bool:
     """Whether the config names an admin: the board then has the `invite` tool (which says what else is missing while `settings` is off)."""
-    return bool(_admins(_cfg.get(TABLE, cfg=cfg)))
+    return bool(_admins(cfg))
 
 
 def takes_app_sign_ins(cfg: dict[str, Any] | None = None) -> bool:
@@ -149,7 +149,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         return Settings(), []
     if not isinstance(t, dict):
         return Settings(), [f"[{TABLE}] is not a table, so nobody can be invited: write [{TABLE}] with admins"]
-    admins = _admins(t)
+    admins = _admins(cfg)
     missing: list[str] = []
     if not admins:
         missing.append(f"[{TABLE}] admins (a list of member names)")
@@ -165,7 +165,7 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         missing.append(f"[{_door.TABLE}] board_name")
     if not door.verify_file:
         missing.append(f"[{_door.TABLE}] verify_secret_file")
-    url = t.get("mcp_url")
+    url = _cfg.INVITES_MCP_URL.raw(cfg)
     mcp_url = f"{base}/mcp"
     if url is not None:
         if isinstance(url, str) and _URL.fullmatch(url.strip()):

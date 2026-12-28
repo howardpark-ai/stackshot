@@ -74,7 +74,6 @@ item(12, "projects/alpha", A, needs=["work-plover-engineer"]); item(13, "project
     "projects/delta": [{"url": "https://x.slack.com/archives/C0000000004", "items": None, "added": 1, "by": "t"}],
     "projects/beta": [{"url": "https://x.slack.com/archives/C0000000002", "items": None, "added": 1, "by": "t"}]}))
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
 
 # the fake `claude`: logs what it was started with, then answers as the control file says
 CTL, CALLS = T / "fake-control.json", T / "fake-calls.jsonl"
@@ -115,8 +114,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-from stackshot.service import telling
-_env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_publish(); _env.push_log(T)
 def router_cfg(**kw): _cfg.CFG["router"] = {"shadow": True, "command": [sys.executable, str(T / "fake_claude.py")], "timeout_seconds": 20, **kw}
 def rec(project, kind, text, **kw):
     """A notice the way anchor-hub and the server record one: delivered to the keeper, pilot."""

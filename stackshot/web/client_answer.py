@@ -27,7 +27,6 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
-from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates

@@ -4,18 +4,9 @@
     uv run --locked --extra server python tools/registry_provision.py --admin-dsn "host=/var/run/postgresql port=5434 dbname=postgres user=postgres" \\
         --password-file PATH [--migrate] [--dry-run]
 
---admin-dsn is a superuser connection (libpq connection string; it may not hold a password: use a socket, a PGPASSFILE or the like). It makes
-  * the role `registry`: LOGIN, no superuser, no create-database, no create-role, no replication, no row-security bypass; it gets the password of --password-file when it is created;
-  * the database `registry`, owned by that role, and nobody else's CONNECT on it (PUBLIC's is revoked).
-The role owns that one database and nothing else, and has no grant on any other. (Whether it can connect to another database is the cluster's own rule: PUBLIC's CONNECT and pg_hba.conf; what it
-can read or make there is nothing.) Run again, it changes nothing: each statement is guarded or says what is already so.
+Run again, it changes nothing. The password is never printed, never taken from the command line and never written anywhere.
 
---password-file is a regular file only its owner can read (a mode with any group or other bit is refused), whose first line is the password (at least 16 characters, no control
-character). The password is never printed, never taken from the command line and never written anywhere.
-
---migrate then connects as the role to the `registry` database and applies the numbered migrations (stackshot/registry/db.py); the tables are empty and nothing reads them yet.
-
---dry-run connects to nothing, reads no password and prints exactly the statements that would run (the password appears as a placeholder).
+Full notes: docs/tool-notes.md, "tools/registry_provision.py".
 """
 from __future__ import annotations
 

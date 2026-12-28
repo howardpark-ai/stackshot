@@ -56,6 +56,7 @@ from stackshot.web.routes import member_menu as _routes_member_menu
 from stackshot.web.routes import github_hook as _routes_github_hook
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
+from stackshot.web.routes import user_shell as _routes_user_shell
 from stackshot.web.ui import fragment as _fragment_mod
 from stackshot.web.routes import app_passthrough as _routes_app_passthrough
 from stackshot.web.routes import app_links as _routes_app_links
@@ -668,6 +669,7 @@ def build(
     _routes_sessions_proxy.install_framed_open(mcp)      # an item, canvas, Closed or Projects opened as a whole page goes to the manager's frame (chat_at_root)
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
+    _routes_user_shell.install(mcp)      # a request for a person's shell address ([user_vms]) is answered by web/routes/user_shell.py alone, never by a board route. Outside the board's address check; inside the frame guard
     _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
@@ -707,6 +709,7 @@ def build(
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_member_menu.register(mcp)      # `GET /not-set-up/<row>`: the page a sala screen's row of the left menu opens for a member without sala (web/routes/member_menu.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
+    _routes_user_shell.register(mcp)      # `GET /shell`: a person's own machine, handed over to their shell address (web/routes/user_shell.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
     _routes_app_signin_start.register(mcp)      # `GET /app-signin/start`: the app's browser sign-in, behind the board's own login for its owner (web/routes/app_signin_start.py); before the family's pass-through
     _routes_app_passthrough.register(mcp)      # `/app-signin/{nonce,google,signout}` and `/app-update/{latest,apk}`: the sala app's sign-in and update calls, passed through to the sala listener when [sala_app] is a table; every other address under them is a 404 (web/routes/app_passthrough.py); before the catch-all

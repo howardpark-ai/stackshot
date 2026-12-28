@@ -84,6 +84,7 @@ from stackshot.web import answers as _answers_mod
 from stackshot.web import page_debts as _pdebts
 from stackshot.web.page_debts import _OWED_LOCK
 from stackshot.web import render as _rmod
+from stackshot.web.ui import state_shared as _state_shared
 from stackshot.router import router_live as _router_live
 from stackshot.projects import pages as _pages
 from stackshot.anchors import event_log as _elog
@@ -242,8 +243,8 @@ def install_late() -> None:
 
     # What the item readers still reach (service/item_read.py): the board renderer's two rules, which a service module cannot import. A hook leaves this table when the renderer's rule moves under model/.
     _item_read.install(_item_read.Hooks(
-        is_held=_late_in(_rmod, "is_held"),
-        needs_kind=_late_in(_rmod, "needs_kind"),
+        is_held=_late_in(_state_shared, "is_held"),
+        needs_kind=_late_in(_state_shared, "needs_kind"),
     ))
 
     # What the telling still reaches (service/telling.py tells the sessions a write concerns): the hand-off record's own functions (service/handoff.py imports the telling, so the telling cannot import it back: each

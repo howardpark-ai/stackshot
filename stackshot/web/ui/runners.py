@@ -2,7 +2,7 @@
 address written through under() (the root).
 
 The snapshot, the switch and the settings (snapshot, peek, switch_box, switch_boxes, switch_enabled, conf, ORG_MARK, SWITCH_ACTIONS) are runners.py's. Only the
-markup, the style and the script are here."""
+markup is here; the style and the refresh script are ui/static/runners.css and runners.js."""
 from __future__ import annotations
 
 import datetime as dt
@@ -20,7 +20,7 @@ from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
-from stackshot.web.ui import explain as _xp
+from stackshot.web.ui import asset, explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
 from stackshot.web.ui.hosted import _ref_name
 
@@ -426,67 +426,9 @@ def live_state(snap: dict[str, Any], now: float | None = None) -> tuple[Any, dic
     return (d["v"], d["ts"], d["stale"]), d
 
 
-_CSS = """
-.rcards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:12px 0 16px}
-.rcard{display:flex;flex-direction:column;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
-.rcard b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.rcard span{font-size:12px;color:var(--mut);margin-top:2px}
-.rcard.zero b{color:var(--mut)}.rcard.run b{color:var(--run)}.rcard.idle b{color:var(--ok)}.rcard.off b{color:var(--warn)}.rcard.bad{border-color:var(--p1)}.rcard.bad b,.rcard.bad span{color:var(--p1)}
-.dcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 8px}.dcards .rcard b{font-size:32px;margin-top:4px}.dcards span{overflow-wrap:anywhere}
-.dnum{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}.dvs{font-size:12px;font-style:normal;color:var(--mut)}.dvs.higher{color:var(--warn);font-weight:600}.dvs.lower{color:var(--ok);font-weight:600}
-.dg{margin-top:8px}.dgx{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}.dgx i{font-style:normal}
-.dgp{position:relative;height:56px;margin:5px 0 4px;border-bottom:1px solid var(--line);border-top:1px dashed var(--line)}
-.dgp svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.dgp path{fill:none;stroke:var(--acc);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
-.dgc{position:absolute;inset:0;display:flex}.dgc>div{position:relative;flex:1;min-width:0}
-.dgc i{position:absolute;left:50%;width:7px;height:7px;box-sizing:border-box;border:1.5px solid var(--acc);border-radius:50%;background:var(--acc);transform:translate(-50%,50%)}
-.dgc i.few{background:var(--card)}.dgc i.clip{width:9px;height:9px;border-radius:0;background:var(--acc);clip-path:polygon(50% 0,100% 100%,0 100%)}
-@media(max-width:600px){.dcards{grid-template-columns:minmax(0,1fr)}}
-.dref{display:flex;align-items:flex-start;gap:4px;margin:0 0 8px;overflow-wrap:anywhere}.dref p{margin:0}p.dref{display:block}
-.rtab{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 12px;font-size:14px}.rtab th,.rtab td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
-.rtab thead th{background:var(--card);font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-weight:600}.rtab col.m{width:168px}
-.rtab tbody th{background:var(--card);font-weight:400}.mname{font-weight:700;font-size:15px;overflow-wrap:anywhere}
-.mstate{font-size:12.5px;color:var(--mut);margin:2px 0 8px}.mstate .on{color:var(--ok);font-weight:600}.mstate .offw{color:var(--warn);font-weight:600}
-.mstate.unreachable .offw{color:var(--p1)}form.mact{display:inline-block;margin:0 6px 0 0}form.mact .b{min-width:88px}
-.rl{list-style:none;margin:0;padding:0;columns:2 340px;column-gap:24px}
-.rl li{break-inside:avoid;margin:0 0 2px;padding:3px 0;line-height:1.4;min-width:0;overflow-wrap:anywhere}.rname{font-weight:600}
-.rdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--mut);vertical-align:1px}
-.rn.idle .rdot{background:var(--ok)}.rn.running .rdot{background:var(--run)}.rn.off .rdot,.rn.offline .rdot{background:transparent;border:2px solid var(--mut);box-sizing:border-box}
-.rn.fault .rdot{background:var(--p1)}.rn.fault{color:var(--p1)}.rn.fault .rst,.rn.fault .rwhy{font-weight:700}
-.rst{color:var(--mut)}.rn.running .rst{color:var(--run)}.rn.idle .rst{color:var(--ok)}.rn.fault .rst{color:var(--p1)}
-.rtag{color:var(--mut);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
-.rroute{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;margin:4px 0;font-size:14px;overflow-wrap:anywhere}.rroute.loc>span:first-child{color:var(--ok)}.rlab{color:var(--mut)}
-.rrec{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:14px;font-variant-numeric:tabular-nums}.rrec th,.rrec td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
-.rrec thead th{background:var(--card);font-size:12px;color:var(--mut);font-weight:600}.rrec tbody th{background:var(--card);font-weight:600;overflow-wrap:anywhere}
-tr.isoff td{opacity:.6}#rn-body[data-stale]{opacity:.55}.rstale,.rstale-js{color:var(--warn);font-weight:600;margin:6px 0}.rstale-js{display:none}.rstale-js.on{display:block}
-.rjob{display:flex;min-width:0;white-space:nowrap}.rwhat{min-width:0;overflow:hidden;text-overflow:ellipsis}.rtail{flex:none;white-space:pre}
-.rwhy,.rjob,.rnone{color:var(--mut)}.rlost{color:var(--warn);font-weight:600}.rjob a{color:var(--acc)}.rnone{font-style:italic}.rerr{color:var(--p1);font-weight:600}.rasof{margin:2px 0 0}
-#rn-result{margin:8px 0 0;white-space:pre-line;min-height:0}#rn-result.ok{color:var(--ok);font-weight:600}#rn-result.err{color:var(--p1);font-weight:600}
-@media(max-width:600px){.rrec th,.rrec td{padding:5px 6px;font-size:13px}.rcards{grid-template-columns:repeat(3,minmax(0,1fr))}.rtab,.rtab thead,.rtab tbody,.rtab tr,.rtab th,.rtab td{display:block}.rtab thead,.rtab colgroup{display:none}
-.rtab tbody th{border-bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}.mstate{margin:0}.rtab tbody th form.mact{margin:0 0 0 auto}
-.rvars,.rvars thead,.rvars tbody,.rvars tr,.rvars th,.rvars td{display:block}.rvars thead{display:none}.rvars tr{margin:0 0 8px}.rvars td{border-top:0;overflow-wrap:anywhere}.rvars td::before{content:attr(data-var);display:block;font-size:12px;font-weight:600;color:var(--mut)}}
-"""
-_JS = """<script>""" + _live.WATCH_JS.replace("%", "%%") + """
-(function(){var box=document.getElementById('rn-body'),note=document.getElementById('rn-note'),res=document.getElementById('rn-result'),TZ=%s,last=+box.getAttribute('data-ts')||0,busy=false,gone=false,shown=null,V=box.getAttribute('data-v')||'',skew=(+box.getAttribute('data-now')||Date.now()/1000)-Date.now()/1000,W=null;
-function hm(t){try{return new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:TZ}).format(new Date(t*1000))}catch(e){return new Date(t*1000).toTimeString().slice(0,5)}}
-function bad(why){if(why==='login'||!last||Date.now()/1000-last>600)box.setAttribute('data-stale','1');else box.removeAttribute('data-stale');note.textContent=why==='login'?SST('js.runners.stale_login'):SST('js.runners.stale_since',{time:hm(last),tz:%s});note.className='rstale-js on'}
-function mark(d){last=d.ts;box.setAttribute('data-ts',d.ts);if(d.stale)box.setAttribute('data-stale','1');else box.removeAttribute('data-stale');note.className='rstale-js'}
-function dr(s){s=Math.max(0,Math.floor(s));if(s<60)return SST('js.runners.dur_s',{n:s});var m=Math.floor(s/60);return m<60?SST('js.runners.dur_m',{n:m}):SST('js.runners.dur_hm',{h:Math.floor(m/60),m:('0'+m%%60).slice(-2)})}
-function count(){var n=Date.now()/1000+skew;box.querySelectorAll('[data-since]').forEach(function(e){var s=n-e.getAttribute('data-since'),t=dr(s);if(e.textContent!==t)e.textContent=t;if(s>=5&&e.parentNode.className==='rago')e.parentNode.hidden=false})}
-function live(d){skew=d.now-Date.now()/1000;if(d.v!==V){load();return}var moved=d.ts!==last;mark(d);var p=box.querySelector('.rasof');if(moved&&p&&d.asof){var x=document.createElement('div');x.innerHTML=d.asof;p.parentNode.replaceChild(x.firstChild,p);count()}}
-function load(){if(busy||gone)return;busy=true;var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort();busy=false},15000);
-fetch('@RUNNERS_JSON@',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:ac?ac.signal:undefined})
-.then(function(r){if(r.status===401)throw 'login';if(!r.ok)throw 'http';if((r.headers.get('content-type')||'').indexOf('json')<0)throw 'login';return r.json()})
-.then(function(d){if(d.html!==shown){var y=window.scrollY;box.innerHTML=d.html;shown=d.html;if(window.scrollY!==y)window.scrollTo(0,y)}V=d.v;mark(d);count()})
-.catch(function(e){if(e==='login'){gone=true;if(W)W.stop()}bad(e==='login'?'login':'net')}).then(function(){clearTimeout(tm);busy=false})}
-function show(t,ok){res.textContent=t;res.className=t?(ok?'ok':'err'):''}
-document.addEventListener('submit',function(e){var f=e.target;if(!f.classList||!f.classList.contains('mact'))return;e.preventDefault();
-var b=f.querySelector('button'),was=b.textContent,off=f.elements['act'].value==='off',ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort()},150000);
-b.disabled=true;b.textContent=SST(off?'js.runners.disabling':'js.runners.enabling');show('',true);
-fetch(f.getAttribute('action'),{method:'POST',credentials:'same-origin',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(f)).toString(),signal:ac?ac.signal:undefined})
-.then(function(r){return r.text().then(function(t){var d=null;try{d=JSON.parse(t)}catch(x){}return {ok:!!(r.ok&&d&&d.ok),text:d&&d.text?d.text:(t||SST('js.runners.failed',{status:r.status}))}})})
-.catch(function(){return {ok:false,text:SST('js.runners.no_answer')}})
-.then(function(o){clearTimeout(tm);show(o.text,o.ok);b.disabled=false;b.textContent=was;busy=false;load()})});
-W=ssWatch('@LIVE@',live,function(){load()});count();
-setInterval(function(){if(!document.hidden)count()},1000);document.addEventListener('visibilitychange',function(){if(!document.hidden)count()})})();</script>"""
+_CSS = "\n" + asset("runners.css")
+_JS = ("<script>" + _live.WATCH_JS.replace("%", "%%") + "\n"      # script() fills it with %, so every percent sign of the text is doubled
+       + asset("runners.js").removesuffix("\n").replace("%", "%%").replace("@TZ@", "%s").replace("@TZ_ABBR@", "%s") + "</script>")
 
 
 def script(json_at: str, live_at: str) -> str:

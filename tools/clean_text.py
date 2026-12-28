@@ -1,41 +1,14 @@
 #!/usr/bin/env python3
 """tools/clean_text.py: commit messages, branch names, PR titles and PR bodies carry none of the instance owner's data.
 
-Standard library only (Python 3.12+). CI runs it on every pull request (.github/workflows/clean-text.yml); a person or a
-commit-msg hook can run it on a message file or a branch name. CONTRIBUTING.md ("Commit and PR text") states the rule.
+    python3 tools/clean_text.py --message-file F | --message-stdin | --branch NAME | --title TEXT --body-file F
+    python3 tools/clean_text.py --commits BASE..HEAD | --new-commits SHA [--remote NAME] | --from-env
 
-What is checked, line by line:
-  * generic patterns built in (they are no one's data): a board item id (board#N, board-tmp-<name>#N, and <board name>#N for the names in board_names()), a link to a
-    board site's items/<n> path or its `/?item=<board>/<n>` address (a URL with a host);
-  * attribution lines, which this public repository refuses (a push cannot be taken back, and GitHub keeps every pull
-    request ref): a `Co-Authored-By:` trailer of any author, a `Claude-Session:` trailer, a claude.ai/claude.com session
-    URL, and the "Generated with/by/using Claude" footer. A hit prints its kind and line number and does not repeat the line;
-  * the deny list: Python regexes, one per line, case-insensitive, read from the environment variable CLEAN_TEXT_DENY
-    (in CI the repository secret of that name, given to this one step only: a secret is masked in the logs, a variable
-    is not), else the per-user file ${XDG_CONFIG_HOME:-$HOME/.config}/stackshot/clean-text-deny (for the git hooks and a
-    person running the check). The list names the instance's machines, sessions, domains and owner, so it is the owner's
-    data and is never written into the repository. Neither one (a fork's pull request gets no secret): only the generic
-    patterns run, and the output says so in one line (not a failure). A deny pattern is never printed, and neither is the
-    text of a line it hit: a hit names the field, the line number and the pattern's line number in the list ("deny pattern 3").
-No line is exempt: every line of every field is read by the generic patterns, the attribution patterns and the deny list
-alike. The one exception is the four commits of ATTRIBUTION_EXEMPT_SHAS (old commits on main with a Co-Authored-By line, met
-only when a push walks all history), exempt from the attribution patterns alone. In CI only the pull request's own commits are
-read (base..head), so older commits on main are never looked at.
-The standard merge subjects ("Merge branch 'main' into <branch>", "Merge pull request #N from <owner>/<branch>", and
-`git pull`'s "Merge branch '<x>' of <url> into <branch>") are skipped as the first line of a commit message, except that
-the branch names in them are checked as branch names (the owner and the URL are not) and that the attribution patterns
-read the whole subject.
+The modes combine. CONTRIBUTING.md ("Commit and PR text") states the rule.
 
-    python3 tools/clean_text.py --message-file F [--message-file G ...]   # a commit message file
-    python3 tools/clean_text.py --message-stdin                            # a commit message on standard input
-    python3 tools/clean_text.py --branch NAME                              # a branch name
-    python3 tools/clean_text.py --title TEXT --body-file F                 # a PR title and body, before opening the PR
-    python3 tools/clean_text.py --commits BASE..HEAD                       # every commit message of a range (git is run in the cwd)
-    python3 tools/clean_text.py --new-commits SHA [--remote NAME]          # commits of SHA that remote NAME lacks (no NAME: all of them)
-    python3 tools/clean_text.py --from-env                                 # CI: PR_TITLE, PR_BODY, PR_BRANCH, BASE_REV, HEAD_SHA
-The git hooks in .githooks/ (core.hooksPath, see CONTRIBUTING.md) run it before a commit is made and before a push (and also run the machine-wide hook of the same name, when one is installed: the global core.hooksPath first, then the XDG hooks directory).
-The modes combine. Exit 0: clean; 1: something matched; 2: the call itself is wrong (a bad deny pattern, an unreadable file,
-a git failure).
+Full notes: docs/tool-notes.md, "tools/clean_text.py".
+
+Exit 0: clean. 1: something matched. 2: the call itself is wrong (a bad deny pattern, an unreadable file, a git failure).
 """
 import argparse, os, re, subprocess, sys, urllib.parse, warnings
 

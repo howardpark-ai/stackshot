@@ -30,12 +30,12 @@ from stackshot.projects import pages as p
 _stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from fastmcp.exceptions import ToolError
-from stackshot.web import server, publish as _web_publish
-from stackshot.web.tools import anchors as _wt_anchors, create as _wt_create, route as _wt_route
+from stackshot.web import server
+from stackshot.web.tools import create as _wt_create
 from stackshot.service import create as _create_svc, writes
 from stackshot.core import call_log as _calls, config as _cfg, members as _members
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 MAIN = "falcon-main"
 DESC = "- Goal: Done when it is done\n- A second bullet"
