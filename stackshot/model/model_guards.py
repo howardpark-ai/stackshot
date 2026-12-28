@@ -1002,7 +1002,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
 # item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
-# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. So have the cap on a wait's date and wait_basis (service/gates.py gate_cap and gate_wait_basis). Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. So have the cap on a wait's date and wait_basis (service/gates.py gate_cap and gate_wait_basis), and the wait on a list (gate_waits and its helpers there, beside the update tool's own). Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1539,6 +1539,16 @@ _SAY_WAIT_LIST = {
     "no_backstop": "a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait",
     "later_day": ("waits=[] ends the list, and until={new} beside it would be a later day than the list's backstop day {old}: moving a date out is not progress. Send waits=[] alone to end the wait "
                   "(or until={old} or earlier to wait on that date alone)"),
+    "single_waits": ("waits is a wait on a list and does not go with {names}: put each thing waited on in a line of waits and the backstop day in until ({form}); "
+                     "clear_wait=true ends a wait on its own"),
+    "mode_without_waits": "wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)",
+    "mode_with_clear": "wait_mode does not go with a clear of the list (waits=[])",
+    "line": "waits[{i}]: {why}",
+    "time_form": "waits[{i}]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({tz}), a real date (got {got!r})",
+    "time_past": "waits[{i}]: a time line's until must be in the future ({tz})",
+    "repeat": "waits[{again}] repeats waits[{first}] (the same {kind} line twice); give each wait once",
+    "no_backstop_day": "a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits",
+    "after_backstop": "waits[{i}] is a date ({until}) later than the backstop day {backstop}, so it could never arrive before the item comes back: give an earlier date or a later until",
 }
 
 

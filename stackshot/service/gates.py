@@ -862,26 +862,25 @@ class WaitsPlan:
 
 def waits_clash(names: list[str]) -> ToolError:
     """The refusal of a list passed beside single-wait parameters (one way to say a wait): the names passed, and what to do instead."""
-    return ToolError(f"Refused: waits is a wait on a list and does not go with {', '.join(names)}: put each thing waited on in a line of waits and the backstop day in until ({_wlw.FORM}); "
-                     "clear_wait=true ends a wait on its own")
+    return ToolError(_mg.gate_refusal("wait_list", {"names": ", ".join(names), "form": _wlw.FORM}, "single_waits"))
 
 
 def _line_refusal(i: int, e: ToolError) -> ToolError:
-    return ToolError(f"Refused: waits[{i}]: " + str(e).removeprefix("Refused: "))
+    return ToolError(_mg.gate_refusal("wait_list", {"i": i, "why": str(e).removeprefix("Refused: ")}, "line"))
 
 
 def _no_repeat(lines: list[dict[str, Any]], held: "Counter[tuple[str, ...]]") -> None:
     """Refuse a wait given twice in one list, naming both lines; a line the stored list holds that many times is not a repeat when the list is sent again."""
     dup = _wlw.duplicate(lines, held)
     if dup:
-        raise ToolError(f"Refused: waits[{dup[1]}] repeats waits[{dup[0]}] (the same {lines[dup[1] - 1]['kind']} line twice); give each wait once")
+        raise ToolError(_mg.gate_refusal("wait_list", {"again": dup[1], "first": dup[0], "kind": lines[dup[1] - 1]["kind"]}, "repeat"))
 
 
 def gate_time_lines(dated: list[tuple[int, str]], backstop: str) -> None:
     """Refuse a time line (its 1-based position in the list, its date) that falls later than the backstop day: it could never arrive before the item comes back."""
     for i, until in dated:
         if _wlw.time_before(backstop, until):
-            raise ToolError(f"Refused: waits[{i}] is a date ({until}) later than the backstop day {backstop}, so it could never arrive before the item comes back: give an earlier date or a later until")
+            raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "until": until, "backstop": backstop}, "after_backstop"))
 
 
 def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: bool, stored: dict[str, Any], backstop: str, others: dict[str, Any],
@@ -896,7 +895,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     mode_given = bool(_model.clean(wait_mode)) and _model.clean(wait_mode).lower() not in h.ask_none
     if not _wlw.passed(waits):
         if mode_given:
-            raise ToolError("Refused: wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "mode_without_waits"))
         return None
     clash = [k for k, v in others.items() if v]
     if clash:
@@ -908,7 +907,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     holds = _wl.valid(stored)
     if not lines:
         if mode_given:
-            raise ToolError("Refused: wait_mode does not go with a clear of the list (waits=[])")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "mode_with_clear"))
         return WaitsPlan("clear", []) if holds else None
     try:
         mode = _wlw.mode_of(wait_mode, stored)
@@ -939,9 +938,9 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
             try:
                 ln["until"] = str(h.parse_wake(ln["until"]))
             except ToolError:
-                raise ToolError(f"Refused: waits[{i}]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({_cfg.tz_abbr()}), a real date (got {ln['until']!r})")
+                raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "tz": _cfg.tz_abbr(), "got": ln["until"]}, "time_form"))
             if _wl.line_key(ln) not in have and h.wake_at(ln["until"]) <= _pages.zone_now():
-                raise ToolError(f"Refused: waits[{i}]: a time line's until must be in the future ({_cfg.tz_abbr()})")
+                raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "tz": _cfg.tz_abbr()}, "time_past"))
     _no_repeat(lines, held)
     lines = _wlw.carry_arrived(lines, stored)
     kind, why = _wlw.shape(lines, holds)
@@ -951,7 +950,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
         return WaitsPlan("clear", [], note="\n(the one line left had already arrived, so the wait is over and is cleared)")
     if kind == "list":
         if not backstop and not _faults.current().marked(_faults.UNTIL):
-            raise ToolError("Refused: a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "no_backstop_day"))
         gate_time_lines([(i, ln["until"]) for i, ln in enumerate(lines, 1) if ln["kind"] == "time"], backstop)      # a backstop day the call gave but the gate refused is "" here, which holds no time line (time_before is False for no date)
     note = ""
     for i, ln in enumerate(lines, 1):
