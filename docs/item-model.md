@@ -96,6 +96,7 @@ What this page covers: the alive and waiting model, the stored phase, retired in
   | `said` | list[dict] | current | his words a write cites, checked against the message |
   | `cap_ok` | dict | current | his words that lift a cap on the item |
   | `ask_rec` | dict | current | the recommendation of the standing ask |
+  | `owner_ok` | dict | current | a member's change held until the card's OK or Reject |
   | `ask_left` | dict | current | what the last ask left when it came off |
   | `draft` | str \| dict | current | a text for him to read, edit or post |
   | `draft_head` | dict | current | the heading of the draft |

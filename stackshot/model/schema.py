@@ -64,6 +64,7 @@ class Metadata(TypedDict, total=False):
     said: Annotated[Rows, _C, "his words a write cites, checked against the message"]
     cap_ok: Annotated[Dict, _C, "his words that lift a cap on the item"]
     ask_rec: Annotated[Dict, _C, "the recommendation of the standing ask"]
+    owner_ok: Annotated[Dict, _C, "a member's change held until the card's OK or Reject"]
     ask_left: Annotated[Dict, _C, "what the last ask left when it came off"]
     draft: Annotated[str | Dict, _C, "a text for him to read, edit or post"]
     draft_head: Annotated[Dict, _C, "the heading of the draft"]

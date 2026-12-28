@@ -3,7 +3,7 @@
 `metadata.owner_ok` on an item is the hold: who changed it, whether the item is new, the title, description and next steps as they stood before the first waiting change, and the question the item had then.
 It is written by the save itself (`hold`, called by writes.save, the one writer of an item), so every way a write reaches an item goes through it: a tool call, the client API, a key pass. A write is a
 member's when its caller is held as one (member_scope.held_member: a signed-in member, their connector, an agent signed in by a key listed as theirs, their machine token or key pass), never the
-instance's admin. The one rule: what such a write adds to the title, description or next steps (the checklist and `step=`) is held, and so is a new item and a reopen; where the owner could not rule
+instance's admin or the board's first member (the owner whose OK is asked). The one rule: what such a write adds to the title, description or next steps (the checklist and `step=`) is held, and so is a new item and a reopen; where the owner could not rule
 on a hold (a closed item, a test item no list shows) the write is refused. Comments, answers, done marks and closes are not held. While it stands the item is the owner's decision, no session's write
 reaches it (writes.held_guard) and no notice about it is pushed (telling.tell_woken, pilot_relay). The owner's OK or Reject on the card ends it (service/answer.py).
 
@@ -71,7 +71,9 @@ def held(gids: str) -> bool:
 
 
 def by_member() -> bool:
-    return _scope.held_member(_scope.CALLER.get())
+    """Whether this write waits for the owner: a held member's, and not the owner's own (nobody is asked to OK what they wrote)."""
+    who = _scope.CALLER.get()
+    return _scope.held_member(who) and not _scope.is_board_owner(who)
 
 
 def _rows(meta: dict[str, Any]) -> tuple[list[str], list[str]]:

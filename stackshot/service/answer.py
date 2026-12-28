@@ -40,7 +40,7 @@ from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _item_url
-from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
+from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
 from stackshot.projects import pages as _pages
 from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import answer_handover as _handover
@@ -385,7 +385,7 @@ def _rule_held(gid: str, item: dict[str, Any], choice: str, text: str, who: str,
     if is_open(item):
         then = [_telling.holder(item), *(meta.get("needs") or [])]
         did = "OK'd" if ok else "rejected, and the server put back,"
-        for name in dict.fromkeys(str(x) for x in then if x and not _members.is_member(str(x)) and str(x) not in ("decision", "external")):
+        for name in dict.fromkeys(str(x) for x in then if x and not _members.is_member(str(x)) and str(x) not in _NEEDS_KINDS):
             _telling.tell_woken(gid, name, f"[stackshot] {who} {did} a member's {'new item' if new else 'change'} on {_gh.shown(gid)}. It may be acted on now. → {_telling.notice_link(gid)}", tag="answer")
     return AnswerCode.DECISION
 
