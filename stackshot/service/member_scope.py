@@ -165,7 +165,7 @@ def board_held() -> bool:
 def _assigned(name: str, machine: str) -> bool:
     """Whether [vm_github] `sessions` gives the session name `name` to `machine`, the machine [vm_github] names: the only names a board-held token polls, acks or has recorded. The list is the board's own
     file, so no token writes it; a machine that is not that one is assigned none."""
-    names = _cfg.get("vm_github", "sessions", default=[])
+    names = _cfg.VM_GITHUB_SESSIONS.value()
     return bool(name) and machine == str(_cfg.get("vm_github", "machine", default="") or "") and isinstance(names, list) and name in names
 
 
