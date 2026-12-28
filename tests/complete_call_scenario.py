@@ -26,7 +26,7 @@ from stackshot.projects import pages as p
 _stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from fastmcp.exceptions import ToolError
-from stackshot.web import server
+from stackshot.web import server  # noqa: F401  (building the app registers the tools and fills their hooks)
 from stackshot.web.tools import complete as _wt_complete, notes as _notes
 from stackshot.service import create as _create_svc, update as _update_svc, writes
 from stackshot.core import config as _cfg, members as _members
@@ -59,7 +59,7 @@ ALWAYS = {"item_id": gid, "status": "completed", "sender": MAIN}
 got = handed(lambda: _wt_complete.stackshot_complete(gid, sender=MAIN))
 check("1 a bare call hands the write the item, the close and the sender", got == ALWAYS, got)
 for name, value in SENT.items():
-    got = handed(lambda: _wt_complete.stackshot_complete(gid, sender=MAIN, **{name: value}))
+    got = handed(lambda name=name, value=value: _wt_complete.stackshot_complete(gid, sender=MAIN, **{name: value}))
     check(f"1 {name} reaches the write as sent, and nothing else does", got == {**ALWAYS, name: value}, got)
 handed(lambda: _wt_complete.stackshot_complete(gid, sender=MAIN))
 check("1 the write sees the close mark, and it does not outlast the call", [s["close"] for s in SEEN] == [True] and not writes.close_tool(), SEEN)

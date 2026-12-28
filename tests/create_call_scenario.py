@@ -124,7 +124,7 @@ check("2b the reply is the write's, then the glossary's note, then the old owner
 # ---------------------------------------------------------------- 2c. the tool's own sender check, and which refusal wins when two apply
 OWNER = _members.first_name()
 for who_ in (OWNER, f"{OWNER} board"):
-    got = handed(lambda: _wt_create.stackshot_create(**BASE, sender=who_))
+    got = handed(lambda who_=who_: _wt_create.stackshot_create(**BASE, sender=who_))
     check(f"2c a sender that names {who_!r} is refused before the write is reached", got.get("calls") == 0 and got.get("refused", "").startswith(f"Refused: sender names {OWNER}."), got)
 BROWSER = {"wait_reason": "waiting for chrome to be connected", "until": "2027-02-01"}
 CTRL = {"request_id": chr(1)}
