@@ -658,7 +658,7 @@ def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 class Fake:
     def __init__(self):
         self.issues = {}; self.next = 1; self.comments_next = 1
-        self.down = False; self.ratelimit = False; self.refuse_next = 0; self.not_modified = 0; self.secondary = False
+        self.down = False; self.ratelimit = False; self.reset_in = 60; self.other_room = False; self.refuse_next = 0; self.not_modified = 0; self.secondary = False
         self.moved = False; self.moved_write = 307; self.moved_only = ""   # the repo moved: the old path answers a redirect to /repositories/1/…, a GET with 301, a write with moved_write; moved_only narrows it to paths holding that text
         self.skew = 0.0                                 # seconds added to the fake's clock: a test moves GitHub's second-granular time on without sleeping
         self.log = []                                   # (method, path, monotonic)
@@ -723,10 +723,11 @@ class H(BaseHTTPRequestHandler):
                 loc = API + "/repositories/1" + path[len(REPO):] + (f"?{u.query}" if u.query else "")
                 return self._send(301 if method in ("GET", "HEAD") else F.moved_write, {"message": "Moved Permanently", "url": loc, "documentation_url": "https://docs.github.com/rest/overview/resources-in-the-rest-api#http-redirects"}, {"Location": loc})
             if path == "/rate_limit" and method == "GET":        # costs no call, answers while the limit holds
-                return self._send(200, {"resources": {"core": {"limit": 5000, "remaining": 0 if F.ratelimit else 4000, "reset": int(time.time()) + 60}}})
+                return self._send(200, {"resources": {"core": {"limit": 5000, "remaining": 0 if F.ratelimit and not F.other_room else 4000, "reset": int(time.time()) + 60}}},
+                                  {"x-ratelimit-reset": "4102444800"})      # the other counter's window: a reset of its own
             if F.down: return self._send(503, {"message": "down"})
             if F.secondary: return self._send(403, {"message": "You have exceeded a secondary rate limit"}, {"retry-after": "1"})   # a Retry-After answer with the core bucket full
-            if F.ratelimit: return self._send(403, {"message": "API rate limit exceeded"}, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 60)})
+            if F.ratelimit: return self._send(403, {"message": "API rate limit exceeded"}, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + F.reset_in)})
             if F.refuse_next and method in ("POST", "PATCH"):
                 code, F.refuse_next = F.refuse_next, 0
                 return self._send(code, {"message": "refused for the test"})
@@ -1338,6 +1339,39 @@ for _ in range(100):
     time.sleep(0.05)
 check("the worker meets the limit, waits probing /rate_limit, and drains as soon as the bucket has room, well before the reset it was told",
       tried and qlen() == 0 and "meets a secondary limit" in issue(1)["body"], (tried, qlen()))
+stop.set(); G._EVENT.set(); th.join(timeout=3)
+G.RATE_PROBE_S = 60.0
+# two counters answer under the one resource name `core`, told apart by their reset headers
+def _hdr(remaining, reset, resource="core"):
+    return {"x-ratelimit-limit": "5000", "x-ratelimit-remaining": str(remaining), "x-ratelimit-reset": str(reset), "x-ratelimit-resource": resource}
+def _rate_file(): return json.loads(G._cfg.state("github", G.RATE_NAME).read_text())
+def _kept(reset): return [v.get("remaining") for v in (_rate_file().get("counters") or {}).values() if v.get("reset") == reset]
+main_reset = int(time.time()) + 900; other_reset = main_reset + 700
+G._RATE["saved"] = 0.0; G.note_rate(_hdr(0, main_reset), 403); G._RATE["saved"] = 0.0; G.note_rate(_hdr(4990, other_reset), 200)
+check("ratelimit.json keeps the two core counters apart: the spent one stays beside the healthy one",
+      _kept(main_reset) == [0] and _kept(other_reset) == [4990], _rate_file())
+G._cfg.state("github", G.RATE_NAME).write_text(json.dumps({"graphql": _hdr(7, 0) | {"limit": 5000, "remaining": 7, "reset": main_reset, "resource": "graphql", "at": 1, "status": 200}}))
+G._RATE["saved"] = 0.0; G.note_rate(_hdr(4989, other_reset), 200)
+check("a ratelimit.json of the old shape (one record per resource) is read and its record kept",
+      _rate_file().get("graphql", {}).get("remaining") == 7 and _kept(main_reset).count(7) == 1 and _kept(other_reset) == [4989], _rate_file())
+G._RATE["saved"] = 0.0; GH.request("GET", "/rate_limit"); G._RATE["saved"] = 0.0; G.note_rate(_hdr(4988, other_reset), 200)
+check("the headers of a GET /rate_limit reply are not recorded", "4102444800" not in json.dumps(_rate_file()), _rate_file())
+# the main counter stays spent while GET /rate_limit, the other counter, reads full: the worker waits for the refusing counter's reset
+G.RATE_PROBE_S = 0.05
+F.ratelimit, F.other_room, F.reset_in = True, True, 3
+_update_svc._update("g1", description=D("meets the main counter"), sender="home-here")
+seen_from = len(F.log)
+stop = threading.Event(); th = threading.Thread(target=G.worker_loop, args=(stop,), daemon=True); th.start()
+G._EVENT.set()
+time.sleep(1.2)
+asked = [(m, p) for m, p, _t in F.log[seen_from:]]
+check("after a refusal the worker sends nothing before the refusing counter's reset, whatever GET /rate_limit reads",
+      len([1 for m, _p in asked if m in ("POST", "PATCH")]) == 1 and ("GET", "/rate_limit") not in asked, asked)
+F.ratelimit, F.other_room, F.reset_in = False, False, 60
+for _ in range(160):
+    if qlen() == 0 and "meets the main counter" in issue(1)["body"]: break
+    time.sleep(0.05)
+check("...and drains once that reset has passed", qlen() == 0 and "meets the main counter" in issue(1)["body"], (qlen(),))
 stop.set(); G._EVENT.set(); th.join(timeout=3)
 G.RATE_PROBE_S = 60.0
 # a read with an ETag: the second asks If-None-Match, GitHub answers 304 (not counted), the first answer comes back
