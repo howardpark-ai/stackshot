@@ -45,7 +45,7 @@ whose `started` is two hours old or more is a crashed run, not a running one: it
     audit.py catches [--dry-run] [--force] [--day DATE]  the daily count of a hook's catches (tools/catch_report.py): yesterday, per source, beside the day before, with the panes and senders caught most, sent once to
                               [catch_report] to (default [audit] summary_to) as a message that asks nothing; [catch_report] enabled gates it, --dry-run only prints. The timer's unit runs it after the run. No model, no tokens.
     audit.py crossings [--dry-run] [--force] [--day DATE]  the daily line of cross-board requests, requests that could not be filed, and board-rule refusals (tools/crossing_report.py): yesterday, over every board's access log, sent once to
-                              [crossing_report] to (default [audit] summary_to) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
+                              [crossing_report] to (default [audit] summary_to; a project there means its lead agent) only on a day with one; on by default. The timer's unit runs it once a run (audit/all_boards.py MAIN_SCANS)
     audit.py next-check [--line|--json]   the open items that break the Next rules N1 to N7 (tools/next_report.py): read only, the
                               audit agent lists each as a finding of the category `next rules`. Closed items are left as they are. No model, no tokens.
     audit.py board-check [--line|--json]  the open items that are held for no concrete reason or carry the wrong state (tools/board_report.py):

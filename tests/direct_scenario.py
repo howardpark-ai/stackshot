@@ -28,7 +28,7 @@ every channel; someone else's post is delivered as before.
 import sys, os, re, json, pathlib, shutil, subprocess, tempfile, types, logging
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
 
@@ -37,14 +37,10 @@ def _setup(prefix, optin, *, direct=False):
     and the Slack tokens of the fixture, the environment the anchor hub reads. Returns tmp."""
     tmp = _scratch.mkdtemp(prefix=prefix); _made.append(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    toml, n1 = re.subn(r'(?m)^state = "[^"]*"', f'state = "{tmp}/state"', toml); toml, n2 = re.subn(r'(?m)^secrets = "[^"]*"', f'secrets = "{tmp}/secrets"', toml)
-    toml, n3 = re.subn(r'(?m)^timezone = "[^"]*"', 'timezone = "Asia/Dubai"', toml)
     toml, n4 = re.subn(r'(?m)^slack_allow_self_channels = .*$', f'slack_allow_self_channels = ["{optin}"]', toml)
     toml, n5 = re.subn(r'(?m)^direct = \{\}', 'direct = { "slack:CDIRECT" = "plover-briefing" }', toml) if direct else (toml, 1)
-    assert (n1, n2, n3, n4, n5) == (1, 1, 1, 1, 1), (n1, n2, n3, n4, n5)
-    pathlib.Path(tmp, "stackshot.toml").write_text(toml, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
-    if direct: os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"           # no live fleet: a session name stays a name (anchors.canonical)
+    assert (n4, n5) == (1, 1), (n4, n5)
+    _env.write(tmp, toml)
     os.environ.pop("ANCHOR_HUB_ALLOW_SELF", None)
     os.makedirs(f"{tmp}/state/anchor-hub"); os.makedirs(f"{tmp}/secrets/anchor-hub")
     pathlib.Path(tmp, "secrets/anchor-hub/env").write_text("SLACK_USER_TOKEN=xoxp-fixture\nSLACK_APP_TOKEN=xapp-fixture\n")

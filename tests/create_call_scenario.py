@@ -30,12 +30,12 @@ from stackshot.projects import pages as p
 _stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from fastmcp.exceptions import ToolError
-from stackshot.web import server, publish as _web_publish
-from stackshot.web.tools import anchors as _wt_anchors, create as _wt_create, route as _wt_route
+from stackshot.web import server
+from stackshot.web.tools import create as _wt_create
 from stackshot.service import create as _create_svc, writes
 from stackshot.core import call_log as _calls, config as _cfg, members as _members
 _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 MAIN = "falcon-main"
 DESC = "- Goal: Done when it is done\n- A second bullet"
@@ -101,6 +101,25 @@ _create_svc.create_item = boom
 try: why = refusal(lambda: _wt_create.stackshot_create(**BASE, sender=MAIN))
 finally: _create_svc.create_item = REAL
 check("2 a refusal of the write is the tool's, word for word, and no flag outlasts it", why == "Refused: a pretend refusal" and not writes.session_next(), why)
+
+# ---------------------------------------------------------------- 2b. what the tool settles before the write: the order of its refusals, what it rewrites and the order of the reply's notes
+why = refusal(lambda: _wt_create.stackshot_create(**BASE, request_id=chr(1)))
+check("2b a request id with a control character is refused before the sender is asked for", why == "request_id = a random string of yours, without control characters", why)
+got = handed(lambda: _wt_create.stackshot_create(**BASE, sender=MAIN, wait_reason="waiting for chrome to be connected", until="2027-02-01"))
+check("2b a wait on a browser is refused before the write is reached", got.get("calls") == 0 and "browser" in got.get("refused", "").lower(), got)
+APPLY, UNTIL = _wt_create._glossary.apply, _cfg.CFG["model"].get("owner_param_until")
+_wt_create._glossary.apply = lambda s, d: (s + " (said right)", d + "\n- Said right", "\nGLOSS-NOTE")
+_cfg.CFG["model"]["owner_param_until"] = "2099-01-01"
+_create_svc.create_item = record
+try:
+    SEEN.clear()
+    out = _wt_create.stackshot_create(**BASE, sender=MAIN, owner="home-other")
+finally:
+    _create_svc.create_item, _wt_create._glossary.apply = REAL, APPLY
+    _cfg.CFG["model"].pop("owner_param_until")
+    if UNTIL is not None: _cfg.CFG["model"]["owner_param_until"] = UNTIL
+check("2b the write gets the rewritten subject and description", bool(SEEN) and (SEEN[0]["args"]["subject"], SEEN[0]["args"]["description"]) == (BASE["subject"] + " (said right)", DESC + "\n- Said right"), SEEN)
+check("2b the reply is the write's, then the glossary's note, then the old owner parameter's", out.startswith("created.\nGLOSS-NOTE\n(note: owner is going away"), out[:300])
 
 # ---------------------------------------------------------------- 3. the real write: the faults of a form, their order and texts, and nothing stored
 BAD = dict(BASE, owner=MAIN, next="no actor here", needs=["nobody-such"], anchors=["https://example.org/a"], until="not a date")

@@ -22,7 +22,6 @@ import datetime as dt
 import json
 import sys
 import time
-from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg

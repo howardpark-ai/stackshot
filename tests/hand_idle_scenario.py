@@ -101,7 +101,7 @@ from stackshot.waits import stall as ST, handoff as HO
 from stackshot.audit import hourly_log as HL
 _env.no_publish()
 _web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
     t = None

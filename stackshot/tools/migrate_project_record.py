@@ -35,7 +35,6 @@ import argparse
 import datetime as dt
 import hashlib
 import json
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -153,7 +152,6 @@ def plan(reg: dict, ids: dict, ents: dict, pending: dict, marks: dict, former: d
 
 def report(p: dict, reg: dict, rep: dict, ids: dict) -> list[str]:
     import collections
-    from stackshot.projects import projects as prj
     add = p["add"]; keys = {e["page"]: pid for pid, e in add.items()}
     typed = sum(1 for e in reg.values() if isinstance(e, dict) and str(e.get("type") or "").strip().lower() == "project")
     out = [f"registry: {len(reg)} pages, {typed} of type project, {len(p.get('subpages', []))} of them sub-pages (never projects: no entry)",
