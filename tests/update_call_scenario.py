@@ -204,7 +204,7 @@ SENT = {"next": f"{MAIN}: carry on", "needs": ["external"], "after": ["a1"], "wa
 def want(name, sent, gid=g5, sender=MAIN, **over):
     return {"gid": gid, "sender": sender, **{n: sent.get(RENAMED.get(n, n), d) for n, d in READS[name].items()}, **over}
 for label, more, state in (("a step of his", {"step": "Paste it", "supplies": "a key"}, "your-step"), ("something to supply", {"supplies": "a key"}, "blocked"), ("neither", {}, "")):
-    got = handed_checks(lambda: _wt_update._prepare(UpdateArgs(g5, sender=MAIN, fixes=[], **SENT, **more), ""))
+    got = handed_checks(lambda more=more: _wt_update._prepare(UpdateArgs(g5, sender=MAIN, fixes=[], **SENT, **more), ""))
     exp = {"gate_self_wait": want("gate_self_wait", SENT, state=state), "gate_busy_hold": want("gate_busy_hold", SENT), "park_to_step": want("park_to_step", SENT)}
     check(f"5 an update with {label}: the three checks are handed the item, the sender and each value under its own name", got == exp and list(got) == list(exp), {n: (got.get(n), exp[n]) for n in exp if got.get(n) != exp[n]})
 LINES = [{"kind": "item", "on": "a1"}, {"kind": "time", "on": "2027-03-01"}]
