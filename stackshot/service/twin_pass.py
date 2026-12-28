@@ -22,6 +22,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
 from stackshot.core import xlock as _xlock
+from stackshot.core import statefile as _statefile
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
 from stackshot.model import similar as _sim
@@ -62,11 +63,8 @@ def marker() -> str:
 
 def told() -> set[str]:
     """The pairs told so far, each as `<older>-<newer>`; an unreadable record is no pair told (the pass then tells again, once, and writes the record whole)."""
-    try:
-        d = json.loads((_cfg.state(DIR) / SENT).read_text(encoding="utf-8"))
-        return {str(k) for k in d.get("pairs", [])} if isinstance(d, dict) else set()
-    except (OSError, ValueError):
-        return set()
+    d = _statefile.read_object(_cfg.state(DIR) / SENT)
+    return {str(k) for k in d.get("pairs", [])} if d is not None else set()
 
 
 def _stored() -> "list[tuple[str, dict[str, Any]]]":
