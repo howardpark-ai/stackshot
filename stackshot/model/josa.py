@@ -31,6 +31,8 @@ def name_final(name: str) -> int | None:
         return 21
     if low.endswith(("le", "me", "ne")):                      # a silent e: pipeline, console, home
         low = low[:-1]
+    if low.endswith("pp"):                                    # a doubled p is one sound: app
+        low = low[:-1]
     last, before = low[-1], low[-2:-1]
     if last in "lmn":
         return {"l": _RIEUL, "m": 16, "n": 4}[last]
