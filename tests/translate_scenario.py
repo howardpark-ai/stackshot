@@ -28,6 +28,7 @@
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
   31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
   33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
+  34  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -1657,6 +1658,66 @@ with contextlib.redirect_stderr(io.StringIO()):
     except tr.Stop as e:
         stopped = str(e)
 check("option retry: the second call is under the daily cap", len(first.calls) == 1 and stopped != "" and "a32" not in str(cache_of("a32")), (len(first.calls), stopped))
+
+# ---------------------------------------------------------------- 34  lines that are stored are not sent again
+def labelled(user):
+    """`good`, with a `Goal:` or an ask's labels left in front of the Korean, as a model writes them."""
+    put = lambda t: " \u00b7 ".join(re.sub(r"^((?:Goal|Decide|Recommend|Stakes): )?", lambda m: f"{m.group(1) or ''}{KO} ", x) for x in t.split(" \u00b7 "))
+    return "\n".join(f"{n}| {put(t)}" for n, t in sent_lines(user))
+
+
+def bodies(fake):
+    return [t for _, u in fake.calls for _, t in sent_lines(u)]
+
+
+ONE, TWO_, NEW = "write the migration script for the store", "review the change before the release", "send the release note to the team"
+GOAL = "every saved page opens again for its readers"
+ASKED, ADVISED = "whether the old pages move this week", "move them after the release is checked"
+item = {"id": "40", "subject": "Move the saved pages to the new store", "status": "open",
+        "description": f"- Goal: {GOAL}\n- the pages live in the old store for now",
+        "metadata": {"goal": GOAL, "next": f"demo-agent: {ONE}\ndemo-agent: {TWO_}", "ask": f"Decide: {ASKED} \u00b7 Recommend: {ADVISED}",
+                     "steps": [{"text": f"demo-agent: {ONE}"}, {"text": f"demo-agent: {TWO_}"}]}}
+reset()
+fake = Fake(labelled)
+translator(fake).item("a40", item)
+have = cache_of("a40")["strings"]
+check("lines: every string of the item has its Korean", all(tr.kept(have, x) for x in tr.item_strings(item)), [x for x in tr.item_strings(item) if not tr.kept(have, x)])
+check("lines: one save calls once a field, not again for a step, the goal or an ask's part", len(fake.calls) == 4, (len(fake.calls), bodies(fake)))
+check("lines: a step's Korean is its line of next", tr.kept(have, f"demo-agent: {ONE}") == f"demo-agent: {KO} {ONE}" and tr.kept(have, GOAL) == f"{KO} {GOAL}" and tr.kept(have, ADVISED) == f"{KO} {ADVISED}", have)
+
+item["metadata"]["next"] = f"demo-agent: {ONE}\ndemo-agent: {NEW}"
+again = Fake(labelled)
+translator(again).item("a40", item)
+check("lines: a field with one new line sends that line alone", len(again.calls) == 1 and bodies(again) == [NEW], bodies(again))
+check("lines: ... and is stored whole, its old line as it was", tr.kept(cache_of("a40")["strings"], item["metadata"]["next"]) == f"demo-agent: {KO} {ONE}\ndemo-agent: {KO} {NEW}", cache_of("a40"))
+
+item["metadata"]["next"] = f"demo-agent: {NEW}\ndemo-agent: {TWO_}\ndemo-agent: {ONE}"
+moved = Fake(labelled)
+translator(moved, cap=Decimal("0")).item("a40", item)
+check("lines: a field whose lines are all stored makes no call, the cap spent or not", not moved.calls and tr.kept(cache_of("a40")["strings"], item["metadata"]["next"]) == f"demo-agent: {KO} {NEW}\ndemo-agent: {KO} {TWO_}\ndemo-agent: {KO} {ONE}", (bodies(moved), cache_of("a40")))
+
+reset()      # a cache written before lines were stored: whole strings only
+(T / "state/translations/ko").mkdir(parents=True)
+(T / "state/translations/ko/a41.json").write_text(json.dumps({"strings": {tr.key(f"demo-agent: {ONE}"): f"demo-agent: {KO} {ONE}"}, "tries": {}}), encoding="utf-8")
+old = Fake()
+translator(old)._source("a41", f"demo-agent: {ONE}\ndemo-agent: {TWO_}", [], role="step")
+check("lines: an older cache's strings serve as lines", bodies(old) == [f"demo-agent: {TWO_}"], bodies(old))
+
+whole = f"- {ONE}\n- {TWO_}"
+reset()
+translator(Fake())._source("a42", whole, [])
+with tr._cache("a42") as c:
+    c["redo"].append(tr.key(whole))
+remade = Fake(lambda u: "\n".join(f"{n}| {KO}{KO} {t}" for n, t in sent_lines(u)))
+translator(remade)._source("a42", whole, [])
+check("lines: a field marked to be made again sends every line, and its lines take the new Korean", bodies(remade) == [ONE, TWO_] and tr.kept(cache_of("a42")["strings"], ONE) == f"{KO}{KO} {ONE}", (bodies(remade), cache_of("a42")))
+
+reset()
+with tr._cache("a43") as c:
+    c["strings"][tr.key(ONE)] = f"{KO} {ONE} \ud558\uc138\uc694"
+unfit = Fake()
+translator(unfit)._source("a43", f"- {ONE}\n- {TWO_}", [], role="goal")
+check("lines: a stored line that does not fit the field's role is sent again", bodies(unfit) == [ONE, TWO_], bodies(unfit))
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

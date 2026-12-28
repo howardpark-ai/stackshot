@@ -629,6 +629,18 @@ def item_context(item: dict[str, Any], source: str) -> str:
     return "\n".join(out)
 
 
+def _form_fault(text: str, out: str, role: str, polite: bool) -> str:
+    """Why the Korean `out` of the line `text` does not have the register or the form its `role` asks for; "" when it has."""
+    if polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
+        return "plain register"
+    end = out.rstrip(" .!?")
+    if role in _STATED and end.endswith(_NOT_A_TITLE) and not _as_said(text, out):
+        return "a statement where a title or a choice is meant"
+    if role in _UNASKED and end.endswith(_REQUEST) and not end.endswith(_HONORIFIC) and not _as_said(text, out):
+        return "a request where no one is asked"
+    return ""
+
+
 @dataclass
 class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
@@ -641,6 +653,7 @@ class Prepared:
     role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
     option: bool = False        # the string is an option's label or line
+    source: str = ""            # the field's English, when its lines' Korean is stored by itself too (`_store_lines`)
     names: frozenset[str] = frozenset()         # the names that were put behind marks
 
     def system(self) -> str:
@@ -736,12 +749,8 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
-                raise Rejected("plain register")
-            if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE) and not _as_said(text, out):
-                raise Rejected("a statement where a title or a choice is meant")
-            if self.role in _UNASKED and out.rstrip(" .!?").endswith(_REQUEST) and not out.rstrip(" .!?").endswith(_HONORIFIC) and not _as_said(text, out):
-                raise Rejected("a request where no one is asked")
+            if fault := _form_fault(text, out, self.role, self.polite):
+                raise Rejected(fault)
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
@@ -798,6 +807,61 @@ class Prepared:
 
 # A span an author wants left as written, in any language view: `{keep}text{/keep}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
 # (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
+def _lines_of(source: str, parts: list[Any]) -> Iterator[tuple[int, str, str]]:
+    """(index, list or heading marker, rest) of each line of `source` that is sent; `parts` is its `prepare`, one entry a line."""
+    for i, (line, part) in enumerate(zip(source.strip().split("\n"), parts)):
+        if not isinstance(part, str):
+            prefix, body = _PREFIX.match(line.rstrip()).groups()
+            yield i, prefix, body.strip()
+
+
+def _reuse(prepared: Prepared, have: dict[str, Any]) -> bool:
+    """Put the stored Korean in the place of each line of the field that has one, so that only new and changed lines are sent. A stored line that does not fit the field's role is sent again. True when any was put."""
+    put = False
+    for i, prefix, body in _lines_of(prepared.source, prepared.parts):
+        ko = kept(have["strings"], body)
+        if ko is not None and "\n" not in ko and key(body) not in have["redo"] and not _form_fault(body, ko, prepared.role, True):
+            prepared.parts[i] = prefix + ko
+            put = True
+    return put
+
+
+def _labeled(source: str, out: str) -> Iterator[tuple[str, str, str]]:
+    """(English, Korean, role) of each text that a field states under a label and a page also draws without it: the `Goal:` of a description, and the parts of an ask. Nothing when the Korean is not cut the same way."""
+    label = re.compile(f"^(?:Goal|Decide|Recommend|Stakes|By|[{chr(0xAC00)}-{chr(0xD7A3)} ]{{1,12}}):\\s*(?=\\S)")
+    if source.startswith(_bullets.GOAL_LABEL):
+        if m := label.match(out):
+            yield source[len(_bullets.GOAL_LABEL):].strip(), out[m.end():].strip(), "goal"
+        return
+    a, b = source.split(_ASK_SEP), out.split(_ASK_SEP)
+    if _ASK_LABEL.match(source) and len(a) == len(b):
+        for x, y in zip(a, b):
+            if _ASK_LABEL.match(x) and (m := label.match(y)):
+                yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip(), ""
+
+
+def _store_lines(c: dict[str, Any], prepared: Prepared, out: str, remade: bool) -> None:
+    """Keep each line of the stored field `out` by its own English too, so that a later or another field holding the same line sends it no more. A line already stored keeps its Korean unless this one was made again."""
+    a, b = prepared.source.strip().split("\n"), out.split("\n")
+    if len(a) != len(b) or len(a) != len(prepared.parts):
+        return
+    for line, got in zip(a, b):
+        prefix, body = _PREFIX.match(line.rstrip()).groups()
+        body, ko = body.strip(), got[len(prefix):].strip()
+        if not got.startswith(prefix) or not _LATIN.search(body) or not _HANGUL.search(ko):      # a line kept as written, or left in English
+            continue
+        lk = key(body)
+        if remade or lk in c["redo"] or kept(c["strings"], body) is None:
+            c["strings"][lk] = ko
+            c["tries"].pop(lk, None)
+            c["parked"].pop(lk, None)
+            if lk in c["redo"]:
+                c["redo"].remove(lk)
+        for part, said, role in _labeled(body, ko):
+            if part and _HANGUL.search(said) and kept(c["strings"], part) is None and not _form_fault(part, said, role, True):
+                c["strings"][key(part)] = said
+
+
 def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
     """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
     held: dict[str, str] = {}
@@ -988,6 +1052,11 @@ class Translator:
         prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
         prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
+        if put is None and not prepared.held and len(prepared.parts) == len(source.strip().split("\n")):
+            prepared.source = source
+            if not option and k not in have["redo"] and _reuse(prepared, have) and not prepared.sent:     # every line is stored: no call
+                self._save(gid, k, prepared, prepared.join([]))
+                return True
         return not prepared.sent or self._string(gid, k, prepared, put)
 
     def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
@@ -1180,15 +1249,7 @@ class Translator:
                 text = self._per_line(prepared)          # once: its single-line answers are not asked again
             except OptionRejected as e:
                 text = self._option_again(gid, prepared, e)
-            with _cache(gid) as c:
-                if put is None:
-                    c["strings"][k] = text
-                else:
-                    put(c, text)
-                c["tries"].pop(k, None)
-                c["parked"].pop(k, None)
-                if put is None and k in c["redo"]:
-                    c["redo"].remove(k)
+            self._save(gid, k, prepared, text, put)
         except Rejected as e:
             if isinstance(e, NameRejected):
                 self.fixes[gid, k] = e.names
@@ -1197,8 +1258,23 @@ class Translator:
             raise
         except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
             return self._failed(gid, k, e.__class__.__name__)
-        self.stored += 1
         return True
+
+    def _save(self, gid: str, k: str, prepared: Prepared, text: str, put: Callable[[dict[str, Any], str], None] | None = None) -> None:
+        """Store a field's Korean, and each of its lines by itself."""
+        with _cache(gid) as c:
+            remade = k in c["redo"]
+            if put is None:
+                c["strings"][k] = text
+            else:
+                put(c, text)
+            c["tries"].pop(k, None)
+            c["parked"].pop(k, None)
+            if put is None and remade:
+                c["redo"].remove(k)
+            if prepared.source:
+                _store_lines(c, prepared, text, remade)
+        self.stored += 1
 
     def _failed(self, gid: str, k: str, why: str) -> bool:
         rounds = 0
