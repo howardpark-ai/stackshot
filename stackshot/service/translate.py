@@ -104,12 +104,19 @@ _REQUEST = ("\uC138\uC694", "\uC2ED\uC2DC\uC624")
 _HONORIFIC = ("\uC548 \uACC4\uC138\uC694", "\uC548\uACC4\uC138\uC694", "\uC5C6\uC73C\uC138\uC694", "\uC544\uB2C8\uC138\uC694")      # an honorific statement: none of these is asked of anyone
 _NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
 _DONT = ("\uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624", "\uB9C8\uC138\uC694", "\uB9C8\uC2ED\uC2DC\uC624", "\uB9D0\uC544 \uC8FC\uC138\uC694", "\uB9D0\uC544\uC8FC\uC138\uC694", "\uB9D0\uC544 \uC8FC\uC2ED\uC2DC\uC624")     # how a prohibition ends
-# the words after `never` or `do not` that make it a description with its subject left out (`Never deployed`, `Never fails`, `Don't know yet`), not an order: a past or participle (-ed), a third person (-s), a state of mind, an article.
-# An order read as a description only leaves its line in English, as before; a description read as an order lets a prohibition pass for it
-_NOT_AN_ORDER = (r"(?:(?:ever|even|yet|actually|fully|really|properly|once|quite)\s+)*(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
-                 r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|seen|run|read|set|put|begun|thrown|heard|spent|won|proven|"
-                 r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|again|before)(?![\w-])")
-_FORBIDS = re.compile(r"\W*(?:warning:\s*)?(?:please\s+)?(?:(?:do not|don['" + chr(0x2019) + r"]t|never)(?![\w-])(?!\s+" + _NOT_AN_ORDER + r")|warning:\s*not\b)", re.I)      # how a sentence that forbids opens
+# the words after `never` that make it a description with its subject left out (`Never deployed`, `Never fails`), not an order: a past or participle (-ed), a third person (-s), a state of mind, an article.
+# An order read as a description is refused its correct Korean and stays in English, so `run`, `read`, `set` and `put` before an object are read as orders.
+# `Never again`, `Never again on Fridays` and `Never run all week` are descriptions only where the sentence ends there
+_DESCRIBES_NEVER = (r"(?:(?:ever|even|yet|actually|fully|really|properly|once|quite|again)\s+)*(?:(?:again(?:\s+on\s+[a-z]+days)?|(?<!again\s)run\s+(?:this|all)\s+(?:week|month|year))(?=[.!]*\s*$)"
+                    r"|(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
+                    r"(?!(?:run|read|set|put)\s+(?:the|a|an|this|that|these|those|it|them|any|all|your|its|their)\b)"
+                    r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|seen|run|read|set|put|begun|thrown|heard|spent|won|proven|"
+                    r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|before))(?![\w-])")
+# after `do not` or `don't` a verb is in its plain form, so only a state of mind (`Don't know yet`) or `run yet` with a place or time after it (`Don't run yet on the new host`) makes a description; `Do not merge yet` is an order
+_DESCRIBES_DO_NOT = (r"(?:(?:(?:ever|even|actually|fully|really|properly|once|quite|yet)\s+)*(?:know|think|understand|need|want|see|have)"
+                     r"|run\s+yet\s+(?:on|in|under|with|for|at))(?![\w-])")
+_FORBIDS = re.compile(r"\W*(?:warning:\s*)?(?:please\s+)?(?:(?:do not|don['" + chr(0x2019) + r"]t)(?![\w-])(?!\s+" + _DESCRIBES_DO_NOT + r")|never(?![\w-])(?!\s+" + _DESCRIBES_NEVER
+                      + r")|warning:\s*not\b)", re.I)      # how a sentence that forbids opens
 _CLAUSE_END = re.compile(r"(?<=[.!?:;])(?<!warning:)\s+|\n", re.I)        # where a source's sentences part; `WARNING: not` is one
 _PRODUCTS = re.compile(r"(?<![A-Za-z0-9_-])(?:gbrain|stackshot|salamander)(?![A-Za-z0-9_-])", re.I)      # product names the model has dropped
 _RD = re.compile(r"(?<![A-Za-z])[A-Za-z]*rd(?![A-Za-z])", re.I)       # card, board: said with a final vowel
@@ -121,6 +128,8 @@ def _fitted(kept: str, tail: str) -> str:
     for m in reversed(list(_RD.finditer(out))):
         if m.end() >= len(kept) or not kept[m.end():].strip("*_)]\"'"):      # nothing but closing marks, as _josa.fit passes over, between the word and the tail
             out = out[:m.end()] + _josa.fit(m.group(), out[m.end():], final=0)
+    if re.fullmatch(_SESSION, kept):
+        out = kept + _josa.fit(kept, out[len(kept):], final=_josa.name_final(kept))
     return _TWICE.sub(r"\1", out[len(kept):])         # after it: it turns `\uC774(\uAC00)` behind such a word into the same particle twice
 
 
@@ -128,6 +137,30 @@ def _put_back(out: str, marks: dict[str, str]) -> str:
     """`out` with each mark replaced by what it stands for, exactly, and the particles of the words around them fitted."""
     head, *rest = _MARK.split(out)
     return _fitted("", head) + "".join(marks[n] + _fitted(marks[n], tail) for n, tail in zip(rest[::2], rest[1::2], strict=True))
+
+
+def option_fault(source: str, out: str, names: frozenset[str] = frozenset()) -> str:
+    """What is wrong with `out` as the Korean of the option label or line `source`, in words for the log; "" for nothing found. Each session name, item id, PR reference and number of the source stands in it once for each use, a session name
+    has a particle (or a colon, or a comma before the next name) right after it, and the line is neither empty nor cut off. It reads no meaning: who does what to whom is not checked."""
+    if not out.strip():
+        return "the line is empty"
+    if out.rstrip().endswith((",", ":", ";", "(", "[", chr(0xB7))) or out.count("(") - out.count(")") != source.count("(") - source.count(")"):
+        return "the line is cut off"
+    src, got = _UNREAD.sub(" ", source), _UNREAD.sub(" ", out)
+    hyphenated = [re.escape(n) for n in sorted(names, key=len, reverse=True) if "-" in n and " " not in n]
+    sessions = re.compile("|".join([rf"(?<![A-Za-z0-9_-])(?:{'|'.join(hyphenated)})(?![A-Za-z0-9_-])"] * bool(hyphenated) + [_SESSION]))
+    for what, pattern in (("a session name", sessions), ("an item or PR reference", _REF), ("a number", _NUMBER)):
+        wanted, given = Counter(pattern.findall(src)), Counter(pattern.findall(got))
+        if any(given[x] != n for x, n in wanted.items()):
+            return f"{what} does not stand once for each use"
+        if what != "a number":
+            src, got = pattern.sub(" ", src), pattern.sub(" ", got)          # its digits are not numbers of their own
+    got = _UNREAD.sub(" ", out)
+    for m in sessions.finditer(got):
+        after = got[m.end():].lstrip("*_)]\"'")
+        if not (_HANGUL.match(after) or after.startswith(":") or (after.startswith(",") and sessions.match(after[1:].lstrip()))):
+            return "a session name has no particle"
+    return ""
 
 
 def _as_said(source: str, out: str) -> bool:
@@ -156,7 +189,7 @@ def item_roles(item: dict[str, Any]) -> dict[str, str]:
 
 
 # Told with each option label and line, which the model cannot tell from any other line: unsaid, it writes some of them as questions.
-OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts, which side connects to which and the tense (a present-tense `gives` or `leaves` is never written as past)."
+OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts, which side connects to which and the tense (a present-tense `gives` or `leaves` is never written as past). Whoever does an action in the English does it in the Korean: a name, or a mark that stands for an agent or a person, that is that actor is the subject, with its subject particle written right after it (\uB294 or \uAC00). A name or mark the action is done to is not the actor: the particle right after it is the object one or \uC5D0\uAC8C, as in `\u27E60\u27E7\uB97C \uC911\uB2E8\uD569\uB2C8\uB2E4` for `Stop \u27E60\u27E7`, with no noun of your own in between. Never leave such a name or mark without a particle before a noun, and never put it at the end of the sentence."
 
 CANVAS_TAGS = f"""
 
@@ -173,6 +206,9 @@ _PRONOUN = re.compile(r"\b(?:he|him|his|himself|she|her|hers|herself|they|them|t
 _PLURAL = re.compile(r"\b(?:they|them|their|theirs|themselves)\b", re.I)      # one that can stand for all of `A and B`
 _LISTED = re.compile(f"{_MARK.pattern}(?:(?: *,)? *(?:and |& )?{_MARK.pattern})+")      # marks side by side, as in `A, B and C`
 _TWICE = re.compile("(\uC774|\uAC00|\uC740|\uB294|\uC744|\uB97C|\uC640|\uACFC)\\(\\1\\)")        # a particle written with itself in brackets
+_UNREAD = re.compile(r"`[^`\n]*`|\]\([^)\n]*\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://[A-Za-z0-9_./?&=#%~+-]+")        # code, link targets and URLs: the option check reads none of them
+_REF = re.compile(r"(?<![A-Za-z0-9_])(?:(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+|PRs? ?\d+|[a-z]\d{1,6})(?![A-Za-z0-9_])")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _HANGUL = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}{chr(0x3131)}-{chr(0x318E)}]")
 _LATIN = re.compile(r"[A-Za-z]")
 # the register check: a sentence of an answer must not end on a plain (not polite) verb form. These are Korean endings and words, written as escapes
@@ -188,6 +224,7 @@ _PREFIX = re.compile(r"^(\s*(?:(?:#{1,6}|[-*+>]|" + chr(0x2022) + r"|\d{1,3}[.)]
 _EXT = "py|pyi|toml|json|jsonl|md|sh|js|ts|tsx|css|html|yml|yaml|txt|log|lock|sql|env|ini|conf|cfg|csv|png|jpg|svg|pdf|service|timer|go|rs"
 _END = r"(?![A-Za-z0-9_])"
 _RUN = 200      # the longest unbroken run that is looked into. Most patterns below read to the end of a run from each place in it, so without a limit the time grows with the square of its length
+_SESSION = r"(?<![A-Za-z0-9_-])(?![a-z0-9-]*(?<![a-z0-9])(?:to|of|by|and|the|in|on|for|a)(?![a-z0-9]))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}" + _END
 _PROTECT = re.compile("|".join((
     f"{_OPEN}\\d+{_CLOSE}",                                              # text that already looks like a mark
     r"(`{1,10})(?:(?!\1)[^\n])+\1",                                      # a code span. With no limit on the opening ticks, a long run of them takes minutes
@@ -211,7 +248,7 @@ _PROTECT = re.compile("|".join((
     r"(?<![A-Za-z0-9_])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}" + _END,                                     # a commit id
     r"(?<![A-Za-z0-9_])[a-z]\d{1,6}" + _END,                                                                        # a stored item id
     # a session name: three or more hyphenated words, none of them a joining word (end-to-end, up-to-date stay words)
-    r"(?<![A-Za-z0-9_-])(?![a-z0-9-]*(?<![a-z0-9])(?:to|of|by|and|the|in|on|for|a)(?![a-z0-9]))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}" + _END,
+    _SESSION,
 )))
 
 
@@ -278,6 +315,10 @@ class NameRejected(Rejected):
 
 class LineCount(Rejected):
     """The answer's line numbers are not the ones sent."""
+
+
+class OptionRejected(Rejected):
+    """An option's Korean that fails `option_fault`: it is asked again once, and then the line stays in English."""
 
 
 class Unavailable(Exception):
@@ -709,7 +750,10 @@ class Prepared:
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
-            done.append(prefix + _put_back(out, marks))
+            said = _put_back(out, marks)
+            if self.option and (fault := option_fault(_put_back(text, marks), said, self.names)):
+                raise OptionRejected(fault)
+            done.append(prefix + said)
         return self.join(done)
 
     def _written_out(self, text: str, out: str, marks: dict[str, str]) -> str:
@@ -1106,6 +1150,18 @@ class Translator:
             done.append(one.restore(reply.text))
         return prepared.join(done)
 
+    def _option_again(self, gid: str, prepared: Prepared, first: OptionRejected) -> str:
+        """The one more call for an option whose Korean failed the check, under the cap as any call. An answer that fails again, or is no answer, leaves the English: what is returned is then stored as the string's Korean, so it is not asked a third time."""
+        print(f"translate: {gid}: an option's Korean failed the check ({first}), asking once more", file=sys.stderr, flush=True)
+        reply = self._call(prepared.request(), prepared.system())
+        try:
+            if reply.stop_reason != "end_turn":
+                raise Rejected(f"the answer stopped early ({reply.stop_reason})")
+            return prepared.restore(reply.text)
+        except Rejected as e:
+            print(f"translate: {gid}: the second answer failed too ({e}), the line stays in English", file=sys.stderr, flush=True)
+            return prepared.join([prefix + _put_back(text, marks) for prefix, text, marks in prepared.sent])
+
     def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """Save a paid answer, or count it as a failed try."""
         try:
@@ -1117,6 +1173,8 @@ class Translator:
                 if not 1 < len(prepared.sent) <= MAX_SPLIT:
                     raise
                 text = self._per_line(prepared)          # once: its single-line answers are not asked again
+            except OptionRejected as e:
+                text = self._option_again(gid, prepared, e)
             with _cache(gid) as c:
                 if put is None:
                     c["strings"][k] = text

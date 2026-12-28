@@ -88,7 +88,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
 
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
@@ -484,7 +484,7 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []      # (item, the line, how it was sent)
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note, "woken")))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note, "turn"))
     telling.tell_own_move = lambda gid, owner, note, **k: told.append((gid, note, "own-move"))
     telling.gate_result = lambda: ("", "")
@@ -733,7 +733,7 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
 
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
@@ -966,7 +966,7 @@ A shared board of two members; member-a has a personal board, member-b has none.
     _env.no_publish()
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)
+    _env.notices(lambda gid, owner, note, tag="wake": told.append(gid))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: told.append(gid)
     telling.gate_result = lambda: ("", "")

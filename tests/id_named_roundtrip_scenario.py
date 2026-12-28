@@ -325,7 +325,7 @@ GRAMMAR = "its name part is core/board_names.NAME, the grammar every board name 
 CENSUS = {
     **{("stackshot/" + f, o): PR for f, o in (
         ("anchors/merge_log.py", "_ANCHOR"), ("audit/audit_checks.py", "_PR_REF_RX"), ("audit/busy_hold.py", "_OTHER_PR"), ("audit/busy_hold.py", "_PR_NUM"), ("core/release_stage.py", "_LINES"),
-        ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/model_guards.py", "_PRECISE"), ("model/next_rules.py", "RX_PAST"), ("model/recheck_lines.py", "names_pr"), ("model/next_rules.py", "RX_STATUS"),
+        ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/merge_tie.py", "_CALLED_PR"), ("model/merge_tie.py", "_PR_MORE"),("model/model_guards.py", "_PRECISE"), ("model/next_rules.py", "RX_PAST"), ("model/recheck_lines.py", "names_pr"), ("model/next_rules.py", "RX_STATUS"),
         ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/green_tick.py", "WAITS_FOR_PR"), ("service/pr_anchor_auto.py", "_SHORT"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
         ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
         ("waits/wait_end.py", "_REPO_REF"), ("waits/wait_end.py", "_delivery_gap"), ("web/ui/releasing.py", "_OTHER_PR"), ("web/ui/releasing.py", "_PR_NUM"))},
@@ -346,6 +346,7 @@ CENSUS = {
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/service/telling.py", "_NAMED_ID"): "takes a <word>#N token out of a line to see whether anything but a pointer is left (_pointer_line); a name with a dot or a slash is cut short, a word of it stays and the line tells, the safe side",
     ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
+    ("stackshot/service/translate.py", "_REF"): "counts the item and PR references of an option line against its Korean: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows",
     ("stackshot/service/translate.py", "_THING_ID"): "matched whole against a marked token, to tell the model it is a thing: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, a temporary id's, other boards' and repositories' too",
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",

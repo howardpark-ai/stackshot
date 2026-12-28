@@ -562,6 +562,14 @@ def part_app_token():
         check("poll: a failure that is no refusal (GitHub's 500) says nothing on the anchor", not anchor_u(hp5), anchor_u(hp5))
         DENY.clear(); hp6 = fresh([PERSON_ISSUE], "person"); DENY[PULL] = "gh: Resource not accessible by integration (HTTP 403)"; one_pass()
         check("poll: a refused CI read (the pull request's own path) leaves an anchor whose issue reads fine alone: the anchor is read, so it is not said unreadable", not anchor_u(hp6), anchor_u(hp6))
+        # what one look found is not carried into the next: two anchors in one pass, the first one's look finding something
+        ISS2 = f"{RP}/issues/27"
+        DENY.clear(); DENY[ISS] = "gh: Server Error (HTTP 500)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: a failed look is its own anchor's: the next anchor of the pass is counted as read", PERSON_ISSUE not in hn.gh_state["looked"] and BOT_ISSUE in hn.gh_state["looked"], hn.gh_state["looked"])
+        DENY.clear(); DENY[ISS] = "gh: Not Found (HTTP 404)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: …a 'not found' is said on its own anchor alone, not on the next one", bool(anchor_u(hn)) and not anchor_u(hn, BOT_ISSUE), hn.status["anchors"])
+        DENY.clear(); DENY[ISS] = "gh: Bad credentials (HTTP 401)"; DENY[ISS2] = "gh: Server Error (HTTP 500)"; hn = fresh([PERSON_ISSUE, BOT_ISSUE], "person"); one_pass()
+        check("poll: …a refusal's text is its own anchor's: the next one, whose read fails for no refusal, is not said refused", bool(anchor_u(hn)) and not anchor_u(hn, BOT_ISSUE), hn.status["anchors"])
         DENY.clear()
 
         # ---- 4. the retry of a failed start check, through start_receiver (as the service starts it)

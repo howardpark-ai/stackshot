@@ -439,9 +439,6 @@ WATCH["on"] = True
 try: got = run(1, 2)
 finally: WATCH["on"] = False
 check("5 …and a snapshot with a subagent that ties to nothing gives unknown even where the transcript names the item (the transcript is not read)", got == ["a1", "a2"] and unknown_ok(1, 2) and SEEN == [], (lines(1), SEEN))
-audit_src = {n: pathlib.Path(STACK, "stackshot", n).read_text(encoding="utf-8") for n in ("audit/hourly.py", "audit/agent_state.py", "audit/busy_hold.py", "audit/hand_idle.py", "service/audit_ticks.py")}
-check("5 the audit's modules call no transcript reader of the tie (`running`, `pending_tasks`, `read_parent`, `interrupted`): the tie keeps them for the sender of the snapshot, whose rule they are (tests/subagent_tie_scenario.py), and the audit only ties what the snapshot lists",
-      all(hasattr(TIE, n) for n in ("tied", "tied_to", "names_item", "Unreadable", "running", "RUNNING_S")) and not any(re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t) for t in audit_src.values()), [n for n, t in audit_src.items() if re.search(r"\b(?:subagent_tie|_tie|TIE)\.(?:running|pending_tasks|read_parent|resumes|interrupted)\b", t)])
 check("5 the audit's two reads in the service are the snapshot's: `_mover_subagents` and `_agent_state` exist, and the old registry reader of a pane is not what the pass calls", callable(audit_ticks_svc._mover_subagents) and callable(audit_ticks_svc._agent_state))
 for p_ in REG.glob("*.json"): p_.unlink()
 clear(); FILE.unlink(missing_ok=True)

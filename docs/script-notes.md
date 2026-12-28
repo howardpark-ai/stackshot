@@ -51,6 +51,8 @@ One down-gate serves the whole mirror: once a call fails to connect (ssh's exit 
 A board may have a machine of its own instead: `[agents_box.boards.<board_name>]` in the instance config (core/config.py puts the entry in the place of the whole table on that board). Such a board
 uses that machine and nothing of the owner's: it is `withheld` from the owner's machine and sign-in whoever its members are, while the calls here go to its own machine. An entry that names no usable
 machine (none, this one, or one that another entry or the top-level table also names, with the same options that choose the destination) leaves the board `closed`: no call, and never this machine in its place.
+The entry's `client` names the token of that machine: on that board `post agent-state` stores that token's push alone, even when it is a member's (service/agent_state.py, web/routes/client_api.py); a `post agent-state`
+with no `--board` from another machine is answered "ignored" there instead of replacing the file. Without `client`, a member's token is refused and any other token's push replaces the board's whole snapshot.
 
 The setting belongs to the server's configuration. The agents' box itself ignores it when it names this machine (a configuration shared by both boxes: the machine's own name or
 short name, or a loopback address), and the puller sets `LOCAL_ONLY` so that a process that runs on the agents' box never reaches for itself. Standard library, config.py, lines.py, members.py (imported at call time), passmemo.py, proc.py and xlock.py only.

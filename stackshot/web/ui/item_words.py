@@ -18,7 +18,7 @@ from stackshot.core.keep_span import unkeep
 from stackshot.model import step_commands as _sc, steps as _steps
 from stackshot.service import translate as _translate
 from stackshot.web import home as _home, i18n as _i18n
-from stackshot.web.ui.render_text import esc
+from stackshot.web.ui.kit import esc
 from stackshot.model.item import meta_of
 
 COOKIE = "ss_orig"          # the ids of the items this browser reads in the original, joined by "|"

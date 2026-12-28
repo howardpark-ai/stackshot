@@ -29,6 +29,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.model import member_gates as _mgates
 from stackshot.model.bullet_text import bullets   # a close's description as `- ` bullets, clipped by how it reads; shared with the question route
 from stackshot.model.item import meta_of
+from stackshot.core.text import one_line
 
 ACTIONS = ("hand_to", "close", "ask_owner")
 STALL_ACTIONS = (*ACTIONS, "none")      # what parse() reads in a stall cold call: ask_owner is recognized only to be dropped, never offered (STALL_RUBRIC)
@@ -65,7 +66,7 @@ STALL_RUBRIC = (
 
 
 def _clip(v: Any, n: int) -> str:
-    t = " ".join(str(v or "").split())
+    t = one_line(v)
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 
@@ -162,7 +163,7 @@ def validate(answer: dict[str, Any], live: set[str], same: Callable[[Any, Any], 
                 return None, f"the close's outcome_text is refused: {str(e)[:200]}"
         return {"action": act, "outcome": out, "reason": reason, "outcome_text": desc}, ""
     if act == "ask_owner":
-        ask = " ".join(str(answer.get("ask") or "").split())
+        ask = one_line(answer.get("ask"))
         opts = answer.get("options")
         if not ask or not isinstance(opts, list) or not 2 <= len(opts) <= 6:
             return None, "an ask needs its one line and two to six options"
@@ -359,7 +360,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
     inp = given if isinstance(given := answer.get("input"), dict) else {}
     end = _real_date(answer.get("end"), today)
     res: dict[str, Any] = {"wait": "yes", "kind": kind, "reason": _clip(answer.get("reason"), 240), "confidence": conf, "confident": conf == "high"}
-    who = " ".join(str(answer.get("mover") or "").split())
+    who = one_line(answer.get("mover"))
     hit = next((n for n in movers if n.casefold() == who.casefold()), "")
     if not hit:
         return None, f"mover {who!r} is not on the list given"
@@ -368,7 +369,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
         wake = _real_date(inp.get("wake"), today)
         if not wake:
             return None, "a time wait needs a real wake date from today on, within 400 days"
-        basis = " ".join(str(answer.get("basis") or "").split())
+        basis = one_line(answer.get("basis"))
         try:
             from stackshot.waits import waiting as _w
             why = _w.basis_problem(basis, dt.date.fromisoformat(wake)) if basis else "no basis"
@@ -382,8 +383,8 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
         return None, "the wait's end is no real date from today on, within 400 days"
     res["end"] = end
     if kind == "anchor":
-        url = " ".join(str(inp.get("anchor") or "").split())
-        event = " ".join(str(inp.get("event") or "").split())
+        url = one_line(inp.get("anchor"))
+        event = one_line(inp.get("event"))
         if not url or not (url in list(known_urls or []) or url in text):
             return None, f"the anchor {url!r} is neither among the item's anchors nor in its text"
         if not event:
@@ -396,7 +397,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
             return None, "an item wait needs the board items it waits after, each one that exists and none the item itself"
         res["after"] = got
     else:
-        event = " ".join(str(inp.get("event") or "").split())
+        event = one_line(inp.get("event"))
         if not event:
             return None, f"a relay wait needs who or what {_cfg.owner()} relays"
         res["event"] = _clip(event, 300)

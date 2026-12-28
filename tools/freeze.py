@@ -47,7 +47,6 @@ from stackshot.core import config as _cfg            # noqa: E402  (the config t
 
 SUBJECT = "Freeze: "
 MARK = "freeze item (tools/freeze.py)"
-BACKSTOP_DAYS = 14
 
 
 class FreezeError(Exception):

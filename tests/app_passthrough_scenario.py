@@ -350,14 +350,31 @@ check("404 calls count against nothing", st == 200 and len(got) == 1, st)
 
 # ---------------------------------------------------------------- signout also ends the board's own session
 reset_limits()
+from stackshot.web import kept_rows as _kept
+for who in (ADA, "bo@example.invalid"):
+    _kept.put(who, "barn", "en 11", "as-read", {"v": 0})
+mine_rows, other_rows = _kept._path(ADA, "barn", "en 11"), _kept._path("bo@example.invalid", "barn", "en 11")
+check("two accounts have rows kept before the sign-out", mine_rows.is_file() and other_rows.is_file(), (mine_rows.is_file(), other_rows.is_file()))
 st, hs, bd, got = call("GET", "/app-signin/signout", headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}; __Host-sala_app=old"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "document")))
 cs = cookies(hs)
 mine = [c for c in cs if c.startswith(_signin._UI_COOKIE + "=")]
 check("signout: the listener's own cookie line passes and the board's session cookie is deleted once", SIGNOUT_COOKIE in cs and len(mine) == 1 and ("Max-Age=0" in mine[0] or "expires" in mine[0].lower()) and SESSION not in mine[0], cs)
 check("signout of a page-opening, signed-in caller is never renewed with a fresh session", not any(c.startswith(_signin._UI_COOKIE + "=") and "Max-Age=0" not in c and "1970" not in c for c in cs), cs)
 check("the signed-in caller's session never goes to the listener", "cookie" not in got[0]["headers"] and SESSION not in json.dumps(got[0]["headers"]), got[0]["headers"].keys())
+check("the app's sign-out deletes the signed-out account's kept rows and no other's", not mine_rows.exists() and other_rows.is_file(), (mine_rows.exists(), other_rows.exists()))
 st, hs, bd, got = call("GET", "/app-update/latest", headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))
 check("a signed-in caller's update check carries no board session cookie either way", st == 200 and not [c for c in cookies(hs) if c.startswith(_signin._UI_COOKIE + "=")], cookies(hs))
+
+reset_limits()
+own = (("cookie", f"{_signin._UI_COOKIE}={SESSION}"),)
+for method in ("GET", "HEAD"):
+    for label, more in (("another site's link", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "document"))), ("a sister origin's link", (("sec-fetch-site", "same-site"), ("sec-fetch-dest", "document"))),
+                        ("another site's image", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "image"))), ("a frame of this origin", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "iframe")))):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label}: 403, no cookie touched, nothing sent", st == 403 and not cookies(hs) and not got, (st, cookies(hs), len(got)))
+    for label, more in (("the app's menu link", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "document"))), ("a typed address", (("sec-fetch-site", "none"), ("sec-fetch-dest", "document"))), ("a client that says nothing", ())):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label} signs out", st == 200 and len(got) == 1 and any(c.startswith(_signin._UI_COOKIE + "=") for c in cookies(hs)), (st, cookies(hs), len(got)))
 
 # ---------------------------------------------------------------- off, standby
 saved = _cfg.CFG.pop("sala_app")

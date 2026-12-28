@@ -1,17 +1,6 @@
 """frontdoor_signin_config.py: the `[frontdoor_signin]` table, read and judged in one place.
 
-The sign-in service (`stackshot/frontdoor/signin.py`) is a separate program: the target of the reverse proxy's `forward_auth`. It asks a board who a connector's bearer token is
-for (the board's `GET /frontdoor/verify`), maps the address the board names to a member of the front door's members file and answers the proxy with the identity the front door
-trusts. Its settings live in the instance's config file, in the table `[frontdoor_signin]`. Nothing else reads them, and an instance that does not run the service has no such
-table and is told nothing. `board_name` names the first board, so an agent key's answer can be checked against it.
-
-    settings, problems = parse(cfg)
-
-`settings` is what the service runs with (always a value: a key that is missing or wrong reads as its default, or as empty when it has none), `problems` is one line for each
-thing a person should fix. The same lines are the config notes (`notes`, which the start and `doctor` print with every other note) and, for what the service cannot start
-without, what it says when it refuses to start (`blocking`).
-
-The values are text and numbers only: this module opens no file and no network connection (the files are read by the service), and imports nothing but the config module.
+See docs/core-modules.md, "frontdoor_signin_config.py": the table and what `parse` returns.
 """
 from __future__ import annotations
 
