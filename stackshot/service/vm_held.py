@@ -107,7 +107,7 @@ def _member_record(item: dict[str, Any]) -> tuple[list[Any], Any]:
     """What an item holds of its members' own: their steps that are no longer open, and the words stored as theirs."""
     meta = meta_of(item)
     rows, _at, whose = _steps.member_rows(meta)
-    return [(s.get("text"), s.get("status"), s.get("by"), s.get("at")) for s, who in zip(rows, whose) if who and s.get("status") != "open"], meta.get("said") or []
+    return [(s.get("text"), s.get("status"), s.get("by"), s.get("at")) for s, who in zip(rows, whose, strict=True) if who and s.get("status") != "open"], meta.get("said") or []
 
 
 def check_save(gid: str, shown: str, before: dict[str, Any] | None, after: dict[str, Any]) -> None:

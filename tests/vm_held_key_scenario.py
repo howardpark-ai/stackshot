@@ -27,7 +27,7 @@ for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets")
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="scratch", FASTMCP_HOME=str(T / "fastmcp"))
 import fastmcp.server.dependencies as _dep
-from stackshot.core import config as _cfg, access_log as _access, frontdoor_identity as ident
+from stackshot.core import config as _cfg, frontdoor_identity as ident
 from stackshot.service import agent_keys as ak, agent_key_store as ks, vm_held, tool_access as _acc
 from stackshot.tools import agent_keys as agent_keys_tool
 from stackshot.web.auth import oauth as _oauth
