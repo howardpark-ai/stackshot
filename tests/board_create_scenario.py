@@ -1037,6 +1037,7 @@ def part_minter():
         check("minter: a token is returned and the admin's address is gone from gbrain's config, its other keys kept", tok.startswith("gbrain_") and "database_url" not in cfg and cfg.get("other") == 1, cfg)
         calls = [c.split()[:4] for c in (home / "calls").read_text().splitlines()]
         check("minter: the conversation archive is set off, before the token is made", ["config", "set", "transcripts.archive.enabled", "off"] in calls[:-1] and calls[-1][:2] == ["auth", "create"], calls)
+        check("minter: the new brain is told not to have the app offer a page after a saved fact", ["notices", "mute", "entity_page_missing"] in calls, calls)
         args = (home / "init-args").read_text()
         check("minter: the new brain is made with embedding on, voyage-4 at 1024 dimensions", "--embedding-model voyage:voyage-4 --embedding-dimensions 1024 " in args and "--no-embedding" not in args, args)
         check("minter: no file under the brain's home holds the admin's password", secret not in "".join(f.read_text() for f in home.rglob("*") if f.is_file()))
