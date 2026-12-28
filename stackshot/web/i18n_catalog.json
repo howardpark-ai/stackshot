@@ -482,6 +482,7 @@
   "home.copy_clipboard": "Copy to the clipboard",
   "home.copy_the": "Copy the {label}",
   "home.open_shell": "Open shell",
+  "home.open_address": "Open link",
   "home.place_type_at": "Type at {host}",
   "home.place_runs_on": "Runs on {host}",
   "home.place_powershell": "In PowerShell",
