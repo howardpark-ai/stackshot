@@ -357,7 +357,7 @@ A front agent (a user-facing agent on a project's agents map) gets no work notic
 moves can never fire. The create and update tools refuse a NEW or reworded open step of that kind (service/gates.py gate_front_step); the refusal says who to give the step to or message instead.
 
   1  create: a front agent's step on an item a background agent moves is refused (the refusal quotes the step, names the agent, its project, the mover and the way out), whoever writes it; nothing is stored
-  2  allowed: the item's own mover as opener (the front agent's own item), a background agent as opener, an item nobody moves, an owner-moved item, a step that names no one
+  2  allowed: the item's own mover as opener (the front agent's own item), a background agent as opener, an item nobody moves (only the mover guard refuses it), an owner-moved item, a step that names no one
   3  update: a new step, an added line of next and a reworded step that open with a front agent are refused and the item stays byte for byte; a reword to a background agent and a done mark pass
   4  a step already held by a front agent is not judged again: an unrelated write, a rewrite of next that keeps the line, a re-sent line and a rebullet pass
   5  not judged: the server's own writes (the internal update), a script's sender, a failing roles read (one stderr line)
@@ -449,7 +449,7 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     put(9, mover=BUILD, needs=[BUILD], next=f"{BUILD}: the item a check can name")
     put(1, project="projects/solo", needs=[], next=f"{MAIN}: look at the page")           # a project with no builder and no -main agent: nobody moves the item
     r = refusal(lambda: _wt_update.stackshot_update(item_id="a1", sender=SIDE, next=f"{MAIN}: look at the page\n{MAIN}: and the other page"))
-    check("2 update: a front agent's new step on an item nobody moves is accepted", r == "" and "other page" in stored_next(1), (r, client_reads_svc._item_mover(rd(1))))
+    check("2 update: a front agent's new step on an item nobody moves is refused for the missing mover alone, never by the front step gate", "names no mover" in r and "problems in this call" not in r and "other page" not in stored_next(1), (r, client_reads_svc._item_mover(rd(1))))
 
     # ---- 3. update
     put(2, mover=BUILD, needs=[BUILD], next=f"{BUILD}: build it")

@@ -236,7 +236,7 @@ out = send(GBUILD, "a50 and a51 are yours")
 check("50 a message that names two items names the agent on the one it can and says so about the other", needs(50) == [GBUILD] and needs(51) == [BBUILD] and "(named " in out and "did not name" in out and "a51" in out and "a50's needs" in out, (needs(50), needs(51), out))
 
 # ---- 7. a waiting item
-item(60, needs=[BBUILD], wait_kind="time", wake=day(5), wait_basis="the soak ends " + day(5))
+item(60, needs=[BBUILD], wait_kind="time", wake=day(5), wait_basis=_env.basis(day(5)))
 out = send(GBUILD, "a60: look at it")
 check("60 a waiting item with a mover in needs is not given a second one", needs(60) == [BBUILD] and "did not name" in out, (needs(60), out))
 ok, why = write_ok(60, BBUILD, next=f"{BBUILD}: check the soak")

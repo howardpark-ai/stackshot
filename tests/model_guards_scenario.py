@@ -654,8 +654,9 @@ refused_nw("6d owner mover: a fix that leaves him as mover and adds no step or a
 check("6d owner mover: …(the refused fix wrote nothing)", mt(182)["expected_by"] == day(2), mt(182))
 # a bookkeeping or filing write is judged by what it touches: the old item stays writable
 item(183, needs=[BACK], state="doing", mover=OWN, expected_by=day(2), next=f"{BACK}: keep going")
-upd(183, priority="p2"); upd(183, subject="[home] item 183 renamed"); upd(183, project="projects/alpha"); upd(183, next=f"{BACK}: keep going, still")
-check("6d owner mover: bookkeeping and text writes (priority, subject, project, next) on such an item pass: only a write that sets a state field is judged", mt(183).get("priority") == "p2" and mt(183)["next"].endswith("still"), mt(183))
+upd(183, priority="p2"); upd(183, subject="[home] item 183 renamed"); upd(183, project="projects/alpha")
+check("6d owner mover: bookkeeping writes (priority, subject, project) on such an item pass", mt(183).get("priority") == "p2" and rd(183)["subject"].endswith("renamed"), mt(183))
+refused_nw("6d owner mover: …a next edit is judged whole, with the model on by its defaults", 183, lambda: upd(183, next=f"{BACK}: keep going, still"), *HM)
 # exemptions: a waiting item, a close
 item(184, needs=[BACK], hold=True, wake=day(3), mover=OWN, wait_basis={"text": f"visit on {day(4)}", "wake": day(3), "by": "x", "at": 1.0})
 upd(184, then=BACK)

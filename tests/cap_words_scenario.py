@@ -54,7 +54,7 @@ def item(i, owner=None, status="open", su=None, letter="a", **meta):
     su = now0 - 10 * DAY if su is None else su
     (T / f"store/{letter}/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                               "updated": su, "state_updated": su, "confirmed": su,
-                                                              "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                              "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
 def rd(i, letter="a"): return json.loads((T / f"store/{letter}/{i}.json").read_text())
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -414,7 +414,7 @@ _OWNER = {"stackshot_create": _wt_create, "stackshot_update": _wt_update, "stack
 for fn in ("stackshot_create", "stackshot_update", "stackshot_complete", "_create", "_update", "UpdateArgs"):
     ps = inspect.signature(getattr(_OWNER[fn], fn)).parameters
     check(f"writers: {fn} has no parameter that writes answers", "answers" not in ps and not any(x.kind is inspect.Parameter.VAR_KEYWORD for x in ps.values()), list(ps))
-item(38, hold=True, wake=day(30), answers=[park])
+item(38, hold=True, wake=day(30), wait_basis=_env.basis(day(30)), answers=[park])
 ans0 = rd(38)["metadata"]["answers"]
 _update_svc._update("a38", next="home-owner: changed", sender="home-owner")
 try:
@@ -554,7 +554,7 @@ check("unreadable: ...and records nothing", "cap_ok" not in rd(49)["metadata"], 
 item(50, hold=True, su=now0 - 20 * DAY); commit(50, "created")
 (T / "store/a/50.json").write_text("{ not json"); commit(50, "damaged")
 d = {"id": "50", "subject": "[home] item 50", "description": DESC, "status": "open", "updated": now0 - 4 * DAY, "state_updated": now0 - 4 * DAY, "confirmed": now0 - 4 * DAY,
-     "metadata": {"owner": U["home-owner"], "project": "projects/alpha", "next": "do the thing", "hold": True, "wake": day(30), "answers": [ans(now0 - 6 * DAY)]}}
+     "metadata": {"owner": U["home-owner"], "project": "projects/alpha", "next": "team-back: do the thing", "hold": True, "wake": day(30), "answers": [ans(now0 - 6 * DAY)]}}
 (T / "store/a/50.json").write_text(json.dumps(d)); commit(50, "wake set")
 check("unreadable: a version of the file that does not parse is UNREADABLE", W.prior_state_ts("a50", day(30)) is W.UNREADABLE, W.prior_state_ts("a50", day(30)))
 refused("unreadable: ...and the server refuses an earlier answer", lambda: _owner_words._record_cap_words({"sender": "home-test", "item": "a50", "ts": now0 - 6 * DAY}, "testbox"), "history unreadable")

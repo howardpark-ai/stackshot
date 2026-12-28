@@ -60,7 +60,7 @@ now0 = time.time()
 def item(i, owner=A, status="open", **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                        "updated": now0 - 3600, "state_updated": now0 - 3600, "confirmed": now0 - 3600,
-                                                       "metadata": {"owner": owner, **({} if {"needs", "hold", "after"} & set(meta) else {"mover": owner}), "project": "projects/alpha", "next": "the next step", **meta}}))
+                                                       "metadata": {"owner": owner, **({} if {"needs", "hold", "after"} & set(meta) else {"mover": owner}), "project": "projects/alpha", "next": "osprey-x: the next step", **meta}}))
 # 1-9: the message gate · 20-29: the hand-back hold · 40: the pull request's item
 for i in range(1, 6): item(i)
 item(6, owner=Y)
@@ -212,7 +212,7 @@ check("1a: a builder's marked message that only reports on an item is not delive
       and "written onto a1 as a History line from osprey-x, because osprey-main is a front agent" in rep and "send it again saying what" in rep, rep)
 check("…it is on the item as the server's note (History), without the mark, naming sender and receiver; nothing was pushed", len([x for x in saved[s0:] if "reported to" in x[1]]) == 1 and saved[-1][0] == "a1"
       and saved[-1][1] == "osprey-x reported to osprey-main: a1: PR 18 is live and the suites pass. The step is merged." and len(pushes()) == p0, (saved[s0:], pushes()[p0:]))
-check("…the item itself is unchanged but for the History line (a filing note: no clock moves, no other field; the stored phase every save of an open item writes apart)", {k: v for k, v in rd(1)["metadata"].items() if k not in ("phase", "front_quiet", "project_id")} == {"owner": A, "mover": A, "project": "projects/alpha", "next": "the next step"} and rd(1)["updated"] == now0 - 3600, rd(1))
+check("…the item itself is unchanged but for the History line (a filing note: no clock moves, no other field; the stored phase every save of an open item writes apart)", {k: v for k, v in rd(1)["metadata"].items() if k not in ("phase", "front_quiet", "project_id")} == {"owner": A, "mover": A, "project": "projects/alpha", "next": "osprey-x: the next step"} and rd(1)["updated"] == now0 - 3600, rd(1))
 check("1a2: …and the line is really on the item (read back from the store: metadata.front_quiet.log holds the report, the sender and the receiver in front of the words), and the board's History shows it as the server's note",
       [x["text"] for x in rd(1)["metadata"]["front_quiet"]["log"]] == ["osprey-x reported to osprey-main: a1: PR 18 is live and the suites pass. The step is merged."] and history(1) == ["stackshot: osprey-x reported to osprey-main: a1: PR 18 is live and the suites pass. The step is merged."], (rd(1)["metadata"].get("front_quiet"), history(1)))
 msgs = [json.loads(l) for l in _messaging.MSG_LOG.read_text().splitlines()]

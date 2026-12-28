@@ -43,7 +43,7 @@ OWNER = "00000000-0000-4000-8000-000000000001"
 AGENT = "00000000-0000-4000-8000-000000000002"
 now = time.time()
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-(T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}, AGENT: {"name": "home-agent", "machine": "a", "seen": now}}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}, AGENT: {"name": "home-agent", "machine": "a", "seen": now}, "00000000-0000-4000-8000-000000000003": {"name": "home-other", "machine": "a", "seen": now}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
                                                                                 "session": "home-agent", "status": "active", "board": [], "board_open": 0}}}))
 DESC = "- Goal: A thing, finished when it works"
@@ -434,7 +434,7 @@ check("unit: the call's message carries the clock, the step, the wait and the re
 from stackshot.waits import browser_wait as BW
 reset()
 for i in range(70, 82): item(i)
-item(82, hold=True, wake=D(3) + "T04:00", wait_basis=f"waiting for a Chrome pick of the layout {D(3)}")
+item(82, hold=True, wake=D(3) + "T04:00", wait_basis=dict(_env.basis(D(3) + "T04:00"), text=f"waiting for a Chrome pick of the layout {D(3)}"))
 CHROME = "the layout waits until a Chrome is connected to look at it"
 TRY = "headless try: render-page the board at 390 px failed at the click on Save, timed out"
 refused("browser: a wait whose reason names Chrome is refused, with the form and the pointer", lambda: upd(70, wake=D(3), wait_reason=CHROME), "headless try: render-page <what you ran> failed at <its failing step text>", BW.RECIPE_POINTER, "390 and 1280 px", i=70, calls=0)
@@ -471,7 +471,7 @@ def _tool_msg(i, **kw):
     try: return upd(i, **kw)
     except ToolError as e: return "ERR " + str(e)
 for i in (83, 84): item(i)
-item(83, hold=True, wake=D(3) + "T04:00", wait_basis=f"waiting for a Chrome pick of the layout {D(3)}")
+item(83, hold=True, wake=D(3) + "T04:00", wait_basis=dict(_env.basis(D(3) + "T04:00"), text=f"waiting for a Chrome pick of the layout {D(3)}"))
 item(84, step="check the Chrome rendering of the page")
 STORED = f"waiting for a Chrome pick of the layout {D(3)}"
 reset()

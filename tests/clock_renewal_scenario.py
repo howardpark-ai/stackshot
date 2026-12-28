@@ -44,7 +44,7 @@ def item(i, owner=None, status="open", su=None, letter="a", subject=None, desc=N
     su = now0 - 10 * DAY if su is None else su
     (T / f"store/{letter}/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject or f"[home] item {i}", "description": desc or DESC, "status": status,
                                                               "updated": su, "state_updated": su, "confirmed": su,
-                                                              "metadata": {"owner": owner or U["home-front"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                              "metadata": {"owner": owner or U["home-front"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
 def rd(i, letter="a"): return json.loads((T / f"store/{letter}/{i}.json").read_text())
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -206,7 +206,8 @@ refused_nw("text: an item on a decision is not told to hold it", 50, lambda: upd
 try:
     upd(50, wake=day(5))
 except Exception as e:
-    check("text: …no hold=true, no event-wait form in it", "hold=true" not in str(e) and "wait_kind" not in str(e), str(e))
+    said = [p for p in re.split(r"\n(?=\(\d+\) )", str(e)) if "clock pushed out" in p]      # the clock's own sentence: the park beside his call is a problem of its own
+    check("text: …no hold=true, no event-wait form in it", len(said) == 1 and "hold=true" not in said[0] and "wait_kind" not in said[0], str(e))
 item(51, needs=[BACK], next="team-back: wait for it\nteam-back: then check", hold=True, wake=day(3), wait_basis={"text": f"the vendor ships on {day(9)}", "wake": day(3), "by": "team-back", "at": now0})
 try:
     upd(51, wake=day(5), wait_basis=f"the vendor ships on {day(9)}"); check("text: a parked item's push-out is refused", False, mt(51))

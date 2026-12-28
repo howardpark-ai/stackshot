@@ -1181,7 +1181,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     r, out, got, kept = pick(93, "demo-builder: build what he picks")
     meta = rd(93)["metadata"]
     check("13 ...a builder's step alone, needs the decision alone: the builder takes the item as before", out == "decision" and meta.get("mover") == "demo-builder" and "demo-lead" not in got, (r, out, meta, got, kept))
-    r, out, got, kept = pick(94, "carry out whichever way he picks")
+    r, out, got, kept = pick(94, "")
     meta = rd(94)["metadata"]
     check("13 ...no named step at all: the builder takes the item as before (the model's default, nothing stored)", out == "decision" and derived(94).mover == "demo-builder" and "demo-lead" not in got and "demo-lead" not in names_of(meta), (r, out, meta, got, kept))
     # (b) a front agent in needs (a raise on his step): the write must not store the builder as `then`, and his Done reaches the front agent
@@ -1195,7 +1195,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     meta = rd(96)["metadata"]
     check("13 ...the builder's step first, the front agent's after it: the write stores the builder as `then` as before, and his Done hands the item to the builder, the front agent has a held line, no push",
           STORED[96].get("then") == "demo-builder" and out == "done" and meta.get("mover") == "demo-builder" and "demo-lead" not in got and "did his step on a96" in kept.get("demo-lead", ""), (r, STORED[96], out, meta, got, kept))
-    r, out, got, kept = done(97, "carry out whichever way he picks")
+    r, out, got, kept = done(97, "")
     meta = rd(97)["metadata"]
     check("13 ...no named step at all: the write stores the builder as `then` as before, his Done hands the item to the builder", STORED[97].get("then") == "demo-builder" and out == "done" and meta.get("mover") == "demo-builder", (r, STORED[97], out, meta, got, kept))
     # a Done with no session in needs: the front agent whose step is next takes the item
@@ -1206,7 +1206,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     r, out, got, kept = done(99, f"demo-builder: build it\ndemo-lead: {STEP_F}", needs=())
     meta = rd(99)["metadata"]
     check("13 ...the builder's step first: the builder takes the item as before", out == "done" and meta.get("mover") == "demo-builder" and "demo-lead" not in got, (r, out, meta, got, kept))
-    r, out, got, kept = done(100, "carry out whichever way he picks", needs=())
+    r, out, got, kept = done(100, "", needs=())
     meta = rd(100)["metadata"]
     check("13 ...no named step: the builder takes the item as before", out == "done" and meta.get("mover") == "demo-builder" and "demo-lead" not in got, (r, out, meta, got, kept))
     # the units

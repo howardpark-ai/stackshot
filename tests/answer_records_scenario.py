@@ -64,7 +64,7 @@ person on the list, the route passes the signed-in person to the answer path, an
     def item(i, status="open", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": DESC, "status": status,
                                                          "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
-                                                         "metadata": {"owner": OWNER_S, "project": "projects/alpha", "next": "the next step", **meta}}))
+                                                         "metadata": {"owner": OWNER_S, "project": "projects/alpha", "next": "home-agent: the next step", **meta}}))
 
 
     item(1, needs=["decision", "home-agent"], ask=ASK, options=OPTS, mover="Pat")      # a decision asked of the second person, picked by them
@@ -266,14 +266,14 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
 
     def item(i, **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": "open", "updated": time.time(), "state_updated": time.time() - 7200,
-                                                         "confirmed": time.time() - 7200, "metadata": {"owner": U[BACK], "mover": BACK, "project": "projects/alpha", "next": "do the thing", "needs": [], **meta}}))
+                                                         "confirmed": time.time() - 7200, "metadata": {"owner": U[BACK], "mover": BACK, "project": "projects/alpha", "next": "team-back: do the thing", "needs": [], **meta}}))
 
 
     def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
     def raw(i): return (T / f"store/a/{i}.json").read_text()
     def mt(i): return rd(i)["metadata"]
     def last(i): return mt(i)["answers"][-1]
-    def his(i): return [s.get("status") for s in mt(i).get("steps") or [] if s.get("text") != "do the thing"]      # the states of his steps (the other is the mover's own next)
+    def his(i): return [s.get("status") for s in mt(i).get("steps") or [] if s.get("text") != "team-back: do the thing"]      # the states of his steps (the other is the mover's own next)
 
 
     fails = []; ran = []
@@ -332,7 +332,7 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
     del told[:]
     saves, real_save = [], answer_svc._writes.save
     def spy(gid, it, **kw):
-        saves.append([s_.get("status") for s_ in it["metadata"].get("steps") or [] if s_.get("text") != "do the thing"])      # his steps as the caller hands them to the save
+        saves.append([s_.get("status") for s_ in it["metadata"].get("steps") or [] if s_.get("text") != "team-back: do the thing"])      # his steps as the caller hands them to the save
         return real_save(gid, it, **kw)
     answer_svc._writes.save = spy
     out = answer_svc._answer("a1", "", "What does it cost?", "answer")
@@ -541,7 +541,7 @@ brain, never on a page of a brain marked shared unless `[answer_timeline] second
     def item(i, project="projects/alpha", status="open", **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": DESC, "status": status,
                                                          "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
-                                                         "metadata": {"owner": OWNER_S, "project": project, "next": "the next step", **meta}}))
+                                                         "metadata": {"owner": OWNER_S, "project": project, "next": "home-agent: the next step", **meta}}))
 
 
     for i, kw in ((1, {"test": True}), (2, {}), (3, {"test": True}), (4, {"test": True}), (5, {"test": True}), (6, {"test": True}), (9, {"test": True})):

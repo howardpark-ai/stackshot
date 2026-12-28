@@ -1127,7 +1127,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
                          after_open=lambda i_: h.after_open(meta_of(i_)),
                          anchored=lambda i_: bool(gid and h.scoped_anchors(project, gid)),
                          needs=needs, hold=hold, one_mover=bool(_cfg.get("model", "one_mover", default=True)), next_text=next_text, windows_text=windows_text, creating=creating,
-                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in, work_text=work_text)[0]
+                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in, work_text=work_text, stored_next=str((before or {}).get("next") or ""))[0]
     try:
         probs = _run()
         if not strict and end_default and any(p.key in ("no_end", "wait_input") for p in probs) and _default_wait_end(item, gid, creating, before):      # where the check would refuse a wait with no end (a time wait: no date), the default backstop day is stored (the line goes to the reply through call_log.fixed) and the item is judged again with it; a wait whose input is missing for another reason stays refused for that

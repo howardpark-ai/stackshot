@@ -1024,6 +1024,7 @@ class Write:
     creating: bool
     named_open: "Callable[[str], str] | None"
     canon: "Callable[[str], str] | None"
+    subs: frozenset[str] = frozenset()      # the sub-lines of the stored next (_subs_of)
     deferred: set[str] = field(default_factory=set)      # the lines next_defers refused: next_wait does not refuse them twice
     flags: list[str] = field(default_factory=list)       # the broad wait words next_wait met where it refused nothing
     held: bool = False
@@ -1136,13 +1137,24 @@ def _his_paste_lines(w: Write) -> Iterator[Found]:
             return
 
 
+def _subs_of(text: Any) -> frozenset[str]:
+    """The bare `- ` or numbered lines of a next that stand under a named line: its steps' sub-lines."""
+    subs, stepped = set(), False
+    for line, name in next_openers(text):
+        if name and not not_actor(name):
+            stepped = True
+        elif stepped and _BARE_RX.match(line):
+            subs.add(line)
+    return frozenset(subs)
+
+
 def _unnamed_line(w: Write) -> Iterator[Found]:
     stepped = False      # a line with a name stands above: a bare `- ` or numbered line under it is a sub-line of that step
     for line, name in next_openers(_new_next(w)):
         if name and not not_actor(name):
             stepped = True      # any `<name>:` opens a step: a session, the owner or an outside party (next_rules.unnamed, N1, is the rule on who may be named)
             continue
-        if stepped and _BARE_RX.match(line):
+        if _BARE_RX.match(line) and (stepped or line in w.subs):      # a stored sub-line whose step line the server just took out (marked done or dropped) is no new unnamed line
             continue
         hint = line_hint(line)
         yield Found({"line": _cut(line), "hint": f" ({hint})" if hint else "", "H": w.who})
@@ -1555,7 +1567,8 @@ def _wait_text(w: "_model.Wait", meta: "dict[str, Any] | None" = None) -> str:
 def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str] | None" = None, gid: str = "", after_open: Callable[[dict[str, Any]], Any] | None = None,
           anchored: Callable[[dict[str, Any]], Any] | None = None, needs: list[str] | None = None, hold: bool | None = None, one_mover: bool = True, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False,
           next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, work_text: str = "",
-          named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False, said_in: "list[dict[str, Any]] | None" = None) -> tuple[list[Problem], list[str]]:
+          named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False, said_in: "list[dict[str, Any]] | None" = None,
+          stored_next: str = "") -> tuple[list[Problem], list[str]]:
     """(what the item, as the write leaves it, has wrong, the broad wait words its next uses). `item` is the open item after the write (a dict with status, subject, metadata);
     `touched` the fields the write sets (None: all of them: a create, a report); `needs` and `hold` override what the metadata says (the server's own naming of the writer in
     needs is not a mover the writer made; a hold the old rule drops silently is still a hold the write set). `next_text`: the lines of next the write itself set, when next is kept by writer and the write left
@@ -1580,7 +1593,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
         mod = None
     write = Write(item=item, meta=m, ctx=ctx, gid=gid, what=what, who=H, model=mod, needs=nds, touched=None if full else tch, next_=m.get("next") if next_text is None else next_text,
                   windows_text=windows_text, defers_text=defers_text, work_text=work_text, creating=creating, named_open=named_open, canon=canon, held=held, one_mover=one_mover,
-                  anchored=anchored, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in)
+                  anchored=anchored, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in, subs=_subs_of(stored_next))
     judged: set[str] = set()      # the Rule.on of the state rules that run
     if state_run and mod is not None:
         judged.add("any")

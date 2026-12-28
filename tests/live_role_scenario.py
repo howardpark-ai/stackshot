@@ -30,7 +30,7 @@ DESC = "- A thing\n- It lives here\n- Done when done"
 def item(i, owner, mover=None, needs=None, su=None, **extra):
     su = now0 - 10 * DAY if su is None else su
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": "open", "updated": su, "state_updated": su, "confirmed": su,
-                                                      "metadata": {"owner": U[owner], "project": "projects/alpha", "next": f"step one of a{i}",
+                                                      "metadata": {"owner": U[owner], "project": "projects/alpha", "next": f"{mover or owner}: step one of a{i}",
                                                                    **({"mover": mover} if mover else {}), **({"needs": needs} if needs else {}), **extra}}))
 fails = []; ran = []
 def check(name, cond, got=None):

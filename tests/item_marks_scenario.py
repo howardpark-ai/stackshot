@@ -646,7 +646,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
 
     # ================================================================ 5. a waiting item the user picks up keeps the then
     UW = dict(wait_kind="time", hold=True, needs=[BACK], watch={"set_at": SET_AT})
-    item(40, mover=OWN, then=HELP, wake=FUT, **UW)
+    item(40, mover=OWN, then=HELP, wake=FUT, wait_basis=_env.basis(FUT), **UW)
     check("5 the user as the wait's picker: not stray", not model.stray_then(rd(40)) and model.derive(rd(40), now0).wait.mover == OWN, model.derive(rd(40), now0))
     r = upd(40, next=f"{BACK}: wait for it")
     check("5 a save on the waiting item keeps the then, no note", NOTE not in r and mt(40).get("then") == HELP and mt(40).get("mover") == OWN, (r, mt(40)))

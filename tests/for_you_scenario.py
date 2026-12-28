@@ -54,7 +54,7 @@ ANS = [{"ts": 1.0, "kind": "decision", "choice": "Go", "via": "board"}]
 def item(i, owner=A, status="open", **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                        "updated": now0 - 3600, "state_updated": now0 - 3600, "confirmed": now0 - 3600,
-                                                       "metadata": {"owner": owner, **({} if {"mover", "then", "hold", "after"} & set(meta) or "decision" in (meta.get("needs") or []) else {"mover": owner}), "project": "projects/alpha", "next": "the next step", **meta}}))
+                                                       "metadata": {"owner": owner, **({} if {"mover", "then", "hold", "after"} & set(meta) or "decision" in (meta.get("needs") or []) else {"mover": owner}), "project": "projects/alpha", "next": "osprey-x: the next step", **meta}}))
 # 1-9: closes · 10-19: decisions · 20-29: reopen, check · 30-39: due dates · 50-59: routes
 item(1, said=SAID); item(2); item(3, said=SAID); item(4, said=SAID); item(5, answers=ANS); item(6, said=SAID); item(7)
 item(8, said=SAID); item(9)
