@@ -1047,6 +1047,11 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
         r = answer_svc._answer(f"a{i}", "", note, act)
         check(f"{what} leaves his step open", r == "stepreply" and his(i) == [OPEN(f"Oliver: {STEP}")], (r, st(i)))
     check("…the park note that names a time parks the item", bool(mt(92).get("until")), mt(92))
+    upd(90, description="- Goal: A thing, finished when it works\n- what to do: see the step")
+    check("…and the step he asked about stays open through the session's answer on the item", his(90) == [OPEN(f"Oliver: {STEP}")], st(90))
+    import datetime as _dt
+    upd(93, until=(_dt.date.today() + _dt.timedelta(days=3)).isoformat() + "T09:00",wait_reason="he asked for a park on his step")
+    check("…and a session's park for his note keeps it open, to be handed back", his(93) == [OPEN(f"Oliver: {STEP}")] and (mt(93).get("noted_step") or {}).get("armed"), (st(93), mt(93).get("noted_step"), mt(93).get("until")))
     for i, note, what in ((96, "\ubc14\ub85c \ucf1c\uc84c\uc5b4", "a result"), (97, "it came on. what next?", "a result with a question after it"), (98, "I parked the car and plugged it in, it came on", "a result that says parked")):
         upd(i, step=STEP)
         r = answer_svc._answer(f"a{i}", "", note, "note")

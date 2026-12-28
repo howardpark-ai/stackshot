@@ -1111,7 +1111,7 @@ check("named mover: his note on that step ticks the server's step (done, his wor
 # a session that wrote its own Oliver line saying the same as the step: the equality rule adopts it (no second step), and his note ticks it
 _wt_update.stackshot_update("a91", sender="home-agent", step=STEP90, mover="Oliver", next=f"home-agent: confirm the runs are gone\nOliver: {STEP90}")
 check("named mover: the session's own `Oliver: <step>` line equal to the step is his one step (adopted, none added beside it)", len(_ol(91)) == 1 and rd("a", 91)["metadata"].get("owner_step") == f"Oliver: {STEP90}", (_ol(91), rd("a", 91)["metadata"].get("owner_step")))
-answer_svc._answer("a91", "", "why does this fail?", "send")
+answer_svc._answer("a91", "", "tried it, it fails", "send")
 check("named mover: his note ticks that one line by equality", [s_ for s_, _ in _ol(91)] == ["done"], _ol(91))
 
 # ---- 12. the question a form shows is the question its answer is for (model/ask_ref.py)

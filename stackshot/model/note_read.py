@@ -12,6 +12,10 @@ read them:
          A Korean note counts too (`_until_ko`): a park word (parking, putting off, on hold) with exactly one day cue (today/tomorrow/the day after, a weekday, next week's weekday, M month D day) and an optional
          time ("Monday 10 am, park until then"; am/pm or a 24-hour hour; a weekday that is today with its time past means next week); a question (with or without a mark), a negation or cancel, a past tense, a condition or no day cue is no `until`, and a note it does not claim is read by the English rules as before.
 
+Two more kinds of note do not say the step was done, so the server ticks nothing on them and the session that takes the item judges them: a note that is nothing but a question (`is_question`), and a
+note that puts the step off with no time the server reads (`puts_off`: "park it", "I'll do it later"; in Korean a park word at the end, or a later day with a promise). A park note alone (`is_park`)
+typed in the box of a decision, with no option picked, ticks no step either.
+
 `read(text, now, parse_date)` answers {"done": bool, "until": ""}; `until` is YYYY-MM-DDTHH:MM (a day alone gets 09:00, a part of the day its hour). `parse_date(text, today)` is
 watchers.parse_date, passed in so this module needs no config. In doubt nothing is found: a note the server does not read is a note the session judges, which is today's behaviour.
 
@@ -70,6 +74,14 @@ _KO_REL_RX = re.compile(r"\uc624\ub298|\ub0b4\uc77c|\ubaa8\ub808|\uae00\ud53c") 
 _KO_REL_DAYS = {"\uc624\ub298": 0, "\ub0b4\uc77c": 1, "\ubaa8\ub808": 2, "\uae00\ud53c": 3}
 _KO_WEEKDAY_RX = re.compile(r"(\ub2e4\uc74c\s*\uc8fc|\uc774\ubc88\s*\uc8fc)?\s*([\uc6d4\ud654\uc218\ubaa9\uae08\ud1a0\uc77c])\s*\uc694\uc77c")      # (next week | this week) weekday
 _KO_WEEKDAYS = "\uc6d4\ud654\uc218\ubaa9\uae08\ud1a0\uc77c"      # Monday first, as date.weekday()
+
+_PARK_ORDER_RX = re.compile(      # the whole note asks for a park: "park it", "please park until Monday", "hold it for now"
+    r"^\W*(?:(?:ok(?:ay)?|please)\W+)*(?:park|snooze|postpone|defer|hold)\b(?:\s+(?:it|this|that))?(?:\s+(?:until|till|for)\b[^.!?,;:]*)?\W*$", re.I)
+_KO_PARK_END_RX = re.compile(      # a park word (parking, put off, on hold) at the end of the note, with its verb endings
+    r"(?:\ud30c\ud0b9|\ubbf8\ub8e8|\ubbf8\ub904|\ubbf8\ub8f0|\ubcf4\ub958)(?:\s*(?:\ud574|\ud558|\ud560|\ub458|\ub450|\ub46c|\ub193|\ub194|\uc918|\uc8fc|\uc790|\uac8c|\uaed8|\uc694|\uaca0|\uc2b5\ub2c8\ub2e4|\uc138\uc694|\ud568))*\W*$")
+_LATER_RX = re.compile(r"\blater\b", re.I)
+_KO_LATER_RX = re.compile(r"\ub098\uc911|\uc774\ub530|\ub0b4\uc77c|\ubaa8\ub808|\uc694\uc77c|\ub2e4\uc74c\s*\uc8fc")      # later, in a while, tomorrow, the day after, a weekday, next week
+_KO_PROMISE_RX = re.compile(r"(?:(?:\ud560|\ud574\s*\ubcfc|\ubcfc)\s*(?:\uac8c|\uaed8)(?:\uc694)?|\ud558\uaca0(?:\uc2b5\ub2c8\ub2e4|\uc5b4\uc694)?)\W*$")      # the note ends "I will do it" / "I will look"
 
 
 def _ko_hour(m: re.Match) -> tuple[int, int] | None:
@@ -187,6 +199,22 @@ def until(text: str, now: dt.datetime, parse_date: Callable[[str, dt.date], str]
     if not day:
         return ""
     return f"{day}T{_part(low) or '09:00'}"
+
+
+def is_park(text: str) -> bool:
+    """The note asks for a park."""
+    t = " ".join(str(text or "").split())
+    return bool(t) and len(t) <= _TEXT_MAX and bool(_PARK_ORDER_RX.match(t) or (_KO_PARK_END_RX.search(t) and not _KO_STOP_RX.search(t)))
+
+
+def puts_off(text: str) -> bool:
+    """The note puts the step off: it asks for a park, or says he will do it later."""
+    t = " ".join(str(text or "").split())
+    if is_park(t):
+        return True
+    if not t or len(t) > _TEXT_MAX:
+        return False
+    return bool((_FUTURE_RX.search(t) and (_LATER_RX.search(t) or _CUE_RX.search(t))) or (_KO_LATER_RX.search(t) and _KO_PROMISE_RX.search(t)))
 
 
 def read(text: str, now: dt.datetime, parse_date: Callable[[str, dt.date], str]) -> dict[str, Any]:

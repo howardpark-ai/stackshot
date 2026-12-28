@@ -428,7 +428,7 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             late = "late, the question was rewritten after the page showed it"      # said in front of a note with no pick too: its reader must not take it for an answer to the new question
             pick = _answers()._posted_name(choice)      # never split against the item's options: they may stand in another order now
             return _keep_note(gid, item, text if pick else f"({late}) {text}", AnswerCode.STALENOTE, pick, late, by=who, mark={} if pick else _question_fields(item, text), files=recs) if text else AnswerCode.STALE
-        stepped, then, handed, letter, until = False, "", "", "", ""
+        stepped, then, handed, letter, until, unfinished = False, "", "", "", "", False
         pressed = choice      # the button he pressed, if any, whatever the branches below make of it
         if choice:
             choice, letter = _answers()._split_letter(item, _watch.current_choice(meta, choice))      # the board's box posts "B · <label>": the label is the choice, the letter is kept beside it (a label an earlier version gave a watcher's button reads as the button's own)
@@ -543,14 +543,16 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 if said["until"]:           # "tomorrow evening": his step stays open and the item waits until then, on his words (the park path below); the then-mover is told it is held
                     until = said["until"]
                     rec["applied"] = f"The server read the note as a later time and parked the item until {until} {_cfg.tz_abbr()}: nothing is asked of you before then."
+                elif not said["done"] and (_question_fields(item, text) or _noteread.puts_off(text)):
+                    unfinished = True       # a question or a put-off is not the step done: nothing is ticked, the session that takes the item judges it
                 else:
                     _hs.tick(meta, str(meta.get("owner") or ""), who, now, _hs.answer_words("", text), make=_holders._owner_want(meta), writer=NAME, add=False)
                     if said["done"]:        # "ran it": his step is ticked as a Done ticks it (every open line of his), the then-mover is told
                         _handover._check_his_step(meta, rec["step"], now, by=who, member=member)
                         rec["applied"] = f"The server read the note as done and ticked {'their' if sender else 'his'} step: carry on as after a Done."
                 if not said["done"]:      # not finished: it comes back to him when a park on these words ends (waits/parked_step.py)
-                    _parked_step.keep(meta, meta.get("step"), meta.get("step_lines"), sender or _model.item_person(meta).name, bool(until))
-            if not until:
+                    _parked_step.keep(meta, meta.get("step"), meta.get("step_lines"), sender or _model.item_person(meta).name, bool(until), unfinished)
+            if not (until or unfinished):
                 _hs.route_answered(meta)      # a script's route does not ask him again on an item he answered
             _holders._state_end(meta, "your-step")
             meta.pop("mover", None); meta.pop("then", None)
@@ -570,9 +572,10 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             beside = meta.get("state") == "your-step" and bool(_states.clean(meta.get("step")))      # the ask stands beside a your-step: his answer to it is not his word that the step is done
             if beside and parked:      # "Park until" on the ask parks the step beside it too: it comes back when the wait ends
                 _parked_step.keep(meta, meta.get("step"), meta.get("step_lines"), sender or _model.item_person(meta).name, True)
-            if not asks:
+            later = not pressed and via != "mail" and _noteread.is_park(text)      # a park note typed in place of a pick: the ask's step is not done
+            if not (asks or later):
                 _hs.tick(meta, str(meta.get("owner") or ""), who, now, _hs.answer_words(choice, text), make=(_forms.decide_of(meta.get("ask")) or _holders._OWNER_STEP_NONE) if beside else _holders._owner_want(meta), writer=NAME, apart=beside)      # N4: his answer ticks his step, shown on it (`→ the option`); an item that asked before the server made his steps gets the step now, done
-            elif not beside:      # a question ticks nothing: the server's open step goes with the decision need, and putting the decision back makes it anew (beside a your-step, the step that stands is that one: left)
+            elif not beside:      # a question or a park note ticks nothing: the server's open step goes with the decision need, and putting the decision back makes it anew (beside a your-step, the step that stands is that one: left)
                 _hs.drop_open(meta, str(meta.get("owner") or ""), NAME, now, also=_holders._owner_want(meta))
             _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))
             if meta.get("ask"):

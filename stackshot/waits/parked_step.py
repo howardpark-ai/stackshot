@@ -9,6 +9,8 @@ session has to remember it:
 notice asks of it ("leave their step open and hand no new step back"). `line`: their step's line stayed open on the checklist (the server's own park), so a session that drops it withdraws the step; a
 note the server could not read ticked the line, and restoring the state adds it anew.
 
+`open`: the note ticked nothing (a question, or a put-off with no time the server reads), so the line stays open: the server's own saves do not drop it, and a session's park makes it `line`.
+
 The record goes, and the step is not handed back, once the item asks them something new or a session takes the work on (a new state, step or ask; after an unread note, also a write of the checklist that
 parks nothing)."""
 from __future__ import annotations
@@ -28,9 +30,11 @@ def forget(meta: dict[str, Any]) -> None:
     meta.pop(KEY, None)
 
 
-def keep(meta: dict[str, Any], step: str, step_lines: Any, who: str, armed: bool) -> None:
+def keep(meta: dict[str, Any], step: str, step_lines: Any, who: str, armed: bool, unticked: bool = False) -> None:
     """Record the step `who` answered without finishing it. `armed`: the server parks the item on those words now."""
     meta[KEY] = {"step": step, "step_lines": step_lines, "who": who, "armed": armed, "line": armed and bool(_hs.recorded(meta))}
+    if unticked:
+        meta[KEY]["open"] = True
 
 
 def armed(meta: dict[str, Any]) -> bool:
@@ -69,11 +73,12 @@ def settle(meta: dict[str, Any], before: dict[str, Any], keeper: str, waits: boo
         return False
     if not rec.get("armed"):
         if waits and by_session and _watch.stored_kind(meta) == "time":
-            rec = meta[KEY] = {**rec, "armed": True}
+            rec = meta[KEY] = {**rec, "armed": True, "line": bool(rec.get("open") and _hs.recorded(meta))}
             return True
         if by_session and (waits or any(meta.get(k) != before.get(k) for k in ("next", "steps"))):
             forget(meta)
-        return False
+            return False
+        return bool(rec.get("open"))
     if rec.get("line"):
         line = _hs.recorded(meta)
         if not line or not any(_hs.same_line(s["text"], line) for s in _steps.view(meta, keeper=keeper) if s["status"] == _steps.OPEN):
