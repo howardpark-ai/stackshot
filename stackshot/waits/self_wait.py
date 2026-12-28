@@ -37,7 +37,6 @@ WHY_MAX = 300                # characters of the model's reason quoted in a refu
 
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _WD_SHORT = ("mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri")      # an abbreviation counts only after a preposition (never "sat" or "sun": ordinary words)
-_WD_ALL = "|".join((*_WEEKDAYS, *_WD_SHORT))
 # A deadline names the day the step must be finished by, not the day it waits for. The date follows by / due / before / deadline / target / ETA (a colon, a dash or a comma may sit between,
 # and up to eight plain words: "by the end of the day on Mar 9th"), or is followed by "deadline", "due" or "at the latest" ("Mar 9 at the latest"). A word that is itself a wait (until,
 # till, after) ends the gap: "ship by Friday, then apply after Mar 9" waits for Mar 9. A missed deadline is the cheap error here (the write passes), a false wait is the costly one.

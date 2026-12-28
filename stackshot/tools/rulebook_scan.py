@@ -67,6 +67,8 @@ from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402,F401  — the message tool's cap
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
+from stackshot.core.datewords import ordinal as _ordinal
+from stackshot.core.text import one_line as _one_line
 
 KEEPER = "my-keeper"
 NO_FILES_NOTE = "no [[rulebook_scan.files]] table in [rulebook_scan]: nothing is scanned"
@@ -312,8 +314,6 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 SPAN = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
 TOOL = re.compile(r"(?<![\w.\-/])(?P<pre>(?:mcp__[\w-]*?stackshot[\w-]*__|codemode\.[\w-]*?stackshot[\w-]*?_|stackshot_)?)(?P<tool>[a-z][a-z_]*)(?P<after>\(|,\s)")
 SALA = re.compile(r"(?<![\w-])(?:salamander|sala)\s+(?P<verb>[a-z][a-z-]*)\b(?P<rest>[^`|;&\n]*)")
-PARAM_EQ = re.compile(r"(?<![\w.\"'-])([a-z_][a-z0-9_]*)\s*=(?!=)")
-PARAM_KEY = re.compile(r"""(?<![\w.-])["']?([a-z_][a-z0-9_]*)["']?\s*:(?!:)""")
 
 
 def regions(text: str) -> list[tuple[int, str]]:
@@ -581,7 +581,7 @@ def code_takes(f: Finding, lib: Path) -> bool:
 
 
 def _short(s: str, n: int = LINE_CAP) -> str:
-    s = " ".join(s.split())
+    s = _one_line(s)
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
@@ -610,9 +610,7 @@ def note_text(path: str, fresh: list[Finding], older: int, today: str, gap: bool
 
 def _local_date(d) -> str:
     """The date as the owner reads it (weekday, month, day with an ordinal), in the instance timezone."""
-    n = d.day
-    suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{d:%a %b} {n}{suf}"
+    return f"{d:%a %b} {d.day}{_ordinal(d.day)}"
 
 
 Deliver = Callable[[str, str, str], tuple[bool, str]]

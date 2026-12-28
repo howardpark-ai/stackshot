@@ -27,10 +27,10 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
-from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
+from stackshot.model.answer_code import AnswerCode
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_kinds
 from stackshot.service import answer as _answer_svc
@@ -46,7 +46,7 @@ from stackshot.web.answers import _ANSWER_BODY_MAX
 
 VERB = "answer"
 VIA = "app"
-_STALE = ("stale", "stalenote")
+_STALE = (AnswerCode.STALE, AnswerCode.STALENOTE)
 _KEY_MAX = 80
 NOT_SALA = ("refused: only sala's own key may answer: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`; "
             "a machine token or a plain connector answers nothing")

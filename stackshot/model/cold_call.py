@@ -73,7 +73,7 @@ def build_message(gid_shown: str, item: dict[str, Any], state_text: str, agents:
     """The call's message: the item as JSON, the hand-off record and what the server did with it, the page's Current state, and the sessions it may hand the item to
     ({name, role, mandate, live}). `owner` is the board's owner (the owner), named so the ask can say who decides."""
     m = meta_of(item)
-    r = m.get("handoff") if isinstance(m.get("handoff"), dict) else {}
+    r = rec if isinstance(rec := m.get("handoff"), dict) else {}
     when = lambda ts: dt.datetime.fromtimestamp(float(ts), tz).strftime("%Y-%m-%d %H:%M") if ts else ""
     obj = {
         "item": gid_shown, "subject": _clip(item.get("subject"), 200), "goal": _clip(m.get("goal"), 300), "description": _clip(item.get("description"), 1500),
@@ -259,10 +259,10 @@ def build_hidden_message(shown: str, item: dict[str, Any], lines_flagged: list[s
     """The hidden-wait call's message: the open item as JSON, the lines of next that read as a wait (or what is missing from the wait it already has), today's date, the names the
     mover may be, and the anchors scoped to the item."""
     m = meta_of(item)
-    obj = {      # wait_event and ask_by stand in for a party and a chase the retire pass took out (retire_fields.py)
+    obj = {      # the call knows a wait's party and chase day: the item stores them as wait_event and ask_by
         "item": shown, "subject": _clip(item.get("subject"), 200), "goal": _clip(m.get("goal"), 300), "description": _clip(item.get("description"), 1200), "next": _clip(m.get("next"), 900),
         "ask": _clip(m.get("ask"), 300), "needs": m.get("needs") or [], "project": _clip(m.get("project"), 100), "wake": _clip(_wt.wake_value(m), 30), "after": m.get("after") or [],
-        "party": _clip(m.get("party") or m.get("wait_event"), 160), "chase": _clip(m.get("chase") or m.get("ask_by"), 20),
+        "party": _clip(m.get("wait_event"), 160), "chase": _clip(m.get("ask_by"), 20),
     }
     out = [f"Today is {today.isoformat()} ({_cfg.get('instance', 'timezone') or 'UTC'}).", f"Why you are asked: {why}", "", "The item (data):", "<item>", json.dumps(obj, ensure_ascii=False), "</item>"]
     if lines_flagged:
@@ -356,7 +356,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
         return None, f"kind {kind!r} is none of time, anchor, item, relay"
     if conf not in CONFIDENCE:
         return None, "the call gave no confidence"
-    inp = answer.get("input") if isinstance(answer.get("input"), dict) else {}
+    inp = given if isinstance(given := answer.get("input"), dict) else {}
     end = _real_date(answer.get("end"), today)
     res: dict[str, Any] = {"wait": "yes", "kind": kind, "reason": _clip(answer.get("reason"), 240), "confidence": conf, "confident": conf == "high"}
     who = " ".join(str(answer.get("mover") or "").split())
@@ -390,7 +390,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
             return None, "an anchor wait needs the event it expects"
         res.update(anchor=url, event=_clip(event, 300))
     elif kind == "item":
-        ids = inp.get("after") if isinstance(inp.get("after"), list) else []
+        ids = after if isinstance(after := inp.get("after"), list) else []
         got = [resolve(str(x)) for x in ids]
         if not ids or not all(got) or self_id in got:
             return None, "an item wait needs the board items it waits after, each one that exists and none the item itself"

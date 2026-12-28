@@ -210,5 +210,49 @@ check("12 the daily medians are of 14 days in the board's zone, today last", len
 check("12 an item counts on the board's day it was completed; a day with none is a gap, not zero", (days.get("2026-12-20"), days.get("2026-12-19"), days.get("2026-12-18"), days.get("2026-12-12")) == ((2, 200), (1, 50), (0, None), (1, 900)), days)
 check("12 the 7-day median is over the items of the last 7 days together", got["week"] == 100, got["week"])
 
+# which files the figures and the open ages read, and that a long-running reader opens an unchanged one once
+PIN = T / "pin"; (PIN / "a").mkdir(parents=True)
+def put(n, **kw):
+    (PIN / f"a/{n}.json").write_text(json.dumps({"id": str(n), "status": "open", "updated": time.time() - 100, "metadata": {**AGENT, "project": "projects/alpha"}, **kw}))
+put(1); put(1, status="completed", metadata={**AGENT, "outcome": "done"}); put(2)
+put(3, status="completed", metadata={**AGENT, "outcome": "done", "test": True}); put(6, metadata={**AGENT, "test": True})
+(PIN / "a/4.json").write_text("{not json"); (PIN / "a/10.json").write_text("[]")
+for a in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "pin"]):
+    subprocess.run(["git", "-C", str(PIN), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True)
+PROBE = """
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from stackshot.core import filecache
+from stackshot.service import decision_time as d
+filecache.FRESH_NS = 0
+store = Path(sys.argv[2])
+def answer():
+    rows, unread = d.collect(store, time.time(), 14)
+    ages, bad = d.open_ages(store, time.time())
+    return {"rows": [r["item"] for r in rows], "unread": [[u["item"], u["why"].split(":")[0]] for u in unread], "open": len(ages), "bad": bad}
+first = answer()
+opened, loads, load = [], json.loads, json.load
+def seen(f, *a, **k):
+    opened.append(Path(f.name).name)
+    return load(f, *a, **k)
+json.load = seen
+text = Path.read_text
+def read(self, *a, **k):
+    if self.parent == store / "a": opened.append(self.name)
+    return text(self, *a, **k)
+Path.read_text = read
+again = answer()
+(store / "a/2.json").write_text(json.dumps({"id": "2", "status": "completed", "metadata": {}}))
+print(json.dumps({"first": first, "again": again, "opened": sorted(set(opened)), "after": answer()["open"]}))
+"""
+r = subprocess.run([sys.executable, "-c", PROBE, STACK, str(PIN)], capture_output=True, text=True, env={**os.environ, "STACKSHOT_CONFIG": str(CONFIG), "HOME": str(T / "home")})
+got = json.loads(r.stdout or "{}"); first = got.get("first", {})
+short = lambda ids: [x.rpartition("#")[2].lstrip("a") for x in ids]
+check("13 the done item is listed, a test item never; a torn file and one that holds no item are named in the order of their paths", short(first.get("rows", [])) == ["1"]
+      and short(u[0] for u in first.get("unread", [])) == ["10", "4"] and first.get("open") == 1 and short(first.get("bad", [])) == ["10", "4"], (r.stderr, first))
+check("13 a second read answers the same and opens no unchanged done or test item (the open one for its created time, and those that do not parse)", got.get("again") == first and set(got.get("opened", ["1.json"])) <= {"2.json", "4.json", "10.json"}, got)
+check("13 a write is seen by the next read", got.get("after") == 0, got)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)

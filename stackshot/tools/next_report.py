@@ -48,6 +48,7 @@ from stackshot.model import said as _said  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core.nums import float_or_zero as _float
+from stackshot.model.answer_code import AnswerKind
 
 CATEGORY = "next rules"
 # (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the earliest commit
@@ -124,7 +125,7 @@ def note_waits(item: dict[str, Any], now: float | None = None) -> bool:
     last = next(iter(reversed(_render.answers_of({"metadata": meta}))), {})
     ts = _float(last.get("ts"))
     age = (time.time() if now is None else now) - ts
-    if last.get("kind") != "step-reply" or ts <= 0 or _float(item.get("updated")) > ts + 5 or not 0 <= age < NOTE_WAIT:      # a note dated in the future (age < 0) is no note that waits
+    if last.get("kind") != AnswerKind.STEPREPLY or ts <= 0 or _float(item.get("updated")) > ts + 5 or not 0 <= age < NOTE_WAIT:      # a note dated in the future (age < 0) is no note that waits
         return False
     owners = {_steps.member_for(s["text"], meta) for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN and _hs.is_named(s["text"])}
     return any(_mgates.said_by(last, m) for m in owners)      # only the owner's own note quiets his flag: another member's note on a board of several is not his
@@ -180,7 +181,7 @@ def scan(items: dict[str, dict[str, Any]]) -> dict[str, Any]:
     findings: list[dict[str, str]] = []
 
     def after_open(it: dict[str, Any]) -> list[str]:
-        return [g for g in _wt.after_of(it.get("metadata") or {}) if (items.get(g) or {}).get("status") == "open"]
+        return _wt.open_after(it, items)
     rules = {r: 0 for r in RULES}
     n_open = n_closed = n_items = 0
     for gid in sorted(items, key=num):

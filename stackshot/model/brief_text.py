@@ -19,6 +19,7 @@ from typing import Any
 from stackshot.model import draft as _draft
 from stackshot.model.needs import _needs_of
 from stackshot.core.text import one_line
+from stackshot.model.schema import Item
 from stackshot.model.item import is_open, meta_of
 
 MAX = 2000                                    # the characters a brief may hold
@@ -46,7 +47,7 @@ _BY_WORD = {**{label.lower(): key for key, label in LABELS}, **ALIASES}
 ANSWER = "answer"                             # the part that holds the mover's answer to his latest note
 
 
-def answer_of(item: dict[str, Any]) -> str:
+def answer_of(item: Item) -> str:
     """The text of the item's Answer part ("" when the brief has none); a brief that names the part twice reads as the two joined."""
     return "\n".join(v for k, v in parts(kept(item)) if k == ANSWER)
 
@@ -68,7 +69,7 @@ def is_clear(text: Any) -> bool:
     return str(text or "").strip().lower() in NONE
 
 
-def kept(item: dict[str, Any]) -> str:
+def kept(item: Item) -> str:
     """The brief an item holds; "" when it has none."""
     v = (meta_of(item)).get(KEY)
     return v.strip() if isinstance(v, str) else ""
@@ -99,7 +100,7 @@ def folded_note(text: str) -> str:
     return f"\n(note: the brief is stored as written, and his panel folds away {', '.join(names)}: a brief needs only Question, Recommendation, Next, Risk when there is a real one, and Answer)"
 
 
-def hint(item: dict[str, Any]) -> str:
+def hint(item: Item) -> str:
     """The one line a write's reply adds when the item is an open decision with no brief; "" otherwise (an item that is not put to him, a closed item, an item that has one)."""
     deciding = "decision" in [x.lower() for x in _needs_of(meta_of(item))]
     return HINT if is_open(item) and deciding and not kept(item) else ""
@@ -114,33 +115,33 @@ CLEAR_NOTE = (" This write only clears the ask of a decision that is still open,
               "to keep it, add the brief.")
 
 
-def clears_ask(item: dict[str, Any], was: dict[str, Any] | None) -> bool:
+def clears_ask(item: Item, was: Item | None) -> bool:
     """Does this write take the ask off a decision that had one (so a refusal for the brief reads as a clear, not as a new question)?"""
     return bool(was) and bool(str((meta_of(was)).get("ask") or "").strip()) and not str((meta_of(item)).get("ask") or "").strip()
 
 
-def deciding(item: dict[str, Any] | None) -> bool:
+def deciding(item: Item | None) -> bool:
     """Is this an open item that holds the owner's decision (needs has decision)?"""
     return bool(item) and is_open(item) and "decision" in [x.lower() for x in _needs_of(meta_of(item))]
 
 
-def stepping(item: dict[str, Any] | None) -> bool:
+def stepping(item: Item | None) -> bool:
     """Is this an open item that holds a step for the owner (state your-step, the owner as the mover, a step written)? A done or dropped step is not one: it is no longer the item's step."""
     return bool(item) and is_open(item) and _draft.owner_steps(item) and bool(_draft.clean((meta_of(item)).get("step")))
 
 
-def _put(item: dict[str, Any] | None) -> tuple[Any, Any]:
+def _put(item: Item | None) -> tuple[Any, Any]:
     """What the item puts to him, as a write can change it: the decision's ask and options (None when it holds no decision) and the step's text (None when it holds no step of his)."""
     m = meta_of(item or {})
     return ((str(m.get("ask") or "").strip(), m.get("options")) if deciding(item) else None, str(m.get("step") or "").strip() if stepping(item) else None)
 
 
-def what(item: dict[str, Any]) -> str:
+def what(item: Item) -> str:
     """The words for what the item puts to him, for the refusal."""
     return {(True, False): "a decision put to him", (False, True): "a step for him"}.get((deciding(item), stepping(item)), "a decision put to him and a step for him")
 
 
-def put_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+def put_anew(item: Item, was: Item | None = None) -> bool:
     """Does this write newly put something to the owner? The item as the write leaves it holds a decision put to him or a step for him (deciding, stepping), and the write sets it: it was not there
     before, or its ask, options or step text changes. What an open item already put to him that this write leaves alone is not new; a decision or step this write clears, a completed or dropped step
     and an item that puts nothing to him are not judged."""
@@ -207,13 +208,13 @@ def cited(text: str, gid: str) -> bool:
     return bool(re.search(rf"(?<![0-9]){n}(?![0-9])", v))
 
 
-def decision_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+def decision_anew(item: Item, was: Item | None = None) -> bool:
     """Does this write newly put a decision to the owner (the item holds one as the write leaves it, and its ask or options are new or changed)? A step alone is not one."""
     now = _put(item)[0]
     return now is not None and now != _put(was)[0]
 
 
-def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+def owed(item: Item, was: Item | None = None) -> bool:
     """Does this write owe a brief? It newly puts something to the owner (put_anew) and the item has no brief (an old item is given its brief when someone next changes what it puts to him, never on an
     unrelated write)."""
     return not kept(item) and put_anew(item, was)
@@ -224,17 +225,17 @@ STALE = ("Refused: the item's brief was written for an earlier step, and this wr
          "Fix it in this same call, either way: write a brief for the new step (brief=<text>), or clear the old one (clear_brief=true). Nothing was written.")
 
 
-def _owner_next(item: dict[str, Any] | None) -> tuple[str, ...]:
+def _owner_next(item: Item | None) -> tuple[str, ...]:
     """The texts of the item's next lines that are his (model_guards.owner_next_lines), imported at call time: that module reads this one's neighbours."""
     from stackshot.model import model_guards as _mg
     return tuple(" ".join(t.split()) for _, t in _mg.owner_next_lines((meta_of(item or {})).get("next")))
 
 
-def _step_text(item: dict[str, Any] | None) -> str:
+def _step_text(item: Item | None) -> str:
     return one_line((meta_of(item or {})).get("step"))
 
 
-def stale(item: dict[str, Any], was: dict[str, Any] | None, touched: bool) -> bool:
+def stale(item: Item, was: Item | None, touched: bool) -> bool:
     """Does this write leave the item's brief behind a step it changed? The item is open and holds a brief, the call passes none (`touched`: it sets or clears the brief), and the call changes the step
     text to another text or adds or rewrites a next line of his (a cleared step or line, and a line that leaves the list with the others as they were, are no new step). Nothing records which step a brief was written for, so a changed step is the whole rule: a write
     that leaves the step text as it was is never judged."""
@@ -264,7 +265,7 @@ def language_of(text: Any) -> str:
     return "English" if len(_WORD.findall(t)) >= _ENGLISH_WORDS else ""
 
 
-def language_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
+def language_note(item: Item, was: Item | None = None) -> str:
     """The reply line of a write on an open item whose step, next lines of his and brief are not all in one language (language_of; a neutral text agrees with any): which part is in which. Only a write that changes
     one of the three (`was`: the item before, none for a create). "" when they agree. A note, never a refusal."""
     if not is_open(item):

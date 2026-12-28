@@ -19,6 +19,16 @@ Run by path from release.sh (standard library only):
     release_running.py beat <pr> <log> <host> --parent PID --every S --limit S    send for as long as the process PID is this one's parent
     release_running.py end <pr> <log> <host> --limit S                            send the ended entry once; exit 1 and one line when it was not stored
     release_running.py put <pr>                                                   on the server box: store the entry on standard input
+
+An entry also carries release.sh's queue (the numbers running or waiting for a slot), so the server box reads a pull request queued there by hand or by the feeder as queued (`queue_told`).
+
+The release feeder (the job that runs `release.sh queue` for the pull requests that are ready) uses the same channel to say which ones it will queue by itself, so the green pull request pass
+(service/green_tick.py) and the hourly audit do not ask a person to. After each run of a repository it pipes {"<pr number>": "<head sha>"} into
+
+    release_running.py waiting <owner/repo> --limit S                             replace that repository's list (over ssh when [release] deploy_ssh is set, else here)
+
+The list holds every pull request the feeder will queue with nobody's help (eligible, or waiting for a scan or a slot) and no other: one it holds, or any while the queue is paused, is left out. It is the
+file <state>/releases/feeder/<owner>__<repo> on the server box, {"stamp": nanoseconds, "waiting": {...}}, and it counts for FEEDER_EXPIRE_S after it was written there, so a feeder that stopped silences nothing for long.
 """
 from __future__ import annotations
 import os as _os, sys as _sys
@@ -48,6 +58,8 @@ TAIL_BYTES = 8192      # of the release log's end an entry carries (audit/busy_h
 ENTRY_MAX = 128 * 1024 # characters `put` reads at most: more than any entry (the tail, every byte of it escaped, fits)
 STORED_MAX = 2 * 1024 * 1024      # bytes of a stored entry read at most: more than `put` stores (ENTRY_MAX characters, each escaped as twelve at most)
 CONNECT_S = 10         # ssh's connect timeout
+FEEDER_EXPIRE_S = 1800.0   # a feeder's list counts this long after it was written: it runs every few minutes, and a run that scans several pull requests takes longer
+_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+")      # it goes into a command line on the other box
 _NAME = re.compile(r"pr-(\d+)")
 
 
@@ -71,17 +83,24 @@ def entry(log: str, ended: bool = False) -> str:
     """The entry for the release whose log is `log`, as it stands now."""
     said = tail_of(log)       # None: the release still runs, the server learns nothing of its log
     events = tail_of(log.removesuffix(".log") + ".events.jsonl")
-    return json.dumps({"stamp": time.time_ns(), "ended": ended, "age": max(0.0, time.time() - said[0]) if said else None, "tail": said[1] if said else "", "events": events[1] if events else ""})
+    out = {"stamp": time.time_ns(), "ended": ended, "age": max(0.0, time.time() - said[0]) if said else None, "tail": said[1] if said else "", "events": events[1] if events else ""}
+    queue = tail_of(Path(log).with_name("queue"))      # release.sh's queue, beside the log: the server box cannot see that file, and a pull request waiting in it for a slot is queued
+    if queue is not None:      # none: no queue, or another repository's release (its list is release-queue), and nothing is said of one
+        out["queued"] = [int(x) for x in queue[1].split() if x.isdecimal()][:1000]
+    return json.dumps(out)
+
+
+def _there(limit: float, verb: str) -> str:
+    """A command of this file run on the server box, bounded there too: what is left of `limit` after the connect, so a command whose ssh was given up does not stay."""
+    return f"cd ~/stackshot && exec timeout -k 2 {max(1, int(limit) - CONNECT_S - 2)} python3 stackshot/core/release_running.py {verb}"
 
 
 def command(n: int, limit: float) -> str:
-    """The command run on the server box, bounded there too: what is left of `limit` after the connect, so a command whose ssh was given up does not stay."""
-    return f"cd ~/stackshot && exec timeout -k 2 {max(1, int(limit) - CONNECT_S - 2)} python3 stackshot/core/release_running.py put {int(n)}"
+    return _there(limit, f"put {int(n)}")
 
 
 def send(host: str, n: int, log: str, *, ended: bool, limit: float) -> str:
     """One entry to the server box. "" when that box stored it, else why not. Never longer than `limit` seconds, the making of the entry included."""
-    argv = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={CONNECT_S}", host, command(n, limit)]
     end = time.monotonic() + limit
     made: "list[str]" = []
     maker = threading.Thread(target=lambda: made.append(entry(log, ended)), daemon=True)      # a thread, so that a read the disk holds is left behind and not waited for
@@ -89,9 +108,28 @@ def send(host: str, n: int, log: str, *, ended: bool, limit: float) -> str:
     maker.join(limit)
     if not made:
         return f"its log and events could not be read within {limit:g} s"
+    return _ssh(host, command(n, limit), made[0], limit, max(0.0, end - time.monotonic()))
+
+
+def send_waiting(repo: str, raw: str, *, limit: float) -> str:
+    """The feeder's list `raw` ({"<number>": "<head sha>"}) to the server box, this one when [release] deploy_ssh is unset. "" when it is stored, else why not."""
+    try:
+        waiting = json.loads(raw)
+    except ValueError:
+        waiting = None
+    if not (_REPO.fullmatch(repo) and isinstance(waiting, dict)):
+        return "what came in is not a repository and its waiting list"
+    record = json.dumps({"stamp": time.time_ns(), "waiting": waiting})
+    host = _cfg.release_deploy_ssh()
+    return _ssh(host, _there(limit, f"put-waiting {repo}"), record, limit, limit) if host else put_waiting(repo, record)
+
+
+def _ssh(host: str, run: str, data: str, limit: float, left: float) -> str:
+    """`run` on `host` with `data` on standard input, given up after `left` seconds of the caller's `limit`."""
+    argv = ["ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={CONNECT_S}", host, run]
     with tempfile.TemporaryFile() as said:      # a file, not a pipe: a process ssh leaves behind that holds the output open (a connection master) never makes a send that was answered look unanswered
         try:
-            rc = subprocess.run(argv, input=made[0].encode("utf-8"), stdout=said, stderr=said, timeout=max(0.0, end - time.monotonic())).returncode
+            rc = subprocess.run(argv, input=data.encode("utf-8"), stdout=said, stderr=said, timeout=left).returncode
         except subprocess.TimeoutExpired:
             return f"no answer within {limit:g} s"
         except OSError as e:
@@ -238,6 +276,60 @@ def started() -> "dict[int, float]":
     return out
 
 
+def queue_told() -> "set[int]":
+    """The numbers in release.sh's queue on the box that runs it, running or waiting for a slot, as the newest entry that counts carries them (an ended one too: the queue outlives the release). Empty when none does, or nothing can be read."""
+    try:
+        d = read_folder()
+        names = os.listdir(d)
+    except Exception:  # noqa: BLE001  — as running(): no folder, nothing is told
+        return set()
+    now = time.time()
+    got = [c[1] for c in (_counting(d / name, now) for name in names if _NAME.fullmatch(name)) if c is not None and isinstance(c[1].get("queued"), list)]
+    return {x for x in max(got, key=lambda e: e["stamp"])["queued"] if type(x) is int} if got else set()
+
+
+# ---------------------------------------------------------------- the feeder's list, on the server box
+
+def _feeder_file(base: Path, repo: str) -> Path:
+    return base.parent / "feeder" / _cfg.canon_repo(repo).lower().replace("/", "__")
+
+
+def put_waiting(repo: str, raw: str) -> str:
+    """Store the feeder's record `raw` for `repo`. "" when it stands, or a newer one does; else why it was refused."""
+    try:
+        new = json.loads(raw)
+    except ValueError:
+        new = None
+    if not (_REPO.fullmatch(repo) and isinstance(new, dict) and type(new.get("stamp")) is int and isinstance(new.get("waiting"), dict)):
+        return "what came in is not a feeder record"
+    p = _feeder_file(folder(), repo)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p.parent / ".lock", "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            old = tail_of(p, STORED_MAX)
+            if old is not None and time.time() - old[0] < FEEDER_EXPIRE_S and json.loads(old[1])["stamp"] >= new["stamp"]:
+                return ""      # a send that was given up and finished late
+        except (ValueError, KeyError, TypeError):
+            pass
+        part = p.with_name(f".{p.name}.part")
+        part.write_text(json.dumps(new), encoding="utf-8")
+        os.replace(part, p)
+    return ""
+
+
+def waiting(repo: str, now: "float | None" = None) -> "dict[int, str]":
+    """{PR number: head sha} of `repo` that the release feeder says it will queue by itself. Empty when it said nothing within FEEDER_EXPIRE_S, or nothing can be read."""
+    try:
+        said = tail_of(_feeder_file(read_folder(), repo), STORED_MAX)
+        if said is None or (time.time() if now is None else now) - said[0] >= FEEDER_EXPIRE_S:
+            return {}
+        got = json.loads(said[1])["waiting"]
+        return {int(n): sha for n, sha in got.items() if n.isdigit() and isinstance(sha, str) and sha}
+    except Exception:  # noqa: BLE001  — no record, a torn one, no state folder: the feeder said nothing
+        return {}
+
+
 # ---------------------------------------------------------------- the command line
 
 def main(argv: "list[str] | None" = None) -> int:
@@ -253,11 +345,20 @@ def main(argv: "list[str] | None" = None) -> int:
             s.add_argument("--parent", type=int, required=True)
             s.add_argument("--every", type=float, required=True)
     sub.add_parser("put").add_argument("pr", type=int)
+    s = sub.add_parser("waiting")
+    s.add_argument("repo")
+    s.add_argument("--limit", type=float, required=True)
+    sub.add_parser("put-waiting").add_argument("repo")
     a = ap.parse_args(argv)
     if a.verb == "beat":
         beat(a.host, a.pr, a.log, parent=a.parent, every=a.every, limit=a.limit)
         return 0
-    why = put(a.pr, sys.stdin.read(ENTRY_MAX)) if a.verb == "put" else send(a.host, a.pr, a.log, ended=True, limit=a.limit)
+    if a.verb == "waiting":
+        why = send_waiting(a.repo, sys.stdin.read(ENTRY_MAX), limit=a.limit)
+    elif a.verb == "put-waiting":
+        why = put_waiting(a.repo, sys.stdin.read(ENTRY_MAX))
+    else:
+        why = put(a.pr, sys.stdin.read(ENTRY_MAX)) if a.verb == "put" else send(a.host, a.pr, a.log, ended=True, limit=a.limit)
     if why:
         print(why)
     return 1 if why else 0

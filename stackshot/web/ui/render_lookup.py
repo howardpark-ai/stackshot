@@ -7,6 +7,7 @@ from stackshot.model import actor_names as _actors
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.lookup_shared import SharedLookups
 from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, esc, esc_dq, linkify, md_block, md_inline, when_words
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg, datewords as _datewords, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -187,9 +188,10 @@ class LookupMixin(SharedLookups):
                 sflag = "" if smach == "c" or (sx and _fleet.present(sx)) else "no session"
         out = [(st[0], st[1], "", False, srows, sflag, decl.get(sname, ""))] if st else []   # a keeper the page lists keeps its mandate
         rest, seen = [], set()
+        pair = _bf.pair()      # the board's own agents are its members on every project: never "unlisted"
         for l, (u, g, short) in others.items():
             name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and l != NO_AGENT else "", decl.get(name, "")))
+            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and name not in pair and l != NO_AGENT else "", decl.get(name, "")))
         for name, what in decl.items():                 # a listed agent with no open item still has its line
             if name in seen or name == sname: continue
             x = self.sess.get("name:" + name)

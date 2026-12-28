@@ -26,6 +26,7 @@ from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
 from stackshot.core import members as _members
 from stackshot.model.item import is_completed
+from stackshot.model.schema import Item
 
 WINDOW_S = 3600.0       # an item has "no activity" past this many seconds
 _HOOKS: dict[str, Any] = {"is_front": None}      # the answer to who is a front agent (service/telling.py's front_keeper), for the readers that have no pass environment (the board's own rendering)
@@ -51,9 +52,9 @@ def _num(gid: str) -> int:
     return int(re.sub(r"\D", "", str(gid)) or 0)
 
 
-def candidate(gid: str, item: dict[str, Any], mover: str, now: float) -> tuple[str, str, str, float]:
+def candidate(gid: str, item: Item, mover: str, now: float) -> tuple[str, str, str, float]:
     """(gid, mover, project, activity time) of an on-agent item. The time is its `last_activity` record (0 when it has none), never later than `now`."""
-    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    meta = md if isinstance(md := item.get("metadata"), dict) else {}
     return gid, str(mover or ""), str(meta.get("project") or ""), min(_la.at(item, now), now)
 
 
@@ -99,13 +100,13 @@ def reason(behind: str, shown: Callable[[str], str] = str) -> str:
     return f"queued behind {shown(behind)}"
 
 
-def eligible(row: dict[str, Any], mod: "_model.Model") -> bool:
+def eligible(row: Item, mod: "_model.Model") -> bool:
     """Can this row be queued at all: open, on an agent, and its mover no member. `mod` is the reading before this rule. A reader of one item asks this first: a row that is not eligible is queued behind
     nothing, so the rest of the board need not be read for it."""
     return not is_completed(row) and mod.state == _model.ALIVE and bool(mod.mover) and not _members.is_member(mod.mover)
 
 
-def board_queue(rows: Iterable[dict[str, Any]], base: Callable[[dict[str, Any]], "_model.Model"], now: float, is_front: Callable[[str, str], bool] | None = None, *, name_of: Callable[[str], str]) -> dict[str, str]:
+def board_queue(rows: Iterable[Item], base: Callable[[Item], "_model.Model"], now: float, is_front: Callable[[str, str], bool] | None = None, *, name_of: Callable[[str], str]) -> dict[str, str]:
     """The queue over the board's open rows (each a dict with `gid`, `metadata`, `last_activity` in its metadata) as the page reads them: `base(row)` is the reading before this rule. {} when the rule is off.
     The candidates are the rows `base` reads alive with a session as the mover, the very rows the home page puts under On agent. `is_front(mover, project)` says who is a front agent (the caller's: the model reads no role map).
     `name_of(mover)` is the session's name for a stored reference (the caller's too: the model reads no registry). An item stores its mover as a name or as the permanent session id, so the rows are grouped, and the front test asked, by that name."""
