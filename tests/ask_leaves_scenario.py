@@ -105,14 +105,13 @@ from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import telling
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 D = lambda t: f"- Goal: {t}\n- It lives here\n- Finished when it works"

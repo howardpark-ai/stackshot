@@ -226,12 +226,17 @@ def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
 
 _STRIP = re.compile(r"(?m)^\t\trequest_header -\S+\n")
 _DEFAULT = re.compile(r"(?ms)^\t\t@long \{\n.*?^\t\treverse_proxy @BOARD_ADDR@ \{\n.*?^\t\t\}\n")
+# The one address under a closed path that the app block passes on, to the board: Android's App Links check (web/routes/app_links.py), asked with no sign-in. Matched on the request line as sent, not on
+# Caddy's cleaned path, so no case, encoded, doubled-slash or trailing-slash spelling gets through.
+_ASSETLINKS = ("\t\t@app_assetlinks {\n\t\t\tmethod GET HEAD\n\t\t\tvars_regexp {http.request.orig_uri} ^/\\.well-known/assetlinks\\.json(\\?|$)\n\t\t}\n"
+               "\t\treverse_proxy @app_assetlinks @BOARD_ADDR@ {\n\t\t\timport restart_wait_send\n\t\t}\n")
 CLOSED_PATHS = ("/mcp /mcp/*", "/client /client/*", "/frontdoor /frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join", "/keys /keys/*")
 
 
 def app_site_text(template: str, settings: Settings, cfg: dict[str, Any] | None = None) -> str:
     """The Caddyfile text (ending in a newline) of the app-only site block, to append to the rendered template: "" when `app_listen_port` is not set. The header strip and the default
-    backend are taken from `template` (the main block's own lines, so the two cannot drift), the board routes from `board_routes_text`. No connector route: every path in CLOSED_PATHS answers 404."""
+    backend are taken from `template` (the main block's own lines, so the two cannot drift), the board routes from `board_routes_text`. No connector route: every path in CLOSED_PATHS answers 404, the one
+    address of _ASSETLINKS excepted."""
     if not settings.app_port:
         return ""
     strip, default = _STRIP.findall(template), _DEFAULT.search(template)
@@ -239,7 +244,7 @@ def app_site_text(template: str, settings: Settings, cfg: dict[str, Any] | None 
         raise ValueError("the splitter template has no identity header strip or no default backend to copy")
     closed = "".join(f"\t\t@app_closed_{i} path {p}\n\t\trespond @app_closed_{i} 404\n" for i, p in enumerate(CLOSED_PATHS))
     return (f"\n# the app-only listener ([{TABLE}] app_listen_port): the same board, none of the connector's routes (the hostname that reaches it is gated by the sala sign-in)\n"
-            f"http://:{settings.app_port} {{\n\tbind 127.0.0.1\n\troute {{\n\t\t# a client's own copy of any identity header goes first\n" + "".join(strip) + closed
+            f"http://:{settings.app_port} {{\n\tbind 127.0.0.1\n\troute {{\n\t\t# a client's own copy of any identity header goes first\n" + "".join(strip) + _ASSETLINKS + closed
             + board_routes_text(cfg) + default.group(0) + "\t}\n}\n")
 
 

@@ -40,6 +40,23 @@ class IssueDuty:
         if not _events.verdict_author(c, self.me): return
         who = (c.get("user") or {}).get("login") or ""
         self.hub.event(a_id, {"title": title, "who": who, "text": "verification verdict", "url": c.get("html_url") or "", "ts": c.get("created_at"), "etype": f"pr_{kind}", "repo_id": self.rid(repo), "vouched": kind, "record_only": True}, kind="github-state")
+    def logged_event(self, repo, n, kind, ts):
+        """Does the event log hold this line already (another anchor on the pull request, or a start that lost its state)? A line is the same by repository, number, kind and time."""
+        key = (self.cfg.canon_repo(repo), int(n), kind)
+        for r in _events.read(0)[0]:
+            try:
+                if (self.cfg.canon_repo(r.get("repo")), int(r.get("n")), r.get("kind")) == key and abs(float(r["ts"]) - _ts(ts)) < 1: return True
+            except Exception: continue
+        return False
+    def backfill_verdicts(self, a_id, repo, n, i, title):
+        """A pull request read for the first time: the verification verdicts posted before its anchor was added go to the event log (verdict_seen, so under the same author test), each at the comment's own time.
+        The newest page of comments is read, once, and only for a pull request with comments that changed within the event log's window."""
+        floor = self.now() - _events.FLOOR_H * 3600.0
+        if not i.get("pull_request") or not i.get("comments") or _ts(i.get("updated_at")) < floor: return
+        for c in self.gh(f"/repos/{repo}/issues/{n}/comments?per_page=100&page={(i['comments'] - 1) // 100 + 1}"):
+            outcome = _events.verdict_outcome(c.get("body"))
+            if not outcome or _ts(c.get("created_at")) < floor or self.logged_event(repo, n, "verdict_fail" if outcome == "FAIL" else "verdict", c.get("created_at")): continue
+            self.verdict_seen(a_id, repo, title, c)
     def snap(self, i):
         """What is saved of an issue or pull request between looks (`merged` and `pr`, kept to tell a finished anchor from a closed pull request that can still be reopened and merged)."""
         pr = i.get("pull_request")
@@ -105,6 +122,7 @@ class IssueDuty:
                     if self.late_failed[a_id] >= LATE_TRIES:
                         self.state[a_id] = self.snap(i); log.warning("github %s: the late merge line could not be written in %d tries; dropped, the anchor is seeded without it", a_id, LATE_TRIES)
                     else: self.etags.pop(f"/repos/{repo}/issues/{n}", None)
+                if a_id in self.state: self.backfill_verdicts(a_id, repo, n, i, f"{repo.split('/')[1]}#{n} \"{i['title'][:50]}\"")
                 return
             if (i["state"], i["comments"], i["updated_at"]) != (st["state"], st["comments"], st["updated"]): self.resolved.pop(a_id, None)      # the saved label of a finished anchor is made again at the next start
             title = f"{repo.split('/')[1]}#{n} \"{i['title'][:50]}\""

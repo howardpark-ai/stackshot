@@ -11,6 +11,7 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
     _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
     _env.push_log(T)       the delivery script (service.telling.PUSH) becomes a fake that records each push in `T/push.log` and reports it delivered; returns the reader of the recorded pushes
     _env.no_push()         the delivery script (service.telling.PUSH) does nothing and reports nothing; returns the call that puts the earlier one back
+    _env.no_owing_note()   a write's reply says nothing of a page debt (web.page_debts._owing_note); returns the call that puts the earlier one back
     _env.clock(read, "runners")  the clocks of the named areas (CLOCKS: runners, signin, access_log) answer `read()`, epoch seconds; returns the call that puts the earlier ones back
     _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
 
@@ -58,6 +59,13 @@ def no_push():
     was = telling.PUSH
     telling.PUSH = [sys.executable, "-c", "pass"]
     return lambda: setattr(telling, "PUSH", was)
+
+
+def no_owing_note():
+    from stackshot.web import page_debts
+    was = page_debts._owing_note
+    page_debts._owing_note = lambda debtor: ""
+    return lambda: setattr(page_debts, "_owing_note", was)
 
 
 def clock(read, *areas):

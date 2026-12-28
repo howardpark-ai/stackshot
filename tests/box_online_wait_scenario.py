@@ -70,7 +70,6 @@ from stackshot.fleet import liveness as _lv
 from stackshot.core import config as _cfg
 from stackshot.service import store as _service_store
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import watching as watching_svc, event_waits as evwaits_svc
 from stackshot.web.tools import text as _wt_text
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -78,7 +77,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 SENT: list[tuple[str, str, str, str]] = []
 _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
 NOTES: list[tuple[str, str]] = []

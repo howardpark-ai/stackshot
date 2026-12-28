@@ -93,10 +93,10 @@ from stackshot.core import config as _cfg
 from stackshot.service import translate
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import answer as answer_svc
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []
 
