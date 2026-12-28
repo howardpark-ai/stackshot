@@ -27,9 +27,7 @@ def check(name, cond, got=None):
 from starlette.testclient import TestClient
 from stackshot.fleet import client, inbox
 from stackshot.web import server
-from stackshot.web import publish as _web_publish
-from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_env.no_publish()
 
 U = lambda n: f"{n:08d}-0000-4000-8000-000000000000"
 auth = lambda machine, **kw: {"Authorization": "Bearer " + open(client.mint(machine, **kw)).read().strip()}

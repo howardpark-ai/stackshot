@@ -272,6 +272,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
+    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
+        return None
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}

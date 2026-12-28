@@ -36,8 +36,8 @@ The job `stackshot personal-boards` writes one `signin_board_added` line when it
 
 | Event | `ok` | `refused`, with a `reason` |
 | --- | --- | --- |
-| `shell_open` | a session was opened | the board's `/shell` or the hand-over: `signed_out`, `read_only_cookie`, `not_a_page`, `no_machine`, `bad_ticket` (unknown, used or run out), `not_theirs` (another person's) |
-| `shell_request` | not written | a request at a shell address: `no_session`, `not_theirs`, `bad_path` |
+| `shell_open` | a session was opened | the board's `/shell` or the hand-over: `signed_out`, `read_only_cookie`, `not_a_page`, `no_machine`, `bad_ticket` (unknown, used or run out), `not_theirs` (another person's), `record_changed` (opened under an earlier form of the machine's record) |
+| `shell_request` | not written | a request at a shell address: `no_session`, `not_theirs`, `record_changed`, `bad_path` |
 | `shell_socket` | a terminal's socket was opened | the same as `shell_request` |
 
 Each of the three also has `sign_in_ended`, `no_access` (the account), `cannot_check`, `cross_origin`, `method`, `too_large`, `bad_record` (the machine's key or certificate cannot be used) and `standby`, where it applies. Refusals follow the rule of refused sign-ins: the same event, reason and account is one line an hour, and what was held back is counted. An address where no shell is served at all is a plain 404 with no line.

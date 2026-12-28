@@ -361,7 +361,18 @@ if (os.cpu_count() or 1) > 1:
     check("run -j: a suite's output is printed whole, no other suite's lines inside it", "p saw q" in whole and "q saw p" not in whole and "FAIL w" not in whole, whole)
 else:
     print("skipped: the run -j checks (one CPU: the suites run one at a time)")
-for n in ("p_scenario", "q_scenario", "w_scenario", "s_check"): (R / "tests" / f"{n}.py").unlink()
+# `run` with no -j runs suites at once on a GitHub-hosted runner only
+HOSTED = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted"}
+if (os.cpu_count() or 1) > 1:
+    for n in "pq": (marks / n).unlink(missing_ok=True)
+    r = tool("run", "-T", "120", "p", "q", env={"J_MARKS": str(marks), **HOSTED})
+    check("run: with no -j on a GitHub-hosted runner the suites run at once", r.returncode == 0 and re.search(r"== 2 suite\(s\), [2-4] at a time", r.stdout), (r.returncode, r.stdout[-1500:], r.stderr[-600:]))
+for n in "uv": write(f"tests/{n}_scenario.py", "print('ok')")
+for words, jflag, env in (("on a self-hosted runner", (), {**HOSTED, "RUNNER_ENVIRONMENT": "self-hosted"}), ("outside GitHub Actions", (), {"RUNNER_ENVIRONMENT": "github-hosted"}),
+                          ("with -j 1 on a hosted runner", ("-j", "1"), HOSTED)):
+    r = tool("run", "-T", "120", *jflag, "u", "v", env=env)
+    check(f"run: {words} the suites run one at a time", r.returncode == 0 and " at a time" not in r.stdout, (r.returncode, r.stdout[-1500:], r.stderr[-600:]))
+for n in ("p_scenario", "q_scenario", "w_scenario", "s_check", "u_scenario", "v_scenario"): (R / "tests" / f"{n}.py").unlink()
 # a signal to `run -j` reaches every running suite and no further one starts
 for n in "pqs": write(f"tests/{n}_scenario.py", f"import os, pathlib, time; pathlib.Path(os.environ['J_MARKS'], '{n}.pid').write_text(str(os.getpid())); time.sleep(60)")
 if (os.cpu_count() or 1) > 1:

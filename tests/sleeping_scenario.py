@@ -44,7 +44,6 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import fleet_events as fleetev
 from stackshot.fleet import inbox
 from stackshot.core import config as cfg
-from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
 _env.no_publish()
@@ -141,8 +140,7 @@ page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "ta
 _stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 _sr.TTL = 0
-(T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.push_log(T)
 HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME
 push.SRC, push.Q = "msg", str(Q)

@@ -700,7 +700,7 @@ def _board_check_of(v: str) -> str:
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
 from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_hourly, audit_registry_on, audit_times, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_stale_feed_project, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
-from stackshot.core.config_health import HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
+from stackshot.core.config_health import HEALTH_JUDGES, HEALTH_MAX_CALLS, HEALTH_MAX_CALLS_PER_DAY, HEALTH_MAX_MINUTES, HEALTH_MAX_RAISES_PER_DAY, HEALTH_MODES, HEALTH_PROGRESS_MINUTES, HEALTH_RAISE_AFTER_MINUTES, HEALTH_UNANSWERED_MINUTES, HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:
@@ -1082,6 +1082,20 @@ def _reason_max(v: Any, default: int) -> int:     # 0 and "" are no limit; a tex
     return int((default if v is None else v) or 0)
 
 
+def _one_up(v: Any, default: int) -> int:     # unlike _count: 0 is no number; a float is none either, so it is never converted
+    if isinstance(v, bool) or not isinstance(v, (int, str)):
+        return default
+    try:
+        n = int(v)
+    except ValueError:
+        return default
+    return n if n >= 1 else default
+
+
+def _one_of(words: tuple[str, ...]) -> Callable[[Any, str], str]:     # one of the words in any case, else the default
+    return lambda v, default: w if (w := _text(v, default).lower()) in words else default
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1172,6 +1186,26 @@ INVITES_ADMINS: Setting[Any] = Setting("invites", "admins", None, _as_is)      #
 INVITES_MCP_URL: Setting[Any] = Setting("invites", "mcp_url", None, _as_is)
 ANDROID_PACKAGE_NAME: Setting[Any] = Setting("android_app_links", "package_name", None, _as_is)      # both judged by web/routes/app_links.py
 ANDROID_FINGERPRINTS: Setting[Any] = Setting("android_app_links", "sha256_cert_fingerprints", None, _as_is)
+HEALTH_MODE = Setting("health", "mode", "on", _one_of(HEALTH_MODES))
+HEALTH_JUDGE = Setting("health", "judge", "model", _one_of(HEALTH_JUDGES))
+HEALTH_PROGRESS = Setting("health", "progress_minutes", HEALTH_PROGRESS_MINUTES, _one_up)
+HEALTH_UNANSWERED = Setting("health", "unanswered_minutes", HEALTH_UNANSWERED_MINUTES, _one_up)
+HEALTH_RAISE_AFTER = Setting("health", "raise_after_minutes", HEALTH_RAISE_AFTER_MINUTES, _one_up)
+HEALTH_CALLS = Setting("health", "max_calls", HEALTH_MAX_CALLS, _one_up)
+HEALTH_MINUTES = Setting("health", "max_minutes", HEALTH_MAX_MINUTES, _one_up)
+HEALTH_CALLS_PER_DAY = Setting("health", "max_calls_per_day", HEALTH_MAX_CALLS_PER_DAY, _one_up)
+HEALTH_RAISES_PER_DAY = Setting("health", "max_raises_per_day", HEALTH_MAX_RAISES_PER_DAY, _one_up)
+HEALTH_LANE = Setting("health", "lane", "", lambda v, default: w if re.fullmatch(r"[a-z][a-z0-9-]*", w := _text(v, default)) else default)
+HEALTH_MODEL = Setting("health", "model", "", _text)
+HEALTH_SKIP_TEST_ITEMS = Setting("health", "skip_test_items", True, lambda v, _: v is not False)
+AGENT_STATE_SHARED_PATH = Setting("agent_state", "shared_path", "", lambda v, default: v.strip() if isinstance(v, str) else default)
+UI_LOCALE_DIR: Setting[Any] = Setting("ui", "locale_dir", None, _as_is)
+UI_DRIVE_SCHEME: Setting[Any] = Setting("ui", "drive_scheme", "", _as_is)      # judged by core/drive_open.py
+JOB_GAP_REPOS: Setting[dict[str, Any]] = Setting("job_gap", "repos", {}, _as_table)
+VM_GITHUB_MACHINE = Setting("vm_github", "machine", "", lambda v, _: str(v or "").strip())      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
+VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
+VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
+VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
@@ -1185,11 +1219,15 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
                                       CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
                                       PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
-                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS)
+                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
+                                      HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
+                                      HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
-                ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared
+                ("waiting", "default_days"), ("waiting", "agent_hours"),
+                ("ui", "answer_frame_origins"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:
@@ -1406,6 +1444,12 @@ def web_legacy_redirects() -> bool:
     address is a 404. Without a prefix it is not read. Read live, so turning the old addresses off is one value and a reload, not a release."""
     v = get("web", "legacy_redirects")
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+
+
+def web_client_api_under_name() -> bool:
+    """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
+    BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
+    return get("web", "client_api_under_name") is True
 
 
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
