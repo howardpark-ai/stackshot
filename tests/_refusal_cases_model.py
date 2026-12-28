@@ -69,6 +69,8 @@ def _fields(env) -> None:
     env.case("bare-board-id", old_form)
     env.case("bare-command/one", lambda: fg.bare_command_faults(f"{env.owner}: `git pull`", set(), "update"))
     env.case("bare-command/two", lambda: fg.bare_command_faults(f"{env.owner}: `git pull`\n{env.owner}: `git push`", set(), "update"))
+    env.case("next-hash/one", lambda: fg.next_hash_faults("home-front: review head dc35e3b", set()))
+    env.case("next-hash/two", lambda: fg.next_hash_faults("home-front: review head dc35e3b\n- at b900d16: 4 covered", set()))
     env.case("next-faults/unnamed", lambda: fg.next_faults("fix it\nthen ship it", session=True))
     env.case("next-faults/label", lambda: fg.next_faults("Status: half done", session=True))
     env.case("next-faults/long-line", lambda: fg.next_faults("home-front: " + "check the thing " * 30))

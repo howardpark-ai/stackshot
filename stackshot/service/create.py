@@ -217,7 +217,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         fc.add(f_, text=True)
     next = _steps.store_openers(next)      # the name that opens a line is the session's permanent id when the registry resolves it to one session; a person and every name it cannot place stay as written
     if next.strip() and _writes.session_next() and not call.by:      # judged as given, before the server splits or adds a line
-        for f_ in _fg.bare_command_faults(next, set(), "a create"):
+        for f_ in [*_fg.bare_command_faults(next, set(), "a create"), *_fg.next_hash_faults(next, set())]:
             fc.add(f_, text=True)
     if next.strip() and _writes.session_next():
         next = _fg.fix_long_owner_lines(next, set())       # a line of his that runs long with several actions: one line per action (the reply says so)

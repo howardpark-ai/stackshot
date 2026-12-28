@@ -671,6 +671,24 @@ def bare_command_faults(next_: str, known: set[str], what: str, who: str = "") -
     return [_mg.gate_refusal("next_command", {"line": _clip_line(bad[0], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else "", "name": name})]
 
 
+def next_hash_faults(next_: str, known: set[str]) -> list[str]:
+    """The refusal for a session's write with a new step of a session's or an outside party's whose first line carries a commit hash (N7: where the work stands, not what to do; the note alone was
+    ignored and the daily audit then counted the step). One refusal for all of them, [] when there is none. Read with the audit's own eyes (next_rules.report_signals on the link-free line): a hash that is waited
+    on and a hash in a link's target pass, and so do the owner's lines. `next_` is the text as the writer gave it, so no line the server makes is judged; `known` (steps.key): the open steps, so a stored line
+    sent back unchanged is not judged."""
+    bad = []
+    for entry in _steps.split(next_):
+        stored = _steps.store_openers(entry)
+        if {_steps.key(entry), _steps.key(stored)} & known or _steps.is_his(stored, unnamed_is_his=False):
+            continue
+        line = _steps.first_line(entry)
+        if found := _nr.report_signals(_nr.link_free(line)).get("a commit hash"):
+            bad.append((found, line))
+    if not bad:
+        return []
+    return [_mg.gate_refusal("next_hash", {"hash": bad[0][0], "line": _clip_line(bad[0][1], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""})]
+
+
 def _prose_of(line: str) -> str:
     """A line of the owner's with its backticked commands taken out: what the line limit counts, since a line that must say what to do beside its command cannot also make the command shorter."""
     m = _forms.NAME_RX.match(_forms.MARK_RX.sub("", line.strip().replace("**", "")))
@@ -707,8 +725,8 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
     """Every fault of the text of next, each as the refusal `_gate_next` raises for it alone: the lines that name no one (one fault for all of them) and each line over the limit. a `next` line over [metadata.next] line_max (200; 0 = off) characters is refused, where it used to be noted. Checks only the text written
     in this call. A link counts by its text and a naked URL not at all, as in a description. Not judged: a `<owner>: `command`` line (the
     whole command in one backtick span; any other line of his is prose and counts), and next's first non-blank line when it is an ask line and
-    the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). Hashes, test counts and past
-    tense stay notes (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
+    the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). A commit hash in a new step is refused apart (next_hash_faults);
+    test counts and past tense stay notes (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
     out: list[str] = []
     if session and (bad := _nr.unnamed(next_, skip_first=None if has_ask else (lambda ln: _ask.parse_ask(ln) is not None))):
         out.append(_mg.gate_refusal("next_nameless", {"line": _clip_line(bad[0], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else "",

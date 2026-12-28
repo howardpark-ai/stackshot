@@ -645,7 +645,8 @@ def update_unlocked(call: UpdateArgs) -> str:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
     if (next_given.strip() or reword_ix or his_added) and _writes.session_next() and not reformat and not closing and not call.sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
-        for f_ in _fg.bare_command_faults("\n".join([next_given, *reword_ix.values(), *his_added]), open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)):
+        written = "\n".join([next_given, *reword_ix.values(), *his_added])
+        for f_ in [*_fg.bare_command_faults(written, open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)), *_fg.next_hash_faults(written, open_keys)]:
             fc.add(f_, text=True)
     if next.strip() and _writes.session_next() and not closing:      # a line of his that runs long with several actions: one line per action (the reply says so)
         next = _fg.fix_long_owner_lines(next, open_keys | reworded_keys, _model.item_name(meta))

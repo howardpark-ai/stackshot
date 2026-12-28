@@ -268,7 +268,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     r = upd(17, done=[1])
     check("N6: his server-made open step counts: marking the session's last own step done on an item that asks him passes", ("done", "home-agent: build it") in st(17) and any(s == "open" and t.startswith("Oliver:") for s, t in st(17)), (r, st(17)))
 
-    # ---- N7: a step is an action, never a status (a note, never a refusal)
+    # ---- N7: a step is an action, never a status (a commit hash in a new line is refused; the rest are notes)
     ids = iter(range(18, 39))
     def n7(name, text, quiet=False, *want):
         i = next(ids)
@@ -279,7 +279,9 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         note = "next reads like a report" in r
         ok = (not note) if quiet else (note and all(w in r for w in want))
         check(name, ok and f"home-agent: {text}" in mt(i)["next"], r)
-    n7("N7: a commit id is noted, naming the line, and the write goes through", "merge 015cc0de01 after the checks", False, "a commit hash", '"home-agent: merge 015cc0de01 after the checks"')
+    hj = next(ids)
+    refused("N7: a commit id in a new line is refused, naming the hash, the line and the fix", lambda: upd(hj, next="home-agent: merge 015cc0de01 after the checks", dropped=[1]),
+            "the commit hash 015cc0de01", '"home-agent: merge 015cc0de01 after the checks"', "project page", "a link", i=hj)
     n7("N7: a test count is noted", "rerun the suite, 12 tests passed so far", False, "a test count")
     n7("N7: a past-tense status at a line's start is noted", "merged to main", False, "a past-tense report")
     n7("N7: `PR #12 merged` is noted", "PR #12 merged, release it", False, "a past-tense report")
@@ -297,8 +299,16 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     n7("N7: a hash that is the object of a wait is quiet (`when GitHub removes commit <hash>`)",
        "when GitHub removes commit 0201c0d (or support replies), trim the comment and close", True)
     n7("N7: a hash after `once` is quiet", "once 0202c0d reaches main, tag the release", True)
-    n7("N7: a hash that reports a merge is noted (`merge at <hash>`), a later `after` in another clause changes nothing",
-       "PR #7 re-checked, merge at 0202c0d; release after #5", False, "a commit hash", "0202c0d")
+    refused("N7: a hash that reports a merge is refused (`merge at <hash>`), a later `after` in another clause changes nothing",
+            lambda: upd(hj, next="home-agent: PR #7 re-checked, merge at 0202c0d; release after #5", dropped=[1]), "0202c0d", i=hj)
+    refused("N7: a status sub-line with a hash is refused", lambda: upd(hj, next="home-agent: cover the gaps\n- at b900d16: 4 covered in code, 2 not", dropped=[1]), "b900d16", "at b900d16: 4 covered", i=hj)
+    refused("N7: two lines with a hash are one refusal that counts the second", lambda: upd(hj, next="home-agent: fix the faults (head dc35e3b)\n- based on head d041fc0cc; lines are still long", dropped=[1]), "dc35e3b", "(and 1 more)", i=hj)
+    refused("N7: a reword that adds a hash is refused", lambda: upd(hj, reword={1: "home-agent: fix the faults (head dc35e3b)"}), "dc35e3b", i=hj)
+    _update_svc._update(f"a{hj}", next="home-agent: review head dc35e3b", dropped=[1], sender="home-agent")      # a line stored before the check (a server's write is not judged)
+    r = upd(hj, next="home-agent: review head dc35e3b\nhome-agent: tell the reviewer")
+    check("N7: a stored line with a hash sent back unchanged is not refused", ("open", "home-agent: review head dc35e3b") in st(hj) and ("open", "home-agent: tell the reviewer") in st(hj), (r, st(hj)))
+    r = upd(hj, reword={2: "home-agent: review the fix"})
+    check("N7: a reword that takes the hash out passes", ("open", "home-agent: review the fix") in st(hj), (r, st(hj)))
     from stackshot.model import next_rules as _nr7
     for ln, quiet in (("lane-example: when GitHub removes commit 0201c0d (or support replies), trim the comment and close", True),
                       ("lane-example: wait until 0203c0d is gone from the fork, then close", True),
@@ -318,9 +328,12 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         hit = "a commit hash" in _nr7.report_signals(ln)
         check(f"N7: {'a hash that is waited on is quiet' if quiet else 'a hash that reports finished work is noted'}: {ln!r}", hit != quiet, _nr7.report_signals(ln))
     i = next(ids)
-    r = upd(i, next="home-agent: build it\nOliver: merged to main, run `uptime` to confirm")
+    r = upd(i, next="home-agent: build it\nOliver: merged 015cc0de01 to main, run `uptime` to confirm")
     check("N7: a `Oliver:` line is exempt from the signals", "next reads like a report" not in r and "Oliver: merged" in mt(i)["next"], r)
-    r = mk(next="home-agent: merged to main, 015cc0de01")
+    before = files()
+    refused("N7: a create with a commit hash is refused", lambda: mk(next="home-agent: merged to main, 015cc0de01"), "015cc0de01")
+    check("…and nothing is created", files() == before, files())
+    r = mk(next="home-agent: merged to main")
     check("N7: a create notes it too and still creates", r.startswith("created") and "next reads like a report" in r, r)
     check("N7: the note says a step is an action and sends results to the project page", "project page" in _notes_tool._report_note("home-agent: merged to main") and "never a status" in _notes_tool._report_note("home-agent: merged to main"), None)
 

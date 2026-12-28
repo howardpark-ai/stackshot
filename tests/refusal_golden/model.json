@@ -299,6 +299,12 @@
  "next-faults/unnamed": [
   "Refused: a line of next names no one: \"fix it\" (and 1 more). One step is one action with one named actor: open the line with who takes it: `<session>:`, `Oliver:` or the outside party's name. A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next"
  ],
+ "next-hash/one": [
+  "Refused: a line of next carries the commit hash dc35e3b: \"home-front: review head dc35e3b\". A step says what to do next, never where the work stands: put the hash and the results on the project page (Current state or a timeline line) and write the action without them; when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes"
+ ],
+ "next-hash/two": [
+  "Refused: a line of next carries the commit hash dc35e3b: \"home-front: review head dc35e3b\" (and 1 more). A step says what to do next, never where the work stands: put the hash and the results on the project page (Current state or a timeline line) and write the action without them; when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes"
+ ],
  "nextlines/indented-first": [
   "NextFormError: next must start with a line naming who takes the step, not an indented, parenthesised or fenced line: written after another session's line it would read as part of that line"
  ],
