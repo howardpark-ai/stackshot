@@ -398,6 +398,8 @@ class _Lit:
             if c == "}":
                 self.i += 1
                 break
+            if c in ")]":                             # skip_expr() stops here and never moves past it
+                return out, False, "unbalanced bracket"
             if c == ",":
                 self.i += 1
                 continue
@@ -448,6 +450,8 @@ class _Lit:
             if c == "]":
                 self.i += 1
                 break
+            if c in ")}":                             # skip_expr() stops here and never moves past it
+                return out, False, "unbalanced bracket"
             if c == ",":
                 self.i += 1
                 continue
