@@ -224,11 +224,19 @@ _CALL = re.compile(r"\s*\.\s*([A-Za-z_$][\w$]*)\s*\(")
 _NUM = re.compile(r"-?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)")
 _KW = re.compile(r"(?:true|false|null|undefined)(?![\w$])")
 _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
-_BEFORE_REGEX = frozenset("return typeof instanceof in new delete void throw case do else await".split())  # `of`, `yield`: mask()
+_BEFORE_REGEX = frozenset("return typeof instanceof in new delete void throw case do else await break continue debugger".split())  # `of`, `yield`: mask()
+_EOL = "\n\r" + chr(0x2028) + chr(0x2029)     # JavaScript's line terminators
+_LINE_END = re.compile("[" + _EOL + "]")
 _GENERATOR = re.compile(r"\bfunction\s*\*|[{},;]\s*(?:(?:static|async)\s+)*\*\s*[\w$\[]")
 _MAX_DEPTH = 64              # objects and arrays nested deeper than this in one call's args are not read
 _MAX_NUMBER = 1000           # nor is a number written longer than this (Python refuses to print a huge int)
 _CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")   # after the u of a \u{…} escape
+
+
+def _line_end(s: str, i: int) -> int:
+    """The index of the first line terminator at or after i, or len(s)."""
+    m = _LINE_END.search(s, i)
+    return m.start() if m else len(s)
 
 
 def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
@@ -238,9 +246,11 @@ def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
     with and without regex literals: what only the second reading finds is returned as well, and is a problem."""
     entries = sorted(cat.get("servers") or {}, key=len, reverse=True)
     regexes: list[tuple[int, int]] = []
-    masked, spans = mask(code, regexes)
+    html: list[int] = []
+    masked, spans = mask(code, regexes, html=html)
     plain_masked, plain_spans = mask(code, regex_literals=False)
-    problems: list[str] = []
+    # a comment to a script, operators to a module, and which of the two will run it is not known here
+    problems: list[str] = ["an HTML-style comment"] if html else []
     for text, parts in ((masked, spans), (plain_masked, plain_spans)):
         if re.search(r"(?<![\w$.])(?:eval|Function)\s*\(", text) or re.search(r"\bnew\s+Function\b", text):
             problems.append("eval/Function")
@@ -295,12 +305,14 @@ def split_entry(ident: str, entries: list[str]) -> tuple[str | None, str]:
     return None, ident
 
 
-def mask(code: str, regexes: list | None = None, regex_literals: bool = True) -> tuple[str, list[tuple[int, int]]]:
-    """The code with every string, template, regex literal and comment blanked (same length, newlines kept), so a scan
+def mask(code: str, regexes: list | None = None, regex_literals: bool = True,
+         html: list | None = None) -> tuple[str, list[tuple[int, int]]]:
+    """The code with every string, template, regex literal and comment blanked (same length, line ends kept), so a scan
     sees only structure (a regex's two slashes become quotes); and the spans of the templates' outermost ${…} parts,
     which are blanked too. `regexes`, when given, gets the span of every regex literal. No recursion, and time grows
-    with the code's length alone. Without `regex_literals` a `/` never opens one, and a ${…} part has no comments:
-    read_script()'s second reading."""
+    with the code's length alone. Without `regex_literals` a `/` never opens one, a ${…} part has no comments and
+    `<!--` and `-->` are operators: read_script()'s second reading. `html`, when given, gets where each HTML-style
+    comment of the first reading starts."""
     out = list(code)
     n = len(code)
     spans: list[tuple[int, int]] = []
@@ -311,7 +323,7 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
 
     def blank(a, b):
         for k in range(a, min(b, n)):
-            if out[k] != "\n":
+            if out[k] not in _EOL:
                 out[k] = " "
 
     def back(k):
@@ -319,6 +331,13 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
         while k >= 0 and out[k].isspace():
             k -= 1
         return k
+
+    def line_start(i):
+        """Only space and comments stand between the start of the line and i."""
+        k = i - 1
+        while k >= 0 and out[k] not in _EOL and out[k].isspace():
+            k -= 1
+        return k < 0 or out[k] in _EOL
 
     def word(k):
         """(the word that ends at k, whether it is a member name after a dot or a `#`, the index before it)."""
@@ -334,6 +353,8 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
         if k < 0:
             return True
         p = out[k]
+        if p == "." and out[k - 2:k] == [".", "."]:      # a spread: ...
+            return True
         if p in "+-" and k and out[k - 1] == p:          # i++ / 2
             return False
         if p in "(,=:[!&|?{};+-*%<>~^/}":
@@ -352,11 +373,11 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
     def regex_end(i):
         """The index of the `/` that closes a regex opened at i, or -1 (none on this line: it was no regex)."""
         j, in_class, seen = i + 1, False, []
-        while j < n and code[j] != "\n" and (j, in_class) not in dead:
+        while j < n and code[j] not in _EOL and (j, in_class) not in dead:
             seen.append((j, in_class))
             c = code[j]
             if c == "\\":
-                if code[j + 1:j + 2] == "\n":            # a regex literal never goes over a line
+                if _LINE_END.match(code, j + 1):         # a regex literal never goes over a line
                     break
                 j += 2
                 continue
@@ -369,8 +390,11 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
 
     def string_end(i, q):
         j = i + 1
-        while j < n and code[j] != q and code[j] != "\n":
-            j += 2 if code[j] == "\\" else 1
+        while j < n and code[j] != q and code[j] not in "\n\r":      # U+2028 and U+2029 may stand in a string
+            if code[j] == "\\":                          # a CRLF after it is one line end
+                j += 3 if code.startswith("\r\n", j + 1) else 2
+            else:
+                j += 1
         return j
 
     subs: list[tuple] = []                   # the open ${…}: where its `$` and its template start, the code around it
@@ -392,9 +416,13 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
                 i += 2
             else:
                 i += 1
+        elif regex_literals and (code.startswith("<!--", i) or code.startswith("-->", i) and line_start(i)):
+            if html is not None:
+                html.append(i)
+            j = _line_end(code, i)
+            blank(i, j); i = j
         elif c == "/" and d == "/" and (regex_literals or not subs):
-            j = code.find("\n", i)
-            j = n if j < 0 else j
+            j = _line_end(code, i)
             blank(i, j); i = j
         elif c == "/" and d == "*" and (regex_literals or not subs):
             j = code.find("*/", i + 2)
@@ -481,11 +509,10 @@ class _Lit:
     def ws(self):
         while self.i < self.n:
             c = self.s[self.i]
-            if c in " \t\r\n":
+            if c in " \t\v\f" or c in _EOL:
                 self.i += 1
-            elif self.s.startswith("//", self.i):
-                j = self.s.find("\n", self.i)
-                self.i = self.n if j < 0 else j
+            elif self.s.startswith(("//", "<!--"), self.i):
+                self.i = _line_end(self.s, self.i)
             elif self.s.startswith("/*", self.i):
                 j = self.s.find("*/", self.i + 2)
                 self.i = self.n if j < 0 else j + 2
@@ -622,13 +649,15 @@ class _Lit:
             if c == q:
                 self.i += 1
                 return "".join(out)
-            if c == "\n":
+            if c in "\n\r":
                 break
             if c == "\\" and self.i + 1 < self.n:
                 self.i += 1
                 e = self.s[self.i]
-                simple = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": ""}
-                if e in simple:
+                simple = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+                if e in _EOL:                         # a line continuation adds nothing
+                    self.i += 2 if self.s.startswith("\r\n", self.i) else 1
+                elif e in simple:
                     out.append(simple[e]); self.i += 1
                 elif e == "x" and re.match(r"[0-9a-fA-F]{2}", self.s[self.i + 1:self.i + 3]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 3], 16))); self.i += 3
