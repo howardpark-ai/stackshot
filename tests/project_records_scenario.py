@@ -301,7 +301,7 @@ def part_project_activity():
     out = io.StringIO()
     with contextlib.redirect_stdout(out): rc = client.main(["client.py", "no-such-verb"])      # an unknown verb prints the usage
     usage = out.getvalue()[out.getvalue().index("  client.py project-activity"):out.getvalue().index("  client.py recycle-due")]
-    served = usage + pa.__doc__      # the module's own words; that it only reads: tests/importer_rules_scenario.py
+    served = usage      # the module's own words, and that it only reads: tests/importer_rules_scenario.py
     check("7c: the served text names no machine and no fleet tool by product name", not re.search(r"(?i)\bhp-|\bsala\b|salamander|\bboard#\d", served), re.findall(r"(?i)\bhp-\w+|\bsala\b|salamander|board#\d+", served))
     check("7d: the served text has no Hangul", not re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", served))
     check("7e: the usage says what is counted and what is not, and that a failure is exit 1", rc == 1 and all(w in usage for w in ("anchor notice from outside", "front-chat", "a message", "routine event", "Exit 0", "1 and the reason on stderr")), usage[:300])

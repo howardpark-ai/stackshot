@@ -268,6 +268,17 @@ check("service/project_activity.py only reads: no save, no routing record, no pu
 for source in ("_writes.save(x)", "store.record(x)", "import subprocess", "p.write_text('a')", "open(p, 'w')", "os.replace(a, b)"):
     check(f"a write is caught: {source!r}", bool(writes_in(ast.parse(source))), source)
 
+# ---- the module's own words
+got = says(["stackshot/core/config.py"], ("its author's write is, whole, one plain sentence",))
+check("core/config.py's help of [ask] leaves says the same as the docs", got, got)
+WORDS = ("does not compare the quote with the step's words", "accepted trade-off")
+got = says(["stackshot/service/step_settle.py"], WORDS)
+check("service/step_settle.py says the server does not compare the quote with the step's words, and that it is the accepted trade-off", [w for _, w in got] == sorted(WORDS), got)
+texts = strings(parse("stackshot/service/project_activity.py"))
+got = [w for s in texts for w in re.findall(r"(?i)\bhp-\w+|\bsala\b|salamander|\bboard#\d+", s)]
+check("service/project_activity.py's text names no machine and no fleet tool by product name", texts and not got, got)
+check("service/project_activity.py's text has no Hangul", not any(re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", s) for s in texts))
+
 # ---- the config's help of [ask] leaves no longer says what the docs dropped
 got = says(["stackshot/core/config.py"], ("the record shows it moot",))
 check("core/config.py no longer says 'the record shows it moot'", not got, got)

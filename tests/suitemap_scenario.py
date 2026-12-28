@@ -2947,7 +2947,7 @@ ANNUSE_ALLOW = {
     ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and the create write that rewrites their text arguments; nothing evaluates an annotation, and the writes are called by name"),
     ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item and complete_item be called by their object or flat and keeps their signature visible; nothing evaluates an annotation, and the writes are called by name"),
     ("stackshot/core/timing.py", "wraps"): (2, "functools.wraps twice: the two wrappers of `timed` (plain and async); nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
-    ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (2, "hasattr(endpoint, '__wrapped__') twice: whether a route is wrapped, nothing is evaluated"),
+    ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (3, "hasattr(endpoint, '__wrapped__') twice and getattr of it once: whether a route is wrapped, and by which wrapper call, nothing is evaluated"),
 }
 def ann_uses(files):
     """(file, form, uses found, uses pinned) for every form of {path: source} whose number of uses is not the number the allow list pins"""

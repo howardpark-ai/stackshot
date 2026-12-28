@@ -769,8 +769,7 @@ check("the docs say which parameters are read (every one of the text list, by na
       all(f"`{p}`" in readme for p in _wt_update._ASK_TEXT_PARAMS + _wt_update._ASK_NONTEXT_PARAMS if not p.startswith("clear_") and p not in ("item_id", "hold", "recycle"))
       and "a line that only appears inside a longer held line is new" in readme and "with each of his writes to the item for as long as the dependency stays dropped and the ask stands" in readme
       and "an ask stored before the record has none, and then the item's mover and creator count as its author" in readme and "naming each such item once in the clause" in readme, [p for p in _wt_update._ASK_TEXT_PARAMS + _wt_update._ASK_NONTEXT_PARAMS if f"`{p}`" not in readme][:6])
-check("the ask rule never says 'nothing after it' and the config's own help says the same as the docs", "nothing after it" not in _wt_text._ASK_RULE
-      and "its author's write is, whole, one plain sentence" in _cfg.ask_leaves_on.__doc__, _cfg.ask_leaves_on.__doc__)      # the words it dropped: tests/importer_rules_scenario.py
+check("the ask rule never says 'nothing after it'", "nothing after it" not in _wt_text._ASK_RULE, None)      # the config's own help: tests/importer_rules_scenario.py
 check("the example config says the same", "only on its author's own plain sentence" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), None)
 
 # ---- the times the delivery measures read: metadata.asked_at (every ask or member step put to him) and metadata.decided_at (the save that took the item off his move)
