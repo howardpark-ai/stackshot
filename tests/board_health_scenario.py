@@ -45,7 +45,7 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 from stackshot.web import server, wiring
 from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
-from stackshot.service import handoff as handoff_svc, telling
+from stackshot.service import handoff as handoff_svc
 from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc, stall as stall_svc
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -58,7 +58,7 @@ try:
 except ImportError:
     RUN = SEAMS = HST = TR = RT = None
 _env.no_publish()
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_push()
 class _Clock:
     t = None
     def __getattr__(self, n): return getattr(time, n)
