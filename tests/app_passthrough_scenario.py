@@ -376,10 +376,31 @@ for method in ("GET", "HEAD"):
         st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
         check(f"{method} signout from {label} signs out", st == 200 and len(got) == 1 and any(c.startswith(_signin._UI_COOKIE + "=") for c in cookies(hs)), (st, cookies(hs), len(got)))
 
+# ---------------------------------------------------------------- the app link's landing page: answered here, to anybody, and only at its exact address
+DONE = "/app-signin/done"
+n = len(seen)
+for sign, hdrs in (("signed out", SIGNED_OUT_PAGE), ("signed in", SIGNED_OUT_PAGE + (("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))):
+    st, hs, bd = asgi("GET", DONE, headers=hdrs)
+    check(f"{sign}: GET {DONE} is 200, no redirect, no cookie", st == 200 and header(hs, "location") is None and not cookies(hs), (st, hs))
+    check(f"{sign}: {DONE} is HTML, no-store, no referrer, nothing may load", header(hs, "content-type").startswith("text/html") and header(hs, "cache-control") == "no-store"
+          and header(hs, "referrer-policy") == "no-referrer" and "default-src 'none'" in str(hs), hs)
+    check(f"{sign}: {DONE} holds no script, link or address", not re.search(rb"(?i)<script|<a[ >]|<link|<img|<iframe|src=|href=|https?:", bd) and b"start the sign-in again" in bd, bd)
+check("HEAD of the landing page answers 200", asgi("HEAD", DONE, headers=SIGNED_OUT_PAGE)[0] == 200)
+check("a query changes nothing on the page", asgi("GET", DONE + "?code=abc", headers=SIGNED_OUT_PAGE)[2] == asgi("GET", DONE, headers=SIGNED_OUT_PAGE)[2])
+for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+    st, hs, bd = asgi(method, DONE, headers=SIGNED_OUT_PAGE + (ORIGIN,), body=b"{}")
+    check(f"{method} {DONE} is refused", st in (404, 405) and b"start the sign-in again" not in bd, st)
+for p in (DONE + "/", DONE + "//", DONE + "/x", DONE + "/..", DONE.upper(), "/App-signin/done", "/app-signin%2Fdone", "/app%2Dsignin/done", "/app-signin/%64one", DONE + "%2e", DONE + "%2F", DONE + "%00", DONE + ";x=1",
+          DONE + "%3Fx=1", "/app-signin/./done", "/app-signin//done", "//app-signin/done", "/%2e%2e/app-signin/done", "/main/app-signin/done"):
+    st, hs, bd = asgi("GET", p, headers=SIGNED_OUT_PAGE)
+    check(f"{p!r} is not the landing page", st != 200 and b"start the sign-in again" not in bd, (st, hs))
+check("the landing page sends nothing to the listener", len(seen) == n, seen[n:])
+
 # ---------------------------------------------------------------- off, standby
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
 bad = [(m, p, asgi(m, p, headers=(ORIGIN,), body=b"{}" if m == "POST" else b"")[0]) for m, p in EXACT]
+check("with no [sala_app] table the landing page is a 404 too", asgi("GET", "/app-signin/done")[0] == 404)
 check("with no [sala_app] table all six are a 404 and nothing is sent", all(b[2] == 404 for b in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = saved
 reset_limits()
