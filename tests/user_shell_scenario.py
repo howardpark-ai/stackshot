@@ -600,6 +600,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     async def vouch(value):
         return _sala.Verdict("ok", said["who"], time.time() + 3600)
     asked, _sala.verify = _sala.verify, vouch
+    for path in ("/app-signin/google", "/app-signin/pickup"):
+        mine, theirs, said["who"] = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT), CAL
+        r, _ = req("POST", path, board=cookie(BEA), content=b"a good app sign-in")
+        put = r.headers.get_list("set-cookie")
+        check(f"{path} that sala says is another person ends that sign-in and their shell", len(put) == 2 and put[1].startswith(f'{_signin._UI_COOKIE}=""') and answers(BEA_AT, mine) == (401, False), (put, answers(BEA_AT, mine)))
+        check(f"{path} that sala says is another person ends nobody else's", answers(CAL_AT, theirs) == (200, True), answers(CAL_AT, theirs))
+    said["who"] = BEA
     mine = open_shell(BEA, BEA_AT)
     r, _ = req("POST", "/app-signin/pickup", board=cookie(BEA), content=b"a good app sign-in")
     check("the person's own app sign-in ends nothing", len(r.headers.get_list("set-cookie")) == 1 and answers(BEA_AT, mine) == (200, True), (r.headers, answers(BEA_AT, mine)))
@@ -674,6 +681,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r, got = req("GET", CAL_AT + "/shell/", shell=theirs)
             check(f"{label} ends nobody else's", r.status_code == 200 and got, r.status_code)
         mine = open_shell(BEA, BEA_AT)
+        out, got = req(method, path, board=cookie(BEA), headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "document"})
+        r, _ = req("GET", BEA_AT + "/shell/", shell=mine)
+        check(f"{method} {path} from another site ends nobody's", out.status_code == 403 and "set-cookie" not in out.headers and not got and r.status_code == 200, (out.status_code, got, r.status_code))
         for label, board in (("no cookie", None), ("an edited cookie", cookie(BEA)[:-1] + "x"), ("an unsigned cookie", json.dumps({"email": BEA}))):
             req(method, path, board=board)
             r, got = req("GET", BEA_AT + "/shell/", shell=mine)
