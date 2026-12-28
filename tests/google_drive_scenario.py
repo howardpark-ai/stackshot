@@ -11,7 +11,7 @@ webhook, the receiver's pass and renewal pass, the trigger queue, the watches an
     the current channel and its token.
 
     tests/run-suite google_drive        → exit 0 / 1"""
-import json, logging, os, pathlib, sys, time, types
+import logging, os, pathlib, sys, time, types
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="gdrive-"); T = pathlib.Path(tmp)
