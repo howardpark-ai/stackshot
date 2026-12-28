@@ -374,8 +374,8 @@ def _answered_dir() -> Path:
 def _history(head: str, body: str) -> tuple[str, bool]:
     """One History line and whether its words were cut: `head` (who said it, to whom), a colon and the message's words, so that the whole line fits what an item keeps of one (quiet.CLIP), with an ellipsis where the words were cut
     (the ellipsis is inside the limit: `_clip_line` is asked for two characters less than the room, since it adds ` …` after the words it keeps, and `quiet.note` would otherwise cut the line again and drop it)."""
-    head = " ".join(str(head).split()) + ": "
-    words = " ".join(str(body).split())
+    head = one_line(str(head)) + ": "
+    words = one_line(str(body))
     room = max(20, _quiet.CLIP - len(head))
     if len(words) <= room:
         return head + words, False
@@ -419,7 +419,7 @@ def _keep_result_on_items(front: str, sender: str, raw: str, idx: dict[str, dict
         body = re.sub(r"\A\s*\[for [^\]\n]{1,40}\]\s*", "", raw)
         line, _cut = _history(f"{sname} sent {front} the result of work {front} handed over", body)
         kind = _activity.AUDIT if _activity.audit_writer([sender, sname], _writes.audit_writer_names()) else _activity.MESSAGE
-        _note_onto(front, gids, " ".join(str(line).split()), kind)
+        _note_onto(front, gids, one_line(str(line)), kind)
     except Exception as e:  # noqa: BLE001  — the line is an extra: the turn was delivered
         print(f"result turn: message to {front} not kept on its items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
@@ -438,7 +438,7 @@ def _write_on_items(target: str, sname: str, sender: str, raw: str, body: str, g
             done = ""
         return f"Not delivered: written onto {done or ', '.join(_gh.shown(g) for g in gids)} as a History line from {sname}, " + because
     kind = _activity.AUDIT if _activity.audit_writer([sender, sname], _writes.audit_writer_names()) else _activity.MESSAGE      # a background agent's report written onto the item is a message about the work, unless the audit sent it
-    text = " ".join(str(line).split())
+    text = one_line(str(line))
     stands = _note_onto(target, gids, text, kind)
     if not stands:
         return ""

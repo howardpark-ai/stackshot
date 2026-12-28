@@ -164,7 +164,7 @@ def build_pack(gid: str, item: dict[str, Any], cites: list[tuple[str, dict[str, 
     """The evidence the judge sees: one line per fact, so a quote is a whole line or a part of one. Nothing that changes with the clock is in it (its digest is the cache key)."""
     meta = _meta(item)
     lines = [f"ITEM {_gh.shown(gid)}: {_clip(item.get('subject'), 200)}"]
-    desc = [" ".join(ln.split()) for ln in str(item.get("description") or "").splitlines() if ln.strip()]
+    desc = [one_line(ln) for ln in str(item.get("description") or "").splitlines() if ln.strip()]
     lines += [f"description: {ln}" for ln in desc[:20]]
     for s in _steps.view(meta):
         lines.append(f"step ({s['status']}): {_clip(_steps.first_line(s['text']), 300)}")

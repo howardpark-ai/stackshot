@@ -9,6 +9,7 @@ import bisect
 import re
 import unicodedata
 from typing import Any
+from stackshot.core.text import one_line
 
 # A Markdown link: `[words](destination)`, the destination as `(url)`, `(url "title")`, `(url 'title')`, `(url (title))`, `(<a destination with spaces>)`, or a url that holds
 # one level of balanced parentheses. The words take no bracket (so a run of `[` is one step each); the angle destination and the title are bounded.
@@ -776,7 +777,7 @@ def bullets(text: str, max_lines: int = 8, line_max: int = 120) -> str:
 
 def _clip_line(text: str, limit: int = 600) -> str:
     """Free text as one line of a notice: whitespace collapsed, cut at a word before `limit` with an ellipsis."""
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     if len(t) <= limit:
         return t
     cut = t[:limit].rsplit(" ", 1)[0] if " " in t[:limit] else t[:limit]
