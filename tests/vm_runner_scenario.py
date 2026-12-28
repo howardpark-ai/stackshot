@@ -162,4 +162,23 @@ for how, job in (("a repository variable", {"runs-on": "${{ fromJSON(vars.LIGHT_
     for event, ref in (("pull_request", "refs/pull/7/merge"), ("merge_group", GROUP_REF), ("push", "refs/heads/vm/box/fix")):
         check(f"an added job naming its runner by {how} fails the check on {event}", [b[1] for b in self_hosted(added, event, ref, "false")] == ["new"])
 
+# A `route` job that fails or times out must not SKIP what waits for it: GitHub counts a skipped required job as passed. So every job below `route`, directly or through
+# another job, has a status function in its `if:`; its `runs-on:` then reads an empty answer, which is hosted (checked above).
+def skipped_without_route(workflows):
+    bad = []
+    for name, flow in workflows.items():
+        jobs = flow["jobs"]
+
+        def below(jid, jobs=jobs):
+            need = jobs[jid].get("needs") or []
+            return any(n == "route" or below(n) for n in ([need] if isinstance(need, str) else need))
+
+        bad += [(name, jid) for jid, job in jobs.items() if below(jid) and not any(f in str(job.get("if", "")) for f in ("!cancelled()", "always()"))]
+    return bad
+
+
+check("a failed route job skips no job: every job below it has a status function in its `if:`", not skipped_without_route(flows), skipped_without_route(flows))
+plain = {"a.yml": {"jobs": {"route": {}, "one": {"needs": "route", "if": "${{ !cancelled() }}"}, "two": {"needs": ["one"]}, "three": {"needs": "route", "if": "github.event_name == 'push'"}}}}
+check("that check finds a job without one, also behind another job", skipped_without_route(plain) == [("a.yml", "two"), ("a.yml", "three")])
+
 sys.exit(1 if failed else 0)

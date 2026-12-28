@@ -34,6 +34,7 @@ jobs:
       pull-requests: read
   changes:
     needs: route
+    if: ${{ !cancelled() }}
     name: fast lane qualifier
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # hosted, so it needs no self-hosted runner; a merge-queue entry and a push to main run on QUEUE_RUNNER, where they wait for a free queue runner
     timeout-minutes: 10
@@ -86,7 +87,7 @@ jobs:
   # No browser. clean-text.yml is its own workflow and runs as before. `suites` needs this job and fails when it did not pass.
   fast-check:
     needs: [route, changes]
-    if: ${{ needs.changes.outputs.fast == 'true' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.fast == 'true' }}
     name: fast-lane checks
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it runs a few suites: hosted, so a fork's pull request never runs on our machines; a merge-queue entry runs on QUEUE_RUNNER, where it waits for a free queue runner (the shape is the gate jobs' one; this job never runs on a push to main)
     timeout-minutes: 20
@@ -127,7 +128,7 @@ jobs:
   # so a GitHub hiccup, an expired run or a 404 means `proven=false` and the whole run, never a red main or a skipped test. It asks for `actions: read` (the run list and the jobs of the same repository) and nothing else, and needs no checkout; it runs on a push to main only.
   proof:
     needs: route
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     name: merge-queue proof
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it reads one run; on QUEUE_RUNNER (hosted while unset or empty), so it does not queue for a hosted runner
     timeout-minutes: 10
@@ -343,7 +344,7 @@ jobs:
   start-set:
     needs: route
     name: start set, real registry
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a fork's pull request stays hosted
     timeout-minutes: 20
     env:
@@ -369,7 +370,7 @@ jobs:
   client-probe:
     needs: route
     name: client probe, Python 3.11, ${{ matrix.os }}
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     strategy:
       fail-fast: false
       matrix:
@@ -572,7 +573,7 @@ jobs:
   # of the push that started the run.
   tool-text:
     needs: route
-    if: github.event_name == 'pull_request'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     permissions:
@@ -608,7 +609,7 @@ jobs:
   # that lands; a listed file the PR does not touch is not looked at. A listed file with no generator is a configuration error, so only generated files go on the list.
   single-writer:
     needs: route
-    if: github.event_name == 'pull_request'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     permissions:

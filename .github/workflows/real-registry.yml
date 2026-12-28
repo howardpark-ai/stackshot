@@ -19,6 +19,7 @@ jobs:
       pull-requests: read
   shards:
     needs: route
+    if: ${{ !cancelled() }}
     name: real registry shard plan
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
@@ -52,6 +53,7 @@ jobs:
           uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --map .suitemap/map.json | tee -a "$GITHUB_OUTPUT"
   run:
     needs: [route, shards]
+    if: ${{ !cancelled() && needs.shards.result == 'success' }}
     name: real registry shard ${{ matrix.shard }}
     strategy:
       fail-fast: false

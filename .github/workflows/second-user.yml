@@ -16,6 +16,7 @@ jobs:
       pull-requests: read
   second-user:
     needs: route
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:

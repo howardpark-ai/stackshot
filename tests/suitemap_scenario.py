@@ -1946,7 +1946,7 @@ import tomllib
 push_on = y[True]["push"]["branches"]   # YAML 1.1 reads the key `on` as True
 mq = tomllib.load(open(os.path.join(SCR, "..", ".github", "mergequeue.toml"), "rb"))
 def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=False):
-    """the value of an `if:` expression of tests.yml for an event, a ref and the proof job's verdict: the subset of the expression language the file uses (== and != on github.event_name and github.ref, startsWith(github.ref, …), &&, ||, parentheses, always(), !cancelled(), `hashFiles(…) != ''`, taken as true: the map exists, `needs.proof.outputs.proven == 'true'` read as `proven`, `needs.shards.result == 'success'` as `shards_ok`, `needs.shards.outputs.large (==|!=) 'true'` as `large` (the plan job's verdict on a pull request's selection), `runner.environment == 'github-hosted'` as true, and a step's outcome or output named in a comparison taken as the success path)"""
+    """the value of an `if:` expression of tests.yml for an event, a ref and the proof job's verdict: the subset of the expression language the file uses (== and != on github.event_name and github.ref, startsWith(github.ref, …), &&, ||, parentheses, always(), !cancelled(), `hashFiles(…) != ''`, taken as true: the map exists, `needs.proof.outputs.proven == 'true'` read as `proven`, `needs.shards.result == 'success'` as `shards_ok`, `needs.changes.result == 'success'` as true, `needs.shards.outputs.large (==|!=) 'true'` as `large` (the plan job's verdict on a pull request's selection), `runner.environment == 'github-hosted'` as true, and a step's outcome or output named in a comparison taken as the success path)"""
     e = " ".join(str(expr).split("#")[0].replace("${{", " ").replace("}}", " ").split())
     e = e.replace("!cancelled()", "True").replace("always()", "True")
     e = re.sub(r"hashFiles\([^)]*\) != ''", "True", e)
@@ -1958,6 +1958,7 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=Fal
     e = re.sub(r"needs\.proof\.outputs\.proven (==|!=) 'true'", lambda m: repr(bool(proven) == (m.group(1) == "==")), e)
     e = re.sub(r"needs\.changes\.outputs\.fast (==|!=) 'true'", lambda m: repr(m.group(1) == "!="), e)   # every event below is judged as the full path: `fast` is not true (the fast lane has its own suite, tests/fast_lane_scenario.py)
     e = re.sub(r"needs\.shards\.result == 'success'", repr(bool(shards_ok)), e)
+    e = re.sub(r"needs\.changes\.result == 'success'", "True", e)
     e = re.sub(r"needs\.shards\.outputs\.large (==|!=) 'true'", lambda m: repr(bool(large) == (m.group(1) == "==")), e)
     e = re.sub(r"runner\.environment (==|!=) 'github-hosted'", lambda m: repr(m.group(1) == "=="), e)   # the runner the file's jobs are judged on is a hosted one
     e = re.sub(r"steps\.\w+\.outcome == 'success'", "True", e)
