@@ -60,12 +60,10 @@ from stackshot.fleet import retired_recipient as rr
 from stackshot.router import routing, router_live
 from stackshot.web import server          # installs the hooks the message relay reads
 from stackshot.service import messaging as _messaging
-from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
 _env.no_publish()
-(T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]          # the relay's own push is a recorder: no pane
+_env.push_log(T)          # the relay's own push is a recorder: no pane
 _sr.TTL = 0                         # the directory is looked at on every call: the test rewrites files at once
 HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME

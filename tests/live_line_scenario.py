@@ -102,9 +102,7 @@ from fastmcp.exceptions import ToolError
 _env.no_publish()
 rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushed = _env.push_log(T)
 THREADS = []; _real_tell = telling.tell_woken
 def _tell(gid, owner, note, tag="wake", result=None):
     th = _real_tell(gid, owner, note, tag, result)
@@ -113,7 +111,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def pushes():
     while THREADS: THREADS.pop(0).join(30)
-    return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+    return pushed()
 # the hub's merge log: PR #41's body names item 12 (a tie no anchor makes)
 _mlog.path = lambda: T / "state/anchor-hub/merges.jsonl"
 (T / "state/anchor-hub/merges.jsonl").write_text(json.dumps({"ts": now - 600, "repo": REPO, "n": 41, "refs": ["a12"]}) + "\n")

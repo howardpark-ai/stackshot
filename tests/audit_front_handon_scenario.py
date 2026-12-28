@@ -85,9 +85,9 @@ def _front_kit(T, U, now0, DESC, MIN):
     from stackshot.service import handoff as handoff_svc
     from stackshot.fleet import sessions_registry as _fleet_sessions_registry
     from stackshot.core import config as _cfg
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _fleet_sessions_registry._sessions_index = lambda: {u: {"name": n} for n, u in U.items()}      # the fleet's index: a pane's session id -> its name (the prompt stamps are named by the id)
     _cfg.CFG["audit"]["pattern_review"] = "off"
     _cfg.CFG["audit"]["mode"] = "script"
@@ -149,7 +149,6 @@ def part_handon():
     from stackshot.core import config as _cfg
     from stackshot.web.tools import text as _web_tools_text
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.audit import front_pickup as FP, front_handon as FH, hourly as HR, hand_idle as HI, busy_tell as BT, agent_state as AS
     from stackshot.waits import handoff as HO, stall as ST
     from stackshot.service import writes as _writes_svc, front_turn as _front_turn_svc
@@ -658,7 +657,6 @@ def part_pickup():
     from stackshot.core import config as _cfg
     from stackshot.web.tools import text as _web_tools_text
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.audit import front_pickup as FP, hourly as HR, hand_idle as HI, busy_tell as BT, agent_state as AS
     from stackshot.tools import next_report as NR
     sent, outcome, fake_tell, put, rd, mt, marks_file, stamps_dir, wipe, at = _front_kit(T, U, now0, DESC, MIN)

@@ -21,7 +21,7 @@ from stackshot.core import members as _members
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
-from stackshot.core.text import one_line as clean
+from stackshot.core.text import one_line, one_line as clean
 from stackshot.model.item import is_open, meta_of
 
 KEYS = ("until", "wait_kind", "wake", "ask_by", "hold", "hold_set")       # the wait keys the pass may change
@@ -145,7 +145,7 @@ def with_history(meta: dict[str, Any], plan: dict[str, Any], now: float) -> dict
         return {**plan, "history": "", "dropped": []}
     old = _stall.log_of(meta)
     line = history_line(plan)
-    log = (old + [{"at": now, "text": " ".join(line.split())[:240]}])[-LOG_KEEP:]
+    log = (old + [{"at": now, "text": one_line(line)[:240]}])[-LOG_KEEP:]
     stall = dict(meta["stall"]) if isinstance(meta.get("stall"), dict) else {}
     stall["log"] = log
     dropped = [x for x in old if x not in log]             # the lines the new one pushed out of the log (the log keeps LOG_KEEP): an undo puts them back

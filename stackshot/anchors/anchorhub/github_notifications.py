@@ -74,7 +74,7 @@ class NotificationDuty:
         try: ns = self.gh(npath, conditional=True, token=ntok)
         except Exception as e:
             if self.refusal(e, ntok): self.note_refusal(nsig); return   # GitHub's answer, not a failed look: no retry until the file changes
-            log.warning("github %s: %s", a_id, str(e)[:120]); self.failed[0] = True; return
+            log.warning("github %s: %s", a_id, str(e)[:120]); self.look.failed = True; return
         if ns is None: return                                 # 304: nothing new
         st = self.state.setdefault(a_id, {"threads": None, "said": {}})
         seen = st["threads"]

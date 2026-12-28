@@ -92,7 +92,6 @@ from stackshot.github import ghsync as _gh
 from stackshot.router import routing as _routing
 from stackshot.service import store as _service_store
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_tick as stalltick_svc
@@ -108,7 +107,7 @@ def _save_inv(gid, item, *a, **kw):
     if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
     return out
 writes.save = _save_inv
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushes = _env.push_log(T)
 THREADS = []
 _real_tell = telling.tell_woken

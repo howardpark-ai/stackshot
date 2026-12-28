@@ -7,10 +7,11 @@
   * an agent's name is plain text on the member's pages.
 
     tests/run-suite member_reach        -> exit 0 / 1"""
-import asyncio, contextlib, hashlib, inspect, io, json, logging, os, pathlib, re, sys
+import asyncio, contextlib, hashlib, io, json, logging, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
+from _import_graph import compared, parse
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="member-reach-"); T = pathlib.Path(tmp)
 toml = _instance.set_person(_instance.base_toml(), "Alder")
@@ -57,8 +58,8 @@ check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.RO
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
 CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session
 check("every write of /client/{what} is fleet-wide, listed in member_reach.CLIENT_WRITES, or closed here", not writes - _reach.CLIENT_WRITES - CLOSED_WRITES, sorted(writes - _reach.CLIENT_WRITES))
-src = inspect.getsource(_client._client_api_read)
-reads = set(re.findall(r'what == "([a-z-]+)"', src)) | {n for group in re.findall(r"what in \(([^)]*)\)", src) for n in re.findall(r'"([a-z-]+)"', group)}
+dispatcher = next(n for n in parse("stackshot/web/routes/client_api.py").body if getattr(n, "name", "") == _client._client_api_read.__name__)
+reads = compared(dispatcher, "what")
 CLOSED_READS = set()      # reads closed to such a member on purpose
 check("the reads of /client/{what} were found in the dispatcher", len(reads) > 15, sorted(reads))
 check("every read of /client/{what} is listed in member_reach.CLIENT_READS, or closed here", not reads - _reach.CLIENT_READS - CLOSED_READS - set(_outside.READS), sorted(reads - _reach.CLIENT_READS))

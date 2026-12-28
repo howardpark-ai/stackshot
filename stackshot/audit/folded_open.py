@@ -1,19 +1,7 @@
 """folded_open.py: an open item that says it was folded into another item, or that has an open step naming an item that has since been completed. Pure reads, no config key: the rule is the same on every board.
 
-Two kinds, one finding each per item and named item:
-
-  folded_open         the item is open, and a line of its own words says it was folded, merged or superseded into another item that exists: an open line of `next`, a step status line, or one
-                      of the newest three timeline lines its own mover wrote. The same line must carry the other item's id. A negation before the phrase ("not folded into", "no longer",
-                      "if", "instead of") reads nothing; a closed item is never read; a phrase in the description is not read.
-  step_done_elsewhere an open step names another item that was completed with outcome done after the step was last touched, and the step is no wait ("waits on", "after", "until": the wait reading
-                      of the board, `model_guards.wait_lines`, and a short word list of its own).
-
-The time the step was written is not stored (an open step carries no time of its own, a done or dropped mark does). The proxy is the item's own last activity (`metadata.last_activity`, else the last
-write): a completion later than that came after the step was last touched. A step written long ago on an item that has seen later writes is therefore read as written then; the rule errs toward
-saying nothing.
-
-`folded_findings(items, now, queue)` reads the open items and returns the findings, in id order; it writes nothing. The ten-minute tick (service/audit_ticks._folded_tick) tells the mover; the
-daily run lists the still-open ones."""
+The module note is in docs/audit-modules.md. Warning: reads only; it writes nothing.
+"""
 from __future__ import annotations
 
 import hashlib

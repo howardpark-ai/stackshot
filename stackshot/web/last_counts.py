@@ -4,7 +4,7 @@ One JSON file in the state folder (<state>/all-boards-counts.json), owner-only (
 
   {"members": {"<member key>": {"<board id>": {"at": <epoch seconds>, "new": n, "counts": {"your-move": n, ...}}}}}
 
-It holds counts and a time, never a row's text, an address or a token. An entry older than MAX_AGE_SECONDS is not served. A file that cannot be read or does not parse holds nothing, and the next good read writes it again;
+It holds counts and a time, never a row's text, an address or a token (the rows are kept apart, web/kept_rows.py). An entry older than MAX_AGE_SECONDS is not served. A file that cannot be read or does not parse holds nothing, and the next good read writes it again;
 a write that fails (a read-only standby, a full disk) is logged and the page is served all the same."""
 from __future__ import annotations
 

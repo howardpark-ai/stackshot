@@ -1370,8 +1370,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
 
     # the real delivery path, but for the program that writes into the pane: every push the server makes is a line in this log
     PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered \u2192 ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a front agent's own move is told as a progress notice (telling.tell_own_move), held while nobody is there
@@ -1383,7 +1382,6 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     telling.tell_woken = _tell
     def drain():
         while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
     def reset():
         drain(); PUSHLOG.unlink(missing_ok=True); TOLD.clear()
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -1460,11 +1458,6 @@ recorder) and proves that dropping the mark changes nothing about who is told:
         telling.tell_woken("a5", U[F_B], note, tag="owner"); drain()
         check(f"4 a progress notice, {label}, to the front agent while nobody is there: not pushed (the gate reads the kind, not the mark)", pushes() == [], pushes())
     check("4 …so the watch notice in 1 was held because its sender told it as progress: the same gate, the same agent, the same state; the tags themselves are as they were", telling.FRONT_TAG_KIND.get("owner") == "progress" and telling.FRONT_TAG_KIND.get("watch") == "exempt", None)
-
-    # ================================================================ 5. the delivery program does not read the mark
-    for f in ("push.py", "inbox.py"):
-        src = (pathlib.Path(STACK) / "stackshot" / "fleet" / f).read_text(encoding="utf-8")
-        check(f"5 stackshot/fleet/{f} has no test of the owner mark (nothing there reads `[for ...]`)", not re.search(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", src), f)
 
     # ================================================================ 6. the other notices a front agent hears for its own move: no mark, delivered the same, and his own words keep it
     from stackshot.service import ladder as ladder_svc

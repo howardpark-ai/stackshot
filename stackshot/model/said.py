@@ -44,6 +44,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
 from stackshot.model.item import is_completed, meta_of
+from stackshot.core.text import one_line, text_or_empty
 
 TAGS = ("Acked-by", "Suggested-by", "Reported-by")      # his words: the only tags any check of his words or decision reads
 ACTED = "acted"                     # the kind of an entry that proves he did his steps (a queued message of his, origin human), never his words
@@ -170,7 +171,7 @@ def plain_quote(spec: Any) -> str:
         v = json.loads(s)
     except ValueError:
         return s
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(v)
 
 
 def find_by_quote(path: Path, quote: str, prefixes: tuple[str, ...] | list[str] = DEFAULT_PREFIXES, phrases: tuple[str, ...] | list[str] = DEFAULT_PHRASES, marker: str = "") -> str:
@@ -350,7 +351,7 @@ def transcript_error(path: Any, tail: int = TAIL, clip: int = 160) -> str:
         if e.get("type") == "assistant":
             if not e.get("isApiErrorMessage"):
                 return ""
-            text = " ".join(text_of(e)[0].split())
+            text = one_line(text_of(e)[0])
             if len(text) > clip:
                 cut = text[:clip].rsplit(" ", 1)[0] if " " in text[:clip] else text[:clip]
                 text = cut.rstrip(" ,;:") + " …"

@@ -12,7 +12,7 @@ The machine's pages are its owner's to change, so they are served from an addres
 address is answered here (`install`), and no board page, API or MCP route is served on it.
 
 Tickets and shell sessions live in this process's memory: a ticket is good once and for TICKET_SECONDS, a session for SESSION_SECONDS and never longer than the board sign-in it was opened with, which is
-asked again on every use (`_signed_in`). A sign-in that ends, by a sign-out or by another person's in its place (`signin.SIGNED_OUT`), ends all sessions of its person at once, and so does a restart. An open
+asked again on every use (`_signed_in`). Both hold the machine record they were opened under and are refused once it differs. A sign-in that ends, by a sign-out or by another person's in its place (`signin.SIGNED_OUT`), ends all sessions of its person at once, and so does a restart. An open
 socket or answer is closed with its session, and within RECHECK_SECONDS when the sign-in runs out, the record changes or the account is removed.
 
 Each session and socket opened and each refusal is a line of the access log (`_log`), with whose shell it is and who asked, never a ticket, a session or a cookie.
@@ -72,7 +72,7 @@ _DROP_ANSWER = _sp._DROP_ANSWER | {"clear-site-data", "strict-transport-security
 @dataclass(frozen=True)
 class Grant:
     who: str
-    origin: str      # the shell address it is good for
+    vm: _conf.VM    # the machine record it was opened under: any change of it ends what it holds
     until: float
     signin: str = field(repr=False)      # the board cookie it was opened with: the sign-in it lasts no longer than
     gone: asyncio.Event = field(default_factory=asyncio.Event, repr=False, compare=False)      # set when its sign-in ended: what it holds open closes at once
@@ -152,8 +152,10 @@ def _why_not(grant: Grant | None, vm: _conf.VM, none: str) -> str:
     """Why this ticket or session does not open the shell of `vm`, "" when it does; `none`: the word for one that is not there."""
     if grant is None:
         return none
-    if grant.who != vm.address or grant.origin != vm.origin:
+    if grant.who != vm.address:
         return "not_theirs"
+    if grant.vm != vm:
+        return "record_changed"
     stands = _stands(grant)
     return "" if stands else "cannot_check" if stands is None else "no_access" if _signed_in(grant.who, grant.signin) else "sign_in_ended"
 
@@ -203,7 +205,7 @@ async def shell(request: Request) -> Response:
     vm = _conf.table().vms.get(who)
     if vm is None:
         return refuse("no_machine", 404, "not found")
-    grant = Grant(who, vm.origin, _now() + TICKET_SECONDS, signin)
+    grant = Grant(who, vm, _now() + TICKET_SECONDS, signin)
     if why := _why_not(grant, vm, ""):
         return refuse(why, 404, "not found")
     if _ro.is_read_only():
@@ -267,7 +269,7 @@ async def _enter(request: Request, vm: _conf.VM) -> Response:
     why = _why_not(grant, vm, "bad_ticket")
     if grant is None or why:
         return refuse(why, 403, "forbidden", grant.who if grant else "")
-    sid = _put(_sessions, Grant(grant.who, grant.origin, _now() + SESSION_SECONDS, grant.signin))
+    sid = _put(_sessions, Grant(grant.who, vm, _now() + SESSION_SECONDS, grant.signin))
     # a page of this address that goes on by itself, not a redirect: a redirect keeps the board's page as the one asking (`Sec-Fetch-Site` not same-origin), so a front page that redirects would be refused
     answer = _page(f'<meta http-equiv="refresh" content="0;url={PREFIX}/"><p><a href="{PREFIX}/">{html.escape(_label())}</a></p>')
     answer.set_cookie(COOKIE, sid, max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="lax")

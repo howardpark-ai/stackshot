@@ -18,11 +18,19 @@ import create as vm
 # transcript), so a copy is carried as a secret all the same
 CREDENTIALS = (
     ".credentials.json*", ".claude.json*",      # Claude Code: the sign-in, connectors' tokens and their settings, in any config folder
-    "client.token", "agent-keys/*",             # the board's machine token and agents' keys
+    "client.token", "client-tokens/*.token", "agent-keys/*",                    # machine tokens, as used and as the server box mints them, and agents' keys
+    ".config/stackshot/portal-token", ".config/stackshot/notifications-token", ".config/stackshot/render-cookie*", ".cache/stackshot/gh-token",
     ".config/stackshot/*.token", ".config/stackshot/*.key", ".config/stackshot/*.password", ".config/stackshot/*.env", ".config/stackshot/*secret*",
     ".config/gh/hosts.yml", ".config/gws/*", ".config/gcloud/*", ".config/rclone/rclone.conf", ".codex/auth.json",
     ".aws/credentials", ".git-credentials", ".netrc", ".ssh/id_*",
+    ".config/stackshot/boards/*/secrets/*",     # a board's own secrets folder, whole
+    ".gbrain/config.json*", ".gbrain-owner.json",                               # gbrain's: a database address, API keys, a token
 )
+# stackshot's settings folder is its secrets folder too ([paths] secrets), so what is directly in it is left out, a folder of it whole,
+# unless named here; its cache folder keeps no file of its own. Both are those of an account's home folder
+SETTINGS, CACHE = (".config", "stackshot"), (".cache", "stackshot")
+SETTINGS_KEPT = ("*.toml*", "client.url", "plugin.json", "test-launcher", "clean-text-deny", "frontdoor-members.json", "translate-names.json",
+                 "locales", "boards")          # and jobs/stackshot.toml, the settings beside a jobs-only sign-in
 PATTERNS = tuple(pattern.split("/") for pattern in CREDENTIALS)
 ENTRY = re.compile(r"/([0-9]+)/([0-7]{6})/[0-9]+/[0-9]+/([^/]*)/[0-9]*/\n")      # one line of `debugfs ls -p`: inode, mode, name
 
@@ -32,14 +40,24 @@ def matches(parts, want):
 
 
 def credential(path):
-    """the pattern that names the file at `path`, or a folder it is in"""
-    return next((want for end in range(1, len(path) + 1) for want in PATTERNS if len(want) <= end and matches(path[end - len(want):end], want)), None)
+    """the pattern that names the file at `path` (the account's folder first), or a folder it is in"""
+    named = next((want for end in range(1, len(path) + 1) for want in PATTERNS if len(want) <= end and matches(path[end - len(want):end], want)), None)
+    return named or unlisted(path[1:])
+
+
+def unlisted(under):
+    """the same for stackshot's two folders, where a file is left out unless it is known to hold no secret. Below a folder that is left out
+    the pattern ends in `*`: a link there goes with it, while one that stands in the folder's own place is refused"""
+    folder, rest = under[:2], under[2:]
+    if rest and folder == SETTINGS and rest != ("jobs", "stackshot.toml") and not any(fnmatch.fnmatchcase(rest[0], kept) for kept in SETTINGS_KEPT):
+        return [*SETTINGS, rest[0], "*"] if len(rest) > 1 else [*SETTINGS, rest[0]]
+    return [*CACHE, rest[0]] if len(rest) == 1 and folder == CACHE else None
 
 
 def leads_to_credentials(path):
     """a link at `path` (the account's folder first) stands where a folder of credentials would, so they are elsewhere, under other names"""
     under = path[1:]
-    return path[-1] == "agent-keys" or any(0 < len(under) < len(want) and matches(under, want[:len(under)]) for want in PATTERNS)
+    return path[-1] in ("agent-keys", "client-tokens") or any(0 < len(under) < len(want) and matches(under, want[:len(under)]) for want in PATTERNS)
 
 
 def tool(*argv, ok=(0,)):
@@ -162,6 +180,7 @@ def destination(host, to):
         raise vm.Refused(f"there is no folder {to.parent}")
     if host.state in to.parents or to == host.state:
         raise vm.Refused(f"{to} is inside {host.state}, the VMs' own folders")
+    vm.roots_above(host, to)                    # or `restore` would not take the copy back
     if os.path.lexists(work):
         raise vm.Refused(f"{work} is left from a backup that was cut off, and may hold credential files: delete it, then run this again")
     return to, work
@@ -178,6 +197,7 @@ def backup(host, spec, to, apply):
     print(f"plan: backup {spec.name} to {to}",
           f"{'pause  the guest, read its data disk, let it go on' if running else 'read   the data disk (the guest is off)'}",
           "repair the copy's filesystem (e2fsck), then take out: " + ", ".join(CREDENTIALS),
+          f"       and all in {'/'.join(SETTINGS)}/ but {', '.join(SETTINGS_KEPT)}, and each file directly in {'/'.join(CACHE)}/",
           f"write  {to}/data.qcow2 (the used blocks alone, compressed) and {to}/manifest.json (600)", sep="\n")
     if not apply:
         print("nothing was changed; --apply does it")
@@ -200,6 +220,7 @@ def backup(host, spec, to, apply):
         clean.unlink()
         vm.write_manifest(work, spec, ident, "removed", left_out)
         vm.checked_copy(work, spec.name, spec.account)      # read back before it is called a copy
+        vm.roots_copy(host, work)                           # as `restore` will: a destination may ignore chown and chmod
         vm.write(folder / vm.DISK_ID, ident + "\n", 0o600)
         os.rename(work, to)
         vm.sync_folder(to.parent)
@@ -215,6 +236,7 @@ def restore(host, spec, source, apply):
     data, new = folder / "data.qcow2", folder / ".data.qcow2.restoring"
     must_be_off(spec.name)
     source = Path(source).resolve()
+    vm.roots_copy(host, source)
     copy = vm.checked_copy(source, spec.name, spec.account)
     if "data.qcow2" not in copy["files"]:
         raise vm.Refused(f"{source} holds no data.qcow2")

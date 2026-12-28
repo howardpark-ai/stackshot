@@ -216,7 +216,7 @@ def stub(content, old, new, why):
     today = datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
     return ("---\ntype: redirect\ntitle: moved → " + new + "\nredirect_to: " + new + "\n" + ("tags:\n" + tags.group(1).rstrip("\n") + "\n" if tags else "") + "---\n\n"
             "# moved → " + new + "\n\n[[" + new + "]] — " + _link(label, new) + "\n\n"
-            "- **" + today + "** | " + str(_cfg.get("pages", "timeline_source") or "stackshot") + " — Moved to " + new + ": " + why + "\n")
+            "- **" + today + "** | " + str(_cfg.PAGES_TIMELINE_SOURCE.raw() or "stackshot") + " — Moved to " + new + ": " + why + "\n")
 
 def body_of(content): return split_fm(content)[1].rstrip()
 
@@ -263,8 +263,9 @@ def agents_gap(content, new, old_content=None, old=None):
             f"list the -main agent of {new} in the project record (agent-add; ask the keeper or the project's -main agent)")
 
 
-def main():
-    a = sys.argv[1:]; verb = a.pop(0) if a else ""
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    a = list(argv); verb = a.pop(0) if a else ""
     why = a.pop(a.index("--why") + 1) if "--why" in a else f"renamed on {_cfg.owner()}'s go."; a = [x for x in a if x != "--why"]
     parent = a.pop(a.index("--parent") + 1) if "--parent" in a else None; a = [x for x in a if x != "--parent"]
     no_agents_ok = "--no-agents-ok" in a; a = [x for x in a if x != "--no-agents-ok"]
@@ -280,10 +281,10 @@ def main():
     tops = [tuple(x.split("=", 1)) for x in a]
     if verb not in ("plan", "copy", "stub") or not tops: sys.exit(__doc__)
     # the record, the items and the anchors here are an old copy off the server box: refuse before the first read
-    refusal = _cfg.record_host_refusal("~/stackshot/bin/stackshot rename-page", sys.argv[1:])
+    refusal = _cfg.record_host_refusal("~/stackshot/bin/stackshot rename-page", argv)
     if refusal:
         print(f"rename_page: {refusal}", file=sys.stderr)
-        sys.exit(1)
+        return 1
     pairs = [(m, new + m[len(old):]) for old, new in tops for m in family(old)]
     os.makedirs(STATE, exist_ok=True); bad = 0
     if verb == "stub":
@@ -296,7 +297,7 @@ def main():
         if left:
             print("FAIL stub: still pointing at the old key, move these first (items: update(project=<new key>), or move the project's page in the record (project_verbs move-page) and the items that store its id follow; anchors: add under the new key, remove under the old):")
             for x in left: print("  " + x)
-            sys.exit(1)
+            return 1
         refused = []        # a project page with no agent at its new slug: nothing is stubbed (the check runs before the first write)
         for old, new in tops if not no_agents_ok else []:
             oc, _r = get(old); nc, _r = get(new)
@@ -307,7 +308,7 @@ def main():
         if refused:
             for why_not, fix in refused:
                 print(f"FAIL stub: {why_not}. {fix[0].upper() + fix[1:]}, then run stub again; --no-agents-ok if it has none on purpose.")
-            sys.exit(1)
+            return 1
     for old, new in pairs:
         top = (old, new) in tops; sf = os.path.join(STATE, old.replace("/", "__") + ".json")
         content, rev = get(old)
@@ -352,8 +353,8 @@ def main():
                 print(f"  project id {_prj.rename(old, new)} now stands for {new}")
             except Exception as e:
                 print(f"  FAIL project id of {old} not moved to {new} ({e}); run: python3 {_paths.ROOT}/stackshot/projects/projects.py rename {old} {new}"); bad += 1
-    sys.exit(1 if bad else 0)
+    return 1 if bad else 0
 
 if __name__ == "__main__":
-    try: main()
+    try: sys.exit(main())
     except PlainPages as e: print("FAIL " + str(e)); sys.exit(1)

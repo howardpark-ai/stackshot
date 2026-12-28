@@ -61,7 +61,7 @@ from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []; kinds = []      # kinds: the kind each push was told in (the hint tell_kind sets; "" is a turn)
 def _tell_woken(gid, owner, note, tag="wake", **k):
     told.append((gid, owner, note, tag)); kinds.append((gid, owner, tag, getattr(telling.FRONT_HINT, "kind", "")))

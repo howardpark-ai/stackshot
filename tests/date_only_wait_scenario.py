@@ -54,14 +54,13 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import stamp as stamp_svc
 from stackshot.service import update as _update_svc
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import telling
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 telling.front_sender = lambda who: False
 BACK = "team-back"
 def bupd(i, **kw): return _update_svc._update(f"a{i}", sender=BACK, **kw)

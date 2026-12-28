@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, NamedTuple
+from stackshot.core.text import one_line
 
 PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK, ITEM_ANSWERED = "pr_released", "pr_merged", "recycle", "fleet_op", "job_run", "box_online", "job_ok", "item_answered"
 KINDS = (PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK, ITEM_ANSWERED)
@@ -60,7 +61,7 @@ class Spec(NamedTuple):
 
 def parse(text: Any) -> Spec:
     """A phrase ("pr_released #7", "recycle box-1", "fleet_op many", "job_ok nightly") → the Spec; EventWaitError with the forms otherwise."""
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     if not s:
         raise EventWaitError(f"an event wait names its event in wait_event: {FORMS}")
     kind, _, arg = s.partition(" ")
@@ -136,7 +137,7 @@ def words(phrase: Any) -> str:
     try:
         sp = parse(phrase)
     except EventWaitError:
-        return " ".join(str(phrase or "").split())
+        return one_line(phrase)
     if sp.kind in PR_KINDS:
         return f"PR {sp.key if sp.key.startswith('#') else '#' + sp.key.rpartition('#')[2]} " + ("live" if sp.kind == PR_RELEASED else "merged") + ("" if sp.key.startswith("#") else f" ({sp.key.rpartition('#')[0]})")
     if sp.kind == RECYCLE:
@@ -194,7 +195,7 @@ def unit_stem(name: str) -> str:
 def arrival(ev: dict[str, Any]) -> str:
     """What the mover is told arrived: the event's own words when it carries them, else a plain line built from it."""
     if ev.get("what"):
-        return " ".join(str(ev["what"]).split())
+        return one_line(str(ev["what"]))
     k = ev.get("kind")
     if k in PR_KINDS:
         n = str(ev.get("key") or "").rpartition("#")[2]
@@ -236,4 +237,4 @@ def event_from_report(body: dict[str, Any]) -> dict[str, Any]:
             raise EventWaitError("sessions is a whole number")
         if sessions < 0:
             raise EventWaitError("sessions is a whole number")
-    return event(kind, "", machine, verb if kind == FLEET_OP else "", name if kind == JOB_RUN else "", sessions, " ".join(str(body.get("result") or "").split())[:80], " ".join(str(body.get("text") or "").split())[:240])
+    return event(kind, "", machine, verb if kind == FLEET_OP else "", name if kind == JOB_RUN else "", sessions, one_line(body.get("result"))[:80], one_line(body.get("text"))[:240])

@@ -51,7 +51,6 @@ from stackshot.anchors import merge_log as _mlog
 from stackshot.core import check_runs as _runs
 from stackshot.core import config as _cfg
 from stackshot.core import release_running as _relrun
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
 from stackshot.model import merge_tie as _mtie
@@ -65,6 +64,7 @@ from stackshot.service import released_live as _rlive
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.stall_hooks import hooks as _hooks
 from stackshot.service.store import _load, _load_open
 from stackshot.waits import handoff as _ho
@@ -593,11 +593,8 @@ def _next_flags(now: float, st: dict[str, Any]) -> list[str]:
     flags: dict[str, str] = st["flags"]
     seen: dict[str, str] = {}
     acted: list[str] = []
-    for gid, _p in _item_files():
+    for gid, _p, it in _open_items():
         try:
-            it = _load_open(gid)
-            if it is None:
-                continue
             if _stall.not_due(it, now, lambda i_: _item_read._after_open(meta_of(i_))) or _holders._is_held(it):
                 continue      # a wait is stored (or the item is the owner's): the line has its wait
             meta = meta_of(it)

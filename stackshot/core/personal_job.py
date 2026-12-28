@@ -1,15 +1,9 @@
 """personal_job.py: what `stackshot personal-boards` does beside making the boards (cli.py cmd_personal_boards), so that a new personal board needs no hand step.
 
-    lacks(cfg, settings, mine)                    one line per setting or piece that is missing; the job makes nothing while there is one
-    pending(boards_dir)                           {member's address: board} of the boards made and not finished: the job resumes these instead of making a second board
-    no_addresses()                                a context in which nothing written to stdout, stderr or the access log's journal lines holds an email address (the job's unit logs all of it)
-    shown(member)                                 a member's key as it may be written: an address is cut to the name before its @
-    finish_all(config, settings, mine, checkout)  finish every board whose folder holds board_create.PENDING -> how many did not finish
+See docs/core-modules.md, "personal_job.py": each function and the steps that finish a board.
 
-Finishing a board: link, enable and start its three units; append its two front door entries to the config file; restart the front door (only one that runs); where the config has a
-`[frontdoor_signin]`, name the board's token check in `board_verify_urls` and restart the sign-in service (only one that runs); and, where the config has a
-`[frontdoor_splitter]`, run `install.sh units` so the splitter serves the board's web address; write the brain record; remove PENDING. Every step can be run again, so a board that failed
-part way is finished by the next run."""
+Every step can be run again, so a board that failed part way is finished by the next run.
+"""
 from __future__ import annotations
 
 import contextlib

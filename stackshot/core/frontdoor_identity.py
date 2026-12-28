@@ -1,19 +1,8 @@
 """frontdoor_identity.py: the caller's identity, signed by the front door for a backend and checked by the backend (a board).
 
-The front door learns who is calling from a header its reverse proxy sets after the sign-in check. It then calls a backend with its own credential,
-which says nothing about the caller, so it adds the caller's identity as a second header the backend can check: the identity and the time it was
-signed, under a keyed hash (HMAC-SHA256) of a secret the front door and the backend share.
+See docs/core-modules.md, "frontdoor_identity.py": the value's format and why the module is in core/.
 
-    value = sign(secret, "alice")           "v1.<identity, base64url>.<seconds since the epoch>.<hex of the hash>"
-    verify(secret, value)                   "alice", or None when the value is missing, malformed, altered, signed with another secret, older than
-                                            `max_age` seconds, or dated more than MAX_FUTURE seconds ahead of the verifier's clock
-
-Pure functions of their arguments: no file, no clock but the optional `now`, no import outside the standard library. The secret is bytes the
-caller has read from its file (`core/frontdoor_files.py: read_secret`); a value that fails to verify is never explained, so a caller learns nothing
-about which part was wrong.
-
-This module is in core/ because both ends use it: the front door signs with it (`stackshot/frontdoor/identity.py` re-exports it under its old name) and a
-board verifies with it (`core/behind_door.py`); the board server imports nothing of `stackshot/frontdoor/`.
+A value that fails to verify is never explained.
 """
 from __future__ import annotations
 
@@ -60,6 +49,7 @@ def barred_of(identity: str | None) -> tuple[str, str] | None:
 # The shape is `!agent:<board>:<agent>:<sid>`: the sid is the store's stamp of the key (the key store's stamp), so a key issued again for the same agent is another identity and the old one is refused at once.
 # A key deliberately issued as a member's own agent (`tools/agent_keys.py issue AGENT --member M`) adds `:<member>`: the identity is still the agent's (no member's key, no address); the member is only what the
 # front door checks the personal brain of the agent's board against (frontdoor/provider.py `backends_of`). A release that does not know the fourth part reads such an identity as nobody's.
+# A VM-held key (the key store's mark) with a member adds `:vm-held`: the member's front-door rules still hold it, and it reaches no personal brain.
 AGENT_SIGNIN_EVENT = "agent_key_signin"        # the access-log events of a key sign-in and of a refusal of a key or of a call it makes (one definition for the board, the sign-in service and the front door)
 AGENT_REFUSED_EVENT = "agent_key_refused"
 KEY_PREFIX = "ssk_"                              # an agent key starts with this (the key store's PREFIX)
@@ -71,15 +61,15 @@ _AGENT_BOARD = r"[a-z][a-z0-9-]{1,31}"           # a board's name (core/board_na
 _AGENT_NAME = r"[A-Za-z0-9][A-Za-z0-9-]{0,60}"   # an agent's name (the key store's NAME)
 _AGENT_SID = r"[0-9]{1,20}"                      # the store's stamp of a key (digits)
 _AGENT_MEMBER = r"(?![ ])[\x20-\x39\x3b-\x7e]{1,254}(?<![ ])"      # a member's key in the members file: a name or an address, printable ASCII (the sign-in service puts the identity in a header) with no colon
-_AGENT_SHAPE = re.compile(rf"({_AGENT_BOARD}):({_AGENT_NAME}):({_AGENT_SID})(?::({_AGENT_MEMBER}))?")
+_AGENT_SHAPE = re.compile(rf"({_AGENT_BOARD}):({_AGENT_NAME}):({_AGENT_SID})(?::({_AGENT_MEMBER}))?(:vm-held)?")
 
 
-def agent(board: str, name: str, sid: str, member: str = "") -> str:
+def agent(board: str, name: str, sid: str, member: str = "", vm_held: bool = False) -> str:
     """The identity of the agent `name` signed in by the key the store stamps `sid` on the board `board`, marked as `member`'s own agent when one is named; "" when any is not shaped as it should be
     (nothing is made from a text that could be taken for anything else)."""
     if not all(isinstance(v, str) for v in (board, name, sid, member)):
         return ""
-    text = f"{board}:{name}:{sid}" + (f":{member}" if member else "")
+    text = f"{board}:{name}:{sid}" + (f":{member}" if member else "") + (":vm-held" if member and vm_held else "")
     return f"{_AGENT}{text}" if _AGENT_SHAPE.fullmatch(text) else ""
 
 
@@ -102,6 +92,12 @@ def agent_member(identity: str | None) -> str:
     """The member whose own agent the identity is marked as; "" for an unmarked agent and for every identity that is no agent's."""
     m = _agent_parts(identity)
     return (m[4] or "") if m else ""
+
+
+def agent_vm_held(identity: str | None) -> bool:
+    """Whether the identity is a VM-held key's: its member's rules hold it, and it reaches no personal brain."""
+    m = _agent_parts(identity)
+    return bool(m and m[5])
 
 
 # The app a person's sign-in was made with travels in the identity too, and only for a member the front door holds to it (`[frontdoor.members]` `only_backends`): the sign-in service writes

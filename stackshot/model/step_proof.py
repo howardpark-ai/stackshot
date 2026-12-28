@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Callable, Iterator, NamedTuple
+from stackshot.core.text import one_line
 
 PR_MERGED, PR_RELEASED = "pr_merged", "pr_released"
 KINDS = (PR_MERGED, PR_RELEASED)
@@ -219,7 +220,7 @@ def parse_spec(spec: Any) -> list[tuple[Any, str]] | None:
     for e in spec:
         if not isinstance(e, dict) or "step" not in e or not str(e.get("proof") or "").strip():
             raise ProofError(f"each step_proof entry names a step and its proof ({e!r}). Pass {EXPLICIT_HOW}")
-        out.append((e["step"], " ".join(str(e["proof"]).split())))
+        out.append((e["step"], one_line(str(e["proof"]))))
     return out
 
 
@@ -228,7 +229,7 @@ _PROOF_RX = re.compile(r"^(pr_merged|pr_released)\s+(\S+)$", re.I)
 
 def split_proof(text: str) -> tuple[str, str]:
     """A proof as written ("pr_merged #4", "pr_released owner/repo#4", "pr_merged <URL>") → (kind, the PR ref as written); "none" → ("none", ""); refused with the forms otherwise."""
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     if s.lower() == "none":
         return "none", ""
     m = _PROOF_RX.match(s)
@@ -243,5 +244,5 @@ def stored(kind: str, key: str) -> str:
 
 def read_stored(v: Any) -> tuple[str, str]:
     """A stored proof "pr_merged owner/repo#n" → (kind, key), ("", "") when it is none."""
-    m = _PROOF_RX.match(" ".join(str(v or "").split()))
+    m = _PROOF_RX.match(one_line(v))
     return (m.group(1).lower(), m.group(2)) if m else ("", "")
