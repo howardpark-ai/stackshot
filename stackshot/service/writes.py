@@ -164,8 +164,8 @@ def reformat_write():
 
 
 def held_guard(gid: str, item: dict[str, Any] | None) -> None:
-    """Refuse a session's write to an item that waits for the owner's OK (service/owner_ok.py). The member whose change waits may write on: the next save keeps the hold."""
-    if _owner_ok.record(item) is not None and not _owner_ok.by_member():
+    """Refuse a session's write to an item that waits for the owner's OK (service/owner_ok.py). The member whose change waits may write on: the next save keeps the hold. A job or prompt card's own write is not refused (owner_ok.card_write)."""
+    if _owner_ok.record(item) is not None and not _owner_ok.by_member() and not _owner_ok.in_card_write():
         raise ToolError(f"Refused: {_gh.shown(gid)} waits for {_members.first_name()} to OK a member's change, and no session acts on it until then. The answer is on the item.")
 
 
@@ -425,7 +425,9 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
         key_item_guard(gid, before)
     if writer:
         held_guard(gid, before)
-    if _owner_ok.by_member() and not _cstore.is_test(item):      # before the save settles whose move it is: a held item is the owner's decision
+    if _owner_ok.in_card_write():
+        _owner_ok.keep(before, item)
+    elif _owner_ok.by_member() and not _cstore.is_test(item):      # before the save settles whose move it is: a held item is the owner's decision
         _owner_ok.hold(before, item, writer or _scope.CALLER.get(), before is None and not p.exists())
     _settle_stored(gid, item, before, writer, author, ctx, written)
     _vm.check_save(gid, _gh.shown(gid), before, item)      # a VM-held key's write of its item leaves what is a member's as it was

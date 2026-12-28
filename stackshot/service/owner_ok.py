@@ -4,11 +4,16 @@
 It is written by the save itself (`hold`, called by writes.save), so every way a write reaches an item goes through it: a tool call, the client API, a key pass. A write is a member's when its caller is
 held as one (member_scope.held_member: a signed-in member, their connector, an agent signed in by a key listed as theirs, their machine token or key pass), never the instance's admin. Edit means title,
 description or next steps: comments, answers and done marks are not held. While it stands the item is the owner's decision, no session's write reaches it (writes.held_guard) and no notice about it is
-pushed (telling.tell_woken, pilot_relay). The owner's OK or Reject on the card ends it (service/answer.py)."""
+pushed (telling.tell_woken, pilot_relay). The owner's OK or Reject on the card ends it (service/answer.py).
+
+The server's own job and prompt cards (terminal-prompt, job-gap, job-failed, job-ok) are no member's item change: their writes run under `card_write`, which holds nothing and refuses nothing. The text a
+machine sends for such a card is not held. No tool call enters it."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import time
-from typing import Any
+from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
 
@@ -23,6 +28,23 @@ OK, REJECT = "OK", "Reject"
 _PRIOR = ("needs", "ask", "options", "links", "draft", "draft_head", "brief", "mover", "then")      # the question and whose move it was: given back when the hold ends
 _WAS = ("next", "next_by", "steps")
 _SHOWN = 300      # characters of one side of a change on the card
+
+
+_CARD: contextvars.ContextVar[bool] = contextvars.ContextVar("owner_ok_card", default=False)
+
+
+@contextlib.contextmanager
+def card_write() -> Iterator[None]:
+    """Around the server's own raise, clear or close of a job or prompt card, and nothing else."""
+    token = _CARD.set(True)
+    try:
+        yield
+    finally:
+        _CARD.reset(token)
+
+
+def in_card_write() -> bool:
+    return _CARD.get()
 
 
 def record(item: Any) -> dict[str, Any] | None:
@@ -96,6 +118,17 @@ def hold(before: dict[str, Any] | None, item: dict[str, Any], who: str, new: boo
     meta["ask"] = what
     meta["options"] = [{"label": OK, "line": "Agents may act on the item as it now reads"},
                        {"label": REJECT, "line": "Close the new item" if rec["new"] else "Put the item back as it was"}]
+    item["metadata"] = meta
+
+
+def keep(before: dict[str, Any] | None, item: dict[str, Any]) -> None:
+    """A card write on a card that already waits (a member edited it): the owner's question and its two answers stay, so the card does not leave their move while it is still held."""
+    if record(before) is None or item.get("status") == "completed":
+        return
+    was, meta = meta_of(before), dict(meta_of(item))
+    for k in _PRIOR:
+        meta.pop(k, None)
+    meta.update({k: was[k] for k in _PRIOR if k in was})
     item["metadata"] = meta
 
 

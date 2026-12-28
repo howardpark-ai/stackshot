@@ -939,6 +939,10 @@ ok, text, _sent = tool("agent:sam-helper", "update", item_id="a1", sender="sam-h
 check("member's agent key: a write under its own name is taken", ok, text)
 for who in ("agent:helper", OWNER):
     ok, text, _sent = tool(who, "update", item_id="a1", sender=BUILDER, description=BODY + " now")
+    check(f"{who}: a write to an item that waits for the owner's OK is refused", not ok and "waits for" in text, text)
+item(1, mover=BUILDER)
+for who in ("agent:helper", OWNER):
+    ok, text, _sent = tool(who, "update", item_id="a1", sender=BUILDER, description=BODY + " now")
     check(f"{who}: a write under any sender, as before", ok, text)
 item(1, mover=BUILDER)
 (T / "secrets/clients.json").write_text(clients)

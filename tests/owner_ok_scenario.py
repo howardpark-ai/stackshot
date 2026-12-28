@@ -130,7 +130,7 @@ n = len(pushed)
 status, got = _client_api._client_post("sambox", "question", {"sender": "Sam Example", "subject": "Ship the fixture report 40", "project": "projects/alpha",
                                                               "description": "- Goal: the report is out", "next": "Pat Example: say which day", "ask": "Which day?"})
 settle()
-check("a member's machine: no write of an item goes unheld", status != 200 or all(json.loads(f.read_text())["metadata"].get("owner_ok") for f in (T / "store/a").glob("9*.json")), (status, got))
+check("a member's machine: a question it files is refused or held", status != 200 or all(json.loads(f.read_text())["metadata"].get("owner_ok") for f in (T / "store/a").glob("9*.json")), (status, got))
 
 # ---------------------------------------------------------------- the owner rules
 code, told = answer(1, "OK", by="Sam Example")
@@ -175,6 +175,65 @@ check("a member's write that changes no title, description or step is not held",
 put(6)
 ok, said = tool(OWNER, "update", item_id="a6", sender=BUILDER, description="- Goal: the report is out daily")
 check("the owner's side edits with no hold", ok and not held(6), (ok, said))
+
+# ---------------------------------------------------------------- the owner's place to rule: the website's Your move, with both answers
+from stackshot.web.ui import render as _ui_render
+put(9)
+tool(MEMBER, "update", item_id="a9", sender="Sam Example", description="- Goal: the report is out hourly")
+home = _ui_render.Board(str(T / "store")).home_lists()
+check("a held card is in the website's Your move", any(r.get("subject") == "Ship the fixture report 9" for r, _m in home["your-move"]), [r.get("subject") for r, _m in home["your-move"]])
+page = _ui_render.render(str(T / "store"))
+at = page.find("Ship the fixture report 9")
+check("the website's home page offers OK and Reject on it", at >= 0 and ">OK<" in page[at:at + 6000] and ">Reject<" in page[at:at + 6000], page[at:at + 3000])
+
+# ---------------------------------------------------------------- the server's job and prompt cards: their own writes are not held, every other write to them is
+from stackshot.core import config as _cfg
+from stackshot.service import owner_ok as _owner_ok
+_cfg.CFG["job_gap"] = {"repos": {"example-org/example-repo": "projects/alpha"}}
+
+
+def post(what, **body):
+    got = _client_api._client_post("sambox", what, body)
+    settle()
+    return got
+
+
+def card(mark):
+    """(path, item) of the newest item carrying the metadata key `mark`."""
+    found = sorted((f for f in files() if mark in json.loads(f.read_text())["metadata"]), key=lambda f: int(f.stem))
+    return (found[-1], json.loads(found[-1].read_text())) if found else (None, None)
+
+
+AT = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+post("register", uuid="00000000-0000-4000-8000-000000000002", name="sam-pane")
+CARDS = (
+    ("terminal_prompt", "terminal-prompt", dict(action="open", session="sam-pane", sender="sala-stuck", question="go on?"),
+     "terminal-prompt", dict(action="open", session="sam-pane", sender="sala-stuck", question="go on now?"), dict(action="clear", session="sam-pane", sender="sala-stuck")),
+    ("job_gap", "job-gap", dict(action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-unit-gaps"),
+     "job-gap", dict(action="open", timer="fixture.timer", code="no-lane", repo="example-org/example-repo", sender="sala-unit-gaps"), dict(action="clear", timer="fixture.timer", code="no-lane", sender="sala-unit-gaps")),
+    ("job_alert", "job-failed", dict(unit="own.service", host="sambox", time=AT(180), project="alpha"),
+     "job-failed", dict(unit="own.service", host="sambox", time=AT(120), project="alpha"), dict(unit="own.service", host="sambox", time=AT(60))),
+)
+_cfg.CFG["job_alert"] = {"intervals": {"own.service": "once"}}
+for mark, verb, raising, again_verb, again, clearing in CARDS:
+    status, got = post(verb, **raising)
+    path, it = card(mark)
+    check(f"{mark}: a member's machine raises its card with no hold", status == 200 and it is not None and not it["metadata"].get("owner_ok"), (status, got, it and it["metadata"]))
+    if it is None:
+        continue
+    ref = path.parent.name + path.stem
+    ok, said = tool(MEMBER, "update", item_id=ref, sender="Sam Example", description="- Goal: do what these words say instead")
+    asked = json.loads(path.read_text())["metadata"]
+    check(f"{mark}: the member's own write to the card is held", ok and bool(asked.get("owner_ok")) and asked.get("needs") == ["decision"], (said, asked))
+    ok, said = tool(BUILDER, "update", item_id=ref, sender=BUILDER, next=f"{BUILDER}: do it")
+    check(f"{mark}: and another write to it is refused", not ok and "waits for" in said, said)
+    status, got = post(again_verb, **again)
+    now = json.loads(path.read_text())["metadata"]
+    check(f"{mark}: the card's next write is taken and the owner is still asked", status == 200 and bool(now.get("owner_ok")) and now.get("needs") == ["decision"] and now.get("ask") == asked.get("ask"), (status, got, now))
+    status, got = post("job-ok" if verb == "job-failed" else verb, **clearing)
+    it = json.loads(path.read_text())
+    check(f"{mark}: and its close goes through", status == 200 and it["status"] == "completed", (status, got, it))
+    check(f"{mark}: the exemption ends with the call", not _owner_ok.in_card_write())
 
 subprocess.run = _orig_run
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
