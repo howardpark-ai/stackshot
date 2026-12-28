@@ -33,7 +33,6 @@ GUEST_SETUP = f"""#!/bin/bash
 # vm/create.py made this: cloud-init runs it as root on the first boot of a system disk. What it downloads is checked before it is used.
 set -euo pipefail
 account=$1
-loginctl enable-linger "$account"            # the agents run while nobody is logged in, and the account has no sudo to ask for it
 # the packages start services of their own that nothing here uses: a web server on port 80, a terminal with a login prompt
 for unit in caddy.service ttyd.service; do systemctl disable --now "$unit" || echo "no $unit to disable"; done
 work=$(mktemp -d)
@@ -51,6 +50,8 @@ curl -fsSL --retry 5 -o uv.tar.gz https://github.com/astral-sh/uv/releases/downl
 echo "{UV_SHA256}  uv.tar.gz" | sha256sum -c --quiet
 tar -xzf uv.tar.gz
 install -m 755 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/
+# last: from here the account's units start at boot (a rebuild finds them on the data disk), and they need claude and uv
+loginctl enable-linger "$account"            # the agents run while nobody is logged in, and the account has no sudo to ask for it
 """
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index

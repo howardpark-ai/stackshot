@@ -5,18 +5,21 @@
 
 In order: `stackshot client install` (the VM's own token, from its sign-ins), salamander (cloned to ~/salamander at a pinned commit when it is not there) and its
 `contrib/member/install.sh`, then `sala spawn NAME-cos` and `sala spawn NAME-cos-back`. It refuses, before anything is changed, while an input or something it needs is missing.
-It may be run again: an agent whose tmux session is there is not started again. What it ran is in <XDG state>/stackshot-vm/start.log; no key or token is written there or
+It may be run again: an agent whose tmux session is there is not started again, and one whose session holds no
+`claude` of its name is reported, left as it is, and makes the exit non-zero. What it ran is in <XDG state>/stackshot-vm/start.log; no key or token is written there or
 put on a command line. Exit 0, 1 for a refusal or a failure, 2 for a bad call."""
 from __future__ import annotations
 
 import argparse
 import datetime
 import fcntl
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from agents import MANAGED, settings_files, signed_in
@@ -26,6 +29,7 @@ SALAMANDER_URL = "https://github.com/howardpark-ai/salamander"
 SALAMANDER_COMMIT = "f6c964ba0ac70dab37ea276157e2e01bbf823424"  # what a first install runs; salamander's own daily timer moves it forward from there
 PROGRAMS = ("tmux", "python3", "git", "claude", "uv", "ttyd", "caddy")
 STEP_WAIT = 900
+UP_WAIT = 10  # seconds for claude's session file to follow a spawn
 EMAIL = r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+"  # the two shapes salamander's install takes
 ORIGIN = r"https://[A-Za-z0-9.-]+(:[0-9]+)?"
 
@@ -60,6 +64,33 @@ class Log:
 
 def has_session(name: str, env: dict) -> bool:
     return subprocess.run(["tmux", "has-session", "-t", f"={name}"], env=env, capture_output=True, timeout=60).returncode == 0
+
+
+def is_up(name: str, env: dict, sessions: Path) -> bool:
+    """A `claude` runs under a pane of the tmux session, and its session file carries the agent's name: salamander's spawn gives it that name once claude is at its prompt"""
+    r = subprocess.run(["tmux", "list-panes", "-s", "-t", f"={name}:", "-F", "#{pane_pid}"], env=env, capture_output=True, text=True, timeout=60)
+    panes = {int(p) for p in r.stdout.split() if p.isdigit()} if r.returncode == 0 else set()
+    parents, claudes = {}, []
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                comm, rest = (entry / "stat").read_text(errors="replace").split("(", 1)[1].rsplit(")", 1)
+                parents[int(entry.name)] = int(rest.split()[1])
+            except (OSError, ValueError, IndexError):
+                continue
+            if comm == "claude":
+                claudes.append(int(entry.name))
+    for pid in claudes:
+        above = pid
+        while above > 1 and above not in panes:
+            above = parents.get(above, 0)
+        if above in panes:
+            try:
+                if json.loads((sessions / f"{pid}.json").read_text()).get("name") == name:
+                    return True
+            except (OSError, ValueError, AttributeError):
+                pass
+    return False
 
 
 def fetch_salamander(home: Path, log: Log, env: dict) -> Path:
@@ -136,16 +167,30 @@ def start(a: argparse.Namespace, environ) -> None:
             log.run([root / "contrib/member/install.sh", "--board", a.board, "--email", a.email, "--origin", a.origin, "--proxy-key-file", files["relay.key"],
                      "--tls-cert", files["tls.crt"], "--tls-key", files["tls.key"], "--mcp-url", f"{url}/mcp"], env)
             keep_across_restarts(home, root, env, log)
+            sessions = Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "sessions"
+            down = []
             for side, name in zip(("front", "back"), names, strict=True):
                 if has_session(name, env):
-                    log.say(f"{name}: a tmux session of this name is there already, so none is started (look: tmux attach -t ={name})")
+                    if is_up(name, env, sessions):
+                        log.say(f"{name}: up already, so none is started (look: tmux attach -t ={name})")
+                    else:  # not ended here: it may hold a question for the member, or what a person is doing
+                        log.say(f"{name}: NOT up: its tmux session is there with no claude of that name in it. Look (tmux attach -t ={name}); answer it, or end it "
+                                f"(tmux kill-session -t ={name}) and run this again")
+                        down.append(name)
                     continue
                 # nobody sits at the first start: Claude Code's onboarding and its trust question for this folder are answered ahead
                 log.run(["python3", "-I", root / "contrib/member/settings.py", "--first-run", home / ".claude.json", home / "cos" / side], env)
                 log.run([home / ".local/bin/sala", "spawn", name], env)
                 if not has_session(name, env):
                     raise Refused(f"`sala spawn {name}` ended well but there is no tmux session {name}; see {log.path}")
+                end = time.monotonic() + UP_WAIT
+                while not is_up(name, env, sessions):
+                    if time.monotonic() > end:
+                        raise Refused(f"`sala spawn {name}` ended well but {name} is not up: look with tmux attach -t ={name}; see {log.path}")
+                    time.sleep(0.5)
                 log.say(f"{name}: started")
+            if down:
+                raise Refused(f"not up: {', '.join(down)} (see above, and {log.path})")
         except (Refused, OSError) as e:
             log.say(f"stopped: {e}")
             raise

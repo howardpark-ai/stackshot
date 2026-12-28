@@ -42,7 +42,8 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
 - The programs the agents run on, installed by the first boot of each system disk, so a `rebuild` installs them again: `tmux`, `python3`,
   `git`, `caddy` and `ttyd` from Ubuntu's archive; `claude` from Anthropic's apt repository at a pinned version, its signing key checked
   by SHA-256; `uv` from its release archive, checked by SHA-256. No install script of another party runs. The same first boot turns
-  lingering on for the account and turns off the services the `caddy` and `ttyd` packages start. A failed download leaves cloud-init in
+  off the services the `caddy` and `ttyd` packages start and, after the installs, turns lingering on for the account, so that no unit of the
+  account starts at boot without `claude` and `uv`. A failed download leaves cloud-init in
   error (`/var/log/cloud-init-output.log`), and `vm/start.py` names what is missing.
 
 ## The VM's sign-ins
@@ -127,8 +128,9 @@ before `vm/agents.py` has run, or while a program, the `~/stackshot` checkout or
 3. salamander's `tmux.service` and `sala-restore.service`, turned on so that the sessions come back after a restart.
 4. `sala spawn NAME-cos` and `sala spawn NAME-cos-back`, each after marking Claude Code's onboarding done and its folder trusted.
 
-It may be run again: an agent whose tmux session is there is not started again, even if `claude` in it has ended (look with
-`tmux attach -t =NAME-cos`). What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
+It may be run again: an agent whose tmux session is there is not started again. One whose session holds no `claude` of its name (it ended,
+or waits at a question) is reported as not up, left as it is, and the exit is not 0: look with `tmux attach -t =NAME-cos`, then answer it,
+or end the session and run again. What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
 on a command line. The board's record has to name the two as its front and back agents, or `spawn` refuses.
 
 ## A stopped VM's disks

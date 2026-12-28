@@ -3,7 +3,7 @@ and stand-ins for every program it starts (`claude`, `sala`, `stackshot`, salama
 Also the first boot's setup script that vm/create.py gives a guest, as far as it can be read without a guest.
 
     tests/run-suite vm_start        -> exit 0 / 1"""
-import json, os, pathlib, shutil, stat, subprocess, sys
+import atexit, json, os, pathlib, shutil, signal, stat, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, os.path.join(STACK, "vm"))
@@ -34,6 +34,15 @@ def script(path, body):
     path.chmod(0o755)
 
 
+# a tmux pane as start.py reads one: a process, and under it one whose name the kernel gives as `claude`. Each is this test's own child, in a group of its own
+PANE = ("import os, time\nif os.fork() == 0:\n    open('/proc/self/comm', 'w').write('claude')\n    print(os.getpid(), flush=True)\n    time.sleep(900)\nelse:\n    os.wait()\n")
+panes = {}
+for name in KEYS:
+    p = subprocess.Popen([sys.executable, "-c", PANE], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    atexit.register(lambda p=p: (os.killpg(p.pid, signal.SIGKILL), p.wait()))
+    panes[name] = (p.pid, int(p.stdout.readline()))
+
+
 def machine():
     """a fresh guest: what cloud-init left, and what vm/agents.py put in the home"""
     for d in (HOME, BIN, GUEST, ROOT / "repo", ROOT / "tmux", ROOT / "managed"):
@@ -43,14 +52,17 @@ def machine():
     for name in ("uv", "ttyd", "caddy", "systemctl"):
         script(BIN / name, "")
     script(BIN / "claude", "print(os.environ.get('SAYS', ''))")
-    script(BIN / "tmux", "sys.exit(0 if (ROOT / 'tmux' / args[-1].lstrip('=')).exists() else 1)")
+    script(BIN / "tmux", "if args[0] == 'list-panes':\n    f = ROOT / 'tmux' / args[args.index('-t') + 1].strip('=:')\n    print(f.read_text() if f.exists() else '')\nelse:\n    sys.exit(0 if (ROOT / 'tmux' / args[-1].lstrip('=')).exists() else 1)")
     script(BIN / "git", "if args[0] == 'clone':\n    shutil.copytree(ROOT / 'repo', args[-1])")
     (BIN / "python3").symlink_to(sys.executable)
     # what `git clone` gives: salamander's install puts `sala` in ~/.local/bin, and `sala spawn` makes a tmux session of the name. Both print a secret, as a careless one would
     script(ROOT / "repo/contrib/member/install.sh",
            f"sala = pathlib.Path(os.environ['HOME']) / '.local/bin/sala'\nsala.parent.mkdir(parents=True, exist_ok=True)\nshutil.copy(ROOT / 'sala', sala)\nprint('key is {RELAY}')\n"
            "sys.exit(int(os.environ.get('INSTALL_RC', '0')))")
-    script(ROOT / "sala", "(ROOT / 'tmux' / args[1]).touch()")
+    # as `sala spawn` does: the session first, then claude in it, then its name; SALA_FAILS names one that stops before the name (a first-run question, say)
+    script(ROOT / "sala", f"pane, claude = {panes!r}[args[1]]\n(ROOT / 'tmux' / args[1]).write_text(str(pane))\n"
+           "reg = pathlib.Path(os.environ['HOME']) / '.claude/sessions'\nreg.mkdir(parents=True, exist_ok=True)\nfailed = os.environ.get('SALA_FAILS') == args[1]\n"
+           "(reg / f'{claude}.json').write_text(json.dumps({'name': 'unnamed' if failed else args[1]}))\nsys.exit(1 if failed else 0)")
     (ROOT / "repo/contrib/member/settings.py").write_text(f"import json, sys\nopen({str(CALLS)!r}, 'a').write(json.dumps(['settings.py', *sys.argv[1:]]) + '\\n')\n")
     script(HOME / "stackshot/bin/stackshot", f"print('token -> (not shown)')\nprint('+  \"OTHER_TOOL_KEY\": \"from-the-settings-diff\"')\nprint('and {TOKEN}')")
     (GUEST / "signins").mkdir(parents=True)
@@ -74,7 +86,7 @@ def steps(calls):
     """the calls that change something, each as a few words"""
     said = []
     for c in calls:
-        if c[0] in ("claude", "uv", "ttyd", "caddy") or c[:2] == ["tmux", "has-session"]:
+        if c[0] in ("claude", "uv", "ttyd", "caddy") or c[0] == "tmux":
             continue
         said.append({"stackshot": "client-install", "install.sh": "member-install", "git": "git", "systemctl": "systemctl", "settings.py": "trust", "sala": "sala"}[c[0]]
                     + (f" {c[1]} {c[2]}" if c[0] == "sala" else f" {pathlib.Path(c[3]).name}" if c[0] == "settings.py" else ""))
@@ -102,10 +114,23 @@ check("no secret is on a command line, printed or logged", not any(s in out or s
 check("the settings diff of client install is not kept", "from-the-settings-diff" not in out + text, out)
 
 rc, out, calls = run()
-check("run again: no second agent, no second clone", rc == 0 and steps(calls) == ["client-install", "member-install"] and out.count("is there already") == 2, (rc, out, steps(calls)))
+check("run again: no second agent, no second clone", rc == 0 and steps(calls) == ["client-install", "member-install"] and out.count("up already") == 2, (rc, out, steps(calls)))
 (ROOT / "tmux/pat-cos-back").unlink()
 rc, out, calls = run()
 check("run again with one agent gone: that one alone is started", rc == 0 and [s for s in steps(calls) if s.startswith("sala")] == ["sala spawn pat-cos-back"], (rc, out, steps(calls)))
+
+# a session with claude gone from it, only its shell left
+(HOME / f".claude/sessions/{panes['pat-cos'][1]}.json").unlink()
+rc, out, calls = run()
+check("an agent whose claude is gone is named and the exit is not 0", rc == 1 and "pat-cos: NOT up" in out and "done:" not in out and not any(c[0] == "sala" for c in calls), (rc, out))
+
+machine()
+rc, out, calls = run(extra={"SALA_FAILS": "pat-cos"})
+check("a failed spawn that leaves its session is a failure", rc == 1 and (ROOT / "tmux/pat-cos").exists(), (rc, out))
+rc, out, calls = run()
+check("run again after it: that agent is named as not up, the other is started, nothing is killed or spawned twice, and the exit is not 0",
+      rc == 1 and "pat-cos: NOT up" in out and "pat-cos-back: started" in out and "done:" not in out and [s for s in steps(calls) if s.startswith("sala")] == ["sala spawn pat-cos-back"]
+      and not any(c[:2] == ["tmux", "kill-session"] for c in calls), (rc, out, steps(calls)))
 
 machine()
 rc, out, calls = run(extra={"INSTALL_RC": "2"})
@@ -145,6 +170,9 @@ lines = create.GUEST_SETUP.splitlines()
 fetched = [i for i, line in enumerate(lines) if line.startswith("curl ")]
 check("each download is checked by its sum on the next line, and none goes to a shell",
       len(fetched) == 2 and all("sha256sum -c" in lines[i + 1] and "|" not in lines[i] for i in fetched), [lines[i:i + 2] for i in fetched])
+
+at = {what: next(i for i, line in enumerate(lines) if what in line) for what in ("enable-linger", "install -y claude-code", "uv-x86_64-unknown-linux-gnu/uvx")}
+check("lingering, which starts the account's units, is turned on after claude and uv are installed", at["enable-linger"] > max(at["install -y claude-code"], at["uv-x86_64-unknown-linux-gnu/uvx"]), at)
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)
