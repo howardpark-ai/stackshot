@@ -6,7 +6,7 @@ The rules of the Next design this module serves (N1, N3, N6 and N7; N2, N4 and N
   N3  nothing leaves the list: a step is marked done or dropped, or kept; a reworded open step drops the old and adds the new, so the text is never rewritten to carry progress
       (the old text plus added words is refused: that is the rewrite)
   N6  an open item has an open step: a session write that leaves no open step on an item that stays open is refused (his server-made step counts; a close is exempt)
-  N7  a step is an action, never a status: a commit hash in a new step is refused (field_gates.next_hash_faults); results, test counts and "at work since" stamps are noted, never refused (web/tools/notes._report_note carries the matcher)
+  N7  a step is an action, never a status: a new step that quotes a commit hash as a result is refused (field_gates.next_hash_faults); results, test counts and "at work since" stamps are noted, never refused (web/tools/notes._report_note carries the matcher)
 
 Pure text functions, no server import. Only a session's write through the create and update tools is judged (the `session_next` mark of `service/writes.py`); a script's, the router's and the server's own writes are not,
 and a line already stored is read as it is (a line naming no one still counts as his in steps.is_his): no data is changed here."""
@@ -176,6 +176,23 @@ def _hash_hit(ln: str) -> "re.Match[str] | None":
 def link_free(ln: str) -> str:
     """A line with its markdown links cut to their text and its naked URLs removed, as the report note reads it."""
     return _RX_NAKED.sub("", RX_LINK_URL.sub(r"\1", ln))
+
+
+# What the write check refuses is narrower than what the note above reads: a commit id right after a word that reports a result. An order or session id, a date tag, a command in backticks and a link's words all pass.
+_RX_CODE = re.compile(r"`([^`]*)`")
+_RX_DATE_TAG = re.compile(r"20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[a-z]?")
+RX_HASH_RESULT = re.compile(r"(?:\b(?:merged?|landed|pushed|committed|shipped|deployed|released|reviewed|reverts?|reverted|fixed)(?:\s+(?:at|in|as|on|to\s+[\w./-]+[,:]?))?"
+                            r"|\bat|\b(?:head|tip)(?:\s+is)?|\bfix\s+is)\s*[:=]?\s+(?:(?:commit|revision)\s+)?[`(*]*$", re.I)
+
+
+def quoted_result_hash(ln: str) -> str:
+    """The first commit id a line of next quotes as a result, "" when there is none. `ln` is the line as written: its links and its backticked commands (a span with a space) are cut here."""
+    ln = _RX_NAKED.sub("", RX_LINK_URL.sub("link", ln))
+    ln = _RX_CODE.sub(lambda m: "command" if " " in m.group(1).strip() else m.group(0), ln)
+    for m in RX_HASH.finditer(ln):
+        if not _RX_DATE_TAG.fullmatch(m.group(0)) and RX_HASH_RESULT.search(ln[:m.start()]):
+            return m.group(0)
+    return ""
 
 
 def report_signals(ln: str) -> dict[str, str]:

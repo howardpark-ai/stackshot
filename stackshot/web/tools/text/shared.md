@@ -55,8 +55,10 @@ new line (a step marked dropped=[n] may be replaced by a longer one); progress g
 step (to give an open step other words, pass reword={n: "<new text>"}); (3) a write that leaves an item that stays
 open with no open step in next: name who takes the next step, keep one open step (a parked item's is the one its date
 leads to), or close the item with complete, which is exempt; {{OWNER}}'s server-made step counts; (4) a new or reworded step
-with a commit id: put it on the project page, or link the words that name the commit. A step with a test count, a
-merged, live or deployed status or a "since 09:30" stamp is written all the same and the reply notes it.
+that quotes a commit id as a result (right after "merged", "pushed", "head", "at" and the like): put it on the project
+page, or link the words that name the commit. A hash the step waits on passes when the wait word is right before it
+("once <hash> reaches main"), and only the step's first line is read, not the indented lines under it. A step with a test
+count, a merged, live or deployed status or a "since 09:30" stamp is written all the same and the reply notes it.
 
 ## text ITEM_FORM
 subject (a create's, or one an update sets): the work that closes the item, read at a glance as a task (an English
