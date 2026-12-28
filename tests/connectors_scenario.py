@@ -234,8 +234,9 @@ for label, code in (("deeply nested arrays", "codemode.stackshot_get({a: " + "["
     r = timed("async () => " + code)
     check(f"ends: {label}", r.why.endswith("nested too deep") and names(r) == ["stackshot.get"], r)
     check(f"ends: {label}, as JSON", "raised" not in r.why and json.dumps(r.to_json()), r.why)
-r = timed("async () => codemode.stackshot_get({a: %s})" % ("1" * 5000))
-check("ends: a number too long to convert", r.ok and names(r) == ["stackshot.get"] and r.calls[0].args["a"] is c.DYNAMIC, r)
+for label, num in (("to convert", "1" * 5000), ("to print", "0x" + "f" * 5000)):
+    r = timed("async () => codemode.stackshot_get({a: %s})" % num)
+    check(f"ends: a number too long {label}", r.ok and names(r) == ["stackshot.get"] and r.calls[0].args["a"] is c.DYNAMIC, r)
 for label, code, count in (("calls left open", "codemode.stackshot_get(" * 5000, 0), ("calls inside calls", "codemode.stackshot_get(" * 5000 + ")" * 5000, 5000)):
     r = timed("async () => " + code)
     check(f"ends: {label}", "raised" not in r.why and len(r.calls) == count, r.why)
