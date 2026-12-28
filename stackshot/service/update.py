@@ -77,6 +77,7 @@ from stackshot.service import step_settle as _settle
 from stackshot.service import telling as _telling
 from stackshot.service import update_ask_checks as _ask_checks
 from stackshot.service import update_attached as _attached
+from stackshot.service import vm_held as _vm
 from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import wake_event as _wake_event
@@ -85,6 +86,7 @@ from stackshot.service import writes as _writes
 from stackshot.service import row_text as _row_text
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
+from stackshot.service.complete_args import CompleteArgs
 from stackshot.service.update_args import UpdateArgs
 from stackshot.service import update_hooks as _update_hooks
 from stackshot.service import update_input as _update_input
@@ -1418,6 +1420,10 @@ def update_item(*args: Any, **kwargs: Any) -> str:
     with _ab.lookaside(), _said.kept_scans():
         said_preread(call)          # …and the said gate's lookups: the transcripts are read, and the agents' box asked, before the item lock is taken
         with _writes.ITEM_LOCK:
+            if _vm.HELD.get():      # a VM-held key's call: whose item it is and what is open on it, read under the lock the write takes
+                gid = _norm_id(str(call.item_id or ""), bare=True)
+                stored = _load(gid)
+                _vm.check_item(gid, _gh.shown(gid), stored, _item_read._model_of(stored))
             try:
                 try:
                     return update_unlocked(call)
@@ -1435,14 +1441,14 @@ def _update(*args: Any, **kwargs: Any) -> str:
 _update.__signature__ = inspect.signature(UpdateArgs)      # the write's parameters stay visible to anything that reads them
 
 
-def complete_item(item_id: str, outcome: str = "", reason: str = "", description: str = "", superseded_by: str = "", sender: str = "", said: list[dict[str, Any]] | str | None = None,
-                  outcome_text: str = "", happened: str = "", dropped: list[int] | None = None) -> str:
+@CompleteArgs.flat      # the complete tool and every close the server makes itself come through here, with a CompleteArgs or the flat call that makes one
+def complete_item(call: CompleteArgs) -> str:
     """Close an item with how it ended: the complete tool without its identity and sender checks (the tool's own). It makes the update with status=completed, through `_update` in service/update.py (looked up when it runs, so a suite
     that replaces it there still reaches the close). The close ends the anchors it left with no open item in their scope and says so in the reply (update_unlocked, through anchor_sweep.on_close). The fields default to empty so that a pane with an older cached schema gets the refusal
-    that says what is missing and how to close through the portal, not a schema error."""
-    _load(_norm_id(item_id, bare=True))          # an item that does not exist is refused here, before anything is written
+    that says what is missing and how to close through the portal, not a schema error. It takes the one object of the call (service/complete_args.py), or the same arguments by position and name as that object's fields."""
+    _load(_norm_id(call.item_id, bare=True))          # an item that does not exist is refused here, before anything is written
     with _writes.close_write():      # the complete tool's own call: the close ticks the sender's own steps only (update_unlocked reads it, as it reads session_next for the update tool's)
-        return _update(item_id, description=description, status="completed", sender=sender, outcome=outcome, reason=reason, superseded_by=superseded_by, said=said, outcome_text=outcome_text, happened=happened, dropped=dropped)
+        return _update(call.item_id, description=call.description, status="completed", sender=call.sender, outcome=call.outcome, reason=call.reason, superseded_by=call.superseded_by, said=call.said, outcome_text=call.outcome_text, happened=call.happened, dropped=call.dropped)
 
 
 def confirm_item(item_id: str, sender: str = "") -> str:

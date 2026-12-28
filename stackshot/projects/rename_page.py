@@ -216,7 +216,7 @@ def stub(content, old, new, why):
     today = datetime.datetime.now(_cfg.tz()).strftime("%Y-%m-%d")
     return ("---\ntype: redirect\ntitle: moved → " + new + "\nredirect_to: " + new + "\n" + ("tags:\n" + tags.group(1).rstrip("\n") + "\n" if tags else "") + "---\n\n"
             "# moved → " + new + "\n\n[[" + new + "]] — " + _link(label, new) + "\n\n"
-            "- **" + today + "** | " + str(_cfg.get("pages", "timeline_source") or "stackshot") + " — Moved to " + new + ": " + why + "\n")
+            "- **" + today + "** | " + str(_cfg.PAGES_TIMELINE_SOURCE.raw() or "stackshot") + " — Moved to " + new + ": " + why + "\n")
 
 def body_of(content): return split_fm(content)[1].rstrip()
 

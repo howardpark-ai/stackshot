@@ -18,7 +18,7 @@ from typing import Any
 
 from stackshot.model import draft as _draft
 from stackshot.model.needs import _needs_of
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
 from stackshot.model.schema import Item
 from stackshot.model.item import is_open, meta_of
 
@@ -72,7 +72,7 @@ def is_clear(text: Any) -> bool:
 def kept(item: Item) -> str:
     """The brief an item holds; "" when it has none."""
     v = (meta_of(item)).get(KEY)
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(v)
 
 
 def parts(text: str) -> list[tuple[str, str]]:

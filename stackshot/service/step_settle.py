@@ -28,6 +28,7 @@ from stackshot.model import model_guards as _mg
 from stackshot.model import said as _said
 from stackshot.model import steps as _steps
 from stackshot.core import members as _members
+from stackshot.core.text import text_or_empty
 from stackshot.service import gates as _gates
 from stackshot.service.store import _load
 from stackshot.model.item import is_open, meta_of
@@ -38,27 +39,23 @@ NONE_APPLIED = "step-none-applied"
 SERVER_MARKS: "ContextVar[frozenset[int]]" = ContextVar("server_marks", default=frozenset())      # 0-based positions this module marked on the second attempt: the writer did not mark them, so their lines of next stay the refusal they were
 
 
-def _text(v: Any) -> str:
-    return v.strip() if isinstance(v, str) else ""
-
-
 def clears_needs(kw: dict[str, Any]) -> bool:
     """Does the write clear `needs` (clear_needs, needs="none" or an empty list) without setting a new list?"""
     needs = kw.get("needs")
     if isinstance(needs, list):
         return not needs
-    return _text(needs).lower() in NONE_WORDS or (bool(kw.get("clear_needs")) and not _text(needs))
+    return text_or_empty(needs).lower() in NONE_WORDS or (bool(kw.get("clear_needs")) and not text_or_empty(needs))
 
 
 def hands_to_agent(kw: dict[str, Any], project: str = "") -> bool:
     """Does the write hand the item to an agent: a mover or `agent` that names a session (not him), or a line of `next` that opens with the name of a session the mover guard accepts (a mistyped opener
     hands the item to no one, so his step stays refused)?"""
     for k in ("mover", "agent"):
-        v = _text(kw.get(k))
+        v = text_or_empty(kw.get(k))
         if v and v.lower() not in NONE_WORDS and not _members.is_member(v):
             return True
     ctx = _mg.Ctx()
-    return any((op := _steps.opener(ln)) and not _members.is_member(op) and not ctx.mover_problem(op, project) for ln in _steps.split(_text(kw.get("next"))))
+    return any((op := _steps.opener(ln)) and not _members.is_member(op) and not ctx.mover_problem(op, project) for ln in _steps.split(text_or_empty(kw.get("next"))))
 
 
 def _marks(v: Any) -> list[Any]:
@@ -104,7 +101,7 @@ def settle(exc: "_gates.HisStepRefusal", kw: dict[str, Any]) -> "tuple[dict[str,
     """The write to make again for a refused write `kw` (every argument by name), with the kind of fix and the line that tells it; None when the refusal is none of the two kinds or the step is not an open
     step on the checklist of the item the refusal names."""
     gid = exc.gid
-    withdraw = _text(kw.get("step")).lower() in NONE_WORDS and bool(_text(kw.get("step")))
+    withdraw = text_or_empty(kw.get("step")).lower() in NONE_WORDS and bool(text_or_empty(kw.get("step")))
     if not gid or not exc.line:
         return None
     try:

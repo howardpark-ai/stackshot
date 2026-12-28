@@ -38,6 +38,12 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("derived_cache", "idle_scan", "item_reads")
 
 
+def moment_after(path):
+    """Hold `time.time_ns` at 1 ms after `path` was written, so the rules for a file just written see one however long the machine stalls between the write and the read."""
+    from unittest import mock
+    return mock.patch("time.time_ns", return_value=os.stat(path).st_mtime_ns + 1_000_000)
+
+
 # ================================================================ part derived_cache: what the server works out from files and keeps while they are as they were
 def part_derived_cache():
     import contextlib, copy, json, os, sys, pathlib, time, logging
@@ -183,7 +189,8 @@ def part_derived_cache():
     # ================================================================ 5. never kept when it could be wrong
     reset()
     put(REG, text(title="aaaaa"), old=False)                                   # written just now
-    n, _ = calls(lambda: [_anc.registry() for _ in range(3)])
+    with moment_after(REG):
+        n, _ = calls(lambda: [_anc.registry() for _ in range(3)])
     check("5 safe: a file younger than the cache's window is not kept (each call works it out)", n == 3, n)
     reset(text(title="aaaaa"))
     def _apply_that_writes(reg, *a, **kw):
@@ -247,9 +254,10 @@ def part_derived_cache():
         return _real_sessions()
     _fleet.sessions = _counting_sessions
     try:
-        got = [_anc.names() for _ in range(5)]
-        check("7 index: the sessions asked five times are read once", cnt[0] == 1, cnt[0])
-        wn, wb = uncached_names()
+        with mock.patch("time.time", return_value=NOW):       # one instant for both readings: the row just inside the grace leaves it less than a second after NOW
+            got = [_anc.names() for _ in range(5)]
+            check("7 index: the sessions asked five times are read once", cnt[0] == 1, cnt[0])
+            wn, wb = uncached_names()
         check("7 index: names() equals the uncached work, byte for byte (the uuid names and the names by present session)", json.dumps(dict(got[0])) == json.dumps(wn) and got[0].by_name == wb, (len(got[0]), len(wn)))
         got[0].by_name["x"] = "y"; got[0]["x"] = "y"
         again = _anc.names()
@@ -268,7 +276,8 @@ def part_derived_cache():
     put(SESS, json.dumps(ROWS), old=False)
     cnt[0] = 0; _fleet.sessions = _counting_sessions
     try:
-        [_anc.names() for _ in range(3)]
+        with moment_after(SESS):
+            [_anc.names() for _ in range(3)]
         check("7 index: a sessions file written a moment ago is not kept", cnt[0] == 3, cnt[0])
     finally:
         _fleet.sessions = _real_sessions
@@ -429,7 +438,8 @@ def part_idle_scan():
         check("a replaced file of the same size and time shows the item again (the inode is part of what is remembered)", same_size_and_time and (svcstore._load_open("a21") or {}).get("status") == "open", same_size_and_time)
         svcstore._CLOSED.clear()
         pr = item_file(22, "completed", mtime=time.time())                                # written just now
-        check("a file written within the last moments is never remembered", svcstore._load_open("a22") is None and not svcstore._CLOSED, list(svcstore._CLOSED))
+        with moment_after(pr):
+            check("a file written within the last moments is never remembered", svcstore._load_open("a22") is None and not svcstore._CLOSED, list(svcstore._CLOSED))
         st = pr.stat(); body = json.loads(pr.read_text()); body["status"] = "open"; txt = json.dumps(body)
         txt = txt + " " * (st.st_size - len(txt)) if st.st_size >= len(txt) else txt
         pr.write_text(txt); os.utime(pr, ns=(st.st_atime_ns, st.st_mtime_ns))     # the same size, the same time, the same inode: a second write in one clock tick
