@@ -1924,5 +1924,57 @@ copy = tr.canvas_page(8, sha, PAGE, tr.EN)
 check("english: the Korean page and its title are read in English", bool(copy) and "english " in copy and not HANGUL.search(copy) and tr.canvas_title(8, K_SUBJECT, tr.EN).startswith("english "), copy)
 check("english: ... and in Korean as written", tr.canvas_page(8, sha, PAGE) is None and tr.canvas_title(8, K_SUBJECT) == K_SUBJECT)
 
+# a quoted Korean label stays in the English
+for quote in ('"{}"', "'{}'", "\u2018{}\u2019", "\u300C{}\u300D"):
+    label = quote.format(K_LABEL)
+    p = tr.prepare(f"{label} \uB204\uB974\uAE30", to=tr.EN)
+    check(f"english: a quoted label may stay ({quote})", refused(f"1| Press {label}") == "", refused(f"1| Press {label}"))
+    check(f"english: ... and the rest must still be English ({quote})", refused(f"1| {label} \uB204\uB974\uAE30") == "the answer is still in Korean")
+p = tr.prepare(f'"{K_SUBJECT}"', to=tr.EN)
+check("english: a quotation echoed alone is no translation", refused(f'1| "{K_SUBJECT}"') == "the answer is still in Korean")
+
+
+class Echo(Fake):
+    def __call__(self, system, user, max_tokens):
+        self.calls.append((system, user))
+        return tr.Reply(user, 100, 100, "end_turn")
+
+
+reset()
+echo = Echo()
+echoed = tr.Translator(echo, kind=spend.DAILY, cap=lambda: Decimal("1"), model_id="global.anthropic.claude-haiku-5-5", to=tr.EN)
+waits, tr.RETRY_AFTER_S = tr.RETRY_AFTER_S, (0.0, 0.0, 0.0)       # every later round due at once
+with contextlib.redirect_stderr(io.StringIO()):
+    for _ in range(20):
+        echoed.item("a75", {"id": "75", "gid": "a75", "subject": K_SUBJECT, "status": "open", "metadata": {}})
+tr.RETRY_AFTER_S = waits
+parked = json.loads((tr.cache_dir(tr.EN) / "a75.json").read_text())["parked"].get(tr.key(K_SUBJECT))
+check("english: a string whose answers are rejected is paid for one round, then given up", len(echo.calls) == tr.MAX_TRIES and parked == {"rounds": 1, "retry_at": None}, (len(echo.calls), parked))
+
+
+# a save during the English work goes first
+class Saves(Both):
+    def __call__(self, system, user, max_tokens):
+        if not self.calls:
+            time.sleep(0.05)
+            put(78, E_SUBJECT)
+        return super().__call__(system, user, max_tokens)
+
+
+reset()
+configure(enabled=True, daily_cap_usd=1)
+fake = Saves()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+put(76, K_SUBJECT)
+time.sleep(0.05)
+put(77, K_DATE.replace("12", "").strip())
+time.sleep(0.05)
+pause = w.run_once()
+w.run_once()
+order = ["en" if "from Korean to English" in s else "ko" for s, _ in fake.calls]
+check("english: a new save gets its Korean before the next English string", order == ["en", "ko", "en"] and pause == 0, (order, pause))
+check("english: ... and the English work is then finished", en_of("a76") and en_of("a77"), (en_of("a76"), en_of("a77")))
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

@@ -252,6 +252,8 @@ _POLITE_ENDINGS = ("\uB2C8\uB2E4", "\uB2C8\uAE4C", "\uC2DC\uB2E4")              
 _PARTICLES = ("\uAE4C\uC9C0", "\uBD80\uD130", "\uBCF4\uB2E4")                                                      # until, from, than: a deadline label ends in one, and they end like -ji and -da
 _NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4 \uB7EC\uC2DC\uC544 \uC544\uC2DC\uC544 \uB808\uC774\uC5B4 \uD50C\uB808\uC774\uC5B4 \uBBF8\uB514\uC5B4 \uC720\uC9C0 \uAC10\uC9C0 \uBC30\uC9C0".split())   # nouns that end like a plain verb
 _QUOTED = re.compile(r'"[^"\n]+"|\u201C[^\u201D\n]+\u201D')       # one quotation on a line, in straight or curly quotes
+# a quotation in any of the marks Korean writing uses; a single straight quote only where it is not an apostrophe
+_ANY_QUOTED = re.compile("|".join([r'"([^"\n]+)"', r"(?<![A-Za-z])'([^'\n]+)'(?![A-Za-z])"] + [f"{chr(a)}([^{chr(b)}\n]+){chr(b)}" for a, b in ((0x201C, 0x201D), (0x2018, 0x2019), (0x300C, 0x300D), (0x300E, 0x300F), (0x300A, 0x300B), (0x3008, 0x3009))]))
 _HANGUL_WORD = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n")
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
@@ -321,6 +323,18 @@ def _unquoted(out: str, source: str) -> str:
     return _QUOTED.sub(lambda m: " " if m.group(0)[1:-1].rstrip(" .!?") in source else m.group(0), out)
 
 
+def _left_in_korean(source: str, out: str) -> bool:
+    """Is the answer `out` to the Korean line `source` still in Korean? Korean that the source quotes (a button's label, a person's words) may stay and is not counted, but only beside English words: a quotation alone, echoed back, is no translation."""
+    rest = out
+    for m in _ANY_QUOTED.finditer(source):
+        quoted = next(g for g in m.groups() if g is not None).strip(" .!?")
+        if _HANGUL.search(quoted):
+            rest = rest.replace(quoted, " ")
+    if not _LATIN.search(_MARK.sub(" ", rest)):
+        rest = out
+    return wants(_MARK.sub(" ", rest), EN)
+
+
 def _plain_source(text: str) -> bool:
     """Is a sent line Korean that its writer already wrote in the plain register? Quotations are set aside, and a line that is mostly English (by the measure of `wants`) is none, whatever Korean it holds."""
     own = _QUOTED.sub(" ", text)
@@ -362,6 +376,10 @@ class Unavailable(Exception):
 
 class Stop(Exception):
     """The translator may make no more calls now; the words say why."""
+
+
+class Yield(Stop):
+    """No call for now: something was saved that the Korean pass has not seen, and it goes first."""
 
 
 @dataclass(frozen=True)
@@ -818,7 +836,7 @@ class Prepared:
             if Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", counted)))) - Counter(re.findall(r"\d", _cnodes.without_tags(_MARK.sub("", out)))):      # a sentence's tag marks are checked by `faithful`, line by line
                 raise Rejected("a digit is lost")
             if self.to == EN:
-                if wants(_MARK.sub(" ", out), EN):
+                if _left_in_korean(text, out):
                     raise Rejected("the answer is still in Korean")
             elif commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
@@ -1093,6 +1111,7 @@ class Translator:
         self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
         self.why: dict[tuple[str, str], str] = {}      # (item, string): why its last answer was rejected
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
+        self.yields: Callable[[], bool] = lambda: False        # asked before each string's call
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
@@ -1276,6 +1295,8 @@ class Translator:
 
     def _string(self, gid: str, k: str, prepared: Prepared, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """One call for one field. True when it is settled (stored, or out of tries)."""
+        if self.yields():       # between strings only: a string already paid for is finished
+            raise Yield
         try:
             reply = self._call(prepared.request(), prepared.system())
         except Stop:
@@ -1337,7 +1358,7 @@ class Translator:
                 self.why.pop((gid, k), None)
             elif "stopped early" not in str(e):         # nothing a model can put right: the budget is what it ran out of
                 self.why[gid, k] = str(e)
-            return self._failed(gid, k, f"answer rejected, {e}")
+            return self._failed(gid, k, f"answer rejected, {e}", rejected=True)
         except (OSError, Stop):
             raise
         except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
@@ -1360,20 +1381,22 @@ class Translator:
                 _store_lines(c, prepared, text)
         self.stored += 1
 
-    def _failed(self, gid: str, k: str, why: str) -> bool:
+    def _failed(self, gid: str, k: str, why: str, *, rejected: bool = False) -> bool:
+        """Count a failed try. `rejected`: an answer was paid for and refused; into English the round such a try closes is the last one."""
         rounds = 0
+        last = rejected and self.to == EN
         with _cache(gid, self.to) as c:
             tries = c["tries"][k] = c["tries"].get(k, 0) + 1
             if tries >= MAX_TRIES:                  # out of tries: parked for the next round, or given up after the last
                 prior = c["parked"].get(k)
                 rounds = (prior["rounds"] if isinstance(prior, dict) and isinstance(prior.get("rounds"), int) else 0) + 1
-                at = time.time() + RETRY_AFTER_S[rounds - 1] if rounds <= len(RETRY_AFTER_S) else None
+                at = time.time() + RETRY_AFTER_S[rounds - 1] if rounds <= len(RETRY_AFTER_S) and not last else None
                 c["parked"][k] = {"rounds": rounds, "retry_at": at}
                 if at is not None:
                     self.waits[gid] = min(self.waits.get(gid, at), at)
         self.failed += 1
         print(f"translate: {gid}: {why} (try {tries} of {MAX_TRIES})", file=sys.stderr, flush=True)      # never the text itself
-        if rounds > len(RETRY_AFTER_S):
+        if rounds > len(RETRY_AFTER_S) or (rounds and last):
             print(f"translate: {gid}: gave up after {rounds} rounds", file=sys.stderr, flush=True)
         return tries >= MAX_TRIES
 
@@ -1420,6 +1443,8 @@ class Watcher:
         self.to = to
         self.then = Watcher(make_model, EN) if to == LANG else None
         self.stopped = False        # the last pass could make no more calls
+        self.began = 0.0            # when the last Korean pass began
+        self.yields: Callable[[], bool] = lambda: False
         self.make_model = make_model
         self.built: tuple[Settings, Translator] | None = None
         self.seen: dict[Path, float] = {}
@@ -1480,6 +1505,8 @@ class Watcher:
                         self.parked.pop(gid, None)
                         continue
                     done = translator.item(gid, item)
+            except Yield:
+                raise
             except Stop as e:
                 self._say(str(e))
                 return False
@@ -1503,8 +1530,11 @@ class Watcher:
         return WAIT_S
 
     def run_once(self) -> float:
-        """One pass of each language, Korean first; the seconds to wait before the next."""
+        """One pass of each language, Korean first; the seconds to wait before the next. The English pass stops at its next string when an item or canvas was saved since the Korean pass began, and the next run starts at once."""
         self.stopped = False
+        self.began = time.time()
+        if self.then is not None:
+            self.then.yields = lambda: any(self.began < m <= time.time() for _, _, m in [*_files(), *_canvas_files()])      # a time in the future is no new save
         pause = self._pass()
         if self.then is not None and not self.stopped:      # no English call while a Korean one could not be made
             pause = min(pause, self.then.run_once())
@@ -1523,6 +1553,7 @@ class Watcher:
                 return self._say(str(e))
             self.built = (s, Translator(model, kind=_spend.DAILY, cap=lambda: s.daily_cap, model_id=s.model, to=self.to))
         translator = self.built[1]
+        translator.yields = self.yields
         start = time.time()
         mark = cache_dir(self.to) / "watch.since"
         try:
@@ -1545,6 +1576,9 @@ class Watcher:
             item = None if gid.startswith("canvas-") else _load(path)
             try:
                 done = translator.canvas(int(gid.removeprefix("canvas-"))) if gid.startswith("canvas-") else item is None or translator.item(gid, item)
+            except Yield:
+                _write(mark, min(upto, mtime))
+                return 0.0
             except Stop as e:
                 _write(mark, min(upto, mtime))
                 return self._say(str(e))
@@ -1562,7 +1596,12 @@ class Watcher:
                 upto = min(upto, mtime)
                 if gid in self.parked:
                     self.parked[gid] = time.time() + WAIT_S
-        if self.parked and not self._parked_pass(translator, start, handled):
+        try:
+            went = not self.parked or self._parked_pass(translator, start, handled)
+        except Yield:
+            _write(mark, upto)
+            return 0.0
+        if not went:
             _write(mark, upto)
             return WAIT_S
         _write(mark, upto)
