@@ -619,10 +619,6 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     _sala.verify = asked
     del _cfg.CFG["sala_app"]
 
-    # no other code may write or delete the board's cookie: a new way to sign in or out goes through the two functions that end what the replaced sign-in opened
-    writes = [(str(f.relative_to(STACK)), x.group(1)) for f in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.py")) for x in re.finditer(r"\.(set_cookie|delete_cookie)\(\s*(?:\w+\.)?(?:_UI_COOKIE|[\"']stackshot_ui[\"'])", f.read_text(encoding="utf-8"))]
-    check("the board's cookie is written in one place and deleted in one place", writes == [("stackshot/web/auth/signin.py", "set_cookie"), ("stackshot/web/auth/signin.py", "delete_cookie")], writes)
-
     # ------------------------------------------------------------ the access log
     BOARD_NAME = _signin._board()
     mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)

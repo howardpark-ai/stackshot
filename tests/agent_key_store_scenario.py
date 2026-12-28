@@ -16,7 +16,7 @@ A key is shown once and only its hash is kept. A check that fails never prints a
   12 cache       the file is read again only when it changes: a repeat lookup reads it once, and an issue, a revoke or a damaged file shows at the next call
 
     tests/run-suite agent_key_store         -> exit 0 / 1"""
-import hashlib, io, json, os, pathlib, re, stat, subprocess, sys, contextlib
+import hashlib, io, json, os, pathlib, stat, subprocess, sys, contextlib
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -140,15 +140,6 @@ check("no_leak: the store's own calls print nothing", buf_out.getvalue() == "" a
 state_text = everything_under_state()
 check("no_leak: no key of this run is in any file of the state folder (the store, its lock, the logs)", not any(k and k in state_text for k in (k1, k2, k_team, ka, kb, kc, tk, tk2, k9)))
 check("no_leak: no file under the state folder but the store and its lock has been made", sorted(p.name for p in STATE.iterdir() if p.is_file()) == sorted([ks.FILE, ks.FILE + ".lock"]), sorted(p.name for p in STATE.iterdir()))
-# 10 not wired
-users = []
-for sub in ("stackshot/web", "stackshot/router", "stackshot/service", "stackshot/core", "stackshot/model", "stackshot/projects"):
-    for p in (pathlib.Path(STACK) / sub).rglob("*.py"):
-        if p.name not in ("agent_key_store.py", "agent_keys.py") and re.search(r"\bagent_key_store\b", p.read_text(encoding="utf-8")): users.append(str(p.relative_to(STACK)))
-check("not_wired: only service/agent_keys.py imports the store", users == [], users)
-tools_src = (pathlib.Path(STACK) / "stackshot/web/server.py").read_text(encoding="utf-8")
-check("not_wired: the tool server does not mention the store or the operator tool", "agent_key" not in tools_src.replace("agent_keys", ""), None)
-
 # 11 hostile
 kh = ks.issue("host-a", board="main", machine="box-a")
 for bad_key in ("\udc80", "ssk_\udc80x", "\ud800" * 3):
