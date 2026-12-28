@@ -18,10 +18,11 @@ from stackshot.model.field_gates import NEXT_PREFIX_ROOM, _close_reason_max, _su
 from stackshot.web.tools import textfile as _tf
 
 # What each tool registration tells a client about the call (MCP tool annotations). destructiveHint is said outright because the spec reads a missing one as true:
-# false means the tool only adds, true means a call may change or remove what is already there. A tool that writes for some arguments is a writing tool.
+# false means the tool only adds, true means a call may change or remove what is already there. A tool that writes for some arguments is a writing tool. openWorldHint is said outright
+# too, since a missing one reads as true: a write stays in the board and reaches nothing outside it.
 _READS = ToolAnnotations(read_only_hint=True)
-_ADDS = ToolAnnotations(read_only_hint=False, destructive_hint=False)
-_CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True)
+_ADDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+_CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 # On a board of several members (a restart-only setting) the static text says "the item's member" where it means the member an item is for, never the first member: a board of one reads as it always did.
 _SEVERAL = len(_members.members()) > 1
