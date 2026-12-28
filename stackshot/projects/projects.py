@@ -1283,8 +1283,9 @@ def _server_fields(x: str | None) -> tuple[int, object]:
     return 2, f"the server did not give the project record ([{status}] {body[:300]}); this box's copy may be behind it, so it is not read"
 
 
-def main(a: list) -> int:
+def main(argv: list[str] | None = None) -> int:
     """`projects rename <old> <new>`: a page was moved, its project id follows (rename_page.py does this itself). `projects fields <project> | --all`: the read-through."""
+    a = sys.argv[1:] if argv is None else argv
     if a[:1] in (["-h"], ["--help"]):
         print(USAGE); return 0
     if len(a) == 3 and a[0] == "rename":
@@ -1305,4 +1306,4 @@ def main(a: list) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
