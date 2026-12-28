@@ -1,28 +1,8 @@
 """migration.py — the planner of the item model's migration (the design: docs/design, sections 2, 5, 6 and 9, and
 its build plan, Step 4).
 
-The migration moves every item onto the model: an open item gets stored what model.derive only infers (its mover, `then`, the wait's kind, input and post-wake mover), the guards'
-residue is filled where the item states what is missing, and a closed item without an outcome gets one. This module is the PLAN, pure of the server: it reads items, the session
-registry, the fleet and the anchors (through model_guards.Ctx) and returns writes and residue lists; it changes nothing. tools/migrate_model.py runs it (and the cold call it needs),
-and the server applies the writes (service/migrations.py `migrate_write`, op `apply`, behind POST /client/migrate): the script plans, the server is the only writer.
-
-A write is `{item, set, drop, expect, kind, note}`: the metadata fields to set and to drop, the item's `updated` it was planned on (an item that moved since is planned again, never
-overwritten), the transition it stands for and a one-line note for the History (no issue comment since an earlier change). The migration records no hand-off, sends no notice and wakes nobody (the server holds the
-board-wide pause while it applies, and the due waits fire in one batch when it lifts).
-
-What each open item gets, by the table of section 2 (the mover and the post-wake mover are what model.derive reads today, so an item reads the same before and after):
-  your-call, your-step    alive, <owner>: mover the owner, `then` the asker
-  doing                   alive, the agent: mover the first session in needs, else the owner
-  outside                 waiting on an anchor (the one scoped to the item) or on the owner's relay: wait_kind and the anchor; wait_event and ask_by as stored
-  blocked                 waiting on an item: wait_kind item (after stays)
-  parked, verifying       waiting on a time: wait_kind time (wake)
-and the residue of the guards:
-  wait input, wait with no end   the input and the end from the item's own fields (wait_event, ask_by, wake, the anchor scoped to it), else from a confident read of its text; else listed
-  snooze                         the hold stays when a quote of his that parks is found in the item's answers (copied, never typed); otherwise the hold goes and the item is alive with its last mover
-  next line with no name         the line gets the item's mover as its name
-  mover gone                     the project's background agent takes the item
-  a wait hidden in next          a confident read of the text sets the wait; the rest are listed
-A state-defining write the guards would still refuse is not made (the item stays as it is, on the old machinery, and is listed); the text edit that passes alone is."""
+The module note is in docs/model-modules.md. Warnings: this module is the plan and changes nothing; the server is the only writer.
+"""
 from __future__ import annotations
 
 import copy
