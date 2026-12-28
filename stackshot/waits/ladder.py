@@ -1,38 +1,9 @@
 """ladder.py — the one ladder an item climbs when the mover that holds it goes quiet.
 
-The pure half, like stall.py (which it builds on): no server import, no clock read, no file. server.py reads the signals and acts; this module decides.
+How it works: docs/wait-modules.md, "waits/ladder.py".
 
-Two things used to climb their own ladders on their own records. A hand-off nobody took went down the hand-off ladder (a reminder for a background agent, the project's builder, the cold call, the
-sender, then the fleet's builder asked to recover it); a mover whose pane had no turn running went down the stall ladder (the notice again, the cold call, the builder, then the fleet's builder asked).
-Two orders, two records (`metadata.handoff` and the stall pass's entry), and an item could be on both. With `[ladder] enabled = true` there is one record per item (the stall pass's entry,
-`<state>/stall.json`, which carries who brought the item to the ladder in `via`) and one order:
-
-    rung 0  ask      the mover is sent the notice again (a hand-off's own notice for an untaken hand-off, the stall notice for a silent pane; a front agent only gets the History line, except the new mover of a peer hand-off in a front-only project, which gets the notice again)
-    rung 1  look     `LOOK` (30) minutes after the ask, and only then, the pane is looked at: a pane with no turn running is sent the notice again; a pane with a turn running is left alone. A background
-                     agent's pane is never looked at (it is nearly always busy or showing a background shell): it is sent the notice again, unless a step status of the item in progress, changed within 90
-                     minutes, shows it at work on it, and a live one is asked and then its silence is told to the project's -main agent, not replaced (the cold call and the builder are for a mover whose pane is not live)
-    main     `minutes` after the look, for a live background mover that is still silent: a notice to the project's -main agent (one per -main agent per pass, listing every item due for it), which decides whether the item needs a nudge or a different mover; the
-             same notice again every `MAIN_EVERY` (4 hours) while the silence lasts. It is no step of its own (the entry stays on its rung, so the cold call and the builder stay reachable if the pane stops
-             being live): the entry's `main_at` is its clock
-    rung 2  cold     `minutes` (10) later, still no turn and no write: one `claude -p` call names who takes it, or closes the item (it never asks the owner); a peer hand-off's item skips it and goes on to rung 3
-    rung 3  builder  `minutes` later (at once when the cold call named no taker): the project's builder; when none can take it, ONE message asks the fleet's builder to recover the session (a front-only project, one with no builder, asks its -main agent instead: `_recovery_target` in `service/pane_recovery.py`). The
-                     item stays with its mover and is not put to the owner
-
-What brings an item to the ladder is still two audits, and they stay apart: the hand-off audit (an untaken hand-off past `handoff_minutes`, a turn that ended with no write, a gone pane, two failed
-pushes) enters it with `via` = "handoff", and the stall pass (a pane with no turn running for `[stall] minutes`) with `via` = "stall". An untaken hand-off to a session is the hand-off audit's
-alone: the stall pass does not start it, so one item never climbs two ladders at once; and the hand-off audit leaves an item already on the ladder. The sender rung is gone: an untaken hand-off no
-longer goes back to the session that handed it over.
-
-The dates pass is a third way in, and the pane stops being one: the dates pass (a wake passed with no write since) sends its
-message to the mover, and that message is the ask: `enter_quiet` writes the item's entry with `via` = "silence", on the look, its clock started when the message went. The entry is for that silence alone (`act`, the item's activity clock then):
-it ends with activity on the item or a new mover (`quiet_over`), and neither a write that is no activity nor the mover's bare confirm restarts it. The stall pass does not start a ladder from a pane with no turn running; it takes the rungs of
-the entries the hand-off audit and the dates pass made.
-
-The episode, its restarts and its bounds are stall.py's (`episode`, `expired`, `spent`, `not_due`, `due_at`): any write to the item, a new mover, or the mover's own confirm (at most
-`stall.RESTARTS` times) starts a new episode. On this ladder (`episode` here) an item the hand-off audit brought stays on it through such a restart, for the same mover and a hand-off still
-untaken: the ask is not sent twice, and the look comes `LOOK` minutes after the last rung. A new mover, or the mover starting work on it (the hand-off is taken), ends it. The cold call is made at most
-once per item in `stall.KEEP` seconds. The rungs after the ask are taken by the stall pass, so they wait while it is paused. `unwind` reads an entry back in stall.py's shorter table when the flag
-is turned off in the middle of a ladder."""
+Pure, like stall.py: no server import, no clock read, no file.
+"""
 from __future__ import annotations
 
 from typing import Any

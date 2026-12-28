@@ -15,17 +15,10 @@ session's old name (`OLD`) and one that holds a name two sessions carry (`TWIN`,
     tests/run-suite item_session_refs       → exit 0 / 1"""
 import html, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="itemsessrefs-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""',f'session_links = "{tmp}/links"', 1); assert f'session_links = "{tmp}/links"' in toml   # the fixture registry, never the host's store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, rulebook=False, sessions="links")   # the fixture registry, never the host's store
 for d in ("store/a", "fleet/a", "links/a", "state/anchor-hub", "brain/projects", "touch", "secrets"): (T / d).mkdir(parents=True)
 now = time.time(); H = 3600.0
 def uid(n): return f"00000000-0000-4000-8000-{n:012d}"

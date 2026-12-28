@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from stackshot.web import home as _home
-from stackshot.web.ui import kit as _ui
+from stackshot.web.ui import asset, kit as _ui
 from stackshot.web.ui.render_state import RELEASE_LIST
 
 ROUTE = "/open"
@@ -51,11 +51,4 @@ def pick(c: dict[str, int], asked: str) -> State:
     return next(s for s in STATES if s.key == key)
 
 
-CSS = """
-nav.otabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0 4px}
-a.otab{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg);text-decoration:none}
-a.otab:hover{text-decoration:none;border-color:var(--fg)}a.otab:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-a.otab span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}a.otab b{font-size:17px;font-variant-numeric:tabular-nums}
-a.otab[aria-current=page]{border-color:var(--acc);border-width:2px;padding:7px 11px;font-weight:600}a.otab.zero b{color:var(--mut)}a.otab.call b{color:var(--call)}
-@media(max-width:600px){nav.otabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
-"""
+CSS = "\n" + asset("open-items.css")

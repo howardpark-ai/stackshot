@@ -191,7 +191,7 @@ def lines(res: dict[str, Any]) -> list[str]:
     return out + [f"note: {n}" for n in s2["notes"]]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="board_leftover_report.py", description="Stage 1 and 2 measures of the board-boundaries plan (read only, always exit 0).")
     ap.add_argument("--board", default="", help="stage 2: the board whose leftovers are counted")
     ap.add_argument("--page", action="append", default=[], help="stage 2: a project page key whose items and agents are counted, with the pages under it (repeatable)")
@@ -208,4 +208,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

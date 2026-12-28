@@ -345,7 +345,8 @@ def run(a: argparse.Namespace) -> dict:
     raise pv.VerbError(400, f"unknown command {a.cmd}")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = _parser()
     try:
         a = ap.parse_args(argv)
@@ -445,4 +446,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

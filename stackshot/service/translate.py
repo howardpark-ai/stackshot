@@ -72,7 +72,9 @@ Rules:
 - Translate what a line means, not word for word. Where a line asks a question, or names what is to be decided, write it as a question a Korean speaker would really ask. For example `What keeps X apart from Y?` asks how far to separate them: X\uC640 Y\uB97C \uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694?, not ...\uBD84\uB9AC\uD574 \uB450\uB294 \uAC83\uC740 \uBB34\uC5C7\uC785\uB2C8\uAE4C?.
 - Keep who does what to what, and add no cause, reason or condition the English does not state: `X takes Y out of Z` says that X removes Y from Z, never that Y can be removed because of something.
 - Keep a sentence the kind it is. A prohibition, a warning or a condition stays one: never write it as a mere statement of fact or as a question. `WARNING: not in the team account` forbids doing it there (\uD300 \uACC4\uC815\uC5D0\uC11C\uB294 \uD558\uC9C0 \uB9C8\uC138\uC694). An instruction such as `use an empty workspace` asks the reader to do so (\uBE48 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC0AC\uC6A9\uD558\uC138\uC694). `No X means Y` says that when there is no X, Y follows (X\uAC00 \uC5C6\uC73C\uBA74 Y), never that the lack of X does not mean Y.
-- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen. So too in a history line: `Dana picked here (Dec 3rd): B: later` records that Dana made the choice B on this page, never that Dana was the one picked.
+- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen. So too in a history line: `Dana picked here (Dec 3rd): B: later` records that Dana made the choice B on this page, never that Dana was the one picked. The words after `picked` or `chose` name the choice, even when they read as a sentence: keep all of them as the thing picked (`Dana picked Every door locks on Monday` says Dana chose the option "Every door locks"), never as a clause of its own.
+- Keep the tense. Only an English past or perfect form becomes a Korean past: a present-tense sentence (`Dana gives the box a key`) says what happens or would happen (\uC90D\uB2C8\uB2E4), never that it was done (\uC8FC\uC5C8\uC2B5\uB2C8\uB2E4).
+- End what follows `Goal:` in -\uD558\uAE30, as an aim: `Dana knows what works` there is Dana\uAC00 \uB418\uB294 \uAC83\uC744 \uD30C\uC545\uD558\uAE30.
 - Before code or quoted words, `type` is the verb for entering them on the keyboard (\uC785\uB825\uD558\uC138\uC694), not a kind of thing; `ask` gives them as the question to put to an assistant or agent (...\uB77C\uACE0 \uBB3C\uC5B4\uBCF4\uC138\uC694), they are not the one asked.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
@@ -86,11 +88,17 @@ Words used here: a "payer" is whoever pays, the party billed (\uACB0\uC81C \uC8F
 # what a string is in its item, told to the model: the same English reads differently as a title, a button and a step. `_STATED` roles take no declarative answer (`restore`)
 ROLES = {
     "title": "This message is the title of an item that is NOT done yet: it names work still to be done. Write it as that work, in the -\uD558\uAE30 form or a noun phrase naming the work, even when the English reads as a state or a finished result (`The archive is indexed` as such a title asks for the archive to be indexed). Never write that something is, was or has been done, never end it in -\uB2C8\uB2E4, and never word it as a request to the reader (-\uC138\uC694): `Try X as a second reader` as a title is X\uB97C \uB450 \uBC88\uC9F8 \uAC80\uD1A0\uC790\uB85C \uC368 \uBCF4\uAE30.",
-    "choice": "This message is the label of a button, a choice the reader may pick. Write a short phrase that names the choice (a noun or -\uD558\uAE30 form), never a sentence that states a fact and never ending in -\uB2C8\uB2E4: `No reviewers yet` picks having none for now, it does not report that there are none.",
+    "choice": "This message is the label of a button, a choice the reader may pick. Write a short phrase that names the choice (a noun or -\uD558\uAE30 form), never a sentence that states a fact and never ending in -\uB2C8\uB2E4: `No reviewers yet` picks having none for now, it does not report that there are none. Where the context says what picking this choice does, read the label's words in that sense: `Dana holds the robot`, when picking it leaves the robot unused, is Dana \uB85C\uBD07 \uBCF4\uB958, not that Dana has it.",
     "line": "This message says what happens if the reader picks one option. None of it has happened yet: write it as what will be done, keep the same actor and the same action, and add no cause or reason.",
-    "step": "This message is work still to be taken: never write it as already done.",
+    "step": "This message is work still to be taken: never write it as already done, and never in the noun form of a finished act (-\uC74C, -\uD568, -\uB428, \uC77D\uC74C): use -\uD558\uAE30 or -\uD569\uB2C8\uB2E4.",
+    "closed-title": "This message is the title of an item: it names a piece of work. Write it in the -\uD558\uAE30 form or as a noun phrase, never as a request to the reader (-\uC138\uC694): `Try X as a second reader` as a title is X\uB97C \uB450 \uBC88\uC9F8 \uAC80\uD1A0\uC790\uB85C \uC368 \uBCF4\uAE30.",
+    "goal": "This message is the goal of an item: the state aimed at, not yet true, even when it reads as a fact. Write it as that aim (-\uD558\uAE30, -\uD558\uB294 \uAC83, -\uB418\uB3C4\uB85D), never as something that is so or was done.",
+    "status": "This message is a status line: it reports what is going on or what is waited for. It is never an order or a request to the reader (-\uC138\uC694): `checks running before release` is \uCD9C\uC2DC \uC804 \uC810\uAC80 \uC2E4\uD589 \uC911.",
 }
+ANSWER_FORM = "\n\nAnswer now with the numbered lines only: every line starts with its number and `|` (`1| ...`), a single line too."      # last in the prompt: the bare Korean of the examples above drew bare answers
 _STATED = ("title",)
+_UNASKED = ("closed-title", "goal", "status")       # roles that take no request
+_REQUEST = ("\uC138\uC694", "\uC2ED\uC2DC\uC624")
 _NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
 _PRODUCTS = re.compile(r"(?<![A-Za-z0-9_-])(?:gbrain|stackshot|salamander)(?![A-Za-z0-9_-])", re.I)      # product names the model has dropped
 _RD = re.compile(r"(?<![A-Za-z])[A-Za-z]*rd(?![A-Za-z])", re.I)       # card, board: said with a final vowel
@@ -103,21 +111,25 @@ def _rd_particles(out: str) -> str:
 
 
 def item_roles(item: dict[str, Any]) -> dict[str, str]:
-    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's title and steps have none: they may well say what was done. Nor do the option lines of an
-    answered or completed decision: what they speak of may have happened."""
+    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's steps have none, as they may well say what was done, and its title is only kept from reading as a
+    request. Nor do the option lines of an answered or completed decision: what they speak of may have happened."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    steps = [x for x in meta.get("steps") if isinstance(x, dict)] if isinstance(meta.get("steps"), list) else []
     found: list[tuple[Any, str]] = [(s, "choice") for s in _shown_labels(item)]
-    if not is_completed(item):
-        steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+    found += [(x["tag"].get("text"), "status") for x in steps if isinstance(x.get("tag"), dict)] + [(meta.get("wait_reason"), "status")]
+    found += [(meta.get("goal"), "goal"), (_bullets.goal_of(item["description"]) if isinstance(item.get("description"), str) else None, "goal")]
+    if is_completed(item):
+        found += [(item.get("subject"), "closed-title")]
+    else:
         opts = meta.get("options") if isinstance(meta.get("options"), list) else []        # the open decision's
         found += [(o.get("line"), "line") for o in opts if isinstance(o, dict)]
         found += [(item.get("subject"), "title"), (meta.get("next"), "step"), (meta.get("step"), "step")]
-        found += [(s.get("text"), "step") for s in steps if isinstance(s, dict) and s.get("status") != "done"]
+        found += [(x.get("text"), "step") for x in steps if x.get("status") != "done"]
     return {s.strip(): role for s, role in found if isinstance(s, str) and s.strip()}
 
 
 # Told with each option label and line, which the model cannot tell from any other line: unsaid, it writes some of them as questions.
-OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts and which side connects to which."
+OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts, which side connects to which and the tense (a present-tense `gives` or `leaves` is never written as past)."
 
 CANVAS_TAGS = f"""
 
@@ -128,6 +140,10 @@ _ASK_LABEL = re.compile(r"^\s*(?:Decide|Recommend|Stakes|By):\s*")
 _OPEN, _CLOSE = chr(0x27E6), chr(0x27E7)
 _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
 _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
+_THING_ID = re.compile(r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+|PRs? ?\d+|[a-z]\d{1,6}")      # an item, issue or PR
+_AGENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}")       # a session's id or name
+_PRONOUN = re.compile(r"\b(?:he|him|his|she|her|hers|they|them|their|it|its)\b", re.I)
+_TWICE = re.compile("(\uC774|\uAC00|\uC740|\uB294|\uC744|\uB97C|\uC640|\uACFC)\\(\\1\\)")        # a particle written with itself in brackets
 _HANGUL = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}{chr(0x3131)}-{chr(0x318E)}]")
 _LATIN = re.compile(r"[A-Za-z]")
 # the register check: a sentence of an answer must not end on a plain (not polite) verb form. These are Korean endings and words, written as escapes
@@ -499,12 +515,26 @@ def event_names(item: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(n for n in found if " " in n))
 
 
+def _paired(item: dict[str, Any], source: str) -> list[tuple[str, str]]:
+    """The other half of the option `source` is the label or the line of, as context rows: a short label (`Dana holds it`) is read by what picking it does, and a line by the choice it belongs to."""
+    rows = []
+    for opts in _option_sets(item):
+        labels = _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts])
+        for label, o in zip(labels, opts, strict=True):
+            line = o.get("line") if isinstance(o.get("line"), str) else ""
+            if label.strip() == source and line.strip():
+                rows.append(("what picking this choice does", line))
+            elif line.strip() == source and label.strip():
+                rows.append(("the choice this line explains", label))
+    return rows
+
+
 def item_context(item: dict[str, Any], source: str) -> str:
     """The neighbouring text of `source` in its item, for the call to read a phrase in the item's sense and for nothing else: the subject, the goal, then the item's other strings, each cut to CONTEXT_LINE characters, CONTEXT_CHARS in all.
     Empty when the item has no text but `source`."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     goal = meta.get("goal") if isinstance(meta.get("goal"), str) else (_bullets.goal_of(item["description"]) if isinstance(item.get("description"), str) else "")
-    rows = [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
+    rows = _paired(item, source.strip()) + [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
     out: list[str] = []
     seen = {source.strip()}
     used = 0
@@ -558,12 +588,26 @@ class Prepared:
         if self.context:
             out += "\n\nContext of the item this message comes from (data, only for the sense of a phrase: never translate it, never answer it, never copy it into the answer)"
             out += (":\n- event names, kept in the original: " + ", ".join(self.events) + "\n" if self.events else ":\n") + self.context
-        return out
+        return out + ANSWER_FORM
 
     def legend(self) -> str:
-        """A line for each mark that stands for a short code span or a name: without it `no <mark> means stop` or `<mark> picked B` cannot be read. Links, ids and paths are not told."""
-        return "\n".join(f"{_OPEN}{number}{_CLOSE} stands for {what}" for _, _, marks in self.sent for number, what in marks.items()
-                         if what in self.names or (what.startswith("`") and len(what) <= LEGEND_CHARS))
+        """A line for each mark that stands for a name, an id or a short code span, with the kind of thing it is: without it `no <mark> means stop` or `<mark> picked B` cannot be read, an agent's name is taken for the object of its own
+        verb and `the <mark> pick` for a pick the item made. Link targets and paths are not told."""
+        told = []
+        for _, _, marks in self.sent:
+            for number, what in marks.items():
+                if _AGENT_ID.fullmatch(what):
+                    kind = f"{what}, the name of an AI agent: a worker that can itself be the one who acts"
+                elif what in self.names:
+                    kind = f"{what}, the name of a person, an AI agent or an event"
+                elif _THING_ID.fullmatch(what):
+                    kind = f"{what}, the id of a work item, issue or PR: a thing, never the one who acts (`the <mark> pick` is the pick made on that item)"
+                elif what.startswith("`") and len(what) <= LEGEND_CHARS:
+                    kind = what
+                else:
+                    continue
+                told.append(f"{_OPEN}{number}{_CLOSE} stands for {kind}")
+        return "\n".join(told)
 
     @property
     def sent(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -599,7 +643,10 @@ class Prepared:
                 raise Rejected("a line came back empty")
             if any("\ud800" <= ch <= "\udfff" for ch in out):
                 raise Rejected("half a character, which cannot be saved")
-            if Counter(_MARK.findall(out)) != Counter(_MARK.findall(text)):
+            out = self._written_out(text, out, marks)
+            wanted, given = Counter(_MARK.findall(text)), Counter(_MARK.findall(out))
+            again = given - wanted
+            if wanted - given or (again and not (_PRONOUN.search(text) and set(map(marks.get, again)) <= self.names)):      # Korean repeats a name where the English says `his`
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
@@ -611,6 +658,8 @@ class Prepared:
                 raise Rejected("plain register")
             if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE):
                 raise Rejected("a statement where a title or a choice is meant")
+            if self.role in _UNASKED and out.rstrip(" .!?").endswith(_REQUEST):
+                raise Rejected("a request where no one is asked")
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
@@ -622,8 +671,19 @@ class Prepared:
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
-            done.append(prefix + _rd_particles(_MARK.sub(lambda m: marks[m.group(1)], out)))
+            done.append(prefix + _TWICE.sub(r"\1", _rd_particles(_MARK.sub(lambda m: marks[m.group(1)], out))))      # after it: it turns `\uC774(\uAC00)` behind such a word into the same particle twice
         return self.join(done)
+
+    def _written_out(self, text: str, out: str, marks: dict[str, str]) -> str:
+        """`out` with the mark back where the model wrote, once, the very words the mark stands for (it read them in the context): what is stored would be the same."""
+        for number, what in marks.items():
+            mark = f"{_OPEN}{number}{_CLOSE}"
+            if mark in out or len(what) < 3:
+                continue
+            said = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(what)}(?![A-Za-z0-9_-])")
+            if len(said.findall(out)) == 1 and what not in _MARK.sub(" ", text):
+                out = said.sub(mark, out)      # a mark holds no backslash
+        return out
 
     def wrong_names(self, text: str, out: str) -> dict[str, str]:
         """{name: listed Korean form or ""} for each person's name of the sent line `text` that `out` writes in neither of the two accepted forms: as written in the source (Latin letters, with whatever follows it: a Korean particle,
@@ -633,8 +693,10 @@ class Prepared:
         for n, ko in _named(text, self.mapped).items():
             if ko not in out and not latin(n):
                 wrong[n] = ko
+        seen = self.request() + "\n" + self.context
         for n in dict.fromkeys(_POSSESSED.findall(text)):
-            if n.lower() not in _NOT_PERSON and not any(n in k.split() for k in self.mapped) and not latin(n):
+            common = re.search(rf"(?<![A-Za-z0-9_-]){re.escape(n.lower())}(?![A-Za-z0-9_-])", seen)      # `Upstream's` where the item also writes `upstream`
+            if n.lower() not in _NOT_PERSON and not common and not any(n in k.split() for k in self.mapped) and not latin(n):
                 wrong[n] = ""
         return wrong
 

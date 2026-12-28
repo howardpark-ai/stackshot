@@ -25,6 +25,7 @@ from stackshot.core import instance as _inst
 from stackshot.web.auth.signin import _ui_key
 from stackshot.core import atomic as _atomic
 from stackshot.core import statefile as _statefile
+from stackshot.model.answer_code import AnswerKind
 
 
 # ----------------------------------------------------------------------------- the owner answers an item from its page
@@ -145,12 +146,12 @@ def _answer_note(rec: dict[str, Any]) -> str:
 def _answer_note_text(rec: dict[str, Any]) -> str:
     """The line a board answer is stored under on the item (`metadata.answers` and the History); since an earlier change it is no longer posted to the issue."""
     text = str(rec.get("text") or "").strip()
-    if rec.get("kind") == "comment":
+    if rec.get("kind") == AnswerKind.COMMENT:
         return "comment:\n\n" + text
     step = _states.clean(rec.get("step"))
     if rec.get("via") == "mail":       # the server ticked his send step on a mail he sent: its own sentence, not his answer
         return "step ticked by the server, on a mail he sent" + (f"\n\nthe step: {step}" if step else "") + ("\n\n" + str(rec.get("server_note") or "").strip() if rec.get("server_note") else "")
-    if rec.get("kind") == "step-reply":
+    if rec.get("kind") == AnswerKind.STEPREPLY:
         return "note on his step:" + (f"\n\nthe step: {step}" if step else "") + "\n\n" + text
     return "answer: " + (f"**{_choice_words(rec)}**" if rec.get("choice") else "") + (f"\n\nthe step he did: {step}" if step else "") + ("\n\n" + text if text else "")
 

@@ -466,7 +466,7 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
     the session that takes it after the wait (`then`), alive; not yet / keep waiting → the wait is put back with the date he gave; drop → closed as not planned. → what happened, in words."""
     w = meta.get("watch") if isinstance(meta.get("watch"), dict) else {}
     asked = str(w.get("asked") or "")
-    what = _watch.waited_for(_watch.event_of({**(w.get("was") or {}), **{k: v for k, v in meta.items() if k in ("party", "wait_event")}}))      # after the sentence, in brackets: the event's text can be any shape
+    what = _watch.waited_for(_watch.event_of({**(w.get("was") or {}), **{k: v for k, v in meta.items() if k == "wait_event"}}))      # after the sentence, in brackets: the event's text can be any shape
     do = eff["do"]
     who = _model.item_name(meta)      # the member whose ask this was, read before the wake writes the next mover
     if do == "arrived":
