@@ -20,7 +20,7 @@ The routes (web/routes/client_api.py) hand their body to `enroll` and `claim_pas
                     takes it as the New session form's caller when the call's `sender` is the key's (`sender_covers`); a machine token is never a pass and a pass never a machine.
                     A key approved with `--member` whose member is no admin is `held`: its passes are judged as a machine token of that member (service/member_scope.py), so they are not
                     the form's caller and not sala's; while that member does not have this board its passes are nobody's, as their token is.
-  settle()          the keys and their board items agree: a pending key whose item the owner answered Approve is approved when the item he answered showed what the server filed and nothing else (`_as_filed`;
+  settle()          the keys and their board items agree: a pending key whose item the owner answered Approve (on a board of several members: a member's `<name>'s machine`, which is recorded) is approved when the item he answered showed what the server filed and nothing else (`_as_filed`;
                     else the item is closed and the question is asked again on a new one), Reject is deleted; an item whose key is approved (here, or on the command
                     line) or gone is closed. A key's own item is found by the id kept on its entry (no scan of the store): the pending keys' at each enroll, a key's own at its first verified claim. The one
                     scan of the whole store (for the items of keys that are gone) runs at an enroll at most once a minute. So no hook or timer is needed, and no request makes the server read the store.
@@ -56,6 +56,7 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
+from stackshot.model.ask_shape import OPTION_LABEL_MAX, OPTIONS_MAX
 from stackshot.model import key_card as _key_card
 from stackshot.model import member_gates as _mgates
 from stackshot.model.field_gates import _description_limits, fit_subject
@@ -254,7 +255,8 @@ def _ask_line(short: str, sender: str) -> str:
             gets = f"it can answer and Approve as you, record your words, read items, edit agents, For you{colors}"
         else:
             gets = f"it can read items, add, rename, move or remove agents, mark For you seen, see colors, use `{s}-…`"
-        ask = f"Decide: whether key {short} may call as `{s}` · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
+        what = f"whose machine holds key {short}, calling as `{s}`" if _mgates.many() else f"whether key {short} may call as `{s}`"
+        ask = f"Decide: {what} · Recommend: {REJECT} unless you enrolled it · Stakes: {gets} · By: no date"
         if len(ask) <= ASK_MAX:
             return ask
     return ask
@@ -267,6 +269,31 @@ _CHANGED = "this item does not show just what the server wrote on it, so an answ
 def _as_filed(card: Any, entry: dict[str, Any]) -> bool:
     """Is `card` (the seal of an item, model/key_card.py) the one the server kept when it filed the item of this pending key? Never for an entry that kept none (filed by a version before the seal, or not filed to the end)."""
     return bool(entry.get("card")) and card == entry["card"]
+
+
+_NO_MEMBER = "the answer named no member of this board, so nothing was approved"
+ON_SERVER = "Approve on the server"      # the choice that stands in for the members' when the card cannot hold them all: it approves nothing
+
+
+def _choices() -> dict[str, str]:
+    """The labels that approve, each with the member it records. A board of one member: Approve, which records none. Several: one `<name>'s machine` per member and no bare Approve; none at all when
+    the card cannot hold them beside Reject (or two shortened labels would read alike)."""
+    if not _mgates.many():
+        return {APPROVE: ""}
+    people = _members.members()
+    tail = "'s machine"
+    room = OPTION_LABEL_MAX - len(tail)
+    out = {(p.name if len(p.name) <= room else p.name[:room - 1] + "\u2026") + tail: p.name for p in people}
+    return out if len(people) < OPTIONS_MAX and len(out) == len(people) else {}
+
+
+def _options() -> list[dict[str, Any]]:
+    choices = _choices()
+    if not choices:
+        options = [{"label": ON_SERVER, "line": "Run the approve command on the server box with --member; choosing this approves nothing", "recommended": False}]
+    else:
+        options = [{"label": label, "line": f"Approve the key and record it as {label}" if member else "Let this key do everything this item lists", "recommended": False} for label, member in choices.items()]
+    return [*options, {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
 
 
 def _raise_item(fp: str, why: str = _EARLIER) -> str:
@@ -302,17 +329,24 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
                 until = "Until you answer, the key is trusted for nothing"
                 if member := str(entry.get("member") or ""):      # enrolled again after a revoke: Approve records the member too (caller_keys.enroll)
                     p = _scope.person(member)
-                    until = f"Trusted for nothing until you answer. It was {p.name if p else member}'s: approving holds it to their access"
+                    until = f"Trusted for nothing until you answer. It was {p.name if p else member}'s" + (": choose whose it is now" if _mgates.many() else ": approving holds it to their access")
+                choices = _choices()
+                if not _mgates.many():
+                    how = f"Key {short}: approve here or with `stackshot client keys approve {short}` on the server box"
+                elif choices:
+                    how = f"Key {short}: say here whose machine holds it, or run `stackshot client keys approve {short} --member <member>`"
+                else:
+                    how = f"Key {short}: too many members to list; run `stackshot client keys approve {short} --member <member>`"
                 desc = _bt.bullets("\n".join([
                     f"A caller asked for a key of its own: label `{entry.get('label', '')}`, sender `{sender}` (and `{sender}-…`)",
                     *(f"It can {g}" for g in _keys.grants(sender)),
-                    f"Key {short}: approve here or with `stackshot client keys approve {short}` on the server box",
+                    how,
+                    *(["A member who is no admin of the instance gets only their own access with it"] if _mgates.many() else []),
                     until,
                 ]), max_lines, line_max)
                 subject = f"decide whether to trust the caller key {short}"
                 ask = _ask_line(short, str(entry.get("sender", "")))
-                options = [{"label": APPROVE, "line": "Let this key do everything this item lists", "recommended": False},
-                           {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
+                options = _options()
                 then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while the board's `back` field is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
                 with _writes.question_write():
                     gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=then,
@@ -399,8 +433,9 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
             # only an answer given after the key enrolled counts: one on an item of an earlier enroll of the same key is not an answer to this one
             got = _decision_of(it, _keys.enrolled_at(entry))
             choice = got[0] if got else ""
-            if choice == APPROVE.lower() and _as_filed((_decision(it) or {}).get("card"), entry):
-                if not _keys.approve(fp)[0]:
+            choices = {label.lower(): member for label, member in _choices().items()}      # read now: a member removed since the item was filed is no choice any more
+            if choice in choices and _as_filed((_decision(it) or {}).get("card"), entry):
+                if not _keys.approve(fp, member=choices[choice])[0]:
                     print(f"caller keys: {_keys.short(fp)} was not approved: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
                 done, reason = "done", f"{_members.first_name()} approved the key"
@@ -409,8 +444,10 @@ def _settle_one(fp: str, have: list[tuple[str, dict[str, Any]]]) -> None:
                     print(f"caller keys: {_keys.short(fp)} was not dropped: it is no longer waiting; the item stays open", file=sys.stderr, flush=True)
                     continue
                 done, reason = "dropped", f"{_members.first_name()} rejected the key"
+            elif got and not choices and choice == ON_SERVER.lower():
+                continue                             # he runs the command himself; the item closes when the key is approved
             elif got or not entry.get("card"):      # an answer that settles nothing, or an item no answer could settle: asked again, on a new item in the server's words
-                _raise_item(fp, _CHANGED)
+                _raise_item(fp, _NO_MEMBER if got and _mgates.many() and _as_filed((_decision(it) or {}).get("card"), entry) else _CHANGED)
         else:
             done, reason = "dropped", "the key is gone (revoked or expired)"
         if done:
