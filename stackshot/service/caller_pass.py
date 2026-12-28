@@ -334,7 +334,7 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
                 if not _mgates.many():
                     how = f"Key {short}: approve here or with `stackshot client keys approve {short}` on the server box"
                 elif choices:
-                    how = f"Key {short}: say here whose machine holds it, or run `stackshot client keys approve {short} --member <member>`"
+                    how = f"Key {short}: pick below or run `stackshot client keys approve {short} --member <member>`"
                 else:
                     how = f"Key {short}: too many members to list; run `stackshot client keys approve {short} --member <member>`"
                 desc = _bt.bullets("\n".join([
