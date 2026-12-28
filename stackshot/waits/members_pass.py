@@ -233,7 +233,7 @@ def with_history(meta: dict[str, Any], plan: dict[str, Any], now: float) -> dict
         return {**plan, "history": "", "dropped": []}
     old = _stall.log_of(meta)
     line = history_line(plan)
-    log = (old + [{"at": now, "text": " ".join(line.split())[:240]}])[-_up.LOG_KEEP:]
+    log = (old + [{"at": now, "text": one_line(line)[:240]}])[-_up.LOG_KEEP:]
     stall = dict(meta["stall"]) if isinstance(meta.get("stall"), dict) else {}
     stall["log"] = log
     dropped = [x for x in old if x not in log]

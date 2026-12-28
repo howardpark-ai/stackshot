@@ -99,8 +99,8 @@ async def passthrough(request: Request) -> Response:
         return _text(404, "not found")
     if request.method not in door.methods:
         return _text(405, "method not allowed", {"Allow": ", ".join(sorted(door.methods))})
-    if door.ends_board_session and not (_signin._ui_opened_as_page(request) and request.headers.get("sec-fetch-site", "none") in ("none", "same-origin")):      # /ui/logout's rule
-        return _text(403, "not signed out: sign out from the app's own menu")
+    if door.ends_board_session and not _signin._ui_may_sign_out(request):
+        return _text(403, _sp.SIGN_OUT_REFUSED)
     if door.bucket:
         wait = LIMITS[door.bucket].allow(_source(_sp.caller_address(request)))
         if wait:
