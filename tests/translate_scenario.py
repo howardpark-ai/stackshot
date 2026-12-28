@@ -133,7 +133,7 @@ MARK = re.compile(chr(0x27E6) + r"\d+" + chr(0x27E7))
 check("reject: a good answer is taken", rejected(TWO, joined) == "", rejected(TWO, joined))
 for name, answer in (
     ("a line is missing", lambda r: joined(r[:1])),
-    ("a line is repeated", lambda r: joined(r + r[:1])),
+    ("a line is repeated", lambda r: joined(r + [(r[0][0], r[0][1] + " again")])),
     ("a line number that was not sent", lambda r: joined(r + [(9, "extra")])),
     ("an empty line", lambda r: joined([r[0], (r[1][0], "")])),
     ("a placeholder is missing", lambda r: joined([(r[0][0], MARK.sub("", r[0][1])), r[1]])),
@@ -1770,7 +1770,7 @@ FIELD = "- the first job reads 28 rows of `a.py`\n- the second job waits 3 days"
 for why, spoil, told in (
     ("plain register", lambda u: good(u).replace("days", "days " + KO + " \uD588\uB2E4"), ("plain verb form",)),
     ("a placeholder is missing, repeated or made up", lambda u: MARK.sub("", good(u)), (f"line 1: {ONE_MARK}", "line 2: none")),
-    ("a digit is lost", lambda u: good(u).replace("28", "2"), ("line 1: 2 8", "line 2: 3")),
+    ("a digit is lost", lambda u: good(u).replace("28", "2"), ("line 1: 28", "line 2: 3")),
 ):
     reset()
     fake = Fake(answer=lambda u, spoil=spoil: spoil(u))
@@ -1803,7 +1803,7 @@ def stored_as(t, gid, source, mark, role=""):
 reset()
 t = translator(Fake())
 stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="step")
-stored_as(t, "a36", X, AGAIN)
+stored_as(t, "a36", X, AGAIN, role="goal")
 got, sent_ = stored_as(t, "a36", f"- {X}\n- {Z}", KO, role="step")
 check("newer: a line made again on its own replaces the older one kept under another role", got == f"- {AGAIN} {X}\n- {KO} {Z}" and sent_ == [Z], (got, sent_))
 reset()
