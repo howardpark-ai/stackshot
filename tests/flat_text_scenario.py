@@ -48,7 +48,7 @@ real_get, real_address = boards._cfg.get, boards.address_of
 boards.address_of = lambda _id: "fallback"
 try:
     for own, want in ((" mine \n", "mine"), ("  ", "fallback"), (None, "fallback"), (7, "fallback")):
-        boards._cfg.get = lambda *a, **k: own
+        boards._cfg.get = lambda *a, value=own, **k: value
         check(f"boards.main_name {own!r}", boards.main_name(), want)
 finally:
     boards._cfg.get, boards.address_of = real_get, real_address
