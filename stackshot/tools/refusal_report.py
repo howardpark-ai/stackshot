@@ -55,7 +55,7 @@ from stackshot.core import atomic as _atomic  # noqa: E402
 
 SENDER = "stackshot refusal report"
 HEADLINE = ("create", "update")          # the calls the share is measured on
-TOP_DEFAULT = 6
+TOP_DEFAULT = _cfg.REFUSAL_REPORT_TOP.default
 SENDERS_TOP = 5
 STREAK_WINDOW = 15 * 60                  # seconds: a refusal joins a streak when the writer's last refusal on the same call was no more than this long before it
 STREAK_MIN = 3                           # a streak is this many refusals or more: a writer refused again and again on one call has hit a gap in its instructions (the tool text)
@@ -70,12 +70,11 @@ NO_KIND = "not recorded"                 # a refused message of a week before ki
 def settings() -> dict[str, Any]:
     """[refusal_report] from the instance config, defaults filled in."""
     c = _cfg.get("refusal_report") or {}
-    top = c.get("top")
     return {
-        "enabled": c.get("enabled") is True or str(c.get("enabled")).strip().lower() in ("true", "1", "yes"),
-        "to": str(c.get("to") or "").strip() or _cfg.audit_summary_to(),
-        "top": top if isinstance(top, int) and 1 <= top <= 20 else TOP_DEFAULT,
-        "sender": str(c.get("sender") or "").strip() or SENDER,
+        "enabled": _cfg.REFUSAL_REPORT_ENABLED.of(c),
+        "to": _cfg.REFUSAL_REPORT_TO.of(c) or _cfg.audit_summary_to(),
+        "top": _cfg.REFUSAL_REPORT_TOP.of(c),
+        "sender": _cfg.REFUSAL_REPORT_SENDER.of(c) or SENDER,
     }
 
 

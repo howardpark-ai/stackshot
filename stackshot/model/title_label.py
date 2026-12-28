@@ -17,7 +17,7 @@ _SEP = re.compile(r"^[-\u2013\u2014:]\s+")      # a dash (hyphen, en or em) or c
 def prefixes() -> list[str]:
     """The tags a stored title may still open with, each as written with its trailing space: [subject] prefixes, then `[<scope>] ` for every scope of [project_scopes] order not already there."""
     out = [str(p) for p in (_cfg.get("subject", "prefixes") or []) if str(p).strip()]
-    for sc in (_cfg.get("project_scopes", "order") or []):
+    for sc in (_cfg.SCOPE_ORDER.raw() or []):
         p = f"[{sc}] "
         if str(sc).strip() and p not in out:
             out.append(p)
