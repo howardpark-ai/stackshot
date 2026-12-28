@@ -42,9 +42,9 @@ BOARD = f"https://localhost:{PORT}"
 # the parent page: it holds the frames, keeps every message it gets (with which frame sent it) and gives a frame the height it asked for
 PARENT_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>parent</title>
 <style>html,body{margin:0;padding:0;background:#7f7f7f}iframe{display:block;width:100%;border:0;height:40px;margin:0 0 12px}</style></head><body><div id="slot"></div><script>
-var BOARD="__BOARD__";window.got=[];
+var BOARD="__BOARD__";window.got=[];window.pressed=[];
 addEventListener('message',function(e){var f=[].find.call(document.querySelectorAll('iframe'),function(x){return x.contentWindow===e.source});
-window.got.push({origin:e.origin,frame:f?f.id:'',data:e.data});if(f&&e.origin===BOARD&&e.data&&e.data.kind==='answer-frame')f.style.height=e.data.height+'px'});
+(e.data&&e.data.event==='pressed'?window.pressed:window.got).push({origin:e.origin,frame:f?f.id:'',data:e.data});if(f&&e.origin===BOARD&&e.data&&e.data.kind==='answer-frame')f.style.height=e.data.height+'px'});
 function add(id,src){var f=document.createElement('iframe');f.id=id;f.src=src;document.getElementById('slot').appendChild(f)}
 function send(id,msg){document.getElementById(id).contentWindow.postMessage(msg,BOARD)}
 var q=new URLSearchParams(location.search);if(q.get('frame'))add('f',q.get('frame'));
@@ -160,6 +160,7 @@ def check(name, cond, got=None):
 FIELDS = {"source", "kind", "v", "item", "height", "state", "typing"}
 STATES = {"open", "sending", "answered", "changed", "closed", "signed_out"}
 seen = []          # every message any parent page got
+PRESSED = {"source": "stackshot", "kind": "answer-frame", "v": 1, "event": "pressed"}      # and the item's key: the one message a press sends
 
 
 def msgs(pg, fid="f"):
@@ -502,8 +503,16 @@ def run(br):
     check("one press: a button per option, each 44 px tall or more, no card to pick and no Confirm", len(got) == 3 and min(got) >= 44 and inner(pg).query_selector("form.hanswer input[name=choice], form.hanswer button.done") is None, got)
     check("...the note box and Send stay, Send off until there is a note", look(pg) == {"pick": "", "note": "", "send": False, "busy": False}, look(pg))
     fits("one press, open", pg); shot(pg, "14-one-press")
+    pressed = lambda: pg.evaluate("window.pressed")
+    at = inner(pg).query_selector(".hq").bounding_box(); before = len(pressed())
+    pg.mouse.move(at["x"] + 8, at["y"] + 8); pg.mouse.down(); pg.wait_for_timeout(200)
+    held = pressed()[before:]
+    check("a press that began, not yet let go: the parent is told once, by the frame, with the item's key and nothing else", held == [{"origin": BOARD, "frame": "f", "data": {**PRESSED, "item": "a20"}}], held)
+    pg.mouse.up(); pg.wait_for_timeout(200)
+    check("...and nothing more on release", len(pressed()) == before + 1 and answers(20) == [], (pressed(), answers(20)))
     inner(pg).fill("form.hanswer textarea", "a note with the press")
     inner(pg).tap(button); wait_state(pg, "answered"); pg.wait_for_timeout(500)
+    check("a touch on an option tells the parent too", [x["data"] for x in pressed()[before + 1:]][-1:] == [{**PRESSED, "item": "a20"}], pressed()[before:])
     a = answers(20)
     check("one press records one answer, with the note, by the member who pressed", len(a) == 1 and a[0].get("choice") == "Ship" and a[0].get("text") == "a note with the press" and a[0].get("by") == "Pat" and a[0].get("via") == "board", a)
     done(pg)

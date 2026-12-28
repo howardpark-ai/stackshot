@@ -628,7 +628,7 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
         check("a board of one member is not one of several", not _mgates.many())
         check("one member: no item waits for a member's pick, and no step is held", _mgates.pick_of(beside_q) == "" and _mgates.held_for(beside_q) == "" and not _mgates.step_waits(beside_q, "member-a"), (_mgates.pick_of(beside_q), _mgates.held_for(beside_q)))
         question(21, ask=ASK_B, mover="member-a", then="alpha-build")          # the ask names somebody who is no member of this board
-        question(22, next="Acme: send the quote", then="alpha-build")
+        question(22, next="Acme: price the quote", then="alpha-build")
         step(23)
         question(24, mover="member-a", then="alpha-build", handoff=handed("member-a"), next="member-a: answer the ask above")
         question(25, mover="member-a", then="alpha-build", handoff=handed("member-a"), next="member-a: answer the ask above")
@@ -1612,7 +1612,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
 
         # ---- 9. the script's fixed ends (their behaviour is the browser check's)
         sc = ui_frame._SCRIPT
-        check("the one message to the parent carries exactly these fields", "var m={source:'stackshot',kind:'answer-frame',v:1,item:item,height:Math.ceil(document.body.getBoundingClientRect().height),state:state,typing:typing}" in sc)
+        check("the status message to the parent carries exactly these fields", "var m={source:'stackshot',kind:'answer-frame',v:1,item:item,height:Math.ceil(document.body.getBoundingClientRect().height),state:state,typing:typing}" in sc)
         check("it is posted only to a configured origin by name", sc.count("parent.postMessage") == 1 and "origins.forEach(function(o){window.parent.postMessage(m,o)})" in sc and "'*'" not in sc and '"*"' not in sc)
         check("a message is taken only from the parent window at a configured origin", "e.source!==window.parent||origins.indexOf(e.origin)<0)return" in sc and "d.kind!=='answer-frame'||d.v!==1" in sc and "typeof d.source!=='string'" in sc)
         check("a GET writes nothing: no item, commit, GitHub job or delivery", digest() == snap, "changed")

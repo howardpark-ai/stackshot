@@ -15,8 +15,9 @@ eye=new IntersectionObserver(function(es){var e=es[es.length-1];if(e.isVisible==
 if(now&&shown===false){arm();if(state==='open'&&M.querySelector('#afmsg .icovered'))say('','')}shown=now},{threshold:[0],trackVisibility:true,delay:100});eye.observe(b.parentNode)}
 function box(f){return f&&f.querySelector('textarea')}
 function isNote(t){return !!(t&&t.tagName==='TEXTAREA'&&M.contains(t))}
+function up(m){origins.forEach(function(o){window.parent.postMessage(m,o)})}
 function post(){if(!framed)return;var m={source:'stackshot',kind:'answer-frame',v:1,item:item,height:Math.ceil(document.body.getBoundingClientRect().height),state:state,typing:typing},s=JSON.stringify(m);
-if(s===last)return;last=s;origins.forEach(function(o){window.parent.postMessage(m,o)})}
+if(s===last)return;last=s;up(m)}
 function to(s){state=s;M.setAttribute('data-state',s);post()}
 function grow(t){if(!t)return;t.style.height='auto';t.style.height=(t.scrollHeight+t.offsetHeight-t.clientHeight)+'px'}
 function picked(f){var p=f.querySelector('input[name=choice]:checked');return p?p.value:''}
@@ -76,7 +77,8 @@ fetch(f.getAttribute('action'),{method:'POST',body:data,credentials:'same-origin
 if(r.status>=500)return {why:SST('js.brief.unsure'),lost:1};
 t=String(t||'').replace(/\s+/g,' ').trim();return {why:!r.ok&&t&&t.length<400&&!/^</.test(t)?t:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}})}).catch(function(){return {why:SST('js.brief.unsure'),lost:1}})
 .then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why,lost:res.lost});finish(ref,res)})}
-document.addEventListener('pointerdown',function(){down=performance.now()},true);
+// the parent hears nothing of a touch on another origin until the finger lifts, so it is told at once that one began and can hold this frame still
+document.addEventListener('pointerdown',function(){down=performance.now();if(framed)up({source:'stackshot',kind:'answer-frame',v:1,item:item,event:'pressed'})},true);
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||!t.closest('form.hanswer button[name=choice]'))return;
 if(performance.now()<armed||(e.detail>0&&down<armed)){e.preventDefault();return}
 if(covered){e.preventDefault();say('warn icovered',lines.covered)}},true);

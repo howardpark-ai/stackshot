@@ -59,6 +59,15 @@ The frame posts this to `window.parent`, on load and whenever a field changes:
 - `state` is one of the states above.
 - `typing` is true while the note box has the focus.
 - No message holds a word of the item, the answer, or a token.
+
+And on every `pointerdown` in the frame, before the finger or button lifts, so the page can keep the frame still under it (a page of another origin hears nothing of a touch until it ends):
+
+```json
+{"source": "stackshot", "kind": "answer-frame", "v": 1, "item": "<key>", "event": "pressed"}
+```
+
+It has no `state` or `height`, says nothing about where the press landed, and no message follows for the release.
+
 - The target origin is always one of the origins named for this response (the person's own list, and the app's for an admin), never `*`. A listed origin that is not the parent's receives nothing.
 
 ## Messages from the page that holds it
