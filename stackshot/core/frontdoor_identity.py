@@ -1,19 +1,8 @@
 """frontdoor_identity.py: the caller's identity, signed by the front door for a backend and checked by the backend (a board).
 
-The front door learns who is calling from a header its reverse proxy sets after the sign-in check. It then calls a backend with its own credential,
-which says nothing about the caller, so it adds the caller's identity as a second header the backend can check: the identity and the time it was
-signed, under a keyed hash (HMAC-SHA256) of a secret the front door and the backend share.
+See docs/core-modules.md, "frontdoor_identity.py": the value's format and why the module is in core/.
 
-    value = sign(secret, "alice")           "v1.<identity, base64url>.<seconds since the epoch>.<hex of the hash>"
-    verify(secret, value)                   "alice", or None when the value is missing, malformed, altered, signed with another secret, older than
-                                            `max_age` seconds, or dated more than MAX_FUTURE seconds ahead of the verifier's clock
-
-Pure functions of their arguments: no file, no clock but the optional `now`, no import outside the standard library. The secret is bytes the
-caller has read from its file (`core/frontdoor_files.py: read_secret`); a value that fails to verify is never explained, so a caller learns nothing
-about which part was wrong.
-
-This module is in core/ because both ends use it: the front door signs with it (`stackshot/frontdoor/identity.py` re-exports it under its old name) and a
-board verifies with it (`core/behind_door.py`); the board server imports nothing of `stackshot/frontdoor/`.
+A value that fails to verify is never explained.
 """
 from __future__ import annotations
 

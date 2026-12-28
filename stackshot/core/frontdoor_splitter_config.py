@@ -1,18 +1,8 @@
 """frontdoor_splitter_config.py: the `[frontdoor_splitter]` table, read and judged in one place.
 
-The splitter is a Caddy reverse proxy on the board's machine that takes the port the board listened on before it moved behind the front door: a call to
-the MCP path is checked by the sign-in service (`forward_auth`) and goes to the front door, everything else goes to the board. `install.sh units`
-renders its unit and its Caddyfile (`units/stackshot-splitter.*.in`) from these settings, and `stackshot/frontdoor/splitter.py` holds the unit to
-them at every start.
+See docs/core-modules.md, "frontdoor_splitter_config.py": the table and the three calls.
 
-    settings, problems = parse(cfg)
-    why = blocking(settings, cfg)       # why the splitter is neither rendered nor started ([] when it is)
-    fill = values(settings, cfg)        # what the two templates are filled with; call it only when `why` is empty
-
-The one thing these checks protect is the board's port: a splitter whose port is the one `[server] port` gives the board is never rendered and never
-started, so a config that was put back after a switch cannot let the splitter take that port again, after a reboot either.
-
-The values are text and numbers only: this module opens no network connection, and imports nothing but the config modules and the board names (core/board_addresses.py reads the one small file of the boards' names, beside the members file).
+A splitter whose port is the board's `[server] port` is never rendered or started.
 """
 from __future__ import annotations
 

@@ -1,22 +1,8 @@
 """board_addresses.py: the one name of each board, the name in its web address (`/<name>/items/N`), the label in the my-boards list, the title of the header and the tab, and what a call's `board` argument may say.
 
-A board has one name. Where it is not the board's id (the first board's id is `main`, its name is the first of the owner's two names) it is stored once, here; every place that shows or routes a board reads it from here. A name
-the board used to have is not kept: its path is an unknown path. `one_name_problems` is the check that a config or a state holds no second name.
+See docs/core-modules.md, "board_addresses.py": the functions and the file.
 
-The backend id (`[[frontdoor.backends]] name`, `[behind_frontdoor] board_name`, a tool call's `board` argument, a members file's `boards` list, the board's folder and unit names)
-never changes. The address is what a person sees and may change. A board's address is, first that of the small JSON file beside the members file (`board-addresses.json`, written
-by `rename`), then the `address` key of its `[[frontdoor.backends]]` table, then its id: with neither set, nothing differs from before.
-
-    resolve(...)           the address of one board
-    Roster                 every board, the backend ids that are not boards, and the addresses as they stand; `refusal` says why a name cannot be an address
-    default_for(member)    the address a person's board gets by default: their name as a slug, then `-2`, `-3` on a clash
-    rename(...)            change one board's address under a lock, as one rename of the file; a member only for a board they are on
-    plan_defaults(...)     the addresses the boards without one would get (a dry run; `apply_defaults` writes them)
-
-Every address is one `board_names.valid` accepts and is unique, compared lower-case, among the addresses of all boards and the ids of all backends (a board's own id is free to it).
-The file is `{"<board id>": "<address>"}`, read by its stamp (one stat per call), written under a lock as one rename, and never a part of it written. Nothing here runs at start-up:
-the file is made by the first `rename` or `apply_defaults`. With a `[registry_database]` table the database holds the addresses and the file is not read: a change writes the database
-first and the file is rewritten from it (`_under_database`).
+A board's id never changes; its address may, and every address is unique among the addresses and backend ids.
 """
 from __future__ import annotations
 
