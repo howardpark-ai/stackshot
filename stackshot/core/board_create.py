@@ -34,7 +34,7 @@ and its members are entries of the front door's members file: an address no memb
 The database server sits behind `BrainServer` (stage 3 builds the real cluster; until then a test runs `PsqlServer` against a throwaway server). Its address is
 read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. gbrain's schema needs a superuser (the `vector` extension,
 row-level-security backfills, an event trigger), so the cluster admin login does that part over its own connection: it makes the extension (`BrainServer.prepare`),
-`TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
+`TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations`, `gbrain config set transcripts.archive.enabled off` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
 `BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6, core/brain_spend.py) is written as an unset key (a board with no value has its model steps refused, not unlimited), and the front door's brain entry is printed and not written (it names `board = "<name>"`, and each member is listed on the backend `<name>-brain` as well as on `<name>`).
 """
 from __future__ import annotations
@@ -317,7 +317,9 @@ class GbrainMinter:
         pg_password = extra.get("PGPASSWORD", "")
         out = ""
         try:
-            for args in (init, migrate, *pages, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
+            # gbrain turns its conversation archive on by default on a personal brain: left unset, the board brain's server imports the agent sessions of the login it runs under.
+            archive_off = ("config", "set", "transcripts.archive.enabled", "off")
+            for args in (init, migrate, *pages, archive_off, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
                 try:
                     r = _proc.run([self.program, *args], text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
                 except FileNotFoundError:
