@@ -2129,7 +2129,7 @@ for name_, nx_ in (
     check(f"report note: {name_} → no note", rnote(nx_) == "", (nx_, rnote(nx_)))
 r_ = rnote("merged 0a0a0a0a0, 12 tests passed\nPR #3 deployed")
 check("report note: one note however many lines match, each kind named once", r_.count("next reads like a report") == 1 and "a commit hash" in r_ and "a test count" in r_ and "a past-tense report" in r_, r_)
-res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: merged 0a0a0a0a0, 12 tests passed"); gn = gid_of(res)
+res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: merged, 12 tests passed"); gn = gid_of(res)
 check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: merged"), res)
 res = _update_svc._update(gn, next="ops-x: merge PR #12 after green CI", sender="home-beta"); check("report note: an update to an action line → no note", RN not in res, res)
 res = _update_svc._update(gn, next="ops-x: PR #12 deployed, all suites green", sender="home-beta"); check("report note: an update to a report → the note, next stored", res.count(RN) == 1 and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 deployed"), res)
