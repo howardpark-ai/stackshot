@@ -53,7 +53,6 @@ from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import checks as checks_svc
 from stackshot.service import wakes as wakes_svc
 from stackshot.web.tools import complete as _wt_complete
@@ -61,7 +60,7 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.service import telling
 from stackshot.service import writes
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 assert _cfg.audit_agent() == AUDIT_AGENT, _cfg.audit_agent()
 AUDIT = [AUDIT_AGENT, "stackshot audit"]
 

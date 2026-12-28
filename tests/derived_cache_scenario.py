@@ -365,7 +365,7 @@ def part_idle_scan():
 
     try:
         from stackshot.web import server, wiring           # noqa: F401  — wires the hooks the passes call
-        from stackshot.core import store as cstore
+        from stackshot.core import filecache, store as cstore
         from stackshot.service import store as svcstore, wakes, stamp, merge_progress, sent_match, checks, stall_tick, stall as stall_svc, event_waits, watching, proofs
 
         # ---- 1  the scans of the store
@@ -390,7 +390,9 @@ def part_idle_scan():
             "stall_tick": lambda: (stall_svc.STALL_LAST.__setitem__(0, 0.0), stall_tick.stall_tick())[1],
         }
         n_open = len(OPEN) + 1
+        time.sleep(2 * filecache.FRESH_NS / 1e9)                                  # the cached reader keeps no file whose change time is this young (os.utime cannot set it back)
         for name, run in scans.items():
+            filecache.forget()                                                   # each scan starts with nothing kept, by either reader
             for k in list(svcstore._CLOSED): svcstore._CLOSED.pop(k)
             with Parsed() as first:
                 try: run()
@@ -631,6 +633,40 @@ def part_item_reads():
         check("a write between two reads is seen: the files written are the ones opened", opens(NR.load_all) == sorted(["a1", "a17", "a18", *BAD]), opens(NR.load_all))
         same("after a replace, an add, a removal and a write through a link")
         check("…and by the scan of the open items", SI.open_items() == old_open(), [g for g, _p, _i in SI.open_items()])
+
+        # the client's word search (web/client_search.py): the items it may list
+        from stackshot.web import client_search as CQ
+
+        def old_rows():      # its own walk before the shared reader, as it was (without the parse it kept)
+            out = []
+            for gid, p in CS._item_files():
+                try:
+                    mtime = p.stat().st_mtime
+                    d = json.loads(p.read_bytes())
+                    status, updated = str(d.get("status") or ""), float(d.get("updated") or mtime)
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue
+                if status != "deleted": out.append({"gid": gid, "_path": str(p), "status": status, "updated": updated})
+            return out
+
+        extra = {"8": {"status": "deleted"}, "9": {"status": "open", "updated": "no time"}, "10": {"updated": 5}}
+        for name, rec in extra.items(): (T / "store/b" / f"{name}.json").write_text(json.dumps(rec))
+        want, got = old_rows(), CQ._item_rows()
+        check("the search lists the old walk's rows, in its order", got == want and [r["gid"] for r in got] == ["a1", "a2", "a3", "a4", "a12", "a17", "a18", "b7", "b10", "g3"], got)
+        for name in extra: (T / "store/b" / f"{name}.json").unlink()
+        time.sleep(0.3); NR.load_all()
+        check("the search opens no item file another read of the board has kept", opens(CQ._item_rows) == BAD, opens(CQ._item_rows))
+        put("a2", "completed")
+        check("…and sees a write: the file written is the one it opens", opens(CQ._item_rows) == sorted(["a2", *BAD]) and [r["status"] for r in CQ._item_rows() if r["gid"] == "a2"] == ["completed"], CQ._item_rows())
+        put("a2", needs="decision", agent="alpha-main")
+        store_at, CS.STORE = CS.STORE, T / "no-store"
+        try:
+            CQ._item_rows(); raised = ""
+        except OSError as e:
+            raised = type(e).__name__
+        finally:
+            CS.STORE = store_at
+        check("a store that cannot be listed fails the search, not an empty answer", raised == "FileNotFoundError", raised)
 
         # the anchors' read of every board and the renderer's read of one letter folder
         import glob

@@ -34,7 +34,6 @@ import threading
 import time
 from typing import Any
 
-from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
@@ -42,7 +41,6 @@ from stackshot.anchors import sent_mail as _sm
 from stackshot.core import config as _cfg
 from stackshot.core.lines import append_record
 from stackshot.core import readonly as _ro
-from stackshot.core.store import _item_files
 from stackshot.model import activity as _activity
 from stackshot.model import draft as _draft
 from stackshot.model import owner_steps as _hs
@@ -51,6 +49,7 @@ from stackshot.model import work as _work
 from stackshot.service import answer as _answer_svc
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.waits import waiting as _waiting
 from stackshot.waits import watchers as _watch
 from stackshot.core.text import one_line as _clean
@@ -138,13 +137,7 @@ def _views() -> list[dict[str, Any]]:
     """The open send steps, one per item: {gid, since (when the step was made), clock (the item's state clock), step, sig, words (of the step), addrs (in the item's text), threads}. An item that cannot be read is skipped."""
     scoped = _ascope.scoped_map(_anc.load())
     out: list[dict[str, Any]] = []
-    for gid, p in _item_files():
-        try:
-            it = _svcstore._load_open(gid)
-            if it is None or '"your-step"' not in p.read_text(encoding="utf-8"):
-                continue
-        except (OSError, ValueError, ToolError):
-            continue
+    for gid, _p, it in _open_items():
         if not is_send_step(it):
             continue
         m = meta_of(it)

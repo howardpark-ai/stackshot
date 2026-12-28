@@ -419,14 +419,13 @@ read, the step proof's sweep): one request in a window instead of three, the nex
     from stackshot.service import wait_gates as wait_gates_svc
     from stackshot.waits import waiting as _wt
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import checks as checks_svc, proofs as proofs_svc, released_live as rlive_svc
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     _env.no_publish()
     _wt.cap_needs_owner = lambda: False
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]
     rlive_svc.HERE = T / "repo"
     def gid(i): return f"a{i}"

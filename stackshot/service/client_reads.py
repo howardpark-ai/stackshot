@@ -9,7 +9,7 @@ A read that looks at every open item can ask for the session roles once per item
 memo (core/passmemo.py): the roles are worked out once for the request and dropped when it ends.
 
 A service module: it reads the store and writes nothing. What it still reaches in the surface (the rulebook text, the renderer's brief and words, the notice's ruling, the report of holds, the page's time, the board's
-ids as shown, the home page's list rule and its reading of a wait's end, the queue map and the time zone) comes through `Hooks` in service/passes_hooks.py, which web/wiring.py fills (web/server.py calls it at its import). A suite that replaces one of these functions sets it on this
+ids as shown, the home page's list rule and its reading of a wait's end and the time zone) comes through `Hooks` in service/passes_hooks.py, which web/wiring.py fills (web/server.py calls it at its import). A suite that replaces one of these functions sets it on this
 module (and `time` here, since this module reads its own clock).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -494,8 +494,9 @@ class _ItemsView:
     def holds(self, stamp: frozenset, now: float) -> bool:
         """Is this view what the per-read path would answer now: the files it stands on are as they were, the running config is the one it was built under, no date it read has come, it is younger than `_VIEW_TTL`,
         and the queue map the rows read (a derived reading of the board that its own cache renews every few seconds, `_queue_map`) is the map now."""
+        from stackshot.service import audit_ticks as _audit_ticks
         return (self.stamp == stamp and self.cfg is _cfg.CFG and 0 <= now - self.at < _VIEW_TTL and now < self.valid_until
-                and (not self.queue_on or self.queue == _hooks().queue_map()))
+                and (not self.queue_on or self.queue == _audit_ticks._queue_map()))
 
     def row(self, gid: str, p: Any, it: dict[str, Any]) -> dict[str, Any]:
         """The session-free part of an item's row (everything but `roles` and `role`), built once per view."""
@@ -536,10 +537,11 @@ class _ItemsView:
 def _items_pass(stamp: frozenset) -> _ItemsView:
     """One scan of the store for every session: each open item's file is read once, its mover, `then` and the sessions its needs name are resolved to the identities a session may be asked by, and the first instant
     a date of the board changes an answer is worked out (the item's own dates and the clock's: `_next_edge`, `_clock_edge`)."""
+    from stackshot.service import audit_ticks as _audit_ticks
     nm = _anc.names()
     now = time.time()
     queue_on = _queued.enabled()
-    queue = dict(_hooks().queue_map()) if queue_on else {}     # read once, as the rows are built from it (the per-read path read it at each row)
+    queue = dict(_audit_ticks._queue_map()) if queue_on else {}     # read once, as the rows are built from it (the per-read path read it at each row)
     ctx = _agents._WaitCtx(now)                # every open item has a mover, listed whatever wait it is in
     canon: dict[str, frozenset] = {}
     soon_s = _wt.dated_wait_min_hours() * 3600.0
@@ -651,6 +653,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
     (`_back_on`; null for an item that is not held, whatever date it stores, and for a held one whose wait ends on no date). The order is the last write first (`updated`, an item that stores none
     by `state_updated`), items of one time in the store's order. No cap, as `items` has none. An unknown session is `{"items": []}`; a blank, over-long or multi-line key is 400, as for `items`. One scan of the store per call, which
     reads the same files and applies the same readers as `_items_pass`; it writes nothing."""
+    from stackshot.service import audit_ticks as _audit_ticks
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
         return 400, "text/plain", "key = the session: its transcript uuid, cse_ id or pane name"
@@ -667,7 +670,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
             r = canon[who] = frozenset({who, _anc.canonical(who, nm)})
         return bool(r & me)
     queue_on = _queued.enabled()
-    queue = dict(_hooks().queue_map()) if queue_on else {}
+    queue = dict(_audit_ticks._queue_map()) if queue_on else {}
     ctx = _agents._WaitCtx(now)
     base = _inst.BOARD_URL.rstrip("/")
     sc = _scope_ctx()
@@ -731,10 +734,11 @@ def _basis_wait_of(item: dict[str, Any]) -> bool:
 def _item_list(item: dict[str, Any], queue: dict[str, str] | None = None) -> str:
     """Which of the home page's three lists an open item is in, as the wire word: "your-move", "agents" or "waiting" (home.list_of on the model's reading). The home page's own
     rule for an item it cannot place (a failed reading, or a dead one) is Agents at work (home.classify), so the field is never empty: the items sheet groups as the page does."""
+    from stackshot.service import audit_ticks as _audit_ticks
     try:
         it = dict(item, gid=str(item.get("gid") or item.get("id") or ""))
         vw = _saidwait.overlay(it, _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_))))
-        which = _hooks().home_list_of(_queued.overlay(vw, (_hooks().queue_map() if queue is None else queue).get(it["gid"], "")))     # a doing item with a far wake and every step dated is listed as waiting, and one queued behind its mover's other item
+        which = _hooks().home_list_of(_queued.overlay(vw, (_audit_ticks._queue_map() if queue is None else queue).get(it["gid"], "")))     # a doing item with a far wake and every step dated is listed as waiting, and one queued behind its mover's other item
     except Exception:  # noqa: BLE001
         which = ""
     return which or _hooks().home_agents()

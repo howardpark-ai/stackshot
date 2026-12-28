@@ -427,11 +427,11 @@ def page_news(text: str, sid: str, steps: list[str]) -> list[str]:
     """The lines of a project page's text that name the item: its whole id (an id that is only the start of a longer id does not count) or the first line of one of its open `steps`. At most three, clipped, in page order: they are the evidence
     the call sees, and a hash of them is the item's `psig`, so the check calls again only when what the page says of the item changes."""
     rx = re.compile(re.escape(sid) + r"(?!\d)")
-    flat_steps = [re.sub(r"^[^:\n]{1,40}:\s+", "", " ".join(t.split())) for t in steps]      # a step line opens with who does it ("home-agent: ..."): a page line carries the text after it
+    flat_steps = [re.sub(r"^[^:\n]{1,40}:\s+", "", one_line(t)) for t in steps]      # a step line opens with who does it ("home-agent: ..."): a page line carries the text after it
     texts = [t.lower() for t in flat_steps if len(t) >= PAGE_LINE_MIN]
     out: list[str] = []
     for ln in text.splitlines():
-        flat = " ".join(ln.split()).lower()
+        flat = one_line(ln).lower()
         if rx.search(ln) or any(t in flat for t in texts):
             out.append(_clip(ln, 220))
     return out[:3]

@@ -6,7 +6,7 @@ the two services run on their sockets (folder 0700, socket 0600) and nothing lis
 whose socket folder is open to others does not start. With a `caddy` on PATH, the rendered Caddyfile is run and reaches both over the sockets.
 
     tests/run-suite frontdoor_socket        → exit 0 / 1"""
-import http.client, json, os, pathlib, re, secrets, shutil, socket, socketserver, stat, subprocess, sys, threading, time
+import ast, http.client, json, os, pathlib, re, secrets, shutil, socket, socketserver, stat, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -52,6 +52,13 @@ os.environ.update({k: ENV[k] for k in ("HOME", "STACKSHOT_CONFIG")})
 
 from stackshot.core import config as cfg_, local_socket as ls, frontdoor_splitter_config as sp
 from stackshot.frontdoor import check as fdcheck
+
+# check.py imports signin.py (the verify secret's probe), so an import back, inside a function too, would close a cycle: the one request both make is frontdoor/probe.py
+for module in ("signin", "probe"):
+    tree = ast.parse((pathlib.Path(STACK) / "stackshot/frontdoor" / f"{module}.py").read_text(encoding="utf-8"))
+    back = [n.lineno for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))
+            and "check" in {p for x in [getattr(n, "module", "") or "", *[a.name for a in n.names]] for p in x.split(".")}]
+    check(f"frontdoor/{module}.py does not import check", not back, back)
 
 # ---------------------------------------------------------------- what the splitter is rendered with
 def values(path):

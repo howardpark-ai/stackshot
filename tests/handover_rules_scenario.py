@@ -208,14 +208,13 @@ same path as the project they belong to; the refusals of a front-only project na
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake", **k: told.append((gid, owner, note, tag)))
     OWNER = _own_members.first_name()
@@ -555,7 +554,6 @@ no model call.
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import handoff as handoff_svc
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
@@ -573,7 +571,7 @@ no model call.
         if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
         return out
     writes.save = _save_inv
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
@@ -942,7 +940,6 @@ Covers:
     from stackshot.projects import roster_read as _roster_read
     from stackshot.waits import held
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from fastmcp.exceptions import ToolError
 
     handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
@@ -952,7 +949,7 @@ Covers:
                                                                       "startedAt": int((time.time() - 7200) * 1000), "statusUpdatedAt": int(time.time() * 1000), "updatedAt": int(time.time() * 1000)}))
         held.mark_client(ID[who], who)
     _env.no_publish(); pushes = _env.push_log(T)
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 
     TYPED = int(time.time()) - 90          # when the person last typed to my-front

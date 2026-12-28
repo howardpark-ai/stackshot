@@ -33,6 +33,7 @@ from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.waits import waiting as _wt
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 FILE = "red-minutes.json"      # <paths.state>/red-minutes.json
 KEEP_DAYS = 30                 # days kept in the file
@@ -68,11 +69,8 @@ def _num(v: Any) -> float | None:
 def load(path: Path) -> dict[str, Any]:
     """The record in `path`; an empty one when the file is missing or torn (a day or a time that cannot be read is dropped, the rest is kept)."""
     out: dict[str, Any] = {"v": 1, "at": 0.0, "red": 0, "days": {}}
-    try:
-        d = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return out
-    if not isinstance(d, dict):
+    d = _statefile.read_object(path)
+    if d is None:
         return out
     out["at"] = _num(d.get("at")) or 0.0
     out["red"] = int(_num(d.get("red")) or 0)

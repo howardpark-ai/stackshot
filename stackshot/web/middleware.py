@@ -171,7 +171,7 @@ class _RefusalLog(_MW):
                 a = a if isinstance(a, dict) else {}
                 gid, who = _written_item(name, a, result), re.sub(r"\s+", " ", str(a.get("sender") or "")).strip()[:80]
                 made = {k for k, _ in fixes}
-                back = dict.fromkeys(_calls.bounces(gid, who, a, since=began))          # a fix this writer left open on this item, made before this call began, that this write undoes or redoes: each kind once, even where the store holds two of it
+                back = dict.fromkeys(k for k in _calls.bounces(gid, who, a, since=began) if k not in made)          # a fix this writer left open on this item, made before this call began, that this write undoes or redoes: each kind once, even where the store holds two of it
                 fixes = fixes + [(_calls.BOUNCE + k, "") for k in back if _calls.BOUNCE + k not in made]      # …and not again when the call already counted it itself
                 _calls.remember(gid, who, detail)
                 note = _calls.reply_note(fixes)
@@ -358,6 +358,12 @@ class _MemberSources(_MW):
 _NEAR_ARG = {"id": "item_id", "title": "subject", "canvas_id": "number", "step": "next"}      # a name writers send for a parameter that has another name; offered only when the tool takes the right one and not the name sent (update takes step, so it is no near miss there)
 
 
+_ARG_HINT = {("create", "work"): "A new item has no status line yet: create without work, then set it with update(work=).",      # (tool, argument it does not take) → where that intent goes
+             ("create", "wait_basis"): "To park a new item on a basis, create it, then send update(until=, wait_kind=\"time\", wait_basis=).",
+             ("complete", "done"): "complete takes no done marks: mark steps with update(done=[n]), or drop them here with dropped=[n].",
+             ("update", "clear_step"): "To withdraw the step send step=\"none\"."}
+
+
 _NEXT_LIST_NOTE = "\n(next takes one string, one step per line; the list was joined)"
 
 
@@ -401,6 +407,7 @@ class _ArgShape(_MW):
             if extra:
                 near = [f"{k!r} is {_NEAR_ARG[k]!r}" for k in extra if _NEAR_ARG.get(k) in known]
                 hint = f" Did you mean: {'; '.join(near)}?" if near else ""
+                hint += "".join(f" {_ARG_HINT[name, k]}" for k in extra if (name, k) in _ARG_HINT)
                 raise ToolError(f"Refused: {name} takes no {', '.join(repr(k) for k in extra)}; it takes only: {', '.join(known)}.{hint}")
         result = await call_next(context)
         if listed:

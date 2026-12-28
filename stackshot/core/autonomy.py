@@ -1,21 +1,9 @@
 """autonomy.py: the one reader of the autonomy profile, the table that says per person and per kind of action how far an agent may go alone.
 
-The file is TOML, `autonomy.toml`, at `[paths] autonomy` (default: `autonomy.toml` in the data repo, beside `[paths] repo`):
+See docs/core-modules.md, "autonomy.py": the file, the levels and the fallback.
 
-    version = 1
-    [person.<member name>]
-    release = "auto"
-    design-choice = "ask-first"
-    # one key per kind of KINDS below
-
-A level is one of LEVELS, least to most careful: `auto` (acts without asking), `when-told` (acts when the person's words, or a relayed call carrying them, say so), `ask-first` (proposes
-it as a board step with options and a recommendation, and waits for the pick), `hand-on` (does not act and does not ask: passes it to the person who must take it).
-
-The fallback is the most careful level: a missing person, kind or level word, a kind this module does not know and a file that is absent, unreadable or not TOML all read `hand-on`.
-`level` and `table` never raise. The file is read by its stamp (`core/filecache.py`), not at start: an edit is seen at the next call, with no restart.
-
-Nothing reads the table yet: a hook, the rules text and the idle-proposal job take it up in later steps. `problems()` lists the gaps (`stackshot doctor` prints them).
-Standard library plus core/members.py and core/filecache.py."""
+A gap of any kind reads `hand-on`, the most careful level; `level` and `table` never raise.
+"""
 from __future__ import annotations
 
 import os

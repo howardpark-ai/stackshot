@@ -26,6 +26,7 @@ from typing import Any, Callable
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import subagent_tie as _tie
 from stackshot.core import release_stage as _rs
+from stackshot.core import text as _text
 from stackshot.model import steps as _steps
 
 DESC_MAX = 80      # characters of a subagent's description the refusal quotes
@@ -86,7 +87,7 @@ _STAGES: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], str]], ...] = (
 
 def stage_of(text: str) -> str:
     """The stage of a release one line of its log names, in the log's own words: "in the merge queue (QUEUED position 1)", "waiting on the PR's checks", "checks on <sha>", "merged by the merge queue", "deploying", "main's run <id>"; "" for a line that names none."""
-    t = " ".join(str(text or "").split())
+    t = _text.one_line(text)
     for rx, say in _STAGES:
         m = rx.search(t)
         if m:

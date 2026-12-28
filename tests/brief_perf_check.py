@@ -72,10 +72,10 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.ui import render as ui_render
 try: from stackshot.web.ui import brief as ui_brief      # a tree before the panel has none: only the home build is measured there
 except ImportError: ui_brief = None
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 STORE = T / "store"
 cookie = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
 fails = []

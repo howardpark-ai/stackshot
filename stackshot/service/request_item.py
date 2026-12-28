@@ -33,7 +33,6 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import roster as _roster_mod
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import field_gates as _fg
 from stackshot.model import model as _model
@@ -48,8 +47,10 @@ from stackshot.service import front_turn as _front_turn
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.items import loaded_rows as _loaded_rows
 from stackshot.waits import stall_alarm as _stall_alarm
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core.text import one_line, text_or_empty
 
 KEY = "request"                    # the metadata key of an item filed from a message
 EVENT = "cross_board_request"      # the access-log line of a request filed or refused
@@ -86,13 +87,13 @@ _SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+(?=[^a-z\s])")      # a full sto
 def _line_title(raw: str, lim: int) -> str:
     """One line as a title: markdown marks, a leading item id (and its separator), relay boilerplate and any message or session id off, the first sentence, cut at a word to `lim`, no dangling separator or ellipsis. "" when nothing but an id or marks was there."""
     line = raw.strip().lstrip("#>*-• ").strip().strip("*_ ").strip()
-    line = " ".join(line.split())
+    line = one_line(line)
     line = _LEAD_ID.sub("", _tl.bare(_LEAD_ID.sub("", line, count=1), or_blank=True).strip(), count=1).strip()      # an id before a tag, or behind it
     for _ in range(4):      # boilerplate in any order, each at most once or twice
         was = line
         for rx in _BOILER:
             line = rx.sub("", line, count=1).strip()
-        line = _LEAD_ID.sub("", " ".join(_INTERNAL_ID.sub("", line).split())).strip().lstrip(_SEPS[:-1] + " ").strip()
+        line = _LEAD_ID.sub("", one_line(_INTERNAL_ID.sub("", line))).strip().lstrip(_SEPS[:-1] + " ").strip()
         if line == was:
             break
     line = _SENTENCE_END.split(line, 1)[0]      # the first sentence
@@ -160,7 +161,7 @@ def _here(ros: Any, name: str) -> str:
 def stand_in_page() -> str:
     """`[front] request_stand_in_page`: the page whose keeper takes other boards' requests on a board with no front agent; "" (the default) for none."""
     v = _cfg.get("front", "request_stand_in_page", default="")
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(v)
 
 
 def front_desk() -> str:
@@ -217,13 +218,7 @@ def _digest(to: str, text: str) -> str:
 def _filed() -> list[tuple[str, dict[str, Any]]]:
     """Every item that was filed from a message, as (gid, item). Test items are left out."""
     out = []
-    for gid, p in _item_files():
-        try:
-            if f'"{KEY}"' not in p.read_text(encoding="utf-8"):
-                continue
-            item = _svcstore._load(gid)
-        except Exception:  # noqa: BLE001  — one unreadable file hides no other
-            continue
+    for gid, _p, item in _loaded_rows():          # an unreadable file is left out and hides no other
         if isinstance((meta_of(item)).get(KEY), dict):
             out.append((gid, item))
     return out

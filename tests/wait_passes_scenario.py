@@ -80,7 +80,6 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     from stackshot.core import members as _own_members
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -88,7 +87,7 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     telling.front_sender = lambda who: False
     wait_gates_svc._evwait_preread = lambda kind, phrase: None                       # no GitHub call
     rlive_svc._own_repo = lambda: "acme/widgets"
