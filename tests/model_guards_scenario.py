@@ -337,8 +337,9 @@ refused_nw("6 decision + hold: an old item that has both is refused when a write
 upd(81, clear_hold=True)
 check("6 decision + hold: …clear_hold is the fix", "hold" not in mt(81), mt(81))
 item(96, needs=["decision"], ask=ASK, hold=True, wake=day(3))
-upd(96, description="- A thing\n- It lives here, changed\n- Done when done")
-check("6 decision + hold: …an update that does not touch them passes (and drops the stale hold, as before)", rd(96)["description"].endswith("changed\n- Done when done") and "hold" not in mt(96), mt(96))
+refused_nw("6 decision + hold: …a text update that does not touch them is refused too, the item judged whole", 96, lambda: upd(96, description="- A thing\n- It lives here, changed\n- Done when done"), "decision together with a park")
+upd(96, priority="p2")
+check("6 decision + hold: …a bookkeeping write (a priority) still passes", mt(96).get("priority") == "p2", mt(96))
 
 # ---- 6d. a decision parked for a date: the ask and options wait on the item and come back as his call at the wake
 from stackshot.web.tools import update as _wt_update
@@ -570,8 +571,8 @@ item(126, needs=[BACK], state="doing", mover=BACK, expected_by=day(2))
 upd(126, next=f"{BACK}: keep going")
 check("6b mover/state: an agent's item that stays the agent's is not touched", mt(126)["mover"] == BACK and "then" not in mt(126), mt(126))
 item(26, needs=[BACK], state="doing", mover=OWN, expected_by=day(2))
-upd(26, next=f"{BACK}: keep going")
-check("6b mover/state: the reverse (mover Oliver on a doing item, stored before the 6d guard) is not refused for a write that sets no state field, and the conflict note stays", mt(26)["mover"] == OWN and f"model conflict: mover={OWN} on an item whose state is doing, which is an agent's move" in _wt_get.stackshot_get("a26"), _wt_get.stackshot_get("a26"))
+refused_nw("6b mover/state: the reverse (mover Oliver on a doing item, stored before the 6d guard) is refused for a write that sets no state field too, the item judged whole", 26, lambda: upd(26, next=f"{BACK}: keep going"), f"{OWN} as its mover but nothing for him to do")
+check("6b mover/state: …and get shows the conflict note", f"model conflict: mover={OWN} on an item whose state is doing, which is an agent's move" in _wt_get.stackshot_get("a26"), _wt_get.stackshot_get("a26"))
 set_cfg(guards=False)
 item(27, needs=[BACK], state="doing", mover=BACK, expected_by=day(2))
 upd(27, step=STEP, mover=BACK)

@@ -867,7 +867,7 @@ cfg(guards=True, switchover_fallback=True)
 item(71, needs=["home-gone"], subject="[home] a mover whose pane is gone, no hand-off record", next="home-gone: the thing", mover="home-gone")
 sess = _fleet_sessions_registry._sessions_index()
 env_h = handoff_svc.handoff_env(time.time())
-check("the hand-off pass covers an item with no record", ho.plan({"g71": {**rd(71), "gid": "g71"}}, env_h) != [], None)
+check("the live hand-off env leaves an item with no record whose mover is not known to be gone", ho.plan({"g71": {**rd(71), "gid": "g71"}}, env_h) == [], None)
 dead = ho.Env(now=time.time(), derive=handoff_svc.ho_derive, pane=lambda who: "no pane" if who == "home-nobody" else "", background=lambda p: [BACK], label=str)
 gone_item = {"gid": "g72", "status": "open", "updated": time.time(), "metadata": {"owner": UF, "needs": ["home-nobody"], "project": "projects/alpha"}}
 steps = ho.plan({"g72": gone_item}, dead)

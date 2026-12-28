@@ -219,7 +219,7 @@ for _ in range(6):
 check("4c a real reply the person has not seen is still told up to the cap", heard("a35") == checks_svc.DELIVERED_AGAIN_MAX and "Give him the result again" in told[0][3], told)
 
 # ---- 5. the existing checks
-item(13, next="x", request=False); item(14, next="x", request=False)
+item(13, next="team-back: x", request=False); item(14, next="x", request=False)
 _update_svc._update("a13", check="item_closed a14", sender="home-owner")
 tick(); check("5 item_closed waits while the other is open", rd(13)["status"] == "open")
 _wt_complete.stackshot_complete("a14", outcome="done", reason="finished", outcome_text="- Finished", sender="home-owner")
