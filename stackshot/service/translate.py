@@ -45,8 +45,10 @@ from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_completed
+from stackshot.model.needs import _waits_decision
 
 LANG = "ko"
+RESERVE = Decimal("0.2")        # the part of the daily cap only the open decisions on the owner's move may spend
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
 MAX_TRIES = 3               # failed answers of one string in one round; after them the string is parked
 RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
@@ -474,17 +476,34 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if is_completed(item) or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+    return bool(missing_shown(gid, item, have))
+
+
+def _decision_view(item: dict[str, Any]) -> dict[str, Any]:
+    """The part of an item a decision is read from: subject, ask, step, brief, options and reference links."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+
+
+def missing_shown(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> list[str]:
+    """The strings a decision is read from that would be sent and have no Korean yet."""
+    shown = _decision_view(item)
     have = cached(gid) if have is None else have
     labels = short_labels(shown)
-    names = None
+    names, missing = None, []
     for source in item_strings(shown):
         if (not wants(source) and source not in labels) or kept(have, source) is not None:
             continue
         names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map()).sent:
-            return True
-    return False
+            missing.append(source)
+    return missing
+
+
+def on_owners_move(item: dict[str, Any]) -> bool:
+    """Is this an open item that waits for the owner's decision (with or without listed options)? A test item is none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return not is_completed(item) and not _cstore.is_test(item) and _waits_decision(meta)
 
 
 def short_labels(item: dict[str, Any]) -> set[str]:
@@ -956,8 +975,17 @@ class Translator:
         self.usd = Decimal(0)
         self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
+        self.urgent = False                     # set while an open decision's own strings are sent: they may spend the part of the daily cap kept for them
 
-    def item(self, gid: str, item: dict[str, Any]) -> bool:
+    def decision(self, gid: str, item: dict[str, Any]) -> bool:
+        """Translate what a decision is read from, and only that, under the whole daily cap. Returns as `item`."""
+        self.urgent = True
+        try:
+            return self.item(gid, item, only=set(item_strings(_decision_view(item))))
+        finally:
+            self.urgent = False
+
+    def item(self, gid: str, item: dict[str, Any], only: set[str] | None = None) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
         self.waits.pop(gid, None)
         if _cstore.is_test(item):
@@ -969,7 +997,7 @@ class Translator:
         roles = item_roles(item)
         options = {s.strip() for s in _shown_labels(item) + [o.get("line") for o in _all_options(item)] if isinstance(s, str)}
         for source in item_strings(item):
-            if not wants(source) and source not in labels:
+            if (not wants(source) and source not in labels) or (only is not None and source not in only):
                 continue
             done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, ""), option=source in options) and done
         return done
@@ -1109,7 +1137,9 @@ class Translator:
                 held.enter_context(_spend.turn(log, self.kind))
             except OSError as e:
                 raise Stop(f"the spend log cannot be locked: {e}") from None
-            why = _spend.reason(log, self.kind, self.cap())
+            cap = self.cap()
+            keep = cap * RESERVE if cap is not None and self.kind == _spend.DAILY and not self.urgent else Decimal(0)
+            why = _spend.reason(log, self.kind, cap, keep)
             if why:
                 raise Stop(why)
             try:
@@ -1263,6 +1293,9 @@ class Watcher:
         self.parked: dict[str, float] = {}      # item -> when its earliest parked string is due: the items the file scan will not meet again because their files are old
         self.scanned = False
         self.said = ""
+        self.decisions: dict[str, Path] = {}      # items to look at before the others: maybe an open decision on the owner's move that lacks Korean
+        self.peeked: dict[Path, float] = {}
+        self.later: dict[str, float] = {}         # item -> when a decision that failed is tried again
 
     def _scan(self) -> None:
         """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with a current page and open items with an untranslated reference link label."""
@@ -1284,11 +1317,36 @@ class Watcher:
                 if rec is not None and rec["current"] is not None:
                     self.parked.setdefault(gid, 0.0)
         with contextlib.suppress(OSError):
-            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, and every open decision on the owner's move, however old
                 item = _load(path)
                 with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and on_owners_move(item):
+                        self.decisions[gid] = path
                     if item is not None and _links_missing(gid, item):
                         self.parked[gid] = 0.0
+
+    def _decision_pass(self, translator: Translator, start: float) -> bool:
+        """The open decisions on the owner's move first, what they are read from only: a pass that stops later (the cap but for the part kept for them) has done them. False when a call may no longer be made."""
+        for gid, path in list(self.decisions.items()):
+            if self.later.get(gid, 0) > start:
+                continue
+            try:
+                item = _load(path)
+                if item is None or not on_owners_move(item) or not missing_shown(gid, item):
+                    del self.decisions[gid]
+                    continue
+                done = translator.decision(gid, item)
+            except Stop as e:
+                self._say(str(e))
+                return False
+            except OSError:
+                raise
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
+            if not done:
+                self.later[gid] = time.time() + WAIT_S
+        return True
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
@@ -1361,7 +1419,14 @@ class Watcher:
             self._scan()
             self.scanned = True
         handled: set[str] = set()
-        for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
+        changed = sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S)
+        for mtime, gid, path in changed:
+            if not gid.startswith("canvas-") and self.seen.get(path) != mtime and self.peeked.get(path) != mtime:
+                self.peeked[path] = mtime
+                self.decisions[gid] = path
+        if not self._decision_pass(translator, start):
+            return WAIT_S
+        for mtime, gid, path in changed:
             if self.seen.get(path) == mtime:
                 continue
             if self.retry_at.get(path, 0) > start:
