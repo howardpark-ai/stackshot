@@ -57,6 +57,7 @@ from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
 from stackshot.core import atomic as _atomic
 from stackshot.core.text import one_line
+from stackshot.core import statefile as _statefile
 
 COUNTED = ("create", "update", "complete", "confirm", "message")      # the write tools whose calls get a correction pass and are counted in the weekly report (every other tool's calls are logged too: see `record`)
 TOOL_MAX = 30                                                         # characters of a tool's name kept
@@ -211,11 +212,7 @@ def _open_file() -> Path:
 
 
 def _read_open() -> dict[str, list[dict[str, Any]]]:
-    try:
-        d = json.loads(_open_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return _statefile.read_object(_open_file()) or {}
 
 
 def _trim(d: dict[str, list[dict[str, Any]]], limit: int, group: Any) -> dict[str, list[dict[str, Any]]]:

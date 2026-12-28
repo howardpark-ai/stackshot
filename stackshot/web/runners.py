@@ -82,6 +82,7 @@ from stackshot.core import readonly as _ro
 from stackshot.core import ghbudget as _gb   # the hourly ledger of GitHub calls shared with the mirror and anchor-hub
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
+from stackshot.core import atomic as _atomic
 
 DEFAULTS: dict[str, Any] = {
     "owner": "",             # the GitHub owner of the repos below; "" = none set (a repo with no ID then reads "set [runners] owner"). no default holds a person's login
@@ -113,6 +114,7 @@ DEFAULTS: dict[str, Any] = {
     "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
+    "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -1452,21 +1454,8 @@ def _file(name: str = SNAP_FILE) -> Any:
 def _write(p: Any, data: dict[str, Any]) -> None:
     """A temp file in the same folder renamed over the old one, so a reader sees the old answer or the new one, never half a file. Nothing here may break a build."""
     try:
-        import tempfile
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".runners-", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, p)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _atomic.write_fresh(p, json.dumps(data, ensure_ascii=False), prefix=".runners-", suffix=".tmp", fsync=True)
     except Exception:  # noqa: BLE001
         pass
 

@@ -71,6 +71,7 @@ from stackshot.waits import held as _held
 from stackshot.waits import quiet as _quiet
 from stackshot.waits import reports as _reports
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core.text import one_line
 
 _FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent names the member that agent acts as (`_front_member(name)`) and carries that member's mark (`_members.for_mark(...)`)
 def _marks_said() -> str:
@@ -1330,7 +1331,7 @@ def _written_before(shown: str, text: str) -> bool:
                 continue
             if at < floor:
                 break
-            if d.get("outcome") == outcome and " ".join(str(d.get("text") or "").split()) == want:
+            if d.get("outcome") == outcome and one_line(d.get("text")) == want:
                 return True
         return False
     except Exception:  # noqa: BLE001

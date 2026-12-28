@@ -432,9 +432,14 @@ def _ui_end_session(request: Request, resp) -> None:
     resp.delete_cookie(_UI_COOKIE, path="/")
 
 
+def _ui_may_sign_out(request: Request) -> bool:
+    """Whether a sign-out's GET is one a person opens: a whole page, from this origin or a typed address (or a client that says neither). Another site's link, a sister origin's, a frame or an image is not."""
+    return _ui_opened_as_page(request) and request.headers.get("sec-fetch-site", "none") in ("none", "same-origin")
+
+
 async def ui_logout(request: Request):
     """Sign out: only when a person opens the address (typed, or a link on the board itself)."""
-    if not _ui_opened_as_page(request) or request.headers.get("sec-fetch-site", "none") not in ("none", "same-origin"):
+    if not _ui_may_sign_out(request):
         return PlainTextResponse("not signed out: to sign out, type this address into the browser's address bar", status_code=403, headers={"Cache-Control": "no-store"})
     from starlette.responses import HTMLResponse
     from stackshot.web.routes import my_boards as _mb
