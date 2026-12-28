@@ -88,7 +88,8 @@ def speaks_of_sending(meta: dict[str, Any]) -> bool:
     said = [meta.get("ask"), meta.get("step"), *(o.get(k) for o in meta.get("options") or [] if isinstance(o, dict) for k in ("label", "line")),
             re.sub(r"(?m)^\S+(?: \([^)\n]*\))?:", "", str(meta.get("next") or ""))]      # a step's opener names who takes it
     text = _URL.sub(" ", "\n".join(str(t or "") for t in said))
-    return bool(_SENDS.search(_NO_SEND.sub(" ", text)) or _draft.names_text(text) or any(w in text for w in _SENDS_KO))
+    out = _NO_SEND.sub(" ", text)      # both English sets read what is left
+    return bool(_SENDS.search(out) or _draft.names_text(out) or any(w in text for w in _SENDS_KO))
 
 
 def one_press(r: dict[str, Any], member: str = "") -> bool:
