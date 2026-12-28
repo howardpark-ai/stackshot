@@ -9,7 +9,7 @@ session has to remember it:
 notice asks of it ("leave their step open and hand no new step back"). `line`: their step's line stayed open on the checklist (the server's own park), so a session that drops it withdraws the step; a
 note the server could not read ticked the line, and restoring the state adds it anew.
 
-`open`: the note ticked nothing (a question, or a put-off with no time the server reads), so the line stays open: the server's own saves do not drop it, and a session's park makes it `line`.
+`open`: the note ticked nothing (a question), so the line stays open: the server's own saves do not drop it, and a session's park makes it `line`.
 
 The record goes, and the step is not handed back, once the item asks them something new or a session takes the work on (a new state, step or ask; after an unread note, also a write of the checklist that
 parks nothing)."""
