@@ -1280,7 +1280,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/audit/page_agents.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
-        "stackshot/service/update.py:update_unlocked": (16, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
+        "stackshot/service/update.py:update_unlocked": (17, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
         "stackshot/service/update_notes.py:_server_step_reworded": (2, "the step of a `reword` reference, resolved by its number"),
         "stackshot/service/proofs.py:step_proof_set": (2, "the steps of a step_proof reference, resolved by number or first line"),
         "stackshot/audit/audit_checks.py:check_step_handover": (1, "the number proof_gaps gave, which is the slot the message prints"),
@@ -1305,6 +1305,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/model/steps.py:mark_open": (1, "marks every open step in place; the list keeps its order"),
         "stackshot/model/steps.py:stored": (1, "writes every step in its stored form in place; the list keeps its order"),
         "stackshot/model/steps.py:numbered": (1, "the done or dropped steps (only != open) in stored order as `get` lists them; the open ones take open_order on the line above"),
+        "stackshot/model/steps.py:relisted": (2, "counts the open copies of a marked step's words and reads the marked steps by the numbers given: a lookup by words and slot"),
         "stackshot/model/steps.py:resolve_reword": (1, "the step at the number resolve gave, which is its slot"),
         "stackshot/model/steps.py:apply": (1, "the status lines of the open steps, kept by the step's words: a lookup, not a first or a next"),
         "stackshot/model/steps.py:changes": (3, "pairs each step before and after the write by its slot (a stored list never reorders) and lists the marks the way History does, in stored order"),
