@@ -28,6 +28,7 @@ from typing import Any, Callable
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core import members as _members
 from stackshot.core import store as _store
 from stackshot.core.store import _item_files
@@ -422,7 +423,7 @@ def held_names(strict: bool = False) -> tuple[frozenset[str], frozenset[str]]:
                 os.listdir(d)
     for _gid, path in _item_files():
         try:
-            item = json.loads(path.read_text(encoding="utf-8"))
+            item = _filecache.read_json_copy(path)
         except (OSError, ValueError):
             if strict:
                 raise
