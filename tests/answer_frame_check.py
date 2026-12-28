@@ -11,6 +11,8 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - an option of an item with no draft is a button: one press records one answer under the member who pressed (not the first member), with a note in the box; a double press records one; a press on a
     rewritten question records nothing; each is 44 px tall or more. Yes and No with nothing recommended and a consent step are buttons too, held off like any other. An answer that sends a draft (a draft held, a
     Gmail draft linked, or a head that says the text is in Gmail; also beside a consent record) takes a pick and then Confirm, its text read in the block first; with no text on the item there is nothing to press;
+  - an option that offers to send or post, with no text on the item (a document, a mail thread, a Gmail draft linked in the description or next steps, a link labelled in another language, a Yes to a
+    question that asks to send), has nothing to press; the first pick of a draft answer opens the draft and sends nothing;
   - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
     buttons off, so none can be pressed before the script runs; one begun on a ready button and let go after the frame changed under it sends nothing;
   - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again), buttons uncovered, and a frame hidden and shown again;
@@ -102,11 +104,11 @@ LONG = "https://example.org/" + "averyveryveryunbrokenaddress" * 5
 PICK = {2, 3, 4, 5, 6, 7, 10, 11, 17}
 
 
-def item(i, ask=ASK, opts=OPTS, **meta):
+def item(i, ask=ASK, opts=OPTS, description="Background words.", **meta):
     m = {"owner": OWNER, "project": "projects/alpha", "next": "the next step", "needs": ["decision"], "ask": ask, **meta}
     if i in PICK: m.setdefault("draft", "a draft to read before answering")      # a draft keeps a pick and then Confirm (the other items' options are one-press buttons)
     if opts: m["options"] = opts
-    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] titleword a{i}", "description": "Background words.", "status": "open",
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] titleword a{i}", "description": description, "status": "open",
                                                      "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600, "metadata": m}))
 
 
@@ -306,7 +308,7 @@ def run(br):
     check("a frame of another item takes nothing of it", look(other) == {"pick": "", "note": "", "send": False, "busy": False}, look(other)); done(other)
     pg.bring_to_front()
     shot(pg, "04-two-frames-picked")
-    inner(pg, "g").click("details summary .dlab"); pg.wait_for_timeout(500); fits("the draft opened", pg, "g")
+    fits("the draft opened", pg, "g")
     press(pg); wait_state(pg, "sending", "f", 5000); wait_state(pg, "sending", "g", 5000)
     check("a send under way: both frames say so and neither can be pressed", look(pg)["busy"] and look(pg, "g")["busy"] and not look(pg)["send"] and not look(pg, "g")["send"], (look(pg), look(pg, "g")))
     wait_state(pg, "answered", "f"); wait_state(pg, "answered", "g"); pg.wait_for_timeout(800)
@@ -650,11 +652,36 @@ def run(br):
         check(f"{what}: no Send, Confirm or option to press, only links to read it and to answer on the item", inner(pg).query_selector("#afbody form, #afbody button, #afbody input, #afbody textarea") is None
               and i18n.EN["frame.no_text"] in body_text(pg) and mail in hrefs and f"/items/a{i}" in hrefs and answers(i) == [], (hrefs, body_text(pg)))
         fits(what, pg); done(pg)
-    item(41, ask=PATS, opts=send, links=[{"label": "Thread", "url": "https://mail.google.com/mail/u/0/#all/abc"}])
-    pg = parent(pat, ("f", "/items/a41/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
-    inner(pg).tap("form.hanswer button[name=choice]:has-text('Send')"); wait_state(pg, "answered")
-    check("a Gmail thread to read is no draft: one press records the answer", [x.get("choice") for x in answers(41)] == ["Send"], answers(41))
-    done(pg)
+    # an option that offers to send or post, with no text on the item: nothing to press, wherever the text is, and only a link to answer on the item
+    yes_send = "Decide: Pat to send the zebraword note or not · Recommend: send · Stakes: none · By: no date"
+    post = [{"label": "Go", "line": "Post the zebraword note today", "recommended": True}, {"label": "Wait", "line": "Not yet", "recommended": False}]
+    thread = "https://mail.google.com/mail/u/0/#all/abc"
+    other_language = chr(0xCD08) + chr(0xC548)      # "draft" in Korean
+    cases = ((41, "the text in an unlabelled Gmail thread", {"opts": send, "links": [{"label": "Thread", "url": thread}]}),
+             (42, "the text only in a document", {"opts": send, "links": [{"label": "Doc", "url": "https://docs.google.com/document/d/abc/edit"}]}),
+             (43, "a Gmail draft linked only in the description", {"opts": send, "description": f"The text: {mail}"}),
+             (44, "a Gmail draft linked only in the next steps", {"opts": send, "next": f"home-other: finish the text at {mail}"}),
+             (45, "a draft link labelled in another language", {"opts": send, "links": [{"label": other_language, "url": thread}]}),
+             (46, "a Yes and No question that asks to send", {"ask": yes_send, "opts": None}),
+             (47, "an option whose line says it posts", {"opts": post}))
+    for i, what, fields in cases:
+        item(i, **{"ask": PATS, **fields})
+        pg = parent(pat, ("f", f"/items/a{i}/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+        hrefs = inner(pg).eval_on_selector_all("#afbody a", "els => els.map(a => a.getAttribute('href'))")
+        check(f"{what}: no button or form, a link to the item", inner(pg).query_selector("#afbody form, #afbody button, #afbody input, #afbody textarea") is None
+              and i18n.EN["frame.no_text"] in body_text(pg) and f"/items/a{i}" in hrefs and answers(i) == [], (hrefs, body_text(pg)))
+        fits(what, pg); done(pg)
+
+    # the first press on an option of a draft answer shows the draft open beside Confirm and sends nothing
+    item(48, ask=PATS, draft=f"Dear zebraword,\n{text}")
+    pg = parent(pat, ("f", "/items/a48/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    posts = []; pg.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/items/a48/answer") else None)
+    shut = inner(pg).query_selector("#afbody details[open]") is None
+    card(pg, "Ship"); pg.wait_for_timeout(1500)
+    read = inner(pg).query_selector("#afbody details[open]")
+    check("the first press shows the draft open beside Confirm", shut and read is not None and text in read.inner_text() and look(pg)["send"], (shut, body_text(pg)))
+    check("...and sends nothing", posts == [] and answers(48) == [] and msgs(pg)[-1]["state"] == "open", (posts, answers(48)))
+    fits("a draft opened by a pick", pg); done(pg)
 
     # every redraw starts the half second again: a press made the moment the buttons are back sends nothing
     again = "() => { window.early = false; new MutationObserver((_, o) => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b) { o.disconnect(); window.early = true; setTimeout(() => { window.wasOff = b.disabled; b.click() }, 20) } }).observe(document.getElementById('afbody'), {childList: true}) }"

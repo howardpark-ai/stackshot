@@ -47,6 +47,7 @@ _MD_URL = re.compile(r"\[([^\]\n]*)\]\((https?://[^)\s]+)\)", re.I)
 _URL = re.compile(r"https?://[^\s<>\"'`)\]]+", re.I)
 _DRAFT_WORD = re.compile(r"draft", re.I)
 _DRAFT_VIEW = re.compile(r"#drafts\b|[?&]compose=", re.I)
+_AGREES = re.compile(r"\s*(yes|approve|ok|go ahead)\b", re.I)      # an option that says no more than yes: what it agrees to is the question's
 
 
 def gmail_drafts(r: dict[str, Any]) -> list[str]:
@@ -59,13 +60,23 @@ def gmail_drafts(r: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(u for label, u in pairs if _dlinks.is_gmail_address(u) and (_DRAFT_VIEW.search(u) or _DRAFT_WORD.search(label))))
 
 
+def offers_send(r: dict[str, Any], member: str = "") -> bool:
+    """Does an option offer to send or post: by its label or line (model/draft.names_text), or, for a yes, by the question it agrees to."""
+    opts = _r.open_options(r, member) or _r.yesno_options(r)
+    said = [str(o.get(k) or "") for o in opts for k in ("label", "line")]
+    if any(_AGREES.match(str(o.get("label") or "")) for o in opts):
+        said.append(_r.open_ask(r).split(" · ")[0])
+    return any(_draft.names_text(t) for t in said)
+
+
 def one_press(r: dict[str, Any], member: str = "") -> bool:
-    """True when a press on an option sends it: every answer but one that sends a draft under the member's name (the item holds a draft, the decision links a Gmail draft, or the draft's head says the text
-    is in Gmail), which takes a pick and then Confirm. The consent step's answer sends no draft, so it is one press while its question is the one drawn: an open decision is drawn in its place."""
+    """True when a press on an option sends it: every answer but one that sends a text (the item holds a draft, the decision links a Gmail draft, the draft's head says the text is in Gmail, or an
+    option offers to send or post), which takes a pick and then Confirm on the text shown, and with no text on the item is not answered here. The consent step's answer sends no draft, so it is one
+    press while its question is the one drawn: an open decision is drawn in its place."""
     meta = meta_of(r)
     if _r.needs_kind(r) != "call" and _consent_step.asks(meta, member):
         return True
-    return not (_draft.of(r) or gmail_drafts(r) or _dhead.of(meta).get("in_gmail_draft"))
+    return not (_draft.of(r) or gmail_drafts(r) or _dhead.of(meta).get("in_gmail_draft") or offers_send(r, member))
 
 
 def _draft_parts(board: Any, r: dict[str, Any], form: str, press: bool) -> tuple[str, str]:

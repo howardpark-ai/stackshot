@@ -21,7 +21,8 @@ function to(s){state=s;M.setAttribute('data-state',s);post()}
 function grow(t){if(!t)return;t.style.height='auto';t.style.height=(t.scrollHeight+t.offsetHeight-t.clientHeight)+'px'}
 function picked(f){var p=f.querySelector('input[name=choice]:checked');return p?p.value:''}
 function put(f,d){[].forEach.call(f.querySelectorAll('input[name=choice]'),function(i){i.checked=i.value===d.pick});f._was=picked(f);
-var t=box(f);if(t&&t.value!==d.note){t.value=String(d.note||'');grow(t)}if(window.ssCards)ssCards.sync(f)}
+var t=box(f);if(t&&t.value!==d.note){t.value=String(d.note||'');grow(t)}if(window.ssCards)ssCards.sync(f);unfold(f)}
+function unfold(f){var d=M.querySelector('#afbody .hdraft details');if(d&&picked(f))d.open=true}
 function keep(){var f=form();if(f&&A('ref'))drafts[A('ref')]={pick:picked(f),note:box(f).value}}
 function say(cls,text){var m=M.querySelector('#afmsg');m.textContent='';if(text){var p=document.createElement('p');p.className='isent '+cls;p.textContent=text;m.appendChild(p)}post()}
 function lock(on){var f=form();busy=on;if(!f)return;var b=f.querySelector('button[name=act]');
@@ -81,7 +82,7 @@ if(performance.now()<armed||(e.detail>0&&down<armed)){e.preventDefault();return}
 if(covered){e.preventDefault();say('warn icovered',lines.covered)}},true);
 document.addEventListener('submit',function(e){var f=e.target;if(f!==form())return;e.preventDefault();if(!busy&&state==='open')send(f,e.submitter)});
 document.addEventListener('input',function(e){if(!M.contains(e.target))return;if(isNote(e.target))grow(e.target);share();post()});
-document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('form.hanswer input[name=choice]')){share();post()}});
+document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('form.hanswer input[name=choice]')){unfold(form());share();post()}});
 function focus(on){if(typing!==on){typing=on;post()}}
 document.addEventListener('focusin',function(e){focus(isNote(e.target))});
 document.addEventListener('focusout',function(e){if(isNote(e.target))focus(false)});
