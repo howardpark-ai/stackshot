@@ -48,22 +48,17 @@ machines, five receivers, long paths, code and links; no live store, no network)
     (once per machine, the browser itself: uvx playwright@1.63.0 install chromium)"""
 import json, os, re, sys, time, pathlib, tempfile, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _live_stub
+import _scratch, _instance, _env, _live_stub
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="phonewidth-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml, n = re.subn(r"(?m)^repos = \[\]", 'repos = ["repo-a", "repo-b"]', toml, count=1); assert n == 1    # the Runners card is drawn per repo
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 toml = _instance.set_person(toml)      # a line of next that opens "Oliver:" is his step (the Your step block draws his lines)
 toml = toml.replace('session_view = ""', 'session_view = "https://sala.example.org/#s={name}"', 1); assert "sala.example.org" in toml   # live session names drawn as their sala links
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
 toml += '\n[[machines_panel.packages]]\nname = "gbrain"\nowner = ""\ninstalled = "cmd:true"\nmachines = ["a"]\nlatest = "github-release:x/y"\n'
 toml, n = re.subn(r'(?m)^(\[audit\]\s*#.*\n)enabled = false', r'\1enabled = true', toml, count=1); assert n == 1    # the Audit section of the panel is drawn
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, rules=False)
 for d in ("store/a", "fleet/a", "fleet/b", "fleet/d", "fleet/x", "state/site", "state/anchor-hub", "state/audit", "secrets", "touch", "out/items"): (T / d).mkdir(parents=True)
 
 ZONE = datetime.timezone(datetime.timedelta(hours=4)); now = datetime.datetime.now(ZONE); H = datetime.timedelta(hours=1)      # the instance zone is Asia/Dubai: UTC+4, label +04
