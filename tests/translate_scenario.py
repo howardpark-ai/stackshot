@@ -1762,7 +1762,7 @@ ONE_MARK, TWO_MARK, NINE = (chr(0x27E6) + n + chr(0x27E7) for n in ("1", "2", "9
 whole = tr.prepare(SAME).restore(joined(sent_lines(tr.prepare(SAME).request())))
 check("same words: one of two marks written twice for the same words stores the same text", tr.prepare(SAME).restore(joined([(n, t.replace(TWO_MARK, ONE_MARK)) for n, t in sent_lines(tr.prepare(SAME).request())])) == whole, whole)
 for name, answer in (("once", lambda t: t.replace(TWO_MARK, "")), ("three times", lambda t: t + " " + ONE_MARK), ("beside a mark that was not sent", lambda t: t.replace(TWO_MARK, NINE))):
-    why = rejected(SAME, lambda r: joined([(1, answer(r[0][1]))]))
+    why = rejected(SAME, lambda r, answer=answer: joined([(1, answer(r[0][1]))]))
     check(f"same words: written {name} is rejected", why == "a placeholder is missing, repeated or made up", why)
 
 TOLD = "Your previous answer for this message was rejected"
