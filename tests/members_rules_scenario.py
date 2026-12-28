@@ -403,7 +403,7 @@ would read differently with the name in its place keeps the line and is listed.
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg_.CFG.setdefault("model", {})
-    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
+    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, migration=False)
     ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
     OLIVER = _members.first(); PAT = _members.Person("Pat", (), ("pat@example.org",))

@@ -813,7 +813,7 @@ def part_item_reads():
             swap(HO, "handoff_on", lambda: True); swap(HO, "handoff_env", lambda t: None); swap(HO, "handoff_paused", lambda: False)
             swap(HO._ho, "brief_lines", lambda items, *a: drawn.update(records=list(items)) or [])
             swap(HO._ho, "gone_unrecorded", lambda items, env: drawn.update(open=dict(items)) or [])
-            swap(HO, "_hooks", lambda: SimpleNamespace(switchover_on=lambda: False))
+            swap(HO, "_hooks", lambda: SimpleNamespace())
             (T / "store/a/13.json").unlink(); (T / "store/a/15.json").unlink()
             want = {}
             for gid, it in stored():

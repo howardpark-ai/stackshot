@@ -128,7 +128,7 @@ def part_until_migrate():
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg_.CFG.setdefault("model", {})
-    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
+    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, migration=False)
     sent = []
     _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
 
@@ -523,7 +523,7 @@ def part_until_sweep():
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg.CFG.setdefault("model", {})
-    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
+    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, migration=False)
     sent = []
     _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
 

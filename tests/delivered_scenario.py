@@ -299,9 +299,7 @@ check("2c the held close still holds the check", rd(37)["metadata"].get("check")
 close(37)
 check("2c the mover's second complete closes it at once", rd(37)["status"] == "completed" and rd(37)["metadata"].get("outcome") == "done", rd(37))
 
-# ---- 2d. the board judges every write whole ([model] switchover): a request item that stores an anchor, event or relay wait is still held by its mover's close, never refused for the wait's input
-from stackshot.core import config as _cfg_sw
-_cfg_sw.CFG.setdefault("model", {})["switchover"] = True
+# ---- 2d. the board judges every write whole: a request item that stores an anchor, event or relay wait is still held by its mover's close, never refused for the wait's input
 MID.update({i: f"m-{i:08x}" for i in range(50, 56)})
 for n, extra in ((50, {"wait_kind": "relay"}), (51, {"wait_kind": "anchor", "wait_anchor": "https://example.test/page"}), (52, {"wait_kind": "event"}), (53, {"wait_kind": "anchor", "wait_anchor": "https://example.test/page", "wait_event": "the page answers", "ask_by": "2026-12-30"})):
     item(n, **extra)
@@ -316,7 +314,6 @@ for n, extra in ((50, {"wait_kind": "relay"}), (51, {"wait_kind": "anchor", "wai
     if not err:
         close(n)
         check(f"2d item {n}: the mover's second complete closes it", rd(n)["status"] == "completed", rd(n)["status"])
-_cfg_sw.CFG["model"]["switchover"] = False
 
 # ---- 7. a check the pass cannot read, for good, is told to the mover (check-unread): the shape of a request item whose send is older than the part of the transcript sala reads
 from stackshot.audit import audit_checks as AC

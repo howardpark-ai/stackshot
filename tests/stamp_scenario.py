@@ -177,7 +177,7 @@ def part_stamp():
     ST = T / "state/waiting.json"
     ST.write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
     CFGM = _cfg.CFG.setdefault("model", {})
-    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
+    CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True)
     ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving
     hrs = lambda n: time.strftime("%Y-%m-%d %H:%M", time.gmtime(now0 + n * 3600 + ZONE_OFFSET))      # n hours after the suite started
     wk_ = lambda h: hrs(h).replace(" ", "T")
@@ -1047,7 +1047,7 @@ def part_phase_sweep():
     _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
-    _cfg.CFG.setdefault("model", {}).update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
+    _cfg.CFG.setdefault("model", {}).update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True)
     ZONE = zoneinfo.ZoneInfo("Asia/Dubai"); H = 3600.0; DAY = 86400.0
     T0 = float(int(time.time() // 60 * 60))                                   # the suite's clock, on a minute
     local_str = lambda ep: dt.datetime.fromtimestamp(ep, ZONE).strftime("%Y-%m-%dT%H:%M")
@@ -1121,15 +1121,15 @@ def part_phase_sweep():
 
     # ---- 2. the edges no clock marks
     TL = MID_D + 120                                                       # one clock for the rest: after every edge above, so the items above stay as they are
-    # E4: g30 closes while the old release stands down (switchover on, no fallback): only the sweep restamps g31
-    CFGM = _cfg.CFG["model"]; CFGM.update(switchover=True, switchover_fallback=False)
+    # E4: g30 closes while the old release stands down (no fallback): only the sweep restamps g31
+    CFGM = _cfg.CFG["model"]; CFGM.update(switchover_fallback=False)
     try:
         d30 = raw(30); d30["status"] = "completed"; d30["metadata"]["outcome"] = "done"
         (T / "store/g/30.json").write_text(json.dumps(d30, ensure_ascii=False, indent=1))
         with frozen(TL):
             released = wakes_svc.release_after("g30", "done", "", "")
     finally:
-        CFGM.update(switchover=False); CFGM.pop("switchover_fallback", None)
+        CFGM.pop("switchover_fallback", None)
     check("2 E4: the item g31 waits after closed; the old release stood down, so g31 still stores waiting/item", released == [] and pair(31) == ("waiting", "item"), (released, pair(31)))
     pre = raw(31); b30 = bytes_of(30); done = sweep(TL)
     check("2 E4: the sweep restamps it alive, and g30 (closed) is left as it is", done == ["g31"] and pair(31) == ("alive", None) and without(raw(31)) == without(pre) and bytes_of(30) == b30, (done, pair(31), mt(30)))
@@ -1388,7 +1388,7 @@ def part_stored_pair():
     _env.notices()
     telling.front_sender = lambda who: False
     (T / "state/waiting.json").write_text(json.dumps({"baseline": time.time() - 100 * 86400, "seen": {}, "reported": []}))
-    MODEL_CFG = dict(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
+    MODEL_CFG = dict(guards=True, watchers=True, pause=False, one_mover=True, handoff=True)
     config.CFG.setdefault("model", {}).update(MODEL_CFG)
     ZONE = zoneinfo.ZoneInfo("Asia/Dubai"); H = 3600.0; DAY = 86400.0
     T0 = float(int(time.time() // 60 * 60))

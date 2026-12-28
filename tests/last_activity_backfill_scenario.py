@@ -73,7 +73,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 _env.notices()
 telling.front_sender = lambda who: False
 CFGM = _cfg.CFG.setdefault("model", {})
-CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
+CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, migration=False)
 sent = []
 
 # ---- the store is a git repository whose commits carry the fixture's own times (a neutral identity through the environment, never through the repository's config)

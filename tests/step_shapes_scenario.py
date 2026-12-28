@@ -1144,7 +1144,7 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
 
     # ---- 11. his step made from an ask is never read as a wait: an ask that ends "until Dec 6th" makes the line `Oliver: … until Dec 6th`, and no later write to the item is refused for it
     from stackshot.core import config as _cfg
-    _model_cfg0 = dict(_cfg.CFG.get("model") or {}); _cfg.CFG["model"] = {**_model_cfg0, "switchover": True}      # the switchover judges every write whole, stored lines included: the live setting this section is about
+    _model_cfg0 = dict(_cfg.CFG.get("model") or {}); _cfg.CFG["model"] = dict(_model_cfg0)
     try:
         ASK_U = "Decide: which address the form gives as current while the family stays put until Dec 6th · Recommend: the old one · Stakes: a form · By: no date"
         U1 = "Oliver: which address the form gives as current while the family stays put until Dec 6th"

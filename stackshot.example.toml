@@ -1053,18 +1053,14 @@ handoff_gone_days = 14                              # a mover with no pane is lo
 #
 # The migration onto the item model (stackshot/model/migration.py and stackshot/tools/migrate_model.py: the script plans, this server applies each write through POST /client/migrate as the author
 # `migration`: no hand-off recorded, no notice sent, no clock moved; the server holds the board-wide pause itself while the pass runs and lifts it at the end, when what came due fires in one
-# batch; the end sends nothing: the per-owner texts of what each owner must set by hand are written down by the script, and `stackshot/tools/migrate_model.py --send-wake <dir>` sends them once a person has read them). The switchover is a separate, later switch: the model becomes the board's one rule. Run the migration first; with it on, every open item carries its mover and its wait.
+# batch; the end sends nothing: the per-owner texts of what each owner must set by hand are written down by the script, and `stackshot/tools/migrate_model.py --send-wake <dir>` sends them once a person has read them). The model is the board's one rule: run the migration first on a store that has not had it, so every open item carries its mover and its wait.
 migration = false                                   # true: POST /client/migrate (the pass above) answers; false (the default): it answers 403 to everyone. The operator turns it on for the run and off after.
                                                     # Even on, only a sender in migration_senders, with a token of a machine in migration_machines, may begin, apply or end a pass (only the caller
                                                     # that began one may apply or end it), and one pass holds the board for an hour at most, whatever renews it. Live
 migration_senders = []                              # the sessions that may run the pass, e.g. ["my-builder"] (the default: none, the pass is refused until they are named)
 migration_machines = []                             # the machines whose token may, e.g. ["myhost"] (the default: none; a label alone proves nothing, any token holder can type it)
-switchover = false                                  # true (needs guards = true): the guards judge every write whole, old items included (a write that only files, or a rename, is still
-                                                    # judged by what it touches); the hand-off pass looks for a gone mover on every open alive item, not only those with a hand-off record; the
-                                                    # the board's lists and the brief name the mover, not the owner. The old wake pass and the
-                                                    # `after` release go on serving an item no watcher owns (a wait the migration left with residue) unless switchover_fallback is false. Live
-switchover_fallback = true                          # with switchover on: false switches the old wake pass and `after` release off too; an item no watcher owns then waits until it is set by hand
-                                                    # (the brief lists them: "waits no watcher owns"). Live
+switchover_fallback = true                          # false (with guards on) switches the old wake pass and `after` release off; an item no watcher owns then waits until it is set by hand
+                                                    # (the brief lists them: "waits no watcher owns"), a plain wake date included. Live
 #
 # The tools say mover: `owner` is no longer a parameter of create or update. The server stores the creator (create's `sender`) as a fact of the record's History ("created by"), and who moves an
 # item is `mover` (and `then`). An `owner` passed in is still accepted, with a note in the reply naming `mover`, up to and including this date, and refused after it. Read at every call, so moving

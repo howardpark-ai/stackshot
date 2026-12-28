@@ -651,7 +651,7 @@ upd(181, mover=FRONT, next=f"{FRONT}: look at the draft\n{OWN}: take a look")
 check("6d owner mover: fix 5: …or mover=<session> with his part in a `Oliver:` next line", mt(181)["mover"] == FRONT and mt(181)["next"].endswith(f"{OWN}: take a look"), mt(181))
 refused_nw("6d owner mover: a fix that leaves him as mover and adds no step or ask is no fix", 182, lambda: upd(182, expected_by=hrs(3), then=BACK), *HM)
 check("6d owner mover: …(the refused fix wrote nothing)", mt(182)["expected_by"] == day(2), mt(182))
-# a write that touches no state field is judged by what it touches (no [model] switchover): the old item stays writable
+# a bookkeeping or filing write is judged by what it touches: the old item stays writable
 item(183, needs=[BACK], state="doing", mover=OWN, expected_by=day(2), next=f"{BACK}: keep going")
 upd(183, priority="p2"); upd(183, subject="[home] item 183 renamed"); upd(183, project="projects/alpha"); upd(183, next=f"{BACK}: keep going, still")
 check("6d owner mover: bookkeeping and text writes (priority, subject, project, next) on such an item pass: only a write that sets a state field is judged", mt(183).get("priority") == "p2" and mt(183)["next"].endswith("still"), mt(183))
@@ -671,10 +671,10 @@ item(186, needs=[BACK], state="doing", mover=BACK, expected_by=day(2))
 upd(186, mover=OWN)
 check("6d owner mover: [model] guards = false skips it", mt(186)["mover"] == OWN, mt(186))
 set_cfg()
-# the switchover judges every write whole, and a bookkeeping write still passes
-set_cfg(switchover=True, handoff=False)
+# every write is judged whole, and a bookkeeping write still passes
+set_cfg(handoff=False)
 item(187, needs=[BACK], state="doing", mover=OWN, expected_by=day(2), next=f"{BACK}: keep going")
-refused_nw("6d owner mover: switchover on: any write that is not bookkeeping is judged whole (an unrelated next edit is refused until the item is fixed)", 187, lambda: upd(187, next=f"{BACK}: keep going, again"), *HM)
+refused_nw("6d owner mover: any write that is not bookkeeping is judged whole (an unrelated next edit is refused until the item is fixed)", 187, lambda: upd(187, next=f"{BACK}: keep going, again"), *HM)
 upd(187, priority="p2"); upd(187, subject="[home] item 187 renamed"); upd(187, project="projects/alpha")
 check("6d owner mover: …a rename, a priority and a project write still pass", mt(187).get("priority") == "p2" and rd(187)["subject"].endswith("renamed"), mt(187))
 item(42, needs=[BACK], state="doing", mover=OWN, expected_by=day(2), next=f"{BACK}: keep going", desc="- The thing is a long one with a long first line and another thing after it\n- It lives here and a lot more of it\n- Done when it is done")
@@ -682,7 +682,7 @@ d_rb = rd(42)["description"]
 r_rb = _owner_words._rebullet_write({"item": "a42", "sender": "rebullet-pass", "old": d_rb, "description": "- The thing is a long one\n- It has a long first line and another thing after it\n- It lives here and a lot more of it\n- Done when it is done"}, "box-a")
 check("6d owner mover: …and the re-bullet route (it sets no state)", r_rb["action"] == "set" and rd(42)["description"] != d_rb and mt(42)["mover"] == OWN, (r_rb, rd(42)["description"]))
 upd(187, step=STEP)
-check("6d owner mover: …and with the switchover on the fix still goes through", mt(187)["state"] == "your-step", mt(187))
+check("6d owner mover: …and the fix still goes through", mt(187)["state"] == "your-step", mt(187))
 set_cfg()
 for n in range(170, 190):
     pth = T / f"store/a/{n}.json"

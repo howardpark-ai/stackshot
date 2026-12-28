@@ -379,14 +379,8 @@ check("brief: the open items carry the model line that names the mover; the brie
 check("the tool descriptions say mover, name the model page and say owner only to say it is going", all(PAGE_ in str(f) for f in (_wt_text._MODEL_FORM, _wt_get.stackshot_get.__doc__)) and "mover" in _wt_update._UPDATE_DESC
       and not re.findall(r"(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-])", _wt_text._NEEDS_FORM.replace(_own_members.first_name(), "")), re.findall(r".{30}(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-]).{30}", _wt_text._NEEDS_FORM.replace(_own_members.first_name(), "")))
 check("create's schema takes sender and no longer requires owner", "sender" in _inspect.signature(_wt_create.stackshot_create).parameters and _inspect.signature(_wt_create.stackshot_create).parameters["owner"].default == "", None)
-_sw = _cfg.CFG["model"].get("switchover")
-_cfg.CFG["model"]["switchover"] = True
 md_ = render.render(str(T / "store"), "full")
-check("board.md: after the switchover each open item names its mover, and none says `session:`", re.search(r"(?m)^- mover: `", md_) is not None and re.search(r"(?m)^- session: ", md_) is None, md_[md_.find("## Needs"):][:600])
-_cfg.CFG["model"]["switchover"] = False
-md_ = render.render(str(T / "store"), "full")
-check("board.md: …and the switchover setting no longer changes it (the board speaks of the mover)", re.search(r"(?m)^- mover: `", md_) is not None and re.search(r"(?m)^- session: ", md_) is None, None)
-_cfg.CFG["model"]["switchover"] = _sw
+check("board.md: each open item names its mover, and none says `session:`", re.search(r"(?m)^- mover: `", md_) is not None and re.search(r"(?m)^- session: ", md_) is None, md_[md_.find("## Needs"):][:600])
 facts_ = json.loads(client_reads_svc._client_item_facts("home-front", "a32")[2])["items"]["a32"]
 check("item-facts says who moves the item, for the hook's note on a Board line about another session's item", facts_["mover"] == "team-back", facts_)
 # the what-changed line: shown for 7 days after its date, then gone

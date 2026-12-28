@@ -1200,7 +1200,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             touched_m |= {"waits", "wait_mode"}
         if wake:
             touched_m.add("cap_ok")                             # a wake records his words for it
-        full_judgement = reopening or (_item_read._switchover_on() and not filing_only)     # step 4's switchover: every write is judged whole, old items included; a bookkeeping write (a page rename) still only by what it touches
+        full_judgement = reopening or not filing_only     # every write is judged whole, old items included; a bookkeeping write (a page rename) still only by what it touches
         if wake or ask_by_given:
             mark_was = ""                              # an end day this call gives is the caller's, whatever the server stored before
         desc_note = fc.call(_gates.gate_model, item_now, None if full_judgement else touched_m, gid, needs=[x for x in _needs_of(meta) if x not in naming_added], hold=hold_pre, desc_set=bool(description.strip()),

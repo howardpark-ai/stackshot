@@ -84,7 +84,7 @@ _web_page_debts._owing_note = lambda debtor: ""
 _env.notices()
 telling.front_sender = lambda who: False
 CFGM = _cfg.CFG.setdefault("model", {})
-CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False, migration=False)
+CFGM.update(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, migration=False)
 _stored_roles.follow(pg, T / "store", T / "brain")
 pg.cmd_registry(quiet=True)                                     # mints the ids of the pages above and writes <store>/project-record.json
 REG = json.loads((T / "store/projects.json").read_text())["pages"]
