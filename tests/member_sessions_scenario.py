@@ -1870,8 +1870,10 @@ try:
     # a write that got past the refusal: Approve is honored only on the card the server wrote
     for field, value in (*LUNCH.items(), ("draft", "book the table"), ("links", [{"label": "the menu", "url": "https://example.test/menu"}]), ("step", "book the table"), ("canvas", 7), ("goal", "the lunch is booked")):
         fp, gid = key_item()
+        if field == "options":      # other lines under the same approving label, so the answer is a member's choice and only the card's seal can refuse it
+            value = [{**value[0], "label": PAT_APPROVES}, value[1]]
         changed_by_hand(gid, **{field: value})
-        says(gid, "Approve" if field == "options" else PAT_APPROVES); _caller_pass._settle_waiting()      # swapped options: the button the card then shows
+        says(gid, PAT_APPROVES); _caller_pass._settle_waiting()
         asked_again(f"with another {field}", fp, gid)
     fp, gid = key_item(); own = json.loads(file_of(gid).read_text())
     changed_by_hand(gid, **{k: v for k, v in LUNCH.items() if k != "options"}); says(gid, PAT_APPROVES)      # the words alone, so only the card's seal can refuse
@@ -1902,9 +1904,9 @@ try:
         _caller_pass._settle_waiting()
     finally:
         _caller_pass._create_svc.create_item = _create
-    check("an item that could not be replaced is closed, and the key waits with none", not open_about(fp) and _keys.pending()[fp]["item"] == "", _keys.pending().get(fp))
+    check("an item that could not be replaced stays open, and the key keeps it", [g for g, _it in open_about(fp)] == [gid] and _keys.pending()[fp]["item_id"] == gid, _keys.pending().get(fp))
     _caller_pass.reset_limits(); _caller_pass.enroll({"public_key": pub, "label": "a laptop", "sender": "sala-web"}, "192.0.2.250")
-    check("... until it enrolls again", len(open_about(fp)) == 1 and bool(_keys.pending()[fp]["item"]), _keys.pending().get(fp))
+    check("... until it enrolls again, when a new one is filed and it is closed", len(open_about(fp)) == 1 and open_about(fp)[0][0] != gid and bool(_keys.pending()[fp]["item"]), _keys.pending().get(fp))
     _keys.revoke(fp); _caller_pass.settle()
 finally:
     _cfg.CFG["caller_keys"] = _was or {}

@@ -245,9 +245,9 @@ ASK_MAX = 240                      # the board's limit for an ask line, in chara
 
 def _ask_line(short: str, sender: str) -> str:
     """The question the item puts to the owner. Its Stakes part names, briefly, all that approving gives (fleet/caller_keys.py `grants` in short; the item's description holds it in full). A long sender
-    is shortened here to keep the line inside the board's limit (the description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
-    for cut in (len(sender), 24, 16, 8):
-        s = sender if cut == len(sender) else sender[:cut - 1] + "…"
+    is shortened here, down to the ellipsis alone if need be, so the line is inside the board's limit (the description holds it whole). The sender is in a code span, so the board never draws anything the caller wrote as a link."""
+    for cut in (len(sender), 24, 16, *range(8, 0, -1)):
+        s = sender if len(sender) <= cut else sender[:cut - 1] + "…"
         if sender == SIGN_IN_SENDER:
             gets = "it can only ask whether an address may sign in and get that member's name"
         elif _keys.sender_covers("sala", sender):
@@ -277,14 +277,16 @@ ON_SERVER = "Approve on the server"      # the choice that stands in for the mem
 
 def _choices() -> dict[str, str]:
     """The labels that approve, each with the member it records. A board of one member: Approve, which records none. Several: one `<name>'s machine` per member and no bare Approve; none at all when
-    the card cannot hold them beside Reject (or two shortened labels would read alike)."""
+    the card cannot hold them beside Reject. A label carries the whole name, so it names one member: a name too long for a label is never shortened, and then there are none either."""
     if not _mgates.many():
         return {APPROVE: ""}
     people = _members.members()
     tail = "'s machine"
     room = OPTION_LABEL_MAX - len(tail)
-    out = {(p.name if len(p.name) <= room else p.name[:room - 1] + "\u2026") + tail: p.name for p in people}
-    return out if len(people) < OPTIONS_MAX and len(out) == len(people) else {}
+    if len(people) >= OPTIONS_MAX or any(len(p.name) > room for p in people):
+        return {}
+    out = {p.name + tail: p.name for p in people}
+    return out if len({label.lower() for label in out}) == len(people) else {}      # an answer is matched without regard to case
 
 
 def _options() -> list[dict[str, Any]]:
@@ -299,7 +301,7 @@ def _options() -> list[dict[str, Any]]:
 def _raise_item(fp: str, why: str = _EARLIER) -> str:
     """The one board item that asks the owner about a pending key -> its id as shown, "" when none is filed (no project set, none with a front agent listed, or the board refused it: the key stays pending
     and `keys approve` still works). Filed as a script's decision item, as the question route files one (create_item, the create tool's own code). An open item of the key stands only while it has no
-    answer and shows what the server filed for this enroll; any other is closed first, for the reason `why`."""
+    answer and shows what the server filed for this enroll; any other is closed, for the reason `why`, only once a new one is filed: when none can be, it stays open."""
     project = _cfg.CALLER_KEYS_ITEM_PROJECT.value()
     if not project:
         return ""
@@ -309,13 +311,12 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
             entry = _keys.pending().get(fp)      # read here: another enroll of this key may have filed its item while this one waited for the lock
             if not entry:
                 return ""
-            stands = ""
+            stands, stale = "", []
             for old_gid, old in _open_items(fp):
                 if not stands and _decision_of(old) is None and _as_filed(_key_card.seal(old), entry):
                     stands = old_gid
-                    continue
-                _keys.set_item(fp, "")          # first: when the new item can not be filed below, the key's next enroll files it
-                _close(old_gid, fp, "dropped", why)
+                else:
+                    stale.append(old_gid)
             if stands:
                 gid = stands
             else:
@@ -336,7 +337,7 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
                 elif choices:
                     how = f"Key {short}: pick below or run `stackshot client keys approve {short} --member <member>`"
                 else:
-                    how = f"Key {short}: too many members to list; run `stackshot client keys approve {short} --member <member>`"
+                    how = f"Key {short}: cannot list the members; run `stackshot client keys approve {short} --member <member>`"
                 desc = _bt.bullets("\n".join([
                     f"A caller asked for a key of its own: label `{entry.get('label', '')}`, sender `{sender}` (and `{sender}-…`)",
                     *(f"It can {g}" for g in _keys.grants(sender)),
@@ -354,6 +355,8 @@ def _raise_item(fp: str, why: str = _EARLIER) -> str:
                                                           **({"mover": _members.first_name()} if _mgates.many() else {}))      # several members: a decision names one, and the owner's answer is the one that counts (_decision_of)
             shown = _gh.shown(gid)
             _keys.set_item(fp, shown, gid, _key_card.seal(_svcstore._load(gid)))
+            for old_gid in stale:               # last: a filing that fails above leaves the old question open
+                _close(old_gid, fp, "dropped", why)
         return shown
     except (ToolError, OSError, ValueError, _keys.KeysFileError) as e:
         print(f"caller keys: no item for {short}: {e}", file=sys.stderr, flush=True)

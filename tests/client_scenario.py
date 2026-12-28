@@ -1593,6 +1593,29 @@ def part_caller_keys():
             finally: _ro._reload_for_test(False)
             check("a standby copy answers enroll and pass 503", stand == (503, 503), stand)
 
+            try:
+                people("Robin")
+                for sender in ("robin-box", "r" * 80, "sala", "sala-" + "r" * 75, "sala-web", "sala-web-" + "r" * 71):
+                    wipe(); k = Caller(); r = enroll(k, sender=sender)
+                    ask = ((item_of(k)[1] or {}).get("metadata") or {}).get("ask", "")
+                    check(f"several members: a sender of {len(sender)} characters ({sender[:9]}) still gets its item, the ask inside 240", bool(r.json()["item"]) and 0 < len(ask) <= 240, (r.text, len(ask), ask))
+                k = filed(); old = item_of(k)[0]
+                _cfg.CFG["caller_keys"] = {"item_project": "projects/none-such"}
+                answer(old, "Approve"); trade(k.claim())
+                check("an answer that approves nothing leaves its item open when no new one can be filed", k.fp not in K.approved() and (item_of(k)[0], K.pending()[k.fp]["item_id"]) == (old, old), (old, item_of(k)[0]))
+                _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
+                trade(k.claim())
+                check("…and once one can, it is filed and the old one is closed", item_of(k)[0] not in (None, old) and [g for g, it in open_items() if it["metadata"]["caller_key"] == k.fp] == [item_of(k)[0]], (old, item_of(k)[0]))
+                one, two = "R" * 29 + " One", "R" * 29 + " Two"
+                people(one)
+                k = filed()
+                check("a member name too long for a label gets no choice on the card, only the server command", labels(k) == ["Approve on the server", "Reject"] and "--member" in item_of(k)[1]["description"], labels(k))
+                answer(item_of(k)[0], "R" * 29 + "\u2026's machine"); people(two); trade(k.claim())
+                check("…so a member who shares its first characters is never recorded by a shortened choice", k.fp not in K.approved(), K.approved().get(k.fp))
+            finally:
+                _cfg.CFG["members"] = members_was
+                _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
+
             # ---- 7. the claim
             wipe(); k = Caller(); enroll(k); K.approve(k.fp[:16])
             good = trade(k.claim())
