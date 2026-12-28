@@ -180,7 +180,8 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
     is_open = item.get("status") not in (None, "completed") and "decision" in [str(x).strip().lower() for x in needs]
     t = _i18n.t
     words = {"closed": t("canvas.decide.closed")}
-    from stackshot.web.render import options_of, yesno_options
+    from stackshot.model.ask_shape import options_of
+    from stackshot.web.ui.state_shared import yesno_options
     stored = [o["label"] for o in (options_of(item) or yesno_options(item))]      # the labels the item's own form posts (carries compares the page with the same ones)
     answered = "" if is_open else _decision.flat(_answered(item))
     chosen = next((i for i, x in enumerate(block["options"]) if answered and _decision.flat(x) == answered), -1)
