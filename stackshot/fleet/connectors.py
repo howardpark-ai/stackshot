@@ -228,7 +228,7 @@ _BEFORE_REGEX = frozenset("return typeof instanceof in new delete void throw cas
 _GENERATOR = re.compile(r"\bfunction\s*\*|[{},;]\s*(?:(?:static|async)\s+)*\*\s*[\w$\[]")
 _MAX_DEPTH = 64              # objects and arrays nested deeper than this in one call's args are not read
 _MAX_NUMBER = 1000           # nor is a number written longer than this (Python refuses to print a huge int)
-_CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")
+_CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")   # after the u of a \u{…} escape
 
 
 def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
@@ -457,7 +457,10 @@ def read_args(code: str, masked: str, pairs: dict[int, int], start: int, end: in
         return {}, True, ""
     if p.peek() != "{":
         return {}, False, "the argument is not an object literal"
-    return p.obj()
+    args, clean, note = p.obj()
+    if p.bad_escape:
+        return args, False, "; ".join(filter(None, (note, "a bad \\u{…} escape")))
+    return args, clean, note
 
 
 class _Lit:
@@ -467,6 +470,7 @@ class _Lit:
     def __init__(self, s: str, masked: str, pairs: dict[int, int], start: int, end: int):
         self.s, self.m, self.pairs, self.i, self.n = s, masked, pairs, start, end
         self.depth = 0
+        self.bad_escape = False
 
     def peek(self) -> str:
         return self.s[self.i] if self.i < self.n else ""
@@ -500,11 +504,11 @@ class _Lit:
             if c == "}":
                 self.i += 1
                 break
+            if c in ")]":                             # skip_expr() stops here and never moves past it
+                return out, False, "unbalanced bracket"
             if c == ",":
                 self.i += 1
                 continue
-            if c in ")]":                             # nothing below would move past it
-                return out, False, "a stray bracket"
             if self.s.startswith("...", self.i):
                 clean = False; notes.append("a spread")
                 self.i += 3; self.skip_expr()
@@ -552,11 +556,11 @@ class _Lit:
             if c == "]":
                 self.i += 1
                 break
+            if c in ")}":                             # skip_expr() stops here and never moves past it
+                return out, False, "unbalanced bracket"
             if c == ",":
                 self.i += 1
                 continue
-            if c in ")}":                             # nothing below would move past it
-                return out, False, "a stray bracket"
             if self.s.startswith("...", self.i):
                 clean = False; notes.append("a spread")
                 self.i += 3; self.skip_expr()
@@ -628,8 +632,13 @@ class _Lit:
                     out.append(simple[e]); self.i += 1
                 elif e == "x" and re.match(r"[0-9a-fA-F]{2}", self.s[self.i + 1:self.i + 3]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 3], 16))); self.i += 3
-                elif e == "u" and (m := _CODE_POINT.match(self.s, self.i + 1)) and int(m.group(1), 16) <= sys.maxunicode:
-                    out.append(chr(int(m.group(1), 16))); self.i = m.end()
+                elif e == "u" and self.s[self.i + 1:self.i + 2] == "{":
+                    m = _CODE_POINT.match(self.s, self.i + 1)
+                    if m and int(m.group(1), 16) <= 0x10FFFF:
+                        out.append(chr(int(m.group(1), 16))); self.i = m.end()
+                    else:
+                        self.bad_escape = True
+                        out.append(e); self.i += 1
                 elif e == "u" and re.match(r"[0-9a-fA-F]{4}", self.s[self.i + 1:self.i + 5]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 5], 16))); self.i += 5
                 else:
