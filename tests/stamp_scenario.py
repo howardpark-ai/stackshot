@@ -1027,7 +1027,7 @@ def part_phase_sweep():
     ran, fails, check = _checker()
 
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.core import runner as R; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP
+    from stackshot.web import server; from stackshot.service import writes; from stackshot.core import runner as R; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP
     from stackshot.service import stamp as stamp_svc
     from stackshot.web import search as _search
     from stackshot.github import ghsync as _gh
@@ -1280,7 +1280,7 @@ def part_phase_sweep():
     rn = R.Runner([tk], holding=lambda: held[0], clock=lambda: clk[0]); rn.run_round()
     st = rn.status()["ticks"][0]; b = bytes_of(10)
     check("8 while the migration holds the board the tick is skipped and writes nothing", st["skipped"] == 1 and st["runs"] == 0 and bytes_of(10) == b, st)
-    held[0] = False; pubs = []; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: pubs.append(1)
+    held[0] = False; pubs = []; _web_publish.PUBLISHER = lambda: pubs.append(1)
     try:
         with frozen(TL):
             clk[0] += 61; rn.run_round()
