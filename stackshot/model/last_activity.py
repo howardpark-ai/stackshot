@@ -1,38 +1,7 @@
 """last_activity.py: the item's one "last activity" record, `metadata.last_activity = {"at": epoch seconds, "kind": what sort of activity (KINDS), "what": "short words"}`.
 
-Beside it, `metadata.last_pr_event` (the same shape) keeps the newest event on a tied pull request (PR_KINDS: a push, a verification verdict (a FAIL included, which verifies nothing), a merge, a CI result, a review, a comment), so a later update, step or
-state change, which takes the record over, does not hide it from the readers that judge an item by those events (`pr_event`; the hourly audit line, audit/hourly.py). `apply` stores both.
-
-The pure half: no server import, no clock read, no file. Part A of the rule that no item an agent moves goes more than an hour without visible activity: this records the
-last visible activity. The home page's On agent rows and the item page show it (ui/render_home.py `act_parts`); no flag and no notice read it yet, a later part does.
-
-The one definition of activity. Something visible happened to the item when:
-
-  a save moved the item (model/progress.py `moved`, the same test, so this adds no second opinion): a step marked done or dropped, a state change (status, phase, the kind
-  of a wait, mover, state, needs), a pull request recorded as merged, the item created. A save that is no one's write about the work (progress.moved with real=False) is the server's
-  own bookkeeping and counts only by a status or phase change, as it does for progress; or
-  a pull request tied to the item had an event: a CI result (failed, or a new head passing), a comment by a person, a review, a merge, a new head commit, a verification verdict (anchors/event_log.py, tied by merge_tie).
-
-What is not activity: a status line that repeats the previous text, or one written by anyone but the item's mover (a new text by the mover is an `update`, below), a reply or a "no change" answer, a note, a message, a bare confirm, a new or reworded step, a description edit; and the server's own
-writes about the item, which are not in progress either: a History line (the ladder's, an audit pass's, a merge pass's reason), the ask itself, the step a session or the server
-makes for the owner. Those move the `activity` clock (activity.py), which this does not touch, and not this record.
-
-Signals have named kinds, and the record keeps the kind of the newest: `step_done`, `step_dropped`, `state_change`, `pr_merged`, `ci_result`, `review`, `comment`, `commit`, `verdict`, `verdict_fail` (stamped today: the
-progress signals of a save and the events of a tied pull request), `audit` (stamped by the hourly audit line, audit/hourly.py `stamp_signal`, when the line verified something: a pane in a turn, a subagent running; its `what` is "audit verified …"; a line that verified nothing stamps nothing),
-and `update` (a mover's own status write whose text differs from the previous status text: `update_signal` is the test, `update_signals` finds the writes of a save, and service/writes.py stamps it when the writer is the item's mover; its `what` is the short text itself).
-A reply that says nothing changed is no `update` (same text as before), a status written by anyone but the mover is none, and the ladder's and the server's own lines are none of these kinds.
-
-Newest wins: a candidate replaces the stored record only when it is strictly later; a record never goes back. A candidate that is torn (no time, no words, a time that is not a number or is past MAX_AT, a kind that is none of KINDS)
-is skipped. The caller passes `now`; a candidate time after it is read as `now`.
-
-How a page reads the record (the On agent rows and the item page, model/last_activity.py `age_s`, `band`): the age is the time since `at`, taken at render and by the page script after; a band by that age: `ok` under
-BAND_WARN_S (45 minutes), `warn` from there up to and including BAND_BAD_S (1 hour: exactly an hour is still amber), `bad` only past an hour (strictly more than 60 minutes). An item with no record has no age here and nothing is made up for it.
-A stored time ahead of the reader's clock by more than SKEW_S (the window an event's own time is allowed, anchors/event_log.py AHEAD_S) is not a time that happened: the reader (`read`, `at`, `age_s` given a `now`) treats it as
-no record, never as "0 minutes ago"; one ahead by less is a skew of clocks and reads as just now. A time that is not a number (a bool, a string) is torn, whatever it spells.
-
-A `commit` is the pull request's head commit changing: GitHub sends no push notification, so the hub's GitHub receiver notices the new head sha in the pull request read it already makes. Seen live it is stamped at the time
-the hub saw it (a push of an old commit, or a commit whose author clock is off, still happened now); seen after the hub was away it is stamped at the commit's committer date, so downtime does not shift it, and at the time seen
-when that date cannot be read. A force-push to an older commit is a push like any other."""
+The module note is in docs/model-modules.md. Warnings: the newest record wins and a record never goes back. A repeated status line, a note or a description edit is not activity.
+"""
 from __future__ import annotations
 
 import math
