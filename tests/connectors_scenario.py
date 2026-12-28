@@ -256,7 +256,7 @@ for label, code, count in (("calls left open", "codemode.stackshot_get(" * 5000,
     r = timed("async () => " + code)
     check(f"ends: {label}", "raised" not in r.why and len(r.calls) == count, r.why)
 with open(os.path.join(STACK, "docs", "configuration-integrations.md"), encoding="utf-8") as f: DOC = " ".join(f.read().split())
-for case in ("a call inside a template", "`codemode` inside a regex literal", "nested too deep"):
+for case in ("a call inside a template", "`codemode` inside a regex literal", "nested too deep", "an HTML-style comment"):
     check(f"docs name the unreadable case: {case}", case in DOC)
 # a stray closing bracket: unreadable, and the reader returns (each read is cut off after 2 s, so a loop fails the check)
 class Stuck(BaseException): pass
@@ -291,6 +291,34 @@ r = bounded(ex, r"async () => codemode.stackshot_get({id: '\u{zz}'})")
 check("unreadable: a bad escape, the call still returned", r is not None and not r.ok and "escape" in r.why and names(r) == ["stackshot.get"] and not r.calls[0].clean, r)
 got = bounded(read_src, r'{a:"\u{41}\u{1F600}"}')
 check("a good \\u{…} escape still reads", got == ({"a": "A" + chr(0x1F600)}, True, ""), got)
+
+# ---- 6c. strings and comments end where JavaScript ends them
+def found(r): return r.ok and names(r) == ["stackshot.get"] and r.calls[0].args == {"id": "s1"}
+for label, eol in (("CR", "\r"), ("U+2028", chr(0x2028)), ("U+2029", chr(0x2029))):
+    r = timed("async () => { // note" + eol + "return " + GET + " }")
+    check(f"a // comment ends at {label}", found(r), r)
+    r = timed("async () => codemode.stackshot_get({// note" + eol + "id: 's1'})")
+    check(f"a // comment in the args ends at {label}", found(r), r)
+r = timed("async () => { const a = 'x\\\r\ny'; return " + GET + " }")
+check("a string continued over a CRLF line end", found(r), r)
+r = timed("async () => codemode.stackshot_get({id: 's\\\r\n1'})")
+check("a CRLF line continuation adds nothing to the value", found(r), r)
+for label, note in (("a block comment", "/* } */"), ("a line comment", "// }\n")):
+    r = timed("async () => `${ %s await codemode.stackshot_get({id: 's1'}) }`" % note)
+    check(f"a brace in {label} does not close a template placeholder", not r.ok and "inside a template" in r.why, r)
+    r = timed("async () => { const a = `${ 1 %s }`; return %s }" % (note, GET))
+    check(f"a call after a placeholder with a brace in {label}", found(r), r)
+for label, head in (("after a spread", "const a = [.../[/*]/.source];"),
+                    ("after break at a line end", "for (;;) { break\n/[/*]/.test('') }"),
+                    ("after continue at a line end", "for (;;) { continue\n/[/*]/.test('') }"),
+                    ("after debugger at a line end", "debugger\n/[/*]/.test('');")):
+    r = timed("async () => { %s return %s }" % (head, GET))
+    check(f"a slash and star in a regex class {label} opens no comment", found(r), r)
+for label, head in (("<!--", "<!--/*\n"), ("--> at a line start", "\n-->/*\n"), ("--> after a comment", "\n/* a */ -->/*\n")):
+    r = timed("async () => { %sreturn %s }" % (head, GET))
+    check(f"an HTML-style comment {label}: unreadable, the call still found", not r.ok and "HTML-style comment" in r.why and names(r) == ["stackshot.get"], r)
+r = timed("async () => { const a = 'x'.replace(/<!--[\\s\\S]*?-->/g, '<!-- -->'); let n = 2; while (n --> 0) {} return %s }" % GET)
+check("HTML comment marks inside a regex or a string, and `n --> 0`, are not comments", found(r), r)
 
 # ---- 7. matches, own, plain
 r = ex('async () => { await codemode.gbrain_put_page({slug: "projects/alpha", content: "x"}); await codemode.gacme_send_gmail_message({to: "a"}); await codemode.stackshot_brief({}); }')
