@@ -21,11 +21,13 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - a change of height inside the frame that moves the buttons holds them off for half a second again;
   - with [sala_app] origins set, an admin who has a list of their own also gets the frame, its messages and one press from the app's origin; another member does not, nor does a person with no list;
   - a Korean frame reads the item's question and options in their stored translation, open and answered, and a tap on one records the stored label;
+  - the throwaway server a phone web view loads (tests/answer_frame_stub.py): sign-in through a redirect, one press recorded under the person's id, a draft's first press sends nothing and Confirm does, and
+    an answer posted from its plain http address is accepted;
 
     tests/run-suite answer_frame_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     ANSWER_FRAME_SHOTS=<folder> also saves a screenshot of each state there."""
-import http.server, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
+import contextlib, http.server, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="framechk-"); T = pathlib.Path(tmp)
@@ -806,6 +808,76 @@ def run(br):
     check("no script error on any page", errors == [], errors)
 
 
+@contextlib.contextmanager
+def stub(*more):
+    """tests/answer_frame_stub.py on a free port, stopped at the end: (the address it printed, its port)"""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, os.path.join(SCR, "answer_frame_stub.py"), "--port", str(port), *more], stdout=subprocess.PIPE, text=True)
+    patience = threading.Timer(90, proc.kill); patience.start()      # a stub that never says ready ends the read below
+    try:
+        line = proc.stdout.readline().split()
+        assert line[:1] == ["ready"], f"the stub server did not start: {line}"
+        patience.cancel()
+        yield line[1], port
+    finally:
+        patience.cancel(); proc.terminate()
+        try: proc.wait(20)
+        except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+
+
+def stub_proof(br):
+    """The throwaway server a phone web view loads: a phone-width browser, its sign-in through a redirect, one press, a draft answer, and the record read back."""
+    with stub("--host", "127.0.0.1") as (first, port):
+        base = f"http://127.0.0.1:{port}"
+        ctx = br.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: fails.append(f"stub page error: {e}"))
+        record = lambda n: ctx.request.get(f"{base}/stub/record/{n}").json()
+        def load(url):
+            pg.goto(url); pg.wait_for_selector("#aframe[data-state=open]", timeout=15000); pg.wait_for_timeout(800)
+        load(first)
+        kept = [c for c in ctx.cookies() if c["name"] == _signin._UI_COOKIE]
+        check("stub: the frame asked with no sign-in comes back signed in, over http, the cookie not Secure", pg.url == first and len(kept) == 1 and not kept[0]["secure"], (pg.url, kept))
+        check("stub: nothing is recorded before the press", record(1)["answers"] == [], record(1))
+        pg.tap("form.hanswer button[name=choice]:has-text('Ship')"); pg.wait_for_selector("#aframe[data-state=answered]", timeout=15000)
+        got = record(1)
+        check("stub: one press at phone width records the answer under the signed-in person's id", [(a["choice"], a["by"], a["via"]) for a in got["answers"]] == [("Ship", got["person"]["id"], "board")] and got["person"] == {"id": "Pat", "email": PAT}, got)
+        load(first.replace("/items/1/", "/items/2/"))
+        posts = []; pg.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+        pg.tap("form.hanswer .acard:has-text('Ship')"); pg.wait_for_timeout(1500)
+        check("stub: the first press on an answer that sends a draft sends nothing", posts == [] and record(2)["answers"] == [], (posts, record(2)))
+        pg.tap("form.hanswer button[name=act]"); pg.wait_for_selector("#aframe[data-state=answered]", timeout=15000)
+        check("stub: ...and Confirm does", len(posts) == 1 and [(a["choice"], a["by"]) for a in record(2)["answers"]] == [("Ship", "Pat")], (posts, record(2)))
+        ctx.close()
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k): return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay)
+    with stub("--host", "emulator-host.example") as (first, port):      # as an emulator reaches it: by another name than the one the server listens on
+        there = f"http://emulator-host.example:{port}"
+        def ask(path, data=None, **headers):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers={"Host": f"emulator-host.example:{port}", **headers})
+            try:
+                with opener.open(req, timeout=30) as r: return r.status, r.headers, r.read().decode()
+            except urllib.error.HTTPError as e: return e.code, e.headers, e.read().decode()
+        check("stub: the address it prints is under the name it was given", first == f"{there}/items/1/answer-frame?lang=en", first)
+        status, head, _ = ask("/items/1/answer-frame?lang=en")
+        to = head.get("location", "")
+        check("stub: no sign-in, a redirect whose address a web view's loader takes", status == 302 and re.fullmatch(r"/stub/sign-in\?next=[A-Za-z0-9_./?=&%-]+", to), (status, to))
+        status, head, _ = ask(to)
+        ck = head.get("set-cookie", "")
+        check("stub: the sign-in sends back to the frame with a cookie that http keeps", status == 302 and head.get("location") == "/items/1/answer-frame?lang=en" and "secure" not in ck.lower(), (status, head.get("location")))
+        ck = ck.split(";")[0]
+        status, _, page = ask("/items/1/answer-frame?lang=en", Cookie=ck)
+        field = lambda pat: re.search(pat, page)[1]
+        form = urllib.parse.urlencode({"token": field(r'name="token" value="([^"]+)"'), "ref": field(r'data-ref="([^"]+)"'), "choice": "B · Ship", "act": "answer"}).encode()
+        kind = {"Cookie": ck, "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
+        status, _, said = ask("/items/1/answer", form, Origin="http://other.example", **kind)
+        check("stub: an answer from another origin is refused", status == 403, (status, said))
+        status, _, said = ask("/items/1/answer", form, Origin=there, **kind)
+        check("stub: an answer posted from the http address is accepted", status == 200 and json.loads(said) == {"sent": "decision"}, (status, said))
+
+
 try:
     for _ in range(200):
         if srv.started: break
@@ -816,7 +888,7 @@ try:
         try: br = p.chromium.launch()
         except Exception as e:
             print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
-        try: run(br)
+        try: run(br); stub_proof(br)
         finally: br.close()
 except Exception as e:
     import traceback; traceback.print_exc(); fails.append(f"stopped: {type(e).__name__}")

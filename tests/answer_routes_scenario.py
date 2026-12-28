@@ -1772,6 +1772,56 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         check("the answer is recorded under the member who is signed in", res.json() == {"sent": "decision"} and a.get("by") == "Pat <b>", (res.text, a))
         check("…and shown with that name", "Answered by Pat &lt;b&gt;, " in frame("a16")[0].text)
 
+        # ---- 11b. who can answer a card: the person asked, with their own sign-in, and nobody and nothing else. The only sign-in here is the one this test signs with the fixture board's own secret
+        ask_(90, mover="Pat <b>")                                                        # asked of the second member
+        ask_(91, mover="Pat <b>", draft="draftword to send as it is", draft_label="Reply")
+        ref90 = first("a90")[0]
+        before90 = rd("a", 90)
+        pick = lambda email, i=90, ref=ref90: {"token": tok(f"a{i}", email), "choice": "B · Ship", "ref": ref, "act": "answer"}
+        check("another member's frame of it has no option to press", 'name="choice"' not in frame("a90")[0].text)
+        res = post("/items/a90/answer", pick(EMAIL), headers=JSON)
+        check("another person's sign-in cannot answer the card", res.json() == {"sent": "notyours"} and rd("a", 90) == before90, (res.status_code, res.text))
+        res = post("/items/a90/answer", pick(EMAIL2), headers=JSON)
+        check("…nor with the token of the person asked", res.status_code == 403 and rd("a", 90) == before90, (res.status_code, res.text))
+        from stackshot.service import agent_key_store as _keys, agent_keys as _agent_keys
+        key = _keys.issue("home-here", member="Pat <b>")
+        check("fixture: the board knows the agent key", _keys.agent_for_key(key) == "home-here")
+        machine = {"a session token": {"Authorization": "Bearer some-session-token"}, "an agent key as the bearer": {"Authorization": f"Bearer {key}"},
+                   "an agent key in its header": {_agent_keys.HEADER: key}, "a front door's word for who it is": {"Cf-Access-Authenticated-User-Email": EMAIL2, "X-Forwarded-User": EMAIL2}}
+        for what, extra in machine.items():
+            res = post("/items/a90/answer", pick(EMAIL2), headers={**JSON, **extra}, cookie=None)
+            check(f"{what} cannot answer as the person asked", res.status_code == 403 and rd("a", 90) == before90, (res.status_code, res.text))
+            res = post("/client/answer", {}, headers={**JSON, **extra}, cookie=None)
+            check(f"…nor through the app's answer call ({what})", res.status_code in (401, 403) and rd("a", 90) == before90, (res.status_code, res.text))
+
+        # ---- 11c. no setting of the server signs anybody in: with the sign-in off and the pages open to anyone, only a cookie this server signed answers
+        import base64, hmac
+        was_open, was_auth = _cfg.CFG["auth"].get("ui_open"), _env.sign_in("off")
+        _cfg.CFG["auth"]["ui_open"] = True
+        try:
+            claim = json.dumps({"email": EMAIL2, "exp": time.time() + 3600})
+            b64 = base64.urlsafe_b64encode(claim.encode()).decode().rstrip("=")
+            forged = {"no cookie": None, "an unsigned one": b64, "one signed with another secret": b64 + "." + hmac.new(b"stub" * 8, b64.encode(), hashlib.sha256).hexdigest(),
+                      "a plain address": EMAIL2}
+            for what, value in forged.items():
+                res = post("/items/a90/answer", pick(EMAIL2), headers=JSON, cookie=value)
+                check(f"with every setting at its loosest, {what} still cannot answer", res.status_code == 403 and rd("a", 90) == before90, (res.status_code, res.text))
+            for path in ("/stub/sign-in?next=/", "/ui/login", f"/ui/login?email={EMAIL2}", f"/ui/callback?email={EMAIL2}&code=stub&state=stub"):
+                res = get(path, cookie=None, headers=NAV)
+                check(f"…and {path.split('?')[0]} hands out no sign-in", _signin._UI_COOKIE not in res.cookies and not any(h.startswith(_signin._UI_COOKIE + "=") for h in res.headers.get_list("set-cookie")), (res.status_code, res.headers.get_list("set-cookie")))
+        finally:
+            was_auth()
+            _cfg.CFG["auth"]["ui_open"] = was_open
+
+        # ---- 11d. the old buttons stay beside the new ones: a frame with buttons says open, which the embedding page keeps its own buttons for, and the item's page keeps its form
+        check("a frame with buttons says open", frame("a90", cookie=SECOND)[1].at["data-state"] == "open")
+        page = get("/items/a90", cookie=SECOND).text
+        check("…and the item's own page still has its answer form", 'action="/items/a90/answer"' in page and 'name="choice"' in page)
+
+        res = post("/items/a90/answer", pick(EMAIL2), headers=JSON, cookie=SECOND)
+        a = (rd("a", 90)["metadata"].get("answers") or [{}])[-1]
+        check("the person asked, signed in, answers it, and the record names them", res.json() == {"sent": "decision"} and a.get("by") == "Pat <b>" and a.get("choice") == "Ship", (res.text, a))
+
         # ---- 12. a read-only standby copy
         _ro._reload_for_test(True)
         try:
