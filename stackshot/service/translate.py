@@ -189,7 +189,7 @@ def item_roles(item: dict[str, Any]) -> dict[str, str]:
 
 
 # Told with each option label and line, which the model cannot tell from any other line: unsaid, it writes some of them as questions.
-OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts, which side connects to which and the tense (a present-tense `gives` or `leaves` is never written as past). Whoever does an action in the English does it in the Korean: a name, or a mark that stands for an agent or a person, that is that actor is the subject, with its subject particle written right after it (\uB294 or \uAC00). Never leave such a name or mark without a particle before a noun, and never put it at the end of the sentence."
+OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts, which side connects to which and the tense (a present-tense `gives` or `leaves` is never written as past). Whoever does an action in the English does it in the Korean: a name, or a mark that stands for an agent or a person, that is that actor is the subject, with its subject particle written right after it (\uB294 or \uAC00). A name or mark the action is done to is not the actor: the particle right after it is the object one or \uC5D0\uAC8C, as in `\u27E60\u27E7\uB97C \uC911\uB2E8\uD569\uB2C8\uB2E4` for `Stop \u27E60\u27E7`, with no noun of your own in between. Never leave such a name or mark without a particle before a noun, and never put it at the end of the sentence."
 
 CANVAS_TAGS = f"""
 
