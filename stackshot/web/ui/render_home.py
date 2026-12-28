@@ -26,6 +26,7 @@ from stackshot.web.i18n import t as _t
 from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
+from stackshot.model.answer_code import AnswerKind
 
 
 class HomeMixin:
@@ -174,7 +175,7 @@ class HomeMixin:
             tail = f" \u2192 {ch}"
             try: same = abs(float(a.get("ts") or 0) - at) < 1
             except (TypeError, ValueError): same = False
-            if a.get("kind") == "decision" and ch and at and same and text.endswith(tail):
+            if a.get("kind") == AnswerKind.DECISION and ch and at and same and text.endswith(tail):
                 bare = text[:-len(tail)].rstrip()
                 stem = str(_words.tr(bare))
                 if stem == bare: return x      # the step has no Korean of its own (the whole line may, as one string): drawn as it was
@@ -187,7 +188,7 @@ class HomeMixin:
         answer's time) is already a done step and is not drawn twice. The rows are made for drawing only: status "decided", no position, nothing stored."""
         out = []
         for a in answers_of(r):
-            if a.get("kind") != "decision": continue
+            if a.get("kind") != AnswerKind.DECISION: continue
             try: ts = float(a.get("ts") or 0)
             except (TypeError, ValueError): ts = 0.0
             if a.get("step") and any(s["status"] == _steps.DONE and ts and abs(float(s.get("at") or 0) - ts) < 1 for s in steps): continue

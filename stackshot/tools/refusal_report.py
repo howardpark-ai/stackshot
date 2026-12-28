@@ -470,7 +470,7 @@ HINTS: dict[str, str] = {
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: bad-reply-to": "pass reply_to as the id of the message you answer: m- and 8 lowercase hex characters, from the ` · id m-…` end of its header.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
-    "message: member-no-message": "put it on a board item: a member's message reaches no session.",
+    "message: member-no-message": "put it on a board item: a member's message reaches no session but their own cos back.",
     "message: not-own-session": "a message on this connection goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
     "message: not-own-sender": "a message on this connection is sent under your own name or an agent listed as yours.",
     "message: no-board-keeper": "write to one of this board's own sessions (the sessions listing shows them): no agent of this board keeps the page named.",

@@ -47,6 +47,7 @@ from stackshot.model import states as _states
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as clean
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 # the metadata fields a planned write may set or drop (the server's route refuses any other), split by status: an open item takes the model's fields and never an outcome, a closed one only its
 # outcome. `needs` follows a mover swap (the one session that moves the item now).
@@ -348,7 +349,7 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
     m = meta_of(item)
     best = None
     for a in m.get("answers") or []:
-        if not isinstance(a, dict) or a.get("kind") not in ("decision", "comment") or a.get("via") not in ("board", "app", "github") or not _mgates.owners(a):
+        if not isinstance(a, dict) or a.get("kind") not in (AnswerKind.DECISION, AnswerKind.COMMENT) or a.get("via") not in ("board", "app", "github") or not _mgates.owners(a):
             continue
         text = _wt.answer_words(a)
         if not text or (a.get("via") == "github" and (a.get("comment_id") is None or not clean(a.get("url")))):
@@ -374,7 +375,7 @@ def cap_ok_from(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     co = dict(m["cap_ok"]) if isinstance(m.get("cap_ok"), dict) else {}
     when = dt.datetime.fromtimestamp(float(entry.get("ts") or 0), _tz()).strftime("%a %b %d %H:%M")
     co.update(wake=m.get("wake"), by=f"{AUTHOR} (copied from his stored answer)", quote=_wt.answer_words(entry),
-              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') in ('board', 'app') else 'GitHub'}, {when} {_cfg.tz_abbr()}")
+              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == AnswerKind.COMMENT else 'answer'} on {'the board' if entry.get('via') in ('board', 'app') else 'GitHub'}, {when} {_cfg.tz_abbr()}")
     return co
 
 

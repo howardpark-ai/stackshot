@@ -23,6 +23,9 @@ from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_sessions, _waits_decision
 from stackshot.projects import pages as _pages
 from stackshot.service import gates as _gates
+from stackshot.service import item_read as _item_read
+from stackshot.service import wait_gates as _wait_gates
+from stackshot.service import wakes as _wakes
 from stackshot.service.update_hooks import _hooks
 from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_list as _wl
@@ -91,7 +94,7 @@ def _list_end_words(waits: Any, wake: str, clear_wake: bool, meta: dict[str, Any
     the day out and carries progress is gates.gate_clock_renewal's own test, which takes these words as its refusal in place of its general ones (a write with progress goes through, as it does on a list-free item)."""
     if not (_wlw.clearing(waits) and wake.strip() and not clear_wake and _wl.valid(meta)):
         return ""
-    old_, new_ = _uw.date_of(meta), str(_hooks().parse_wake(wake))
+    old_, new_ = _uw.date_of(meta), str(_wakes.parse_wake(wake))
     if not old_:
         return ""
     return (f"Refused: waits=[] ends the list, and until={new_} beside it would be a later day than the list's backstop day {old_}: moving a date out is not progress. Send waits=[] alone to end the wait "
@@ -101,11 +104,10 @@ def _list_end_words(waits: Any, wake: str, clear_wake: bool, meta: dict[str, Any
 def _list_plan(waits: Any, wait_mode: str, *, gid: str, meta: dict[str, Any], proj_for: str, wake: str, clear_wake: bool, status: str, others: dict[str, Any]) -> "_gates.WaitsPlan | None":
     """The `waits` and `wait_mode` of an update (gates.gate_waits, with the gates of the single waits as its callbacks), judged on the item's metadata as the write works on it (the stored `until` stands as the wake). The backstop
     day is the one this call gives (`wake`, which `until` came in as), else the one the item holds. None when the call passes neither."""
-    h = _hooks()
     leaves_list = status != "completed" and not any(others.get(k) for k in ("wait_kind", "wait_anchor", "wait_event", "after", "clear_wait"))      # a write that keeps the stored list (a single wait, a clear or a close replaces it)
     if leaves_list and not _wlw.passed(waits) and wake.strip() and not clear_wake and _wl.valid(meta):      # a new backstop day alone (until=…) on a stored list: a time line later than it could never arrive, as when the list is sent again with it
         gate_dates = [(i, ln["until"]) for i, ln in enumerate(_wl.lines(meta), 1) if ln["kind"] == "time" and not _wl.arrived(ln)]
-        _gates.gate_time_lines(gate_dates, str(h.parse_wake(wake)))
+        _gates.gate_time_lines(gate_dates, str(_wakes.parse_wake(wake)))
     if waits is None and not str(wait_mode or "").strip():
         return None
     if _wlw.passed(waits) and not _wlw.clearing(waits):
@@ -113,9 +115,9 @@ def _list_plan(waits: Any, wait_mode: str, *, gid: str, meta: dict[str, Any], pr
             raise ToolError("Refused: a completed item waits on nothing; waits goes with an open item")
         if clear_wake:
             raise ToolError("Refused: a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait")
-    backstop = (str(h.parse_wake(wake)) if wake.strip() else "") or _uw.date_of(meta)
+    backstop = (str(_wakes.parse_wake(wake)) if wake.strip() else "") or _uw.date_of(meta)
     return _gates.gate_waits(waits, wait_mode, gid=gid, project=proj_for, creating=False, stored=meta, backstop=backstop, others=others,
-                             anchor_gate=lambda tmp: h.anchor_wait_gate({}, tmp, gid), event_gate=lambda tmp: h.evwait_gate({}, tmp, creating=True, gid=gid))
+                             anchor_gate=lambda tmp: _wait_gates._anchor_wait_gate({}, tmp, gid), event_gate=lambda tmp: _wait_gates._evwait_gate({}, tmp, creating=True, gid=gid))
 
 
 def _list_note(plan: "_gates.WaitsPlan", meta: dict[str, Any], open_: bool) -> str:
@@ -211,15 +213,14 @@ def _fix_loose_reason(item: dict[str, Any], meta: dict[str, Any], next_after: An
     day ("collect the logs until 2099-03-02, then review"), so that line is the wait_basis (the reply and History say so) in place of the refusal the model guard would give for a time wait with no
     reason. Nothing for an item that waits on the owner or that he moves (the hold is refused as before), an item that already carries a basis for this wake, a wake the reader cannot parse, or a line the basis gate
     would not pass. → (the wait_basis, (the reply note, the wake, the History line)), ("", ("", "", "")) when there is none."""
-    h = _hooks()
     none = ("", ("", "", ""))
     try:
         if _waits_decision(meta) or _wt.basis_of(meta) or str(_wt.words_of(meta).get("quote") or "").strip() or not (wake_in or _wt.wake_value(meta)):
             return none
-        mod = h.model_of(item)
+        mod = _item_read._model_of(item)
         if mod.state != _model.ALIVE or not mod.mover or _members.is_member(mod.mover):      # an item the owner moves (or in any owner state) is his: the hold stays refused as before
             return none
-        wk = h.parse_wake(wake_in) if wake_in else str(_wt.wake_value(meta) or "")
+        wk = _wakes.parse_wake(wake_in) if wake_in else str(_wt.wake_value(meta) or "")
         where, line = "", ""
         for where_, text in (("next", next_after), ("description", description)):
             line = _mg.window_line(text, wk)
@@ -228,7 +229,7 @@ def _fix_loose_reason(item: dict[str, Any], meta: dict[str, Any], next_after: An
                 break
         if not line:
             return none
-        day = h.wake_at(wk).date().isoformat()
+        day = _wakes.wake_at(wk).date().isoformat()
         words = " ".join(_steps.strip_opener(line).split())
         basis = f"{words[:240]} (wake {day})" if day not in words else words[:260]
         _gates.gate_wait_basis({**item, "metadata": {**meta, "wake": wk}}, basis, wk, held=True)
@@ -249,12 +250,11 @@ def _reads_time_wait(item: dict[str, Any]) -> bool:
 def _basis_frame(item: dict[str, Any], meta: dict[str, Any], status: str, wake: str, ask_by: str, wait_kind: str, hold: bool, state_st: str) -> tuple[dict[str, Any], str, bool]:
     """What a wait_basis is judged against, for the write that sends it → (the item with the status the write gives it, the wake it stands for, whether the item is a time wait held: a hold, a held or verifying
     item). Raises ToolError for a wake in no valid form. A relay or event wait keeps its end day, not a wake: its basis stands for that day."""
-    h = _hooks()
     basis_day = ""
     if not wake and not meta.get("wake") and (wait_kind.strip().lower() or _uw.kind_of(meta)) in ("relay", "event"):
         basis_day = _uw._dated(ask_by) or _uw._dated(meta.get("ask_by"))
     held = _gates.basis_held(item, hold=hold, verifying=state_st == "verifying")
-    return {**item, "status": status or item.get("status")}, (h.parse_wake(wake) if wake else str(meta.get("wake") or "") or basis_day), held
+    return {**item, "status": status or item.get("status")}, (_wakes.parse_wake(wake) if wake else str(meta.get("wake") or "") or basis_day), held
 
 
 def _basis_end_day(text: str) -> str:

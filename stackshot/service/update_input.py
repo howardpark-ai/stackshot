@@ -10,11 +10,13 @@ from typing import Any, NamedTuple
 from stackshot.model import faults as _faults
 from stackshot.model import nextlines as _nl
 from stackshot.model import steps as _steps
+from stackshot.model.ask_shape import _ASK_NONE
+from stackshot.service import asks as _asks
+from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import writes as _writes
 from stackshot.service.store import _shown_ids
 from stackshot.service.update_args import UpdateArgs
 from stackshot.service.update_close import close_extra_args
-from stackshot.service.update_hooks import _hooks
 
 _CLEAR_WORDS = ("none", "clear", "-")
 
@@ -57,7 +59,6 @@ def read(call: UpdateArgs) -> CallInput:
     given = {k: v for k, v in call.named().items() if k not in ("item_id", "sender", "wait_reason", "fixes", "until_wait", "busy_note", "route_record") and v not in (None, "", False, 0)}
     close_extra = close_extra_args(call.named())
     fc = _faults.current()
-    h = _hooks()
 
     happened = call.happened
     if isinstance(happened, str):
@@ -85,19 +86,19 @@ def read(call: UpdateArgs) -> CallInput:
     if isinstance(needs, list) and not needs:
         clear_needs = True
     wake = wake.strip()
-    ask_by_given = bool(call.ask_by.strip()) and call.ask_by.strip().lower() not in h.ask_none      # a blank or "none" ask_by gives no date (as a wake or until of "none" clears and gives none)
+    ask_by_given = bool(call.ask_by.strip()) and call.ask_by.strip().lower() not in _ASK_NONE      # a blank or "none" ask_by gives no date (as a wake or until of "none" clears and gives none)
 
     clear_ask = call.clear_ask
-    if clear_ask and ask.strip() and ask.strip().lower() not in h.ask_none:
+    if clear_ask and ask.strip() and ask.strip().lower() not in _ASK_NONE:
         fc.add("Refused: clear_ask drops the ask; it does not go with a new ask")
-    clear_ask = clear_ask or ask.strip().lower() in h.ask_none       # ask="none" or clear_ask=true clears it, like due and wake
+    clear_ask = clear_ask or ask.strip().lower() in _ASK_NONE       # ask="none" or clear_ask=true clears it, like due and wake
     own_links = not (_writes.question() or _writes.cold_ask())       # a script's question and the cold call's ask link what they link: a script cannot make a decision page; both are flags the server sets around its own write, never a label a caller passes (the sender is free text)
     ask_bad, ask_sent, n_ask = False, ask, fc.count
-    ask = "" if clear_ask else (fc.call_text(h.gate_ask, ask, links=own_links, default="") if ask else "")
+    ask = "" if clear_ask else (fc.call_text(_asks._gate_ask, ask, links=own_links, default="") if ask else "")
     if ask_sent and not ask and not clear_ask and fc.count > n_ask:
         ask_bad = True      # an ask that is not in the form is stored by nothing here (the call is refused), but the checks of the decision that read its words (alternatives, a design or a mockup named) read it as sent: `read_meta` in update.py
     n_opts = fc.count
-    opts = fc.call_text(h.gate_options, call.options, links=own_links)           # None: not passed; []: clear
+    opts = fc.call_text(_wait_gates._gate_options, call.options, links=own_links)           # None: not passed; []: clear
     opts_bad = fc.count > n_opts      # the options are refused and not stored here: the checks that read them (alternatives, an open question, the Recommend part) are named as not made, never kept as the same mistake again
     if call.clear_options:                                 # the flag, like clear_wake: the same as options=[] / "none"
         if opts:

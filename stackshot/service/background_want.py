@@ -20,7 +20,6 @@ threads or two processes setting one project's want make one. A switch that is o
 A service module: imports point down only."""
 from __future__ import annotations
 
-import fcntl
 import json
 import sys
 import time
@@ -29,6 +28,7 @@ from typing import Any
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 from stackshot.core import readonly as _ro
 from stackshot.projects import keeper as _kp
 from stackshot.projects import project_verbs as _pv
@@ -58,25 +58,9 @@ def state_path() -> Path:
     return _cfg.state("background-wanted.json")
 
 
-class _locked:
+def _locked():
     """An exclusive flock on a lock file beside the state file: the one lock for every thread and process that reads and writes the wants."""
-    def __enter__(self) -> "_locked":
-        p = state_path().with_suffix(".lock")
-        p.parent.mkdir(parents=True, exist_ok=True)
-        self.f = open(p, "w")
-        try:
-            fcntl.flock(self.f, fcntl.LOCK_EX)
-        except BaseException:
-            self.f.close()
-            raise
-        return self
-
-    def __exit__(self, *a: Any) -> bool:
-        try:
-            fcntl.flock(self.f, fcntl.LOCK_UN)
-        finally:
-            self.f.close()
-        return False
+    return _flock.held(state_path().with_suffix(".lock"))
 
 
 def _num(v: Any) -> float:
