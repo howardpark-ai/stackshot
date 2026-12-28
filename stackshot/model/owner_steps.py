@@ -1,25 +1,7 @@
 """owner_steps.py — the owner's steps on an item's checklist, made and ticked by the server.
 
-The rules of the Next design this module serves (N2, N4 and N5, for the owner's part only):
-
-  N2  every action is a step, his included: when an item asks him for a decision (needs decision with its ask) or for a step (state your-step), the SERVER adds the open step
-      `<owner>: <what to decide>` to the item's checklist: the Decide part of the ask, or the step's one line. Nobody writes it, so it cannot be left out or disagree with the ask.
-  N4  a step of his is ticked only by his answer, which the step shows: `<owner>: <what to decide> → <the option he picked>`. A session cannot tick it (an update whose `done` names it is
-      refused); it may withdraw its ask or step, which drops the step.
-  N5  the checklist and the item's state agree: an open the owner step exists exactly when the item waits on him. The stored fields (needs, ask, options, state, step) stay what decides
-      that, and the server keeps the step in line with them on EVERY save (mover_steps._owner_steps_on_save, beside the mover settle), so the two cannot drift.
-      One exception: a step he postponed stays open while the item is parked, and is his again when the wait ends (waits/parked_step.py).
-
-THE STORAGE. A step the server made is an ordinary line of `next` (written by the server, `stackshot`, so no session's update replaces it) and an ordinary step of `metadata.steps`. Beside them
-`metadata.owner_step` holds that line's text, the one thing that tells the server's own step from a `<owner>:` line a session wrote: a changed ask rewords the server's step (the old one is dropped,
-the new one added: N3), and an answer ticks the server's step and nothing else. A `<owner>:` line a session wrote that says the same as the ask or the step (the cold call's "answer the ask on the item") is
-adopted: it is recorded as the server's step and no second one is added beside it. A `<owner>:` line about something else (a session's "review PR 12 when you can") is the session's own:
-the server adds its step beside it, and neither his answer, a withdrawn ask nor a `done` touches that line.
-
-His name stands once: a text that already opens with it (any spelling is_named accepts) is not named again by line_of, and every comparison of a step with the server's line goes by steps.owner_key, so a step
-stored with the name twice (made before this) is still the same step and no stored data changes.
-
-Pure functions on an item's metadata dict, no server import (steps and nextlines are the one copy of the checklist and its lines)."""
+The module note is in docs/model-modules.md. Warnings: a step of the owner's is ticked only by his answer, and `metadata.owner_step` is what tells the server's step from a line a session wrote.
+"""
 from __future__ import annotations
 
 from typing import Any

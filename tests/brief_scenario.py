@@ -495,7 +495,7 @@ def part_brief():
         early = fold_of(a29, "4 earlier")[1]
         check("an open item shows the newest row, the earlier ones folded", "firstrow" in early and "fifthrow" not in early and at(a29, "4 earlier", "fifthrow", '<li class="now">'), a29)
         bg = fold_of(a29, "Background")[1]
-        check("Now, How to check and First said go under Background, and nothing else does", all(w in bg for w in ("9 minutes", "briefcheck", "briefsaid")) and "briefq" not in bg and "replyword29" not in bg, a29)
+        check("Now and First said go under Background; How to check is in the box with his to-do", all(w in bg for w in ("9 minutes", "briefsaid")) and "briefcheck" in box and not any(w in bg for w in ("briefcheck", "briefq", "replyword29")), a29)
         check("a row from another day shows its date, today's its time", len(re.findall(r'<span class="tt">\d{1,2}/\d{1,2}</span>', a29)) >= 4, re.findall(r'<span class="tt">[^<]*</span>', a29))
         r30, d30 = brief("a30"); a30 = article(r30.text)
         check("an item with no steps and no outcome renders: the result box says none was recorded, no timeline label, no goal", r30.status_code == 200 and "no outcome recorded" in d30.shown()
