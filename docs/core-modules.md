@@ -4,7 +4,7 @@ What this page covers: the module notes of 27 modules under `stackshot/core/`. B
 
 ## autonomy.py
 
-autonomy.py: the one reader of the autonomy profile, the table that says per person and per kind of action how far an agent may go alone.
+The one reader of the autonomy profile, the table that says per person and per kind of action how far an agent may go alone.
 
 The file is TOML, `autonomy.toml`, at `[paths] autonomy` (default: `autonomy.toml` in the data repo, beside `[paths] repo`):
 
@@ -22,12 +22,12 @@ it as a board step with options and a recommendation, and waits for the pick), `
 The fallback is the most careful level: a missing person, kind or level word, a kind this module does not know and a file that is absent, unreadable or not TOML all read `hand-on`.
 `level` and `table` never raise. The file is read by its stamp (`core/filecache.py`), not at start: an edit is seen at the next call, with no restart.
 
-Nothing reads the table yet: a hook, the rules text and the idle-proposal job take it up in later steps. `problems()` lists the gaps (`stackshot doctor` prints them).
+The `stackshot autonomy` command, the board's `autonomy` tool and `service/outside_reads.py` read the table. `problems()` lists the gaps (`stackshot doctor` prints them).
 Standard library plus core/members.py and core/filecache.py.
 
 ## behind_door.py
 
-behind_door.py: a board that sits behind a front door: what it reads from its own config and what it does with it.
+A board that sits behind a front door: what it reads from its own config and what it does with it.
 
 A front door (`stackshot/frontdoor/`, docs/front-door.md) calls a board with its own credential and adds the caller's identity as a signed header
 (`frontdoor_identity.HEADER`). A board that is told so by its config does two things with what the door holds, and nothing when it is not told:
@@ -62,7 +62,7 @@ The module reads files and the config and imports nothing of fastmcp or the web 
 
 ## board_addresses.py
 
-board_addresses.py: the one name of each board, the name in its web address (`/<name>/items/N`), the label in the my-boards list, the title of the header and the tab, and what a call's `board` argument may say.
+The one name of each board, the name in its web address (`/<name>/items/N`), the label in the my-boards list, the title of the header and the tab, and what a call's `board` argument may say.
 
 A board has one name. Where it is not the board's id (the first board's id is `main`, its name is the first of the owner's two names) it is stored once, here; every place that shows or routes a board reads it from here. A name
 the board used to have is not kept: its path is an unknown path. `one_name_problems` is the check that a config or a state holds no second name.
@@ -86,7 +86,7 @@ first and the file is rewritten from it (`_under_database`).
 
 ## board_fields.py
 
-board_fields.py: the agents a board itself names, stored in its project record and published in its roster.
+The agents a board itself names, stored in its project record and published in its roster.
 
 The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] builder` and `main`). A board owns them now: the section `board` of `<store>/project-record.json`, written by
 `project.py board-set` (projects/project_verbs.py `board_set`), read by the roster (core/roster.py `fields`, published as `fields` in roster.json) and by the readers that used to ask the settings.
@@ -113,25 +113,25 @@ imports a higher layer, so the settings readers of core/ can ask it. A record th
 
 ## boards.py
 
-boards.py: the boards kept on this machine's disk, so a reader of the board store can look at every board and not only the one its config names.
+The boards kept on this machine's disk, so a reader of the board store can look at every board and not only the one its config names.
 
-The main board is the config the process already runs with (`MAIN`, its [paths] store and state). Every other board is a folder of
+The main board is the config the process already runs with (`MAIN`, its `[paths] store` and state). Every other board is a folder of
 `[board_create] boards_dir` (`~/.config/stackshot/boards` by default, the folder `stackshot board-create` makes boards in) that holds a `stackshot.toml`:
-its name is the folder's name, its store and state are that file's [paths] store and state. A folder that holds no `stackshot.toml` is no board.
+its name is the folder's name, its store and state are that file's `[paths] store` and state. A folder that holds no `stackshot.toml` is no board.
 
 `listing()` returns the boards and, beside them, one `(name, why)` for each folder that is a board by its file but cannot be read (an unreadable or broken toml, no
-[paths] store, a store that is no readable folder): a reader logs the second list and goes on with the first, so one broken board never stops the others.
+`[paths] store`, a store that is no readable folder): a reader logs the second list and goes on with the first, so one broken board never stops the others.
 
 A box that only pulls a board's notices (the agents box) holds, for that board, a folder with `puller/stackshot.toml` and no `stackshot.toml`: no store or state to read, but the board's server can be asked. `listing(client_only=True)` also returns such a
 folder, as a Board whose `store` and `state` are None; only the release lookup (fleet/client.py released) asks for it, since every other reader of `listing()` needs a store.
 
 `client_config` is the file a call made AS A CLIENT of that board reads its address and token from: the board's `puller/stackshot.toml` when it has one (a box that only
-pulls the board's notices, its [client] url and secrets), else its own `stackshot.toml`. The main board's is "" (the process's own config).
+pulls the board's notices, its `[client] url` and secrets), else its own `stackshot.toml`. The main board's is "" (the process's own config).
 Stdlib and core/config.py only, except `address_of` (the roster's name for a board), which reads core/board_addresses.py and core/frontdoor_config.py at its call.
 
 ## brain_spend.py
 
-brain_spend.py: the daily spend cap of one board's brain (board-create's stage 6; docs/configuration-integrations.md, *Brain spend cap*).
+The daily spend cap of one board's brain (board-create's stage 6; docs/configuration-integrations.md, *Brain spend cap*).
 
 One board's brain spends on two meters, Claude (its model steps) and Voyage (its embeddings). Each spend event is one line in the board's own log,
 `<board folder>/brain-spend.log`:
@@ -162,7 +162,7 @@ python -m stackshot.core.brain_spend watch  --log L --config C --gbrain G --gbra
 
 ## filecache.py
 
-filecache.py: a file that is read often is read and parsed again only when it changed.
+A file that is read often is read and parsed again only when it changed.
 
 `read_json(path)` gives the parsed JSON of a file. The parse is kept under the file's stamp (`stamp`: modification time in nanoseconds, size and inode), so a second look at a file that was
 not written costs one stat, not an open and a parse; a file written in between (an atomic rewrite brings a new inode, an in-place one a new time or size) is read again at once. A read
@@ -182,7 +182,7 @@ Standard library only: every layer may import it.
 
 ## frontdoor_config.py
 
-frontdoor_config.py: the `[frontdoor]` table, read and judged in one place.
+The `[frontdoor]` table, read and judged in one place.
 
 The front door (`stackshot/frontdoor/`) is a separate program: one MCP endpoint over several boards and a brain, behind a reverse proxy that
 tells it who is calling. Its settings live in the instance's config file, in the table `[frontdoor]` and one `[[frontdoor.backends]]` table per
@@ -202,7 +202,7 @@ and imports nothing but the config module, so the server and the clients that lo
 
 ## frontdoor_files.py
 
-frontdoor_files.py: what the front door and a board behind it read: a secret file and the members.
+What the front door and a board behind it read: a secret file and the members.
 
 ```text
 read_secret(path, ...)   -> the one value in a secret file, or FileError naming the path and the reason (never the content)
@@ -224,7 +224,7 @@ The readers are in core/ because both ends use them: the front door (`stackshot/
 
 ## frontdoor_identity.py
 
-frontdoor_identity.py: the caller's identity, signed by the front door for a backend and checked by the backend (a board).
+The caller's identity, signed by the front door for a backend and checked by the backend (a board).
 
 The front door learns who is calling from a header its reverse proxy sets after the sign-in check. It then calls a backend with its own credential,
 which says nothing about the caller, so it adds the caller's identity as a second header the backend can check: the identity and the time it was
@@ -245,7 +245,7 @@ board verifies with it (`core/behind_door.py`); the board server imports nothing
 
 ## frontdoor_signin_config.py
 
-frontdoor_signin_config.py: the `[frontdoor_signin]` table, read and judged in one place.
+The `[frontdoor_signin]` table, read and judged in one place.
 
 The sign-in service (`stackshot/frontdoor/signin.py`) is a separate program: the target of the reverse proxy's `forward_auth`. It asks a board who a connector's bearer token is
 for (the board's `GET /frontdoor/verify`), maps the address the board names to a member of the front door's members file and answers the proxy with the identity the front door
@@ -264,7 +264,7 @@ The values are text and numbers only: this module opens no file and no network c
 
 ## frontdoor_splitter_config.py
 
-frontdoor_splitter_config.py: the `[frontdoor_splitter]` table, read and judged in one place.
+The `[frontdoor_splitter]` table, read and judged in one place.
 
 The splitter is a Caddy reverse proxy on the board's machine that takes the port the board listened on before it moved behind the front door: a call to
 the MCP path is checked by the sign-in service (`forward_auth`) and goes to the front door, everything else goes to the board. `install.sh units`
@@ -284,7 +284,7 @@ The values are text and numbers only: this module opens no network connection, a
 
 ## ghbudget.py
 
-ghbudget.py — the one hourly ledger of the GitHub calls this host makes with its token.
+The one hourly ledger of the GitHub calls this host makes with its token.
 
 One `gh` token on the host serves everything and GitHub gives it 5,000 REST calls an hour. Before this module only the mirror's writes
 were counted, in memory (ghsync.GitHub._writes), so a restart forgot them and nothing counted the reads: the runners page, the side
@@ -298,9 +298,9 @@ them goes through this ledger:
 
 The shape is a locked state file, not an in-process queue, because anchor-hub cannot reach the server's memory and a socket would be
 a second service to keep up; the same file also survives a restart, which the old in-memory deque did not. It is deliberately the
-same kind of thing as ratelimit.json: a small file under <state>/github, written by temp file and rename.
+same kind of thing as ratelimit.json: a small file under `<state>/github`, written by temp file and rename.
 
-Two caps, one ledger: writes ([github] hourly_budget, 250) and reads ([github] read_budget, 1500). A write over its cap sleeps in
+Two caps, one ledger: writes (`[github] hourly_budget`, 250) and reads (`[github] read_budget`, 1500). A write over its cap sleeps in
 ghsync's paced queue until the oldest stamp of the hour expires; a read over its cap is refused at once with the seconds until it
 would be allowed (GitHubBudget in ghsync, RunnersError in runners.py, an error in anchor-hub's gh()), because a page or a poll cannot
 sleep for minutes: its caller degrades or tries again at its next pass. A 304 (a conditional read answered "unchanged") is never
@@ -316,15 +316,15 @@ Never raises: a ledger that cannot be read or written falls back to the process'
 
 ## interp.py
 
-interp.py — start a stackshot script as a child process even when the interpreter this process runs on is gone.
+Start a stackshot script as a child process even when the interpreter this process runs on is gone.
 
 stackshot.service, anchor-hub.service and the audit timer run `uv run --project <checkout> --locked stackshot <program>`, so `sys.executable` is
-<checkout>/.venv/bin/python (the project environment; a script run on its own, with `uv run --script`, has one in ~/.cache/uv/environments-v2/<name>-<hash>/).
+`<checkout>/.venv/bin/python` (the project environment; a script run on its own, with `uv run --script`, has one in `~/.cache/uv/environments-v2/<name>-<hash>/`).
 A clean-up of that environment deletes it under a running
 process: the process keeps going (its interpreter is loaded), but every child started as [sys.executable, "push.py", …]
 fails with "[Errno 2] No such file or directory: '…/bin/python'", and the notice is not delivered.
 
-`resilient(argv)` takes the argv of such a child, [interpreter, script, *args], and returns it unchanged while the
+`resilient(argv)` takes the argv of such a child, `[interpreter, script, *args]`, and returns it unchanged while the
 interpreter exists (the fast path: one os.path.exists, no process). When it is gone it returns the way the unit runs the
 script instead, `uv run --quiet --no-project --script <script> *args` (no --locked: push.py has no lock file, and uv warns on stderr then) (uv found on PATH or at ~/.local/bin/uv), or, with no uv, the
 system python3 (every script started this way, push.py, is standard-library only). With neither, argv comes back unchanged
@@ -333,7 +333,7 @@ and the child fails as before: the callers already turn a failed start into thei
 
 ## invites.py
 
-invites.py: registrations: a Google address an admin lets in to a board behind a front door, kept as an entry of the front door's members file.
+Registrations: a Google address an admin lets in to a board behind a front door, kept as an entry of the front door's members file.
 
 Where the board is shared and `[behind_frontdoor] brains` lists `<board>-brain`, the entry gets that name too (`_brain_of`), and removal takes it back.
 
@@ -363,7 +363,7 @@ mcp_url   the address an app adds as its MCP server (default: [auth] base_url fo
 ```
 
 and only on a board that can enforce the above: `[auth] mode = "google"` with an https base_url, and `[behind_frontdoor]` members_file, board_name and
-verify_secret_file (the board the sign-in service asks). `notes` says what is missing. Calling `invite` through the front door also needs [behind_frontdoor]
+verify_secret_file (the board the sign-in service asks). `notes` says what is missing. Calling `invite` through the front door also needs `[behind_frontdoor]`
 identity_secret_file, which is not checked here: without it the board takes the call as the account of the door's own credential. See docs/front-door.md, *Inviting a person*.
 
 Every change of the members file is made under a lock, as one rename, and never one that loses part of the file (a name written twice) or makes it too large to read.
@@ -372,7 +372,7 @@ and the file is rewritten from it afterwards (`_change_database`).
 
 ## lanes.py
 
-lanes.py — the names of the fleet tool's lanes, read from the tool's own setting and never spelled in stackshot.
+The names of the fleet tool's lanes, read from the tool's own setting and never spelled in stackshot.
 
 The fleet tool (sala) names each lane by a code (`subscription-1`, `api`, `aws-platform`) and shows it by a display name; it renames a lane by
 changing the display name or by giving the lane a new code and keeping the old code as an alias. stackshot never writes either the plan name of a
@@ -401,7 +401,7 @@ codes the tool has always had, for a message that must name valid lanes while th
 
 ## members.py
 
-members.py: the one reader of who the members of this board are.
+The one reader of who the members of this board are.
 
 Every other module asks here; none reads `[instance] owner`, `[instance] owner_aliases` or `[auth] allowed_emails` for a person's name, aliases or
 sign-in addresses. The list is built from, in this order:
@@ -431,7 +431,7 @@ shared directory without a caller changing.
 
 ## passmemo.py
 
-passmemo.py: what one pass of the minute set works out once.
+What one pass of the minute set works out once.
 
 A pass looks at every open item, and a look at one item asks for things that do not depend on the item: every session's role, the session registry, the fleet's session rows. Asked again
 for each item they were recomputed from the files each time, which was most of the minute set's work. Inside `scope()` such a value is computed once and handed to the rest of the pass.
@@ -451,7 +451,7 @@ Standard library only: every layer may import it.
 
 ## personal_boards.py
 
-personal_boards.py: which members of the members file still lack a personal board, and the settings of the verb that makes one (`stackshot board-personal`, cli.py).
+Which members of the members file still lack a personal board, and the settings of the verb that makes one (`stackshot board-personal`, cli.py).
 
 A person's own board (`[board] kind = "personal"`, the person its only member) is made by the owner running that verb, never on a request path: signing in only notes in the access log that a board is
 due (`personal_board_due`, core/invites.py). This module decides who is due and which port a new board takes. It makes nothing: the board itself is made by core/board_create.py, the one creation path.
@@ -470,7 +470,7 @@ personal_spend_cap_usd_per_day, personal_backup_destination
 
 ## personal_job.py
 
-personal_job.py: what `stackshot personal-boards` does beside making the boards (cli.py cmd_personal_boards), so that a new personal board needs no hand step.
+What `stackshot personal-boards` does beside making the boards (cli.py cmd_personal_boards), so that a new personal board needs no hand step.
 
 ```text
 lacks(cfg, settings, mine)                    one line per setting or piece that is missing; the job makes nothing while there is one
@@ -487,7 +487,7 @@ part way is finished by the next run.
 
 ## readonly.py
 
-readonly.py: the read-only mode of a warm standby copy.
+The read-only mode of a warm standby copy.
 
 A second stackshot runs warm on another machine. Its board store is a copy of the live one, copied again every few minutes, so it
 must never change anything of its own: a write there would fork the board. This module is the one place that knows whether this
@@ -517,7 +517,7 @@ removing the drop-in and restarting. docs/read-only-standby.md has the whole pro
 
 ## registry_snapshot.py
 
-registry_snapshot.py: the last good copy of the board registry, kept so a registry that goes missing or unreadable does not take sign-in down, and what the log says when it is not the source.
+The last good copy of the board registry, kept so a registry that goes missing or unreadable does not take sign-in down, and what the log says when it is not the source.
 
 ```text
 serving()                this process serves: only such a process writes snapshots (a tool that only reads the registry never writes into the state directory); is_serving() asks
@@ -539,18 +539,18 @@ once a minute otherwise. The tolerant readers (`frontdoor_files.read_member_reco
 
 ## release_running.py
 
-release_running.py: a release that runs on one box, told to the box the server runs on ([release] deploy_ssh).
+A release that runs on one box, told to the box the server runs on (`[release] deploy_ssh`).
 
 The server reads a running release in two places: audit/busy_hold.py (a hold on an item is refused while a release tied to it runs) and web/ui/releasing.py (the board's Queued for release label). release.sh's own signs of
-one, its user unit and its log, are on the box release.sh runs on. With [release] deploy_ssh set that is not the server's box, so the release says it runs, over the same ssh:
+one, its user unit and its log, are on the box release.sh runs on. With `[release] deploy_ssh` set that is not the server's box, so the release says it runs, over the same ssh:
 
 ```text
 release.sh --run    `beat`, in the background: one entry now and one every --every s, `ssh <host> '... release_running.py put <n>'` with the entry on standard input
 release.sh's exit   `end`: the same call once, the entry marked ended
 ```
 
-An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log, "events": the end of the events file beside it (pr-<n>.events.jsonl, "" with none)}. On the server box it is the file
-<state>/releases/running/pr-<n>, with one more key the server box adds as it stores it, "first": when this box first saw the release (epoch seconds, its clock; started() lists them):
+An entry (JSON) is `{"stamp": nanoseconds on the sending box, "ended": bool, "age": seconds since the release's log was written, or null when it cannot be read, "tail": the end of that log, "events": the end of the events file beside it (pr-<n>.events.jsonl, "" with none)}`. On the server box it is the file
+`<state>/releases/running/pr-<n>`, with one more key the server box adds as it stores it, "first": when this box first saw the release (epoch seconds, its clock; started() lists them):
   - one file a release, so no release writes over another's;
   - it counts for EXPIRE_S after it was written there, by that box's clock, so a release that died without a word holds nothing for long;
   - it replaces an entry that still counts only with a newer stamp: a beat that arrives after the release said it ended (a connection given up and finished late) changes nothing;
@@ -559,25 +559,28 @@ An entry (JSON) is {"stamp": nanoseconds on the sending box, "ended": bool, "age
 A box whose config leaves deploy_ssh unset is sent nothing and has no such folder: its readers see its own units and logs only.
 
 Run by path from release.sh (standard library only):
-    release_running.py beat <pr> <log> <host> --parent PID --every S --limit S    send for as long as the process PID is this one's parent
-    release_running.py end <pr> <log> <host> --limit S                            send the ended entry once; exit 1 and one line when it was not stored
-    release_running.py put <pr>                                                   on the server box: store the entry on standard input
+
+```text
+release_running.py beat <pr> <log> <host> --parent PID --every S --limit S    send for as long as the process PID is this one's parent
+release_running.py end <pr> <log> <host> --limit S                            send the ended entry once; exit 1 and one line when it was not stored
+release_running.py put <pr>                                                   on the server box: store the entry on standard input
+```
 
 An entry also carries release.sh's queue (the numbers running or waiting for a slot), so the server box reads a pull request queued there by hand or by the feeder as queued (`queue_told`).
 
 The release feeder (the job that runs `release.sh queue` for the pull requests that are ready) uses the same channel to say which ones it will queue by itself, so the green pull request pass
-(service/green_tick.py) and the hourly audit do not ask a person to. After each run of a repository it pipes {"<pr number>": "<head sha>"} into
+(service/green_tick.py) and the hourly audit do not ask a person to. After each run of a repository it pipes `{"<pr number>": "<head sha>"}` into
 
 ```text
 release_running.py waiting <owner/repo> --limit S                             replace that repository's list (over ssh when [release] deploy_ssh is set, else here)
 ```
 
 The list holds every pull request the feeder will queue with nobody's help (eligible, or waiting for a scan or a slot) and no other: one it holds, or any while the queue is paused, is left out. It is the
-file <state>/releases/feeder/<owner>__<repo> on the server box, {"stamp": nanoseconds, "waiting": {...}}, and it counts for FEEDER_EXPIRE_S after it was written there, so a feeder that stopped silences nothing for long.
+file `<state>/releases/feeder/<owner>__<repo>` on the server box, `{"stamp": nanoseconds, "waiting": {...}}`, and it counts for FEEDER_EXPIRE_S after it was written there, so a feeder that stopped silences nothing for long.
 
 ## requestlog.py
 
-requestlog.py: the server's request log, one JSON line per HTTP request, kept as rotated files, and the reader the summary command uses.
+The server's request log, one JSON line per HTTP request, kept as rotated files, and the reader the summary command uses.
 
 The files are `<state>/requests/requests-YYYY-MM-DD.jsonl`, one per UTC day. A line is a request, or a server event:
 
@@ -598,7 +601,7 @@ Stdlib only; the clock and the directory are arguments, so a test runs it with a
 
 ## retired_inputs.py
 
-retired_inputs.py — the old item-state inputs of the create and update tools and of the client API, and the refusal a caller that still passes one gets.
+The old item-state inputs of the create and update tools and of the client API, and the refusal a caller that still passes one gets.
 
 An item stores alive or waiting directly now (the item model: docs/design), so the inputs that moved an item between the seven old state words no longer exist:
 
@@ -617,7 +620,7 @@ Pure: no server import, so the middleware, the client API's route, client.py and
 
 ## roster.py
 
-roster.py: the roster of a board's agents, one place that says which agents a board has, which of them are front, and what each does on which project.
+The roster of a board's agents, one place that says which agents a board has, which of them are front, and what each does on which project.
 
 Agent membership is the project record's (`projects.<prj_id>.agents` of `<store>/project-record.json`): a page's front matter gives nobody membership or a front flag. There is no per-board list. This module reads the
 record, the page registry (page keys, statuses and keeper marks) and the other boards' `roles-own.json` (core/boards.py other_roles) and merges them: where the stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. The readers named in the migration plan will move onto it, stage by stage; so far `projects/roster_read.py` (the loader and the
@@ -657,9 +660,9 @@ Pure: the functions here read no file, no clock and no config; the caller hands 
 
 ## runner.py
 
-runner.py: the minute set's one thread and one lock.
+The minute set's one thread and one lock.
 
-The clocks that end waits and move work along run in one thread, the server's `Runner`, which `server._start_background` always starts. They used to run in two
+The clocks that end waits and move work along run in one thread, the `Runner`. With `[runner] process = "unit"`, the default, the separate process `stackshot minute` runs it; with `"inline"`, `server._start_background` starts it in the server. They used to run in two
 threads of their own, a wake loop (the watchers' pass and the anchor pass, each at its minute) and a 20-second fleet watch; those shared nothing but the board and
 ran in no order the code could state: a done check could run before the event wait that would have ended it, and a hand-off tick before the pull-request wait it
 depends on. The ticks run in this order, each in its own try so that one that raises never stops the next:
