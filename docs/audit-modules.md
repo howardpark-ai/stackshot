@@ -330,7 +330,8 @@ THE PRODUCER RULE. `running(session, roots, now)` lists a session's subagents th
   <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.jsonl        its transcript, the first line the brief the mover gave it
 ```
 
-No `finished` flag and the transcript written within `RUNNING_S`, or a `finished` flag that only says the subagent is PARKED (see `running`). A subagent whose pane was recycled or killed leaves neither a flag nor a
+No `finished` flag and the transcript written within `RUNNING_S`, or a `finished` flag that only says the subagent is PARKED (see `running`). A subagent whose transcript was last written before the session's live
+Claude Code process started (`process_started`, the CLI's registry) ended with the process before it and is left out, unless it was resumed since. A subagent whose pane was recycled or killed and not started again leaves neither a flag nor a
 later write, so it stops counting after that window (the same 90 minutes the step status is trusted for: silence.SUBAGENT_S). This half is the rule the session manager (the sender of the agent-state snapshot) calls on the
 box that holds the panes, and the server does not use it for its own audit pass: the sender imports this module and calls `running(session_id, roots, now)` and reads `RUNNING_S`. THESE NAMES ARE A PUBLIC INTERFACE of this module
 (`running`, `RUNNING_S`, and the helpers `running` uses: `pending_tasks`, `read_parent`, `resumes`, `interrupted`, `Unreadable`): a change to one is a change to the sender, made with it (tests/subagent_tie_scenario.py pins them).
