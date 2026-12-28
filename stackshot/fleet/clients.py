@@ -294,7 +294,7 @@ def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
         rep = str(m.get("puller_version") or "")
         if not rep or rep == cur or m.get("letter") in gone: continue
         behind = int(rep) < int(cur) if rep.isdigit() and cur.isdigit() else True
-        if behind: out.append((str(m.get("fleet") or name), rep, cur))
+        if behind: out.append((_flt.current_name(str(m.get("fleet") or name)), rep, cur))
     return sorted(out)
 
 
@@ -309,6 +309,9 @@ def names_table() -> dict[str, tuple[str, str]]:
                 out[c[0].lower()] = out[c[1].lower()] = (c[1], c[2])
     except Exception:
         pass
+    for name, now in _flt.renamed().items():          # a former or coming name finds its machine's row
+        if now.lower() in out:
+            out[name] = out[now.lower()]
     return out
 
 
@@ -841,7 +844,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
                     r["name"] = nm
             r["url"] = links.get(u.strip().lower(), "")       # the fleet tool's link (the map's keys are lowercased) for this transcript id, whatever the bridge does; none → the plain name
             rows[u] = r
-        mj: dict[str, Any] = {"letter": L, "fleet": m.get("fleet") or name, "claude": m.get("claude") or "", "master": "", "master_session": "",
+        mj: dict[str, Any] = {"letter": L, "fleet": _flt.current_name(m.get("fleet") or name), "claude": m.get("claude") or "", "master": "", "master_session": "",
                               "checked": m.get("seen") or _iso(now)}
         if m.get("puller"):
             mj["online"] = {"ok": on, "since": m.get("online_since") if on else m["puller"]}

@@ -271,5 +271,40 @@ check("tool text: create and update name box_online in the wait_event parameter 
       all("box_online <machine>" in tools[n].parameters["properties"]["wait_event"]["description"] and "box_online <machine>" in tools[n].description for n in ("create", "update"))
       and "unknown name is refused" in tools["update"].description, None)
 
+# ================================================================ a renamed machine
+# The table's id column (6th) and its other names (7th): box-b is now lab-b. The stored records, anchors and waits still say box-b.
+from stackshot.anchors import machine_anchor as MA
+from stackshot.core import machine_names as MN
+from stackshot.fleet import clients as _clients
+from stackshot.fleet import fleet as _fl
+(T / "names.tsv").write_text("host-a\tbox-a\ta\nlab-b\tlab-b\tb\t\t\tid-2\thost-b,box-b\nhost-c\tbox-c\tc\n")
+(T / "fleet/b").mkdir()
+(T / "fleet/b/machine.json").write_text(json.dumps({"letter": "b", "fleet": "box-b"}))
+_cfg.CFG["paths"]["fleet_names"] = str(T / "names.tsv")
+_fl.FLEET_DIR = T / "fleet"
+write_state()
+check("renamed: the fleet's names give the current one, though the machine's own file still says the old one", _fl.names().get("b") == "lab-b", _fl.names())
+check("renamed: a former name and the hostname it had find the machine's row, so a box under a new name takes no new letter",
+      all(_clients.names_table().get(n) == ("lab-b", "b") for n in ("box-b", "host-b", "lab-b")), _clients.names_table())
+boxes = evwaits_svc.evw_boxes()
+check("renamed: every name of the machine is one box, shown under the current name", [boxes.get(n, ("", None))[0] for n in ("box-b", "host-b", "lab-b")] == ["lab-b"] * 3, {k: v[0] for k, v in boxes.items()})
+check("renamed: a stored box_online wait reads under the current name", EW.parse("box_online box-b").machine == "lab-b" and EW.words("box_online host-b") == "lab-b coming online", EW.parse("box_online box-b"))
+check("renamed: a wait turns on an event under any name of the machine",
+      EW.matches(EW.parse("box_online box-b"), EW.event(EW.BOX_ONLINE, machine="lab-b")) and EW.matches(EW.parse("box_online lab-b"), EW.event(EW.BOX_ONLINE, machine="box-b")), None)
+check("renamed: a recycle wait that names the old name matches the new one, and no other machine",
+      EW.matches(EW.parse("recycle box-b"), EW.event(EW.RECYCLE, machine="host-b")) and not EW.matches(EW.parse("recycle box-b"), EW.event(EW.RECYCLE, machine="box-a")), None)
+MA.save({"projects/alpha": [{"machine": "box-b", "items": None, "added": now0, "by": BACK}]})
+check("renamed: a stored machine anchor is one of the machine's current name", [e["machine"] for e in MA.load().get("projects/alpha", [])] == ["lab-b"], MA.load())
+MA.seen_save({"box-b": 7.0, "lab-b": 5.0})
+check("renamed: the check-ins already told carry over, the latest of them", MA.seen_load() == {"lab-b": 7.0}, MA.seen_load())
+(T / "state/machines-list.json").write_text(json.dumps({"machines": [{"name": "lab-b", "hostname": "lab-b"}, {"name": "box-a"}]}))
+check("renamed: a step naming a former name still names the machine", MN.groups()[0] == ("lab-b", "host-b", "box-b") and MN.groups()[1] == ("box-a",), MN.groups())
+_own = _fl.own_hostname
+_fl.own_hostname = lambda: "host-b"
+check("renamed: this box answers to its former and current names", all(_fl.is_own_host(n) for n in ("box-b", "host-b", "lab-b")) and not _fl.is_own_host("box-a"), _fl.own_names())
+_fl.own_hostname = _own
+(T / "names.tsv").write_text("host-a\tbox-a\ta\nhost-b\tbox-b\tb\nhost-c\tbox-c\tc\n")
+check("renamed: a table with no id column renames nothing", _fl.names().get("b") == "box-b" and EW.parse("box_online host-b").machine == "host-b" and "lab-b" not in _clients.names_table(), _fl.names())
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
