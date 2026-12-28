@@ -4,7 +4,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - with the header, each page has no document wrapper (no html, head, body, #layout), no summary panel, no panel button and no Sessions icon, and carries `Vary: X-Sala-Shell`, no validators;
   - the home's and an item page's fragments have no site title and open on their count cards, the updated time drawn only once stale; the full page keeps the title, and on a one-board server (no shell, no
     board chips) so does every other page's fragment;
-  - on a several-board server (the header opens under the account title) no page's fragment has a site title, and the full page keeps it; the brief asked for by a script's fetch (every fragment request here
+  - on a several-board server (no header draws a title) neither a page's fragment nor the full page has a site title; the brief asked for by a script's fetch (every fragment request here
     carries the headers a browser's fetch adds) answers its own fragment, never its bare article or a redirect to the item;
   - without the header the page is the full page (html, body, the panel, the panel button, and no Sessions icon, for the owner either) and carries the same Vary;
   - a signed-out request with the header gets a bare 401: no body, no redirect;
@@ -75,7 +75,15 @@ from stackshot.web import runners as _runners
 from stackshot.github import ghsync as _gh
 
 _env.no_publish()
+from stackshot.web import sala_owner as _sala_owner
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
+
+
+async def _advanced_on(email):
+    return True
+
+
+_sala_owner.advanced_on = _advanced_on      # the listener named above is not there: the admin's side panel is drawn only while it says Advanced is on (web/panel_gate.py, held by panel_admin)
 _signin._ui_client_id = lambda: "test-client"
 _env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
@@ -155,7 +163,7 @@ check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].tex
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
 print(f"drew {len(FRAG)} fragments: {[len(v.text) for v in FRAG.values()]}", flush=True)
 
-# The same pages on a several-board server: a members file names two boards for the person, so the server offers the shell and every header opens under the account title. The pages are asked at the
+# The same pages on a several-board server: a members file names two boards for the person, so the server offers the shell and no header draws a title. The pages are asked at the
 # board's own address, as a shell asks them (a page the server moves to `/?board=` is followed there, as a browser's fetch follows it).
 from stackshot.web.app import BoardAddress
 SITE = re.compile(r'<(?:h1|p) class="site[" ]')
@@ -170,7 +178,7 @@ try:
             check(f"{key} on a several-board server: the fragment answers 200, its own page's ({frag.status_code}, {frag.url})", frag.status_code == 200 and 'data-ss-fragment="1"' in frag.text and (key != "brief" or "/brief" in str(frag.url)), frag.text[:300])
             check(f"{key} on a several-board server: the fragment has no site title", not SITE.search(frag.text), SITE.search(frag.text))
             full = c.get(f"/{NAME}{path}")
-            check(f"{key} on a several-board server: the full page keeps the site title ({full.status_code})", full.status_code == 200 and bool(SITE.search(full.text)), full.text[:300])
+            check(f"{key} on a several-board server: the full page draws no title either ({full.status_code})", full.status_code == 200 and '<div class="hbar noname">' in full.text and not SITE.search(full.text), full.text[:300])
 finally:
     del _cfg.CFG["behind_frontdoor"]
 

@@ -207,7 +207,7 @@ if True:
         r = req("GET", "/audit/status")
         check("the sign-in left to the edge, a board of several: nobody signed in is refused the admin's routes", r.status_code == 403 and r.text == _admin.REFUSED, (r.status_code, r.text[:80]))
         r = req("GET", "/")
-        check("... and its page has the four sections empty", r.status_code == 200 and all(section(r.text, k) == "" for k in SECTIONS), r.status_code)
+        check("... and its page has no side panel", r.status_code == 200 and not any(w in r.text for w in ('id="panel"', 'id="panel-open"', "<!--ps:")), r.status_code)
         r = req("GET", "/audit/status", ADA)
         check("... a signed-in admin is let in", r.status_code == 200, r.status_code)
         _cfg.CFG["members"] = one[:1]

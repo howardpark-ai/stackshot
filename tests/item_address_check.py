@@ -172,7 +172,7 @@ with sync_playwright() as p:
         full_view("a reload with the panel open")
         if SHOTS:
             pathlib.Path(SHOTS).mkdir(parents=True, exist_ok=True); pg.screenshot(path=str(pathlib.Path(SHOTS, f"item-{width}.png")), full_page=True)
-        # the full view inside a shell's frame (an iframe of the same origin): no title row; opened as its own page it keeps the title
+        # the full view inside a shell's frame (an iframe of the same origin): no title row; opened as its own page it keeps the row, with no title on a server of several boards
         pg.route(BOARD + "/host-frame", lambda r: r.fulfill(status=200, content_type="text/html", body=f'<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><iframe src="{ONE}/brief" style="width:100vw;height:100vh;border:0"></iframe>'))
         pg.goto(BOARD + "/host-frame")
         pg.frame_locator("iframe").locator("article.bitem").wait_for()
@@ -184,7 +184,7 @@ with sync_playwright() as p:
         check(f"{width} px: framed, a stale updated time is drawn", stale > 0, stale)
         pg.goto(BOARD + ONE)
         got = pg.evaluate(TOP)
-        check(f"{width} px: opened as its own page, the full view keeps the title row", got["titles"] == 1 and got["row"] == 1, got)
+        check(f"{width} px: opened as its own page, the full view keeps the header's row, with no title", got["titles"] == 0 and got["row"] == 1, got)
         if SHOTS:
             pg.goto(BOARD + "/host-frame"); pg.frame_locator("iframe").locator("article.bitem").wait_for()
             pg.screenshot(path=str(pathlib.Path(SHOTS, f"framed-{width}.png")))

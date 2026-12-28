@@ -101,6 +101,7 @@ def closed_port() -> int:
 with Boards("panel-admin-boards-", instance=True) as b:
     from stackshot.core import config as _cfg
     from stackshot.web import sala_owner as _sala
+    from stackshot.web.auth import admin as _admin
     from stackshot.web.auth import signin as _signin
 
     # a member of the server's own board who is no admin of the instance: their refusals are the route table's, not the board's door
@@ -135,14 +136,22 @@ with Boards("panel-admin-boards-", instance=True) as b:
     check("zed /: the header draws no title", '<div class="hbar noname">' in home and 'class="site' not in home, home.split('<header class="top"', 1)[1][:400])
 
     # ---- the routes only the panel uses
+    events, _event = [], _admin._access.event
+    _admin._access.event = lambda name, *a, **kw: (events.append((name, kw.get("tool"))), _event(name, *a, **kw))[1]
     for method, path in ROUTES:
+        events.clear()
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             r = b.send(method, path, "dee", PLAIN)
         check(f"dee {method} {path}: refused", r.status_code == 403, (r.status_code, r.text[:200]))
-        check(f"dee {method} {path}: a log line", f"member refused: {method} {path}" in err.getvalue(), err.getvalue()[-400:])
+        logged = "/{name:path}" if path == "/receivers.json" else path      # the line names the route, and a data file's route is the catch-all
+        check(f"dee {method} {path}: a log line", f"member refused: {method} {logged}" in err.getvalue(), err.getvalue()[-400:])
+        if path == "/receivers.json":
+            check(f"dee {method} {path}: an access line naming the file", ("admin_page_refused", "receivers.json") in events, events)
         r = b.send(method, path, "zed", PLAIN)      # no member of the server's own board: its door refuses some of these first
         check(f"zed {method} {path}: refused", r.status_code in (403, 404), (r.status_code, r.text[:200]))
+
+    _admin._access.event = _event
 
     # ---- the admin with no relay: the panel
     text = page("/", "ada")

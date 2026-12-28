@@ -319,8 +319,9 @@ title = "Extra room"
         for label, path in (("home", "/index.html"), ("an item page", "/main/items/a1"), ("a project page", "/projects/alpha")):
             r = reqo("GET", path, ADA)
             check(f"{label} answers a member and carries no board dropdown", r.status_code == 200 and mylinks(r.text) == 0 and 'class="bsw"' not in r.text and 'class="bmenu"' not in r.text, (r.status_code, r.text.count("bsw")))
-            check(f"{label}: its header draws no title and holds no Log out button, with no explaining text beside it", 'id="logout-open"' not in r.text and 'class="myb"' not in r.text and "boards.menu" not in r.text
-                  and '<div class="hbar noname">' in r.text and re.search(r'<(?:p|h1) class="site[" ]', r.text) is None)      # the home, an item's and a project's page draw the shell's header: the chips and no title
+            titled = re.search(r'<(?:p|h1) class="site[" ]', r.text) is not None
+            check(f"{label}: its header holds no Log out button, with no explaining text beside it, and a title only on the board's own page (no chips)", 'id="logout-open"' not in r.text and 'class="myb"' not in r.text and "boards.menu" not in r.text
+                  and ('<div class="hbar noname">' in r.text) == (label != "home") and titled == (label == "home"))      # the published home is one board's page with no chips, so it keeps the board's name; an item's and a project's page draw the shell's header: the chips and no title
         for who, why in ((ADA, "two boards"), (DEE, "one board")):
             for path in ("/index.html", "/main/items/a1"):
                 r = reqo("GET", path, who)
@@ -387,8 +388,10 @@ title = "Extra room"
         finally:
             _cfg.CFG["ui"].pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear()
         write_members(BASE_MEMBERS)
-        # no title on the home, a board's view or an item's page: the `all` chip is the way to `/`
-        for path in ("/", "/?board=main", "/?board=main,barn", "/index.html", "/main/items/a1"):
+        # no title on the landing page, a board's view or an item's page: the `all` chip is the way to `/`
+        head = header_of(reqo("GET", "/index.html", ADA).text)
+        check("/index.html, one board's page with no chips: its title is still the link to `/`", re.search(r'<(?:p|h1) class="site"><a href="/">', head) is not None and 'class="bchips"' not in head, head[:300])
+        for path in ("/", "/?board=main", "/?board=main,barn", "/main/items/a1"):
             r = reqo("GET", path, ADA)
             head = header_of(r.text)
             check(f"{path}: no title in the header, and the chips keep the way to `/`", untitled(head) and re.search(r'<nav class="bchips"[^>]*>.*?href="/"', head, re.S) is not None, head[:300])

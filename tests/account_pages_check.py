@@ -90,7 +90,15 @@ from stackshot.web import runners as _runners
 from stackshot.web.ui import runners as _runners_ui
 
 _env.no_publish()
+from stackshot.web import sala_owner as _sala_owner
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
+
+
+async def _advanced_on(email):
+    return True
+
+
+_sala_owner.advanced_on = _advanced_on      # the listener named above is not there: the admin's side panel is drawn only while it says Advanced is on (web/panel_gate.py, held by panel_admin)
 _signin._ui_client_id = lambda: "test-client"
 _env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}

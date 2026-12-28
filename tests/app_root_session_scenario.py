@@ -95,6 +95,12 @@ class Up(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/api/prefs":      # the side panel's Advanced setting (web/sala_owner.py), asked on the same listener: no verify call
+            body = b'{"v3Advanced": true}'
+            self.send_response(200); self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         raw = self.headers.get("cookie") or ""
         verifies.append(raw)
         value = raw.split("=", 1)[1] if raw.startswith("__Host-sala_app=") else ""

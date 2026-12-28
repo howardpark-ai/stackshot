@@ -9,7 +9,7 @@ tests/_member_boards.py; the browser's requests are handed to them with that mem
 Then the left menu of that member, who has no sala account, at both widths, light and dark: at 390 px a button opens it and a tap outside closes it, at 1280 px it stands at the left, clear of the page;
 every row is there, a tap on each opens its page (a sala screen's row, the not-set-up page), and the button lies over no control and no words. Screenshots: the menu, the Chat page, the Shell page.
 
-A member sees no side panel and no button for it, the admin sees both, and neither a title at the top of `/`. At 1100 px, the narrowest width with the menu docked, an item page shows every count card's label whole, also with the longest Korean one, for the admin with the panel pinned and for a member. Last, a member on two boards, one of them their own: from `/` a tap on Search, Open items or Projects opens that board's page.
+A member sees no side panel and no button for it, the admin sees both, and neither a title at the top of `/`. At 1100 px, the narrowest width with the member menu docked, an item page shows every count card's label whole, also with the longest Korean one, for the admin with the panel pinned and for a member. Last, a member on two boards, one of them their own: from `/` a tap on Search, Open items or Projects opens that board's page.
 
     tests/run-suite member_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -106,7 +106,7 @@ def narrow_cards(boards, browser):
             if SHOTS:
                 page.screenshot(path=f"{SHOTS}/cards-1100-{who}-{name.split()[-1].lower()}.png")
             here = f"1100 px, {who}, labels {name}"
-            check(f"{here}: the menu is docked, the panel " + ("pinned" if who == "ada" else "not there"), got["menu"] and got["pinned"] == (who == "ada"), got)
+            check(f"{here}: " + ("no member menu, the panel pinned" if who == "ada" else "the menu is docked, the panel not there"), got["menu"] == (who != "ada") and got["pinned"] == (who == "ada"), got)
             check(f"{here}: every count card shows its label whole", len(got["cards"]) == 5 and all(c["cut"] <= 0 and c["below"] <= 0 for c in got["cards"]), got["cards"])
             check(f"{here}: the five cards are one height", len({c["height"] for c in got["cards"]}) == 1, got["cards"])
         context.close()
