@@ -768,7 +768,7 @@ check("the replay of the shape: D keeps its slot 2, A B C are new steps 4 5 6 (n
 check("page: the open steps are drawn in the order of their lines", opens(120) == all120, opens(120))
 check("get: its checklist block draws them in the order of their lines, each with its stored number",
       [l for l in cl_of(120) if re.match(r"\d+ open ", l)] == [f"{n} open {t}" for n, t in ((4, OA_), (5, OB_), (6, OC_), (2, OD_), (7, OX_))], cl_of(120))
-check("home: his open steps (the Your step block) follow the lines of next", [f for f, _r in ui_render.Board(str(STORE)).his_open_steps(rd(120))] == [t[len("Oliver: "):] for t in want120],
+check("home: his open steps (the Your step block) follow the lines of next", [f for f, _r in ui_render.Board(str(STORE)).his_open_steps(rd(120))] == [t[len("Oliver: "):] for t in all120],
       ui_render.Board(str(STORE)).his_open_steps(rd(120)))
 check("audit: the first open step that names someone is A", _audit_checks.first_open_step(mt(120)) == OA_, _audit_checks.first_open_step(mt(120)))
 check("front pickup: the open steps in the order of their lines", _front_pickup.open_steps(mt(120)) == all120, _front_pickup.open_steps(mt(120)))

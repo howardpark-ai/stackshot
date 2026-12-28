@@ -623,8 +623,8 @@ check("13 write: the summary step that names his Next line is accepted with the 
 p90 = page(90, answer=BOX)
 b90 = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody">(.*?)</div></div><form class="ianswer"', p90, re.S)
 b90 = b90.group(1) if b90 else ""
-check("13 page: and the Your step block shows his line in full with a Copy button, and not the summary beside it",
-      b90.startswith('<div class="istepnext"><ol class="stepol">') and b90.count("<li>") == 1 and b90.count('class="cmd"') == 1 and "ssh -t box-a" in b90 and "run the commands in your Next lines" not in b90, b90[:600])
+check("13 page: and the Your step block shows his line in full with a Copy button, then the step's summary as a step of its own",
+      b90.startswith('<div class="istepnext"><ol class="stepol">') and b90.count("<li>") == 2 and b90.count('class="cmd"') == 1 and 0 <= b90.find("ssh -t box-a") < b90.find("run the commands in your Next lines") and b90.count("run the commands in your Next lines") == 1, b90[:600])
 item(190, needs=["team-back"], next="team-back: build it")
 upd(190, step="Sign in to the code host again on box-a", next="Oliver: `gh auth login -h github.com -w`\nteam-back: check it")
 p190 = page(190, answer=BOX)
