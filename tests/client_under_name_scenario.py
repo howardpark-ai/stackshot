@@ -79,6 +79,10 @@ def setting(value):
     _cfg.CFG["web"]["client_api_under_name"] = value
 
 
+# A page drawn a minute later says so: its second, its minute in the tooltips, and the date in the "drawn at" title and the offline line.
+DRAWN = re.compile(rb' data-ts="\d+"| data-tip="[^"]*\d{4}-\d{2}-\d{2} \d{2}:\d{2}[^"]*"|<meta name="stackshot-rendered" content="\d+">|[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}[a-z]{2} \d{2}:\d{2}')
+
+
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     def req(method, path, token=None, member=False):
         c.cookies.clear()
@@ -87,7 +91,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         body = {"json": {"wait": 0, "sessions": []}} if method == "POST" else {}
         return c.request(method, path, headers=headers, follow_redirects=False, **body)
 
-    def shape(r): return (r.status_code, r.headers.get("location", ""), re.sub(rb' data-ts="\d+"', b"", r.content))      # a page stamps the second it was drawn
+    def shape(r): return (r.status_code, r.headers.get("location", ""), DRAWN.sub(b"", r.content))      # without the stamps of when a page was drawn
 
     refused = (("no token", {}), ("a wrong token", {"token": TOKEN_WRONG}), ("another board's token", {"token": TOKEN_ELSEWHERE}), ("a member's browser sign-in", {"member": True}))
     for method, pattern in ROUTES:
