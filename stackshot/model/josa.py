@@ -25,6 +25,8 @@ def name_final(name: str) -> int | None:
     low = name.lower()
     if not low or not ("a" <= low[-1] <= "z"):
         return None
+    if low.endswith("check") or re.split("[-_]", low)[-1] in ("set", "kit", "net", "bit", "hit"):      # said with a vowel after the stop: che-keu, se-teu
+        return 0
     if low.endswith("ng"):
         return 21
     if low.endswith(("le", "me", "ne")):                      # a silent e: pipeline, console, home

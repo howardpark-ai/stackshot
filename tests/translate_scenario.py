@@ -1614,7 +1614,8 @@ for name, written, fitted in ((M, EUN, NEUN), (K, EUN, NEUN), (M, I, GA), (B2, N
 
 # how a name's end is said decides the particle: a name ending in a stop after a consonant, or in a silent e, and one ending in a short vowel and a stop
 for name, written, fitted in (("acme-lab-night-shift", I, GA), ("acme-web-help-desk", EUN, NEUN), ("acme-ops-jump", I, GA), ("acme-data-pipeline", GA, I), ("acme-admin-console", NEUN, EUN),
-                              ("acme-chat-bot", NEUN, EUN), ("acme-mobile-app", GA, I), ("acme-test-deck", NEUN, EUN), ("acme-night-watch", I, GA), ("acme-all-logs", EUN, NEUN)):
+                              ("acme-chat-bot", NEUN, EUN), ("acme-mobile-app", GA, I), ("acme-test-deck", NEUN, EUN), ("acme-night-watch", I, GA), ("acme-all-logs", EUN, NEUN),
+                              ("acme-code-check", I, GA), ("acme-starter-kit", EUN, NEUN)):
     for place, line, before in (("first", f"{name} stops the job", ""), ("mid-line", f"The job is written by {name}, not by Dana", W + " Dana ")):
         got, calls, _ = asked(line, answering(said(before, written + DO)), names=(name,))
         check(f"option names: the particle after {name}, {place}, fits how the name ends", got is not None and name + fitted + " " in got and calls == 1, (got, calls))
