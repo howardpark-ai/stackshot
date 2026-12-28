@@ -246,6 +246,34 @@ check("a record kept from before this window is counted anew", F.read() is None)
 F.path().write_text(json.dumps(figure([board("", "stackshot-dev", [])])))
 F.DATA = None
 check("a restart draws the kept figure", F.read() is not None and F.read()["repos"] == [])
+# ---- the two graphs of the last 14 days under the cards: merged pull requests and completed items, over the viewer's boards
+def done_at(name, config, times, left_out=0):
+    return {**board(config, name, [], left_out=left_out), "items": [{"repos": {}, "merged_repos": [], "completed": t} for t in times]}
+
+
+MERGES = {"salamander": [0] * 12 + [5, 2], "stackshot": [1] * 12 + [7, 3], "nowhere": None}
+PACED = figure([done_at("stackshot-dev", "", [T0 - 3600, T0 - 4000, T0 - 90000]), done_at("secret-board", str(other_conf), [T0 - 3600] * 9)],
+               [{"config": "", "board": "broken-board", "why": "no store"}])
+kept_before = F.path().read_text()
+F.path().write_text(json.dumps({**PACED, "daily_merged": MERGES})); F.DATA = None
+html = page()
+pace = html.split("<h2>Per day, last 14 days</h2>")[1].split('class="rcards"')[0]
+merged_card, items_card = pace.split('<div class="rcard">')[1:]
+tip = pace.split('id="xp-runners-pace"')[1].split("</span>")[0]
+check("the daily graphs: two counts side by side, today marked as not finished, yesterday's beside it", "<span>Merged pull requests</span>" in merged_card and "<b>5</b>" in merged_card and "Yesterday: 12<" in merged_card
+      and "<span>Completed items</span>" in items_card and "<b>2</b>" in items_card and "Yesterday: 1<" in items_card and "so far today" in merged_card and "10/27 so far" in items_card, pace[:2000])
+check("each graph has 14 days, and today's dot alone is hollow", merged_card.count('role="img"') == 14 == items_card.count('role="img"') and merged_card.count('class="few"') == 1 == items_card.count('class="few"')
+      and "10/27: 5 so far, the day is not over" in merged_card, merged_card)
+check("a click tooltip names the repositories and boards counted, and those not", "salamander, stackshot" in tip and "no checkout to read: nowhere" in tip and "boards stackshot-dev." in tip
+      and "could not be read: broken-board" in tip and "dropped, superseded and moved" in tip, tip)
+check("a board the viewer is not on is in no count and not named", "secret" not in pace and "<b>2</b>" in items_card, pace[:2000])
+F.path().write_text(json.dumps({**PACED, "daily_merged": MERGES})); F.DATA = None
+past = R2.pace_html(me, T0 + 86400).split('<div class="rcard">')[1]
+check("after midnight, before the next count: today reads as not counted and yesterday's figure is yesterday's", "<b>—</b>" in past and "Yesterday: 5<" in past and "10/28 so far" in past
+      and "10/28: — so far" in past and "10/27: 5\"" in past and past.count('role="img"') == 14, past)
+F.path().write_text(json.dumps(PACED)); F.DATA = None
+check("a record with no daily counts draws the cards and no daily graphs", "Per day, last 14 days" not in page() and "Decision to live" in page())
+F.path().write_text(kept_before); F.DATA = None
 F.TOOL = tool
 # who may read it through the client API: every board, so a site admin's or an operations token only
 from stackshot.service import jobs as _jobs_svc
@@ -553,6 +581,22 @@ try:
         check("/runners.json: the runner list says box-b for box-b-salamander-3", next(q for q in d["runners"] if q["name"] == "box-b-salamander-3")["box"] == "box-b")
         check("/runners.json html: the same counts per row", rows_of(d["html"]) == want, rows_of(d["html"]))
         check("GET /runners: the same counts per row on the served page", rows_of(c.get("/runners").text) == want, rows_of(c.get("/runners").text))
+finally:
+    RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
+
+# ---- 7b2. an answering machine whose runners carry no role label while others' do was taken out of the router: shown as that, not as idle; an offline one of it is left off. One with no runner online stays offline
+try:
+    bare = lambda name, online=True: {**rl(name, online=online), "labels": [{"name": x} for x in ("self-hosted", "Linux")]}
+    RUNNERS["salamander"] = [rl("box-a-salamander"), bare("box-b-salamander"), bare("box-c-salamander", online=False)]
+    RUNNERS["stackshot"] = [rl("box-a-stackshot"), bare("box-b-stackshot", online=False)]
+    R._get = fake_get; fresh(); setfiles(mode="on\n", hold="", gate="")
+    snap = R.snapshot(); x = by(snap); html = R2.table_html(snap, T0, token=lambda b: "tok")
+    check("the taken-out runner that still answers is disabled, not idle", x["box-b-salamander"]["disabled"] and x["box-b-salamander"]["reason"] == "taken out of CI on purpose"
+          and "taken out of CI on purpose" in row(html, "box-b") and "idle" not in row(html, "box-b") and "<button" not in row(html, "box-b"), row(html, "box-b"))
+    check("an offline runner of a taken-out machine that answers is not on the page", "box-b-stackshot" not in x and rows_of(html).get("box-b") == 1, rows_of(html))
+    check("a machine with no role label and no runner online stays on the page, offline", x["box-c-salamander"]["state"] == "offline" and rows_of(html).get("box-c") == 1
+          and "taken out" not in row(html, "box-c"), row(html, "box-c"))
+    check("the other machine is as before", "taken out" not in row(html, "box-a") and not x["box-a-salamander"]["disabled"], row(html, "box-a"))
 finally:
     RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
 

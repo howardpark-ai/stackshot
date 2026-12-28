@@ -43,6 +43,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import filecache as _fc
 
 from stackshot.core import config as _cfg
+from stackshot.core.text import text_or_empty
 
 IDLE = ("idle", "shell")
 
@@ -91,7 +92,7 @@ def sleeping(row: Any) -> str:
     wakes it: it is present and never dead, kept from going gone for as long as the fleet tool's session-link store carries the mark (clients.py reads it, never writes it). Only a non-empty
     string counts; any other value (a number, an empty string, none) is not asleep."""
     v = row.get("sleeping") if isinstance(row, dict) else None
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(v)
 
 
 def running(row: Any) -> bool:

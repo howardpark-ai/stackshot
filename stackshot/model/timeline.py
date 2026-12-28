@@ -13,7 +13,7 @@ MAX = 160                                     # the characters one sentence may 
 _WHAT = f"one sentence, at most {MAX} characters, on what happened and why, in the language he reads"
 
 # A write that newly puts a decision or a step to the owner carries its sentence (gates.gate_brief_owed). REFUSAL: only the sentence is missing. ALSO: added to the brief's refusal when both are, so one retry fixes both.
-REFUSAL = "Refused: {what} needs happened=, and this call passes none. Add happened=<" + _WHAT + "> to this same call; the item's timeline shows it to him. Nothing was written."
+REFUSAL = "Refused: {what} needs happened=, and this call passes none. Add happened=<" + _WHAT + "> to this same call; the item's timeline shows it to him. Nothing was written, so send every other argument again with it."
 ALSO = " This call also needs happened=<" + _WHAT + ">; add it beside the brief."
 HINT = "\n(hint: a done mark or a close takes happened=<" + _WHAT + ">; the item's timeline shows it to him. Nothing was refused.)"
 
