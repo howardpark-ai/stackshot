@@ -31,6 +31,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import recheck_lines as _lines
 from stackshot.service import translate_spend as _spend
 from stackshot.model.item import is_completed, meta_of
+from stackshot.core import atomic as _atomic
 
 DEFAULT_MODEL = "global.anthropic.claude-sonnet-5-6"
 SENDER = "stackshot line check"
@@ -126,9 +127,7 @@ def _size(path: Any) -> int:
 def _keep(state: dict[str, Any]) -> None:
     path = _cfg.state("recheck.json")
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f)
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(state), tmp=tmp)
 
 
 def _appended(path: Any, offset: int) -> tuple[list[dict[str, Any]], int]:
