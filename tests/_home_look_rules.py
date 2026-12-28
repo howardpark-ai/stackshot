@@ -221,7 +221,7 @@ def _selected_chips(root: Node) -> list[Node]:
 
 
 def settings_agree(root: Node, named: bool = True) -> list[str]:
-    """[setting-agrees]: the header's title is `stackshot: <display name>` (`.acct-n`, a link to `/`), with no address anywhere in the header and no board name or tag: the chips are the page's one board
+    """[setting-agrees]: the header draws no title (`.site`), with no address anywhere in it and no board name or tag: the chips are the page's one board
     selector (`named` is kept for callers and read by nothing). Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
     out = []
     chips = root.first("nav.bchips")
@@ -229,17 +229,16 @@ def settings_agree(root: Node, named: bool = True) -> list[str]:
     if chips is None or header is None:
         return ["[setting-agrees] the page has no header.top or no nav.bchips: nothing to compare"]
     labels = [vtext(a) for a in _selected_chips(root)]
-    acct = header.first(".acct-n")
-    title = vtext(acct) if acct is not None else ""
+    title = header.first(".site")
     if not labels:
         out.append(f"[setting-agrees] nav.bchips: no chip is marked (aria-current), so the page shows no selection ({[vtext(a) for a in chips.find('a')]})")
-    if not re.fullmatch(r"stackshot: [^@]+", title):
-        out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot: <a name>`")
+    if title is not None:
+        out.append(f"[setting-agrees] header .site: a title {vtext(title)!r} is drawn, and a page with chips draws none")
     addresses = re.findall(r"[^\s@:]+@[^\s@]+", vtext(header))
     if addresses:
-        out.append(f"[setting-agrees] header: {len(addresses)} email addresses are shown, and no address belongs in the title ({addresses!r})")
+        out.append(f"[setting-agrees] header: {len(addresses)} email addresses are shown, and no address belongs there ({addresses!r})")
     for tag in header.find(".btag"):
-        out.append(f"[setting-agrees] {tag.desc()} ({tag.path()}): a board tag {vtext(tag)!r} in the header, whose title names no board")
+        out.append(f"[setting-agrees] {tag.desc()} ({tag.path()}): a board tag {vtext(tag)!r} in the header, which names no board")
     own = set(map(id, chips.walk()))      # the chips are the one board selector: their marks are the selection
     for n in header.walk():
         if n is header or id(n) in own:

@@ -189,10 +189,10 @@ title = "Extra room"
         check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
         check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/?board=main", TITLE), ("/?board=barn", "barn")], rows(r.text))
         check("a `title` key does not make a second label: no text of it is in the page", "desk" not in visible(r.text) and "shared brain" not in visible(r.text) and "extra room" not in visible(r.text), r.text[:300])
-        check("the page is in the shared shell: the header with the account title and no Log out button (it is in the sala app's account popup), the theme head, the side panel and the font and color rules",
-              all(m in r.text for m in ('<header class="top">', 'class="site acct-n"', '<main id="top">', "color-scheme", "--bg")) and 'id="logout-open"' not in r.text and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
+        check("the page is in the shared shell: the header with no title and no Log out button (it is in the sala app's account popup), the theme head, the side panel and the font and color rules",
+              all(m in r.text for m in ('<header class="top">', '<div class="hbar noname">', '<main id="top">', "color-scheme", "--bg")) and 'id="logout-open"' not in r.text and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
         check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
-        check("the page's header has the logo and the title `stackshot: <name>` in one link to /", re.search(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">ada</span></a></p>', r.text) is not None, r.text[:300])
+        check("the page's header draws no title, and the tab reads `stackshot: <name>`", 'class="site' not in r.text and "<title>stackshot: ada</title>" in r.text, r.text[:300])
         home = reqo("GET", "/index.html", ADA).text
         check("the shell markers are the home page's", all(m in home for m in ('<header class="top">', 'id="layout"')))
         # the item brief's panel (ui/brief_assets.py) is on the page a member lands on, as the page's rows are: its markup, its width script, and its script that takes a row's title link
@@ -258,7 +258,7 @@ title = "Extra room"
         check("/ui/logout from another site is still refused, and keeps the session", r.status_code == 403 and not r.headers.get_list("set-cookie"), r.status_code)
 
         # ================================================================ every page has the one frame; what it holds of this board is for this board's members
-        MARKERS = ('<header class="top">', 'class="site', 'class="hcards"', 'class="hcard', 'id="counts"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
+        MARKERS = ('<header class="top">', 'class="hcards"', 'class="hcard', 'id="counts"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
         mem = req("GET", "/", ADA).text
         site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', reqo("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
         check("a member of this board sees every header and panel marker (so the next checks are not vacuous)", all(m in mem for m in MARKERS) and site is not None and site.group(1), [m for m in MARKERS if m not in mem])
@@ -267,15 +267,15 @@ title = "Extra room"
         check("the member's header carries the count cards, and no sum that leaves a board out reads 0", len(counts) >= 4 and "0" not in counts, counts)
         for who, why in ((FAY, "a member of two other boards"), (GUS, "a member of a brain only")):
             r = req("GET", "/", who)
-            frame = [m for m in ('<header class="top">', 'class="site', '<aside id="panel"', '<!--ps:', 'id="panel-colors"') if m not in r.text]
-            filled = [k for k, v in re.findall(r"(?s)<!--ps:(\w+)-->(.*?)<!--/ps:\1-->", r.text) if v]
-            check(f"{why}: 200, the header and the side panel of every page, with no section of this board's", r.status_code == 200 and not frame and not filled and "stackshotColors.api=''" in r.text, (frame, filled))
+            filled = re.findall(r"<!--ps:(\w+)-->", r.text)
+            check(f"{why}: 200, the header of every page and no side panel, which is the instance admin's", r.status_code == 200 and '<header class="top">' in r.text and '<aside id="panel"' not in r.text and 'id="panel-open"' not in r.text and not filled, filled)
             check(f"{why}: no board title or search box in the page, and no switcher", site_title.lower() not in visible(r.text) and 'name="q"' not in r.text and 'class="bsw"' not in r.text, (site_title, 'name="q"' in r.text))
             check(f"{why}: the shared look is kept (head, theme, styles)", "color-scheme" in r.text and "--bg" in r.text and "header.top{" in r.text and '<main id="top">' in r.text)
         check("a person on no board is shown no count card", 'id="counts"' not in req("GET", "/", GUS).text)
         fay = req("GET", "/", FAY).text
         check("a member of other boards sees their own boards in the list", rows(fay) == [("/?board=barn", "barn"), ("/?board=extra", "extra")], rows(fay))
-        check("a member of this board only (dee) sees the header and the panel", all(m in req("GET", "/", DEE).text for m in MARKERS))
+        dee = req("GET", "/", DEE).text
+        check("a member of this board only (dee) sees the header and the cards, and no side panel", all(m in dee for m in MARKERS[:4]) and not any(m in dee for m in MARKERS[4:]), [m for m in MARKERS if m in dee])
 
         # ================================================================ an address the file does not list on any board is signed out
         nav = {"sec-fetch-mode": "navigate"}
@@ -319,8 +319,8 @@ title = "Extra room"
         for label, path in (("home", "/index.html"), ("an item page", "/main/items/a1"), ("a project page", "/projects/alpha")):
             r = reqo("GET", path, ADA)
             check(f"{label} answers a member and carries no board dropdown", r.status_code == 200 and mylinks(r.text) == 0 and 'class="bsw"' not in r.text and 'class="bmenu"' not in r.text, (r.status_code, r.text.count("bsw")))
-            check(f"{label}: its header keeps the site title and holds no Log out button, with no explaining text beside it", 'id="logout-open"' not in r.text and 'class="myb"' not in r.text and "boards.menu" not in r.text
-                  and re.search(r'<(?:p|h1) class="site(?: acct-n)?">' if label == "home" else r'<p class="site acct-n">', r.text) is not None)      # an item's and a project's page draw the shell's header, the account title with the chips (the board's own title is the home's alone)
+            check(f"{label}: its header draws no title and holds no Log out button, with no explaining text beside it", 'id="logout-open"' not in r.text and 'class="myb"' not in r.text and "boards.menu" not in r.text
+                  and '<div class="hbar noname">' in r.text and re.search(r'<(?:p|h1) class="site[" ]', r.text) is None)      # the home, an item's and a project's page draw the shell's header: the chips and no title
         for who, why in ((ADA, "two boards"), (DEE, "one board")):
             for path in ("/index.html", "/main/items/a1"):
                 r = reqo("GET", path, who)
@@ -330,7 +330,8 @@ title = "Extra room"
                       got == {"status": 200, "bsw": 0, "menu": False, "menuitem": False, "tri": False, "check": False, "tip": False, "dialogs": 0}, got)
         # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its title is `stackshot: <display name>`, plain text in one link to `/`: no menu, no button,
         # no accent colour, never an address; the way out is the Log out icon in the icon group and its confirm dialog
-        TITLE_RE = re.compile(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">([^<]*)</span></a></p>')
+        def untitled(head):      # the header of a page with chips: no title, the row holding the rendered line alone
+            return '<div class="hbar noname">' in head and re.search(r'<(?:p|h1) class="site[" ]', head) is None
         ADDR = re.compile(r"[\w.+-]+@[\w.-]+")
         KO = {"boards.signout": "\ub85c\uadf8\uc544\uc6c3", "boards.account": "\uacc4\uc815"}
 
@@ -343,20 +344,19 @@ title = "Extra room"
         def logout_checks(label, text, words, owner):
             head = header_of(text)
             icons = re.findall(r'<button type="button" class="b ico[^"]*" id="([^"]*)"', head)
-            check(f"{label}: the icon group holds the panel button (and, for a member who is not the owner, the left menu's) and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out)",
-                  icons == (["panel-open"] if owner else ["mm-show", "panel-open"]) and'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in text and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
+            check(f"{label}: the icon group holds the panel button for the owner and the left menu's alone for anyone else, and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out)",
+                  icons == (["panel-open"] if owner else ["mm-show"]) and'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in text and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
             check(f"{label}: the Log out word is not in the header", words["boards.signout"] not in head, head[:200])
 
         EN_WORDS = {k: _i18n.t(k) for k in KO}
         for who, name, path in ((ADA, "ada", "/"), (ADA, "ada", "/?board=main,barn"), (ADA, "ada", "/?board=barn,main"), (DEE, "dee", "/")):
             r = req("GET", path, who)
             head = header_of(r.text)
-            m = TITLE_RE.search(head)
             logout_checks(f"{path} ({name})", r.text, EN_WORDS, owner=who == ADA)
-            check(f"{path} ({name}): the title is `stackshot: <the name>` as plain text in a link to /: no details, summary, menu or button wraps it, no accent class, no board row, no check mark",
-                  m is not None and m.group(1) == name and "<summary" not in head and "<details" not in head and 'role="menu"' not in head and 'class="bsw' not in head and "&#10003;" not in head
-                  and 'class="bmi cur"' not in r.text and 'class="bmenu"' not in head, (m.groups() if m else None, head[:500]))
-            check(f"{path} ({name}): the tab title is the same, no board name or tag is drawn, no address is in the header or the tab title, and the slot is gone",
+            check(f"{path} ({name}): the header draws no title, and no details, summary, menu, button row or check mark stands in for one",
+                  untitled(head) and "<summary" not in head and "<details" not in head and 'role="menu"' not in head and 'class="bsw' not in head and "&#10003;" not in head
+                  and 'class="bmi cur"' not in r.text and 'class="bmenu"' not in head, head[:500])
+            check(f"{path} ({name}): the tab title is `stackshot: <the name>`, no board name or tag is drawn, no address is in the header or the tab title, and the slot is gone",
                   tab_of(r.text) == "stackshot: " + name and 'class="btag"' not in r.text and "\x00" not in r.text and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
             check(f"{path} ({name}): the board-list tooltip is gone", _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, path)
             check(f"{path} ({name}): the chips are the page's one board selector", 'class="bchips"' in r.text and r.text.count("<nav class=\"bchips\"") == 1, path)
@@ -365,14 +365,14 @@ title = "Extra room"
                        "cyd": {"boards": ["main"], "emails": [CYD], "display_name": CYD}, ZED: {"boards": ["main"]}})
         r = req("GET", "/", BEA)
         head = header_of(r.text)
-        check("a member with a display_name (white space collapsed, escaped) is shown by it in the title and the tab, whichever of their two addresses signed in, and no address is in either",
-              r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == "Bea &lt;B&gt; Q" and tab_of(r.text) == "stackshot: Bea &lt;B&gt; Q"
+        check("a member with a display_name (white space collapsed, escaped) is shown by it in the tab, whichever of their two addresses signed in, and no address is in the tab or the header",
+              r.status_code == 200 and untitled(head) and tab_of(r.text) == "stackshot: Bea &lt;B&gt; Q"
               and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (r.status_code, tab_of(r.text), head[:300]))
         for who, why in ((CYD, "a display_name that is an address is not read, and the key `cyd` is the name then"), (ZED, "a key that is an address is no name, so the neutral word")):
             r = req("GET", "/", who)
             head = header_of(r.text)
             want = "cyd" if who == CYD else _i18n.t("boards.account")
-            check(f"{why}: the title and the tab show it, never the address", r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == want
+            check(f"{why}: the tab shows it, never the address", r.status_code == 200 and untitled(head)
                   and tab_of(r.text) == "stackshot: " + want and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
         # the same in Korean: the words come from the locale file, the name is the same, and no address is anywhere in the title or the tab
         (T / "locales").mkdir(exist_ok=True); (T / "locales" / "ko.json").write_text(json.dumps(KO), encoding="utf-8")
@@ -382,20 +382,18 @@ title = "Extra room"
                 r = req("GET", "/", who)
                 head = header_of(r.text)
                 logout_checks(f"Korean, {want}", r.text, KO, owner=who == ADA)
-                check(f"Korean, {want}: the title and the tab carry the name (or the Korean neutral word), no address", r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == want
+                check(f"Korean, {want}: the tab carries the name (or the Korean neutral word), no address, and the header draws no title", r.status_code == 200 and untitled(head)
                       and tab_of(r.text) == "stackshot: " + want and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
         finally:
             _cfg.CFG["ui"].pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear()
         write_members(BASE_MEMBERS)
-        # the title is a link to `/` on the home, a board's view and an item's page, drawn in the title's own colour (the theme's text variable): no rule gives the account title the link or accent colour
+        # no title on the home, a board's view or an item's page: the `all` chip is the way to `/`
         for path in ("/", "/?board=main", "/?board=main,barn", "/index.html", "/main/items/a1"):
             r = reqo("GET", path, ADA)
             head = header_of(r.text)
-            check(f"{path}: the title is a link to / (the all-boards home), a plain anchor", re.search(r'<(?:p|h1) class="site[^"]*"><a href="/">', head) is not None and (path.startswith("/index") or path.startswith("/main/items") or "<summary" not in head), head[:300])
+            check(f"{path}: no title in the header, and the chips keep the way to `/`", untitled(head) and re.search(r'<nav class="bchips"[^>]*>.*?href="/"', head, re.S) is not None, head[:300])
         page_css = req("GET", "/", ADA).text
-        acct_rules = re.findall(r"[^{}]*\.acct-n[^{}]*\{[^}]*\}", page_css)
-        check("the account title's rules colour the title and its link with the text variable and use no accent colour, link colour or white", acct_rules != [] and all("var(--acc)" not in x and "#fff" not in x.lower() and "white" not in x for x in acct_rules)
-              and any("header.top .acct-n,header.top .acct-n a{color:var(--fg)}" in x for x in acct_rules), acct_rules)
+        check("the page carries the rule that keeps the rendered line clear of the icon group, and no rule of the account title", "header.top .hbar.noname{" in page_css and ".acct-n" not in page_css)
         import html as _h
         r = reqo("GET", "/index.html", IAN)
         check("a board with an address and no title is a list row under its address, never its id, and has no dropdown row", rows(req("GET", "/", IAN).text)[1:] == [("/?board=north-aux", "north-aux")] and 'class="bmn"' not in r.text and ">aux<" not in r.text, rows(req("GET", "/", IAN).text))
@@ -481,7 +479,7 @@ title = "Extra room"
                 r = preq("/main", ADA)
                 check("... and so is the bare /main", r.status_code == 302 and r.headers["location"] == "/?board=main", (r.status_code, dict(r.headers)))
                 r = preq("/?board=main", ADA)
-                check("... and /?board=main is the landing page scoped to the board, in place at /: its header title (the account's) and no tag, this board's states alone, rows flat", r.status_code == 200 and 'class="btag"' not in r.text and '>stackshot: <span class="acct-e">' in r.text and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
+                check("... and /?board=main is the landing page scoped to the board, in place at /: no header title and no tag, this board's states alone, rows flat", r.status_code == 200 and 'class="btag"' not in r.text and '<div class="hbar noname">' in r.text and 'class="site' not in r.text and re.findall(r'<section id="(your-move|agents-at-work|queued-release|waiting-list)"', r.text)[:4] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and "sfold hscope" not in r.text.split('<div id="boards">')[-1] and 'class="bsec' not in r.text, r.status_code)
                 r = preq("/", ADA)
                 check("... and / is still the list, with this board's row at /?board=main", r.status_code == 200 and rows(r.text) == [("/?board=main", TITLE), ("/?board=barn", "barn")], rows(r.text))
                 r = preq("/", DEE)
@@ -885,7 +883,7 @@ token_file = "{tmp}/secrets/main-token"
                 pg = bare.text
                 title = re.search(r"<title>([^<]*)</title>", pg)
                 check(f"{v}: the tab reads under the account title (`stackshot: <name>`), not a board's name", title and "main" not in title.group(1).lower() and "Alpha" not in title.group(1) and title.group(1).startswith(("CI runners", "Audits")) and "·" in title.group(1), title and title.group(1))
-                check(f"{v}: the header is the account title (the same `stackshot: <name>` link to / the all-boards page has), not a board's own title", 'class="site acct-n"' in pg and '<p class="site">' not in pg and 'class="btag"' not in pg, re.findall(r'<(?:p|h1) class="site[^>]*', pg))
+                check(f"{v}: the header draws no title, not a board's own either", '<div class="hbar noname">' in pg and 'class="site' not in pg and 'class="btag"' not in pg, re.findall(r'<(?:p|h1) class="site[^>]*', pg))
                 check(f"{v}: no board's count cards (your move, agents working, waiting, done), no board chips", 'class="hcard' not in pg.split("</header>")[0] and 'class="bchips"' not in pg, re.findall(r'<a class="hcard[^"]*" href="[^"]*"', pg)[:5])
                 check(f"{v}: no address of the page names a board (no `?board=` on any link to Runners or Audits)", not re.findall(r'(?:href|action)="/(?:runners|audits)\?board=[^"]*"', pg), re.findall(r'(?:href|action)="/(?:runners|audits)\?[^"]*"', pg)[:5])
                 hop = req(f"/main{v}")
@@ -971,7 +969,7 @@ token_file = "{tmp}/secrets/main-token"
             # every page of the shell that keeps the chips carries the CSS that draws them (a chip row with no rule is one run of unstyled text)
             for path in ("/?board=main", "/closed?board=main", "/projects?board=main", "/projects/alpha?board=main"):
                 pg = req(path).text
-                check(f"{path} keeps the board chips, and carries the rule that draws them (nav.bchips a.bchip) and the account title's", 'class="bchips"' in pg and "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, (req(path).status_code, 'class="bchips"' in pg, "nav.bchips a.bchip{" in pg))
+                check(f"{path} keeps the board chips, and carries the rule that draws them (nav.bchips a.bchip) and the untitled row's", 'class="bchips"' in pg and "nav.bchips a.bchip{" in pg and "header.top .hbar.noname" in pg, (req(path).status_code, 'class="bchips"' in pg, "nav.bchips a.bchip{" in pg))
             # the two admin pages are drawn in the shell under the account title, with no board chips and no board's counts (nothing there to pick), and every address they write is a root one
             for v in ("/runners", "/audits"):
                 pg = req(v).text
@@ -1121,15 +1119,15 @@ token_file = "{tmp}/secrets/main-token"
                 check(f"{label}: the page draws no sign-out of its own (no Log out icon button, no confirm dialog; the sala app's account popup signs out)", pg.count('id="logout-open"') == 0 and pg.count('id="logout-dialog"') == 0 and 'action="/ui/logout"' not in pg, pg.count('id="logout-open"'))
                 check(f"{label}: no sign-out row of a menu (no button.out, no form.bso)", 'class="bmi out"' not in pg and '<form class="bso"' not in pg)
                 if titled:
-                    check(f"{label}: the account title and the board chips are still there", 'class="site acct-n"' in pg and 'class="bchips"' in pg, re.findall(r'<(?:p class="site[^>]*|nav class="bchips")', pg))
+                    check(f"{label}: no title and the board chips are still there", '<div class="hbar noname">' in pg and 'class="bchips"' in pg, re.findall(r'<(?:p class="site[^>]*|nav class="bchips")', pg))
 
             # the pages that drew the board's own title (an item's brief, a project, the projects list, the search) draw the shell's header: the account title and the chips, no board-named title, no Log out button
             for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/projects/alpha?board=main"), ("projects", "/projects?board=main"), ("search", "/main/search?q=item")):
                 pg = drawn(path).text
-                check(f"{label} ({path}): the shell's header, the account title and the board chips, with `main` marked (an item's page marks no board), and no board's own title or tag",
-                      'class="site acct-n"' in pg and 'class="bchips"' in pg and ('aria-current="page">main</a>' in pg) == (label != "item's brief page") and '<p class="site">' not in pg and 'class="btag"' not in pg and "<h1 class=\"site\"" not in pg,
+                check(f"{label} ({path}): the shell's header, no title and the board chips, with `main` marked (an item's page marks no board), and no board's own title or tag",
+                      '<div class="hbar noname">' in pg and 'class="bchips"' in pg and ('aria-current="page">main</a>' in pg) == (label != "item's brief page") and '<p class="site">' not in pg and 'class="btag"' not in pg and "<h1 class=\"site\"" not in pg,
                       re.findall(r'<(?:p|h1) class="site[^>]*|<nav class="bchips"', pg))
-                check(f"{label} ({path}): the chips come with the rule that draws them", "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, "nav.bchips a.bchip{" in pg)
+                check(f"{label} ({path}): the chips come with the rule that draws them", "nav.bchips a.bchip{" in pg and "header.top .hbar.noname" in pg, "nav.bchips a.bchip{" in pg)
                 check(f"{label}: no Log out button in the icon group", pg.count('id="logout-open"') == 0 and 'id="theme"' not in pg, pg.count('id="logout-open"'))
 
             # with the old addresses' redirects off ([web] legacy_redirects), the shell's addresses still answer, the old ones are the one 404
@@ -1172,7 +1170,7 @@ token_file = "{tmp}/secrets/main-token"
                 check("... and a project page is /main/projects/alpha, its link on the home too, with no board in the address", c2.get("/main/projects/alpha", follow_redirects=False).status_code == 200 and 'href="/main/projects/alpha"' in home.text and "projects/alpha?board=" not in home.text, re.findall(r'href="[^"]*projects/alpha[^"]*"', home.text)[:4])
                 for v in ("runners", "audits"):
                     pg = c2.get(f"/main/{v}", follow_redirects=False)
-                    check(f"with no shell, /main/{v} keeps the board's own header (its title and ▾-less site link) and no chips", pg.status_code == 200 and "location" not in pg.headers and 'class="bchips"' not in pg.text and 'class="site acct-n"' not in pg.text and '<p class="site">' in pg.text, (pg.status_code, re.findall(r'<p class="site[^>]*', pg.text)))
+                    check(f"with no shell, /main/{v} keeps the board's own header (its title and ▾-less site link) and no chips", pg.status_code == 200 and "location" not in pg.headers and 'class="bchips"' not in pg.text and 'class="hbar noname"' not in pg.text and '<p class="site">' in pg.text, (pg.status_code, re.findall(r'<p class="site[^>]*', pg.text)))
                 for path in ("/main/", "/main/projects/alpha", "/main/items/a1"):
                     pg = c2.get(path, follow_redirects=False)
                     check(f"with no shell, {path} still draws the board's site title and no dropdown or sign-out button", pg.status_code == 200 and '<header class="top">' in pg.text and re.search(r'<(?:p|h1) class="site', pg.text) is not None
@@ -1180,7 +1178,7 @@ token_file = "{tmp}/secrets/main-token"
                 for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/main/projects/alpha"), ("projects", "/main/projects"), ("search", "/main/search?q=item"), ("item", "/main/items/a1")):
                     pg = c2.get(path, follow_redirects=False)
                     check(f"with no shell, the {label} ({path}) keeps the board's own title and no chips, no account title", pg.status_code == 200 and re.search(r'<(?:p|h1) class="site"><a href="[^"]*"><img', pg.text) is not None
-                          and 'class="bchips"' not in pg.text and 'class="site acct-n"' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
+                          and 'class="bchips"' not in pg.text and 'class="hbar noname"' not in pg.text and 'id="logout-open"' not in pg.text, (path, pg.status_code, re.findall(r'<(?:p|h1) class="site[^>]*', pg.text)))
                 check("... and its Disable form posts to /main/runners/switch", 'action="/main/runners/switch"' in c2.get("/main/runners", follow_redirects=False).text)
                 check("... and its audit script posts to /main/audit/now", "fetch('/main/audit/now'" in c2.get("/main/audits", follow_redirects=False).text)
                 ri = c2.get("/main/items/a1", follow_redirects=False)

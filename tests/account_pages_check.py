@@ -2,21 +2,21 @@
 (no board's name, no `?board=`, no board's search box or Projects panel); this is what only a browser shows. The two pages are drawn by the real app (a made-up board `northwind` and its one member, in a temporary
 folder, no live store, no network) and served from a loopback server that answers the page and the logo's file (the real icon) and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
 
-  - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
+  - draws no title at the top: neither the account's nor the board's name (the tab keeps `stackshot: <name>`);
   - the top bar of every page here (also the board home and Closed) holds no theme, language, account, log-out or notification control, and the board pages keep their count cards and chips;
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
   - draws no Projects section in the side panel;
   - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
   - raises no script error;
-  - the update-time chip (#rendered) beside the title keeps a text contrast of at least 4.5 to its background, ancestors' opacity counted, on every page here;
+  - the update-time chip (#rendered) at the top keeps a text contrast of at least 4.5 to its background, ancestors' opacity counted, on every page here;
   - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
   - on Runners, at 1280 px draws each machine's runners (our machine's and the GitHub-hosted row's) in two columns, read down the first then the second, and at 390 px in one; no two
     runners overlap and no name is cut at 1280 px (but for the ref of an unknown shape); the GitHub-hosted jobs are a row of the machines' table;
   - on Runners, with router variables and recent jobs as long as the real ones: the page is no wider than the viewport set here (not `innerWidth`, which mobile emulation may widen with the content), the router
     variables, recent jobs and machines tables each lie inside it, each repo name of the router variables reads on one line, and each value and set-time lies inside its cell and the viewport, with its variable
     named by the column head or, where that is hidden, in the cell;
-  - as the board's owner sees them, with the panel button alone in the header (no Sessions icon; the theme, language, log-out and notification controls are in the sala app account popup), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
-    clear of the icon, the panel button keeps its 44 px touch size, and the page does not scroll sideways.
+  - as the board's owner sees them, with the panel button alone in the header (no Sessions icon; the theme, language, log-out and notification controls are in the sala app account popup), at 390 px the panel button keeps its 44 px touch size, the update-time chip ends before it, and the page
+    does not scroll sideways.
 
     tests/run-suite account_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -166,14 +166,14 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 ORIGIN = f"http://127.0.0.1:{srv.server_address[1]}"
 MEASURE = """() => {
   const vw = innerWidth, q = s => Array.from(document.querySelectorAll(s));
-  const head = document.querySelector('header.top'), title = document.querySelector('header.top .hbar a, header.top .hbar p, header.top .hbar h1');
+  const head = document.querySelector('header.top'), title = document.querySelector('header.top .site');
   const wide = q('header.top *').filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); }).map(e => e.tagName + '.' + e.className);
   return {vw, sw: document.documentElement.scrollWidth, wide, title: title ? title.textContent.trim() : '', head: !!head,
           cards: q('#counts, .hcards').length, chips: q('.bchips, .bchip').length, search: q('header.top form[action$="/search"], header.top input[type=search], header.top .sbox').length,
           projects: q('#projects-panel, #projects-panel *').length, body: document.body.innerText,
           sess: q('header.top .sbtn, header.top a[href$="/sessions/"]').length,
           icons: ['.pbtn'].map(s => { const e = document.querySelector('header.top ' + s), r = e && e.getBoundingClientRect(); return r ? {s, l: r.left, r: r.right, w: r.width, h: r.height} : {s}; }),
-          t: title ? (() => { const r = title.getBoundingClientRect(); return {l: r.left, r: r.right, w: r.width, h: r.height, line: parseFloat(getComputedStyle(title).lineHeight) || 1.4 * parseFloat(getComputedStyle(title).fontSize), cut: title.scrollWidth > title.clientWidth}; })() : null};
+          };
 }"""
 TOPBAR = """() => {
   const q = (s, r) => Array.from((r || document).querySelectorAll(s)), h = document.querySelector('header.top');
@@ -230,7 +230,7 @@ try:
                     m = pg.evaluate(MEASURE)
                     check(f"{label}: the page has its header", m["head"], m)
                     if path in ACCOUNT:
-                        check(f"{label}: it opens under the account title, not the board's name ({m['title']!r})", m["title"].startswith("stackshot") and NAME not in m["title"].lower(), m["title"])
+                        check(f"{label}: the header draws no title ({m['title']!r})", m["title"] == "", m["title"])
                         check(f"{label}: no board count cards ({m['cards']}) and no chips ({m['chips']})", m["cards"] == 0 and m["chips"] == 0, m)
                         check(f"{label}: no search box over one board ({m['search']})", m["search"] == 0, m)
                         check(f"{label}: no Projects panel ({m['projects']})", m["projects"] == 0, m)
@@ -253,10 +253,8 @@ try:
                     if path in ACCOUNT:
                         check(f"{label}: the owner's header has the panel button and no Sessions icon", all("w" in i for i in m["icons"]) and m["sess"] == 0, m["icons"])
                     if phone and path in ACCOUNT:
-                        t = m["t"] or {}
-                        check(f"{label}: the title link is at least 96 px wide ({t.get('w')} px)", t.get("w", 0) >= 96, t)
-                        check(f"{label}: the title stands on one line ({t.get('h')} px high) and whole, not cut", bool(t) and t["h"] < 2 * t["line"] and not t["cut"], t)
-                        check(f"{label}: the title ends before the first icon starts", bool(t) and all("l" in i and t["r"] <= i["l"] + 0.5 for i in m["icons"]), (t, m["icons"]))
+                        chip = pg.evaluate("() => { const e = document.getElementById('rendered'); return e ? e.getBoundingClientRect().right : null; }")
+                        check(f"{label}: the update-time chip ends before the panel button starts", chip is not None and all("l" in i and chip <= i["l"] + 0.5 for i in m["icons"]), (chip, m["icons"]))
                         check(f"{label}: the panel button keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
                         fig = pg.evaluate("""() => { const b = e => e.getBoundingClientRect();

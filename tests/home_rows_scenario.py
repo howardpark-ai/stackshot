@@ -241,12 +241,12 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
             for rule, found in (("empty-region", R.empty_regions(root)), ("repeated-text", R.repeated_text(root)), ("setting-agrees", R.settings_agree(root, named)), ("untranslated", R.untranslated(root, ENGLISH, other))):
                 check(f"{name}: the real page passes {rule}", not found, found[:4])
             check(f"{name}: the header's links are found", len(R.header_links(root)) >= 3, R.header_links(root))
-            check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, the panel button with its Korean label) and no Log out icon or dialog (the sala app's account popup has them)",
-                  root.first("header.top").first(".site") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
+            check(f"{name}: the real page has the pieces the rules read (the untitled row, chips with one marked, the panel button with its Korean label) and no Log out icon or dialog (the sala app's account popup has them)",
+                  root.first("header.top").first(".hbar.noname") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
                   and root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]
                   and root.first("button.lbtn") is None and root.first("#logout-dialog") is None and root.first("#theme") is None, name)
         for name in ("all", "two", "one"):
-            check(f"{name}: the title is `stackshot: <ada's display name>`, never her address, and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot: {HL.ADA_NAME}" and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
+            check(f"{name}: no title in the header, the tab reads `stackshot: <ada's display name>` and never her address, the one marked chip is the page's selection", R.parse(pages[name][0]).first("header.top").first(".site") is None and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
         check("the board rows carry the board's name before the number, once (harbor#a2, sidekick#a2)", "harbor#a2" in pages["all"][0] and "sidekick#a2" in pages["all"][0] and not re.search(r"(\w+)#\1#", pages["all"][0]))
 
         check("the person on both boards has Done chips on the real page (the own board's and the other's), the rule's input", all(R.parse(pages[n][0]).find("button.b.done") for n in ("all", "two", "board", "bare")), [len(R.parse(pages[n][0]).find("button.b.done")) for n in pages])
@@ -301,12 +301,13 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
         check("(3) harbor#harbor#a2 in a row's title is flagged", bad != allp and any("harbor#harbor#" in p for p in flagged(R.repeated_text(R.parse(bad)), "repeated-text")), R.repeated_text(R.parse(bad)))
 
         # (4) the title and the chips of one setting, and the menu's mark
-        bad = solo.replace('</span></a></p>', '</span></a><span class="btag">harbor</span></p>', 1)
-        check("(4a) a board tag in the header, whose title names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
-        bad = allp.replace(f'stackshot: <span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
-        check("(4b) a title that names a board, not `stackshot: <name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
-        bad = allp.replace(f"stackshot: <span class=\"acct-e\">{HL.ADA_NAME}</span>", f"stackshot: <span class=\"acct-e\">{HL.ADA}</span>", 1)
-        check("(4b) an email address in the header title is flagged", bad != allp and any("email addresses are shown" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
+        ROW = '<div class="hbar noname">'
+        bad = solo.replace(ROW, ROW + '<span class="btag">harbor</span>', 1)
+        check("(4a) a board tag in the header, which names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
+        bad = allp.replace(ROW, ROW + '<p class="site"><a href="/">harbor</a></p>', 1)
+        check("(4b) a title in the header of a page with chips is flagged", bad != allp and any("a title" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
+        bad = allp.replace(ROW, ROW + f"<p>{HL.ADA}</p>", 1)
+        check("(4b) an email address in the header is flagged", bad != allp and any("email addresses are shown" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
         row = '<a class="bmi cur" role="menuitem" aria-current="true" href="/harbor/"><span class="bmn">harbor</span><span class="bmc" aria-hidden="true">&#10003;</span></a>'
         bad = allp.replace("</header>", '<div class="bmenu" role="menu">' + row + "</div></header>", 1)
         check("(4c) a menu row with a check mark on a board while the chips mark another is flagged", bad != allp and any("mark of a selected board in the header" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))

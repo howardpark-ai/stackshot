@@ -124,8 +124,8 @@ def walk_all(boards):
         check(f"page {name}: {want}", state == want, (r.status_code, final, r.text[:200]))
         if framed and want == "works":
             head = r.text
-            check(f"page {name}: the header and the side panel of every page", '<header class="top' in head and 'id="layout"' in head and 'id="panel"' in head.replace("id='panel'", 'id="panel"'),
-                  (final, "header" if '<header class="top' in head else "no header", "panel" if 'id="panel"' in head else "no panel"))
+            check(f"page {name}: the header of every page and no side panel, which is the admin's", '<header class="top' in head and 'id="layout"' in head and 'id="panel' not in head.replace("id='panel", 'id="panel'),
+                  (final, "header" if '<header class="top' in head else "no header", "panel" if 'id="panel' in head else "no panel"))
         return r
 
     home = row("home", "/")

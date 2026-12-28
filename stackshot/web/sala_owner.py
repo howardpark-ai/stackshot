@@ -26,6 +26,7 @@ from typing import Any
 
 from stackshot.core import agentbox as _ab
 from stackshot.core import sala_app_config as _conf
+from stackshot.core import sessions_proxy_config as _sp_conf
 from stackshot.web import upstream_client as _upstream
 
 COOKIE = "__Host-sala_app"
@@ -109,6 +110,44 @@ async def _ask(value: str, s: _conf.Settings) -> Verdict:
     except Exception as e:  # noqa: BLE001  (a connection, certificate or timeout failure: the class only)
         print(f"sala_owner: sala's verify did not answer ({e.__class__.__name__})", file=sys.stderr, flush=True)
         return DOWN
+
+
+PREFS_PATH = "/api/prefs"
+PREFS_TTL_SECONDS = 5.0      # short: a switch in the sessions app shows on the next page
+_prefs_cache: dict[str, tuple[float, bool]] = {}
+
+
+async def advanced_on(email: str) -> bool | None:
+    """Whether `email`, an admin of the instance, has the Advanced setting on in the sessions app: its `GET /api/prefs`, asked as the relay asks it (the shared key and the person's address).
+    None where there is no relay (`[sessions_proxy]` names no listener, or this machine withholds it), so no such setting; False on any failure, which leaves a line naming the class only. An answer and a failure are both kept for `PREFS_TTL_SECONDS`, so a sessions app that is down holds a page up once, not every one."""
+    s = _sp_conf.settings()
+    if not s.enabled or _ab.withheld():
+        return None
+    hit = _prefs_cache.get(email)
+    if hit and hit[0] > _now():
+        return hit[1]
+    import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
+    from stackshot.web.routes import sessions_proxy as _sp      # here, not at the top: that module imports this one
+    key = _sp.KEY.get(s.key_file)
+    if not key:
+        print("sala_owner: no usable key_file, so the Advanced setting is not asked", file=sys.stderr, flush=True)
+        return False
+    on = False
+    try:
+        client = _upstream.client(s.url, s.host, _sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
+        req = client.build_request("GET", s.url + PREFS_PATH, headers={"host": s.host, _sp.USER_HEADER: email, _sp.KEY_HEADER: key},
+                                   timeout=httpx.Timeout(TIMEOUT_SECONDS), extensions={"sni_hostname": s.host})
+        resp = await asyncio.wait_for(client.send(req), TIMEOUT_SECONDS)
+        if resp.status_code == 200:
+            on = resp.json().get("v3Advanced") is True
+        else:
+            print(f"sala_owner: the Advanced setting was not answered (status {resp.status_code})", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001  (a connection, certificate, timeout or body failure: the class only)
+        print(f"sala_owner: the Advanced setting was not answered ({e.__class__.__name__})", file=sys.stderr, flush=True)
+    if len(_prefs_cache) >= MAX_ENTRIES:
+        _prefs_cache.clear()
+    _prefs_cache[email] = (_now() + PREFS_TTL_SECONDS, on)
+    return on
 
 
 async def verify(value: str, settings: _conf.Settings | None = None) -> Verdict:
