@@ -94,7 +94,7 @@ def _taken(field: str, now: str, flds: Mapping[str, Any], out: Mapping[str, Any]
     if field == BACK:
         try:
             from stackshot.core import config as _c      # at the call, as _record_path does
-            names.append(str(_c.get("front", "agent") or "").strip())
+            names.append(str(_c.FRONT_AGENT.raw() or "").strip())
         except Exception:  # noqa: BLE001 — no settings: the record's own names are compared
             pass
     if any(n and str(n).casefold() == fold for n in names):
