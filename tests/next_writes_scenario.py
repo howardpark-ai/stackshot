@@ -309,6 +309,25 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     check("N7: a stored line with a hash sent back unchanged is not refused", ("open", "home-agent: review head dc35e3b") in st(hj) and ("open", "home-agent: tell the reviewer") in st(hj), (r, st(hj)))
     r = upd(hj, reword={2: "home-agent: review the fix"})
     check("N7: a reword that takes the hash out passes", ("open", "home-agent: review the fix") in st(hj), (r, st(hj)))
+    def passes(name, f, has):
+        try:
+            r = f(); check(name, has(), r)
+        except ToolError as e:
+            check(name, False, str(e))
+    kj, old = next(ids), "home-agent: review head dc35e3b"
+    _update_svc._update(f"a{kj}", next=f"{old}\n  (waiting on CI)\nhome-agent: tell the reviewer", dropped=[1], sender="home-agent")      # stored before the check
+    noted = f"{old}\n  (CI is back)"
+    passes("N7: a stored step with a hash reworded with a changed note passes", lambda: upd(kj, reword={2: noted}), lambda: ("open", noted) in st(kj))
+    passes("N7: a stored step with a hash reworded to the same first line passes", lambda: upd(kj, reword={2: old}), lambda: ("open", old) in st(kj))
+    upd(kj, done=[2])
+    passes("N7: a done step with a hash sent again in a later next passes", lambda: upd(kj, next=f"{old}\nhome-agent: tell the reviewer"), lambda: ("open", old) in st(kj))
+    from stackshot.model import field_gates as _fg7
+    for text in ("cancel order 3f2a9c1e", "resume session 3f2a9c1e", "install the build released 20261228a", "run `git show 015cc0de01` on the server",
+                 "read [015cc0de01](https://github.com/o/r/commit/015cc0de01)", "once 0202c0d reaches main, tag the release"):
+        got = _fg7.next_hash_faults(f"home-agent: {text}", set())
+        check(f"N7: a hex string that is no quoted result is not refused: {text!r}", not got, got)
+    for text in ("review head `dc35e3b`", "pushed dc35e3b, wait for CI", "merged to main, 015cc0de01"):
+        check(f"N7: a commit id quoted as a result is refused: {text!r}", _fg7.next_hash_faults(f"home-agent: {text}", set()), text)
     from stackshot.model import next_rules as _nr7
     for ln, quiet in (("lane-example: when GitHub removes commit 0201c0d (or support replies), trim the comment and close", True),
                       ("lane-example: wait until 0203c0d is gone from the fork, then close", True),
