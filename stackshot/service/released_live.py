@@ -43,6 +43,10 @@ from stackshot.fleet import sessions_registry as _sr
 
 
 RELEASED_MERGE = re.compile(r"^Merge pull request #(\d+) from ")
+ROLLUP_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/rollup/")      # a branch from rollup/ merges the reviewed heads of several pull requests
+ROLLUPS = 10                                          # the newest rollup merges of a log whose parts are read
+ROLLUP_PARTS: "dict[str, list[int]]" = {}             # rollup merge sha → the pull requests it brought in; a merge never changes, so one read is kept
+_ROLLUP_FAILED: "dict[str, float]" = {}               # rollup merge sha → when its read failed; not asked again for a minute
 COMMIT_REF = re.compile(r"[0-9a-f]{7,64}|HEAD")      # what is taken for a commit: no other word a client sent reaches git
 
 
@@ -397,7 +401,7 @@ def foreign_prs_locked(repo: str) -> tuple[str, dict[int, tuple[str, float]]]:
 
 def merged_prs(head: str, limit: int = 3000, cwd: "Path | _cfg.RemoteCheckout | None" = None) -> dict[int, tuple[str, float]]:
     """The pull requests merged into `head` (its first-parent merge commits "Merge pull request #N from …", the newest `limit`) → {N: (merge sha, commit time)}; {} when it is no sha, or git cannot read
-    this checkout (then a NoLog, which proof_git does not keep). A [released.repos] checkout (`cwd`) whose log fails, part of it printed or not, raises Unread."""
+    this checkout (then a NoLog, which proof_git does not keep). In this checkout a pull request a rollup brought in counts as merged by the rollup's merge (rollup_parts). A [released.repos] checkout (`cwd`) whose log fails, part of it printed or not, raises Unread."""
     if not re.fullmatch(r"[0-9a-f]{7,64}", head or ""):
         return {}
     args = _log_args(head, limit)
@@ -411,18 +415,69 @@ def merged_prs(head: str, limit: int = 3000, cwd: "Path | _cfg.RemoteCheckout | 
         if r.returncode != 0:
             return NoLog()
         out = r.stdout
-    return _merges(out)
+    return _merges(out, None if cwd is not None else rollup_parts)
 
 
-def _merges(out: str) -> dict[int, tuple[str, float]]:
-    """The output of _log_args → {N: (merge sha, commit time)}, the newest merge of each pull request."""
+def rollup_parts(msha: str) -> "list[int] | None":
+    """The pull requests rollup merge `msha` of this checkout brought in; None when that cannot be read now. A part is a commit the rollup branch merged (a second parent on its first-parent line, not
+    already in main) that is the head of a pull request on origin (refs/pull/<n>/head, which only GitHub writes): no commit message or pull request text is taken for it."""
+    if msha in ROLLUP_PARTS:
+        return ROLLUP_PARTS[msha]
+    failed = _ROLLUP_FAILED.get(msha)
+    if failed is not None and time.monotonic() - failed < 60:
+        return None
+    try:
+        log = git("log", "--first-parent", "--merges", "--format=%P", f"{msha}^1..{msha}^2")
+        log.check_returncode()
+        heads = set()
+        for p in (p for ln in log.stdout.splitlines() for p in ln.split()[1:]):
+            r = git(*_ancestor_args(p, f"{msha}^1"))
+            if r.returncode == 1:
+                heads.add(p)
+            elif r.returncode != 0:
+                r.check_returncode()
+        parts: list[int] = []
+        if heads:
+            refs = git("ls-remote", "origin", "refs/pull/*/head", timeout=15)
+            refs.check_returncode()
+            parts = sorted(int(ref.split("/")[2]) for sha, ref in (ln.split("\t") for ln in refs.stdout.splitlines()) if sha in heads)
+    except Exception as e:  # noqa: BLE001  — the ordinary merges are still read
+        _ROLLUP_FAILED[msha] = time.monotonic()
+        print(f"released: the pull requests of rollup merge {msha[:7]} were not read ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
+        return None
+    ROLLUP_PARTS[msha] = parts
+    return parts
+
+
+def released_parts(key: str) -> list[str]:
+    """The keys of the pull requests rollup `key` ("owner/repo#n") brought into this checkout; [] for any other pull request."""
+    repo, _, n = key.rpartition("#")
+    if repo != _cfg.canon_repo(_own_repo()):
+        return []
+    merged = merged_prs(git_commit("HEAD"))
+    if int(n) not in merged:
+        return []
+    parts = ROLLUP_PARTS.get(merged[int(n)][0], [])
+    return [] if int(n) in parts else [f"{repo}#{p}" for p in parts]
+
+
+def _merges(out: str, parts_of: "Callable[[str], list[int] | None] | None" = None) -> dict[int, tuple[str, float]]:
+    """The output of _log_args → {N: (merge sha, commit time)}, the newest merge of each pull request. With `parts_of` (rollup_parts), a rollup merge is also the merge of each of its parts; a NoLog
+    (not kept) when the parts of one cannot be read."""
+    rollups, unread = 0, False
     found: dict[int, tuple[str, float]] = {}
     for ln in out.splitlines():
         parts = ln.split("\t", 2)
         m = RELEASED_MERGE.match(parts[2]) if len(parts) == 3 else None
         if m and int(m.group(1)) not in found:
             found[int(m.group(1))] = (parts[0], float(parts[1] or 0))
-    return found
+        if parts_of and rollups < ROLLUPS and len(parts) == 3 and ROLLUP_MERGE.match(parts[2]):
+            rollups += 1
+            brought = parts_of(parts[0])
+            unread = unread or brought is None
+            for n in brought or []:
+                found.setdefault(n, (parts[0], float(parts[1] or 0)))
+    return NoLog(found) if unread else found
 
 
 MERGED_AT: dict[str, float] = {}      # "owner/repo#n" → GitHub's merge time of that pull request: a merge never moves, so one read is kept
