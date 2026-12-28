@@ -85,7 +85,7 @@ def backend(name, tools):
 
 BOARD_TOOLS = ("get", "create", "message", "invite")
 BRAIN_TOOLS = ("query", "remember", "edit_page", "put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact")
-LOSSY = {"put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact", "invite"}
+LOSSY = {"put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact"}
 SERVERS = {n: Server(backend(n, BRAIN_TOOLS if n.endswith("brain") else BOARD_TOOLS)) for n in ("team", "team-brain", "own", "own-brain")}
 
 FULL = ["claude.ai", "portal"]
@@ -138,7 +138,7 @@ def front_part(door_url):
         names, text = run(listed(identity))
         withheld = names & {"delete_page", "forget", "forget_fact", "invite"}
         if identity == "sam":
-            check("list: a member with no rule who is no admin is not offered them either", not withheld and {"get", "query"} <= names, names)
+            check("list: a member with no rule who is no admin keeps invite and is not offered the rest", withheld == {"invite"} and {"get", "query"} <= names, names)
             continue
         check(f"list: {label}: the withheld tools are not listed, the rest are", not withheld and {"get", "message", "query"} <= names, names)
         check(f"instructions: {label}: the other board is {'named' if identity == full else 'not named'}", ("team" in text) == (identity == full), text)
@@ -185,7 +185,7 @@ def front_part(door_url):
         check(f"default: an admin's {tool} works", ok and got["tool"] == tool, got)
 
 def default_part(door):
-    agent = lambda member="": ident.agent("own", "bot", "sid-1", member)
+    agent = lambda member="": ident.agent("own", "bot", "1", member)
     check("default: an agent marked as an ordinary member's own is held like them", ident.agent_of(agent("sam")) and "put_skill" in door.withheld(agent("sam")))
     check("default: an unmarked agent, and an admin's own, are not touched", ident.agent_of(agent()) and door.withheld(agent()) == door.withheld(agent("alex")) == frozenset())
     check("default: a member added later is held with nothing written for them", "put_skill" in door.withheld("new.member@example.test"))
