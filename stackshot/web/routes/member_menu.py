@@ -173,8 +173,7 @@ async def _soon(request: Request, row: dict) -> Response:
         from stackshot.web.ui import render as R
         name = _menu.label(row)
         head, _board_drawn = _mb._head(html.escape(name))
-        frame = (R._frame_open(pinned=False)
-                 + f'<header class="top"><div class="hbar"><p class="site"><a href="{R._landing()}"><img class="logo" src="{R.icon_href("favicon.svg")}" alt="" aria-hidden="true">stackshot</a></p></div></header>')
+        frame = R._frame_open(pinned=False) + '<header class="top"><div class="hbar"></div></header>'      # no site title: the menu's head is the brand (`put` adds the menu's button here)
         if not mine:      # no member of this server's board: its address is in no address of the page
             head, frame = _links.rootward(head), _links.rootward(frame)
         return head + frame + f'<h1>{html.escape(name)}</h1><p>{html.escape(_i18n.t("menu.soon", name=name))}</p></main></div>' + R._THEME_JS + "</body></html>"

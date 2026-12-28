@@ -75,7 +75,9 @@ MENU_LOOK = r"""() => {
     const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
     if (at && !button.contains(at)) under.push('itself under ' + at.tagName + '#' + at.id + '.' + at.className);
   }
-  return {rows: nav ? [...nav.querySelectorAll('.mm-r')].map(e => [e.id.slice(3), e.innerText.trim()]) : [], menu: shown(nav), button: shown(button), under,
+  return {brands: [...document.querySelectorAll('header.top .site')].filter(shown).map(e => e.innerText.trim()),      // a title in the header stands beside the menu's own head
+          bare: [...document.querySelectorAll('header.top')].some(h => shown(h) && parseFloat(getComputedStyle(h).borderBottomWidth) > 0 && !h.innerText.trim() && ![...h.querySelectorAll('button')].some(shown)),      // a ruled header with nothing in it is a stray line
+          rows: nav ? [...nav.querySelectorAll('.mm-r')].map(e => [e.id.slice(3), e.innerText.trim()]) : [], menu: shown(nav), button: shown(button), under,
           reach: shown(nav) ? nav.getBoundingClientRect().right : 0, start: main ? main.getBoundingClientRect().left : 0,
           paper: nav ? light(getComputedStyle(nav).backgroundColor) : -1, ink: nav ? light(getComputedStyle(nav).color) : -1,
           current: nav ? [...nav.querySelectorAll('[aria-current]')].map(e => e.id.slice(3)).join() : ''};
@@ -256,6 +258,11 @@ def walk_menu(boards, browser):
                 got = page.evaluate(MENU_LOOK)
                 check(f"{here}, {rid}: the page has the menu, that row marked", len(got["rows"]) == len(MENU) and got["current"] == rid, (got["current"], len(got["rows"])))
                 check(f"{here}, {rid}: the menu's button lies over nothing", not got["under"], got["under"])
+                check(f"{here}, {rid}: the menu's head is the only brand, the header has none", not got["brands"], got["brands"])
+                check(f"{here}, {rid}: no empty header bar", not got["bare"])
+                if "/not-set-up/" in to or rid == "chat":
+                    top = page.locator("#layout > main h1").bounding_box()["y"]
+                    check(f"{here}, {rid}: the heading stands clear of the top of the window", top >= GAP, top)
                 wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 check(f"{here}, {rid}: no sideways scroll", wide <= 0, wide)
                 if rid == "canvas":      # the whole card is the link: pressed at its far corner, away from the title
@@ -277,6 +284,7 @@ def walk_menu(boards, browser):
             page.goto(BOARD + "/shop/items/a2")      # an item, with its answer box
             got = page.evaluate(MENU_LOOK)
             shot("item")
+            check(f"{here}, an item: the header has no brand", not got["brands"], got["brands"])
             check(f"{here}, an item: the menu or its button is there and the button lies over nothing", (got["button"] or got["menu"]) and not got["under"], got)
             check(f"{here}: no script error", not errors, errors[:3])
             context.close()
