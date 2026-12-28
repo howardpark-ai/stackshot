@@ -6,10 +6,13 @@ function J(n,d){try{return JSON.parse(A(n))||d}catch(e){return d}}
 var item=A('item'),since=A('drawn'),origins=J('origins',[]),msgs=J('msgs',{}),lines=J('lines',{}),quiet=A('quiet').split(' ');
 var state=A('state'),first=state,was=state==='open'?A('ref'):'',typing=false,busy=false,mine=false,seq=0,last='',drafts={},bc=null,bcName='',watch=0;
 function form(){return M.querySelector('form.hanswer')}
-var armed=0,down=0,eye=null,shown=null,covered=false,wide=window.innerWidth,gone=false;
+var at='',armed=0,down=0,eye=null,shown=null,covered=false,wide=window.innerWidth,gone=false;
 function choices(){var f=form();return f?[].slice.call(f.querySelectorAll('button[name=choice]')):[]}
 function hold(){var off=busy||performance.now()<armed;choices().forEach(function(b){b.disabled=off})}
-function arm(){armed=performance.now()+500;hold();setTimeout(hold,510)}
+function spot(){return choices().map(function(b){var r=b.getBoundingClientRect();return [r.left+window.scrollX,r.top+window.scrollY].map(Math.round)}).join(';')}
+function arm(){armed=performance.now()+500;at=spot();hold();setTimeout(hold,510)}
+// a height change inside the frame (a late font or picture) can put another button under the finger: buttons that moved are held off again. Asked on each resize and again as a press begins and lands
+function stay(){if(spot()!==at)arm()}
 function look(){if(eye)eye.disconnect();eye=null;shown=null;covered=false;var b=choices()[0];if(!b||!window.IntersectionObserver)return;
 eye=new IntersectionObserver(function(es){var e=es[es.length-1];if(e.isVisible===undefined)return;var now=e.isIntersecting&&e.isVisible;covered=e.isIntersecting&&!e.isVisible;
 if(now&&shown===false){arm();if(state==='open'&&M.querySelector('#afmsg .icovered'))say('','')}shown=now},{threshold:[0],trackVisibility:true,delay:100});eye.observe(b.parentNode)}
@@ -78,9 +81,9 @@ if(r.status>=500)return {why:SST('js.brief.unsure'),lost:1};
 t=String(t||'').replace(/\s+/g,' ').trim();return {why:!r.ok&&t&&t.length<400&&!/^</.test(t)?t:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}})}).catch(function(){return {why:SST('js.brief.unsure'),lost:1}})
 .then(function(res){clearTimeout(timer);mine=false;tell({k:'done',ref:ref,code:res.code,why:res.why,lost:res.lost});finish(ref,res)})}
 // the parent hears nothing of a touch on another origin until the finger lifts, so it is told at once that one began and can hold this frame still
-document.addEventListener('pointerdown',function(){down=performance.now();if(framed)up({source:'stackshot',kind:'answer-frame',v:1,item:item,event:'pressed'})},true);
+document.addEventListener('pointerdown',function(){stay();down=performance.now();if(framed)up({source:'stackshot',kind:'answer-frame',v:1,item:item,event:'pressed'})},true);
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||!t.closest('form.hanswer button[name=choice]'))return;
-if(performance.now()<armed||(e.detail>0&&down<armed)){e.preventDefault();return}
+stay();if(performance.now()<armed||(e.detail>0&&down<armed)){e.preventDefault();return}
 if(covered){e.preventDefault();say('warn icovered',lines.covered)}},true);
 document.addEventListener('submit',function(e){var f=e.target;if(f!==form())return;e.preventDefault();if(!busy&&state==='open')send(f,e.submitter)});
 document.addEventListener('input',function(e){if(!M.contains(e.target))return;if(isNote(e.target))grow(e.target);share();post()});
@@ -96,5 +99,5 @@ window.addEventListener('focus',back);document.addEventListener('visibilitychang
 window.addEventListener('pagehide',function(){if(busy&&mine)tell({k:'gone',ref:A('ref')})});
 window.addEventListener('resize',function(){if(window.innerWidth!==wide){wide=window.innerWidth;arm()}grow(box(form()));post()});
 document.addEventListener('toggle',post,true);window.addEventListener('load',post);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(post);
-if(window.ResizeObserver)new ResizeObserver(function(){if(!document.body.getBoundingClientRect().width)gone=true;else if(gone){gone=false;arm()}post()}).observe(document.body);
+if(window.ResizeObserver)new ResizeObserver(function(){if(!document.body.getBoundingClientRect().width)gone=true;else if(gone){gone=false;arm()}stay();post()}).observe(document.body);
 arm();look();grow(box(form()));join();post();hello()})();

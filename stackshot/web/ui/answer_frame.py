@@ -54,6 +54,13 @@ _SENDS = re.compile(
     r"repl(?:y|ies|ied|ying)|respon(?:d|ds|ded|ding|se|ses)|answer(?:s|ed|ing)?(?! (?:yes|no)\b)|forward(?:s|ed|ing)?|shar(?:e|es|ed|ing)|submit(?:s|ted|ting)?|deliver(?:s|ed|ing|y)?|"
     r"announc(?:e|es|ed|ing|ement)|notif(?:y|ies|ied|ying)|invit(?:e|es|ed|ing|ation)|rsvp|ping(?:s|ed|ing)?|tell(?:s|ing)?|told|inform(?:s|ed|ing)?|let (?:\w+ ){1,2}know|write (?:to|back)|"
     r"get(?:s|ting)? back to|reach(?:es|ed|ing)? out|contact(?:s|ed|ing)?|comment(?:s|ed|ing)?|upload(?:s|ed|ing)?|fax(?:es|ed|ing)?|broadcast(?:s|ing)?|circulat(?:e|es|ed|ing)|cc|bcc)(?![a-z])", re.I)
+# Words of that set where nothing goes out, cut before it is read: the member's answer on the board (the server's own step says "answer the ask on the item"), an answer named by what it settles, and nouns
+# that send nothing. Anything else in the same question still counts.
+_NO_SEND = re.compile(
+    r"(?<![a-z])(?:answer(?:s|ed|ing)? (?:the (?:ask|question|decision) )?on the (?:item|board)"
+    r"|(?:your|the|this) answer(?= (?:unblocks|decides|determines|settles|gates|frees|unfreezes)(?![a-z]))"
+    r"|response times?|post-(?:merge|release|deploy|launch|mortem)s?|(?:a|the|one|this|its) shared (?:library|helper|module|component|lock|store|code|config|board)"
+    r"|(?:error|commit|log|warning) messages?)(?![a-z])", re.I)
 # the same in Korean (stems, found anywhere), as code points: the repo holds no Hangul
 _SENDS_KO = tuple("".join(chr(int(w[i:i + 4], 16)) for i in range(0, len(w), 4)) for w in (
     "BCF4B0B4 BCF4B0BC BCF4B0B8 BCF4B0C4 BCF4B0C8 BCF4B0C5 BC1CC1A1 C804C1A1 "
@@ -81,7 +88,7 @@ def speaks_of_sending(meta: dict[str, Any]) -> bool:
     said = [meta.get("ask"), meta.get("step"), *(o.get(k) for o in meta.get("options") or [] if isinstance(o, dict) for k in ("label", "line")),
             re.sub(r"(?m)^\S+(?: \([^)\n]*\))?:", "", str(meta.get("next") or ""))]      # a step's opener names who takes it
     text = _URL.sub(" ", "\n".join(str(t or "") for t in said))
-    return bool(_SENDS.search(text) or _draft.names_text(text) or any(w in text for w in _SENDS_KO))
+    return bool(_SENDS.search(_NO_SEND.sub(" ", text)) or _draft.names_text(text) or any(w in text for w in _SENDS_KO))
 
 
 def one_press(r: dict[str, Any], member: str = "") -> bool:
