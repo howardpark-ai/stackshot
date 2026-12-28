@@ -176,14 +176,14 @@ def part_brief():
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.github import ghsync as G
     from stackshot.service import answer as answer_svc
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, answers as _web_answers
+    from stackshot.web import publish as _web_publish, answers as _web_answers
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import brief as ui_brief, answer_frame as ui_frame, explain as _explain, render as ui_render
     from stackshot.core import config as _cfg, members as _members
     from stackshot.model import ids as _ids
     from starlette.testclient import TestClient
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     delivered = []
     answer_svc._answer_deliver = lambda *a, **k: delivered.append(a) or []
@@ -770,10 +770,10 @@ def part_item_brief():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.model import brief_text as BT
     from stackshot.service import update as _update_svc
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import create as _wt_create, get as _wt_get, update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     H = "asked about the export, because it needs a call"
     upd = lambda i, sender="team-back", **kw: _update_svc._update(i, sender=sender, **({"happened": H, **kw} if "brief" in kw else kw))      # a write that gives a brief gives its timeline sentence too, unless the check passes happened="" itself

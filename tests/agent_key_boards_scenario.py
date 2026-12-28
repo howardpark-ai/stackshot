@@ -45,8 +45,8 @@ ks.path = lambda: T / "state" / current[0] / ks.FILE      # each board its own s
 ks.board_name = lambda: current[0]
 KEYS = {}
 for b in NAMES:
-    (T / "state" / b).mkdir(); current[0] = b; KEYS[b] = ks.issue(f"{b}-front")
-current[0] = "second"; REVOKED = ks.issue("gone-bot"); ks.revoke("gone-bot")
+    (T / "state" / b).mkdir(); current[0] = b; KEYS[b] = ks.issue(f"{b}-front", mark=ks.ORDINARY)
+current[0] = "second"; REVOKED = ks.issue("gone-bot", mark=ks.ORDINARY); ks.revoke("gone-bot")
 UNKNOWN = "ssk_" + "x" * 43
 
 def app_of():

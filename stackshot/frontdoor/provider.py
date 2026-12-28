@@ -205,7 +205,7 @@ class Door:
             boards, brains = agent_backends(self.settings, agent[0], self.name_of)
             on = [b.name for b in boards]
             member = _ident.agent_member(user)
-            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
+            if member and on and brains and not _ident.agent_vm_held(user):      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
                 members = self.members()
                 if set(on) & set(members.get(member, [])) and _invites.agent_member_in(self.settings.members_file, member, int(agent[2]) / 1000):
                     on += [b.name for b in brains if self._sole(b.name, member, members)]

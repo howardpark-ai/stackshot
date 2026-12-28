@@ -7,6 +7,7 @@ the item is not idle and nothing is stamped). Importable from the renderers: it 
 from __future__ import annotations
 
 from typing import Any
+from stackshot.core.text import one_line
 
 KEY = "hourly_audit"
 KEEP = 8                    # the lines an item keeps (the History keeps every one it has shown: it reads the item's revisions)
@@ -30,7 +31,7 @@ def log_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
 def note(meta: dict[str, Any], now: float, text: str, kind: str, keep: int = KEEP, pane_only: bool = False, unread: bool = False) -> None:
     """Write a line onto the item's metadata. `pane_only` marks a line that verified nothing but a busy pane (audit/busy_tell.py reads it): the entry then carries `"pane_only": true`; any other entry has no such key. `unread` marks an unknown line whose cause was the audit's own read of the mover's subagents (`"unread": true`; hourly.unread_run)."""
     log = log_of(meta)
-    entry: dict[str, Any] = {"at": now, "text": " ".join(str(text).split())[:CLIP], "kind": kind}
+    entry: dict[str, Any] = {"at": now, "text": one_line(str(text))[:CLIP], "kind": kind}
     if pane_only:
         entry["pane_only"] = True
     if unread:

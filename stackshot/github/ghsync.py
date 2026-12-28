@@ -50,10 +50,8 @@ DEFAULT_POLL = 60.0                 # s between two reads of the repo's comments
 MIN_POLL = 15.0                     # the floor of [github] poll_seconds: a tighter loop would read 240 an hour for nothing
 COMMENTS_NAME = "comments.json"     # <state>/github/comments.json: the reader's cursor and the ids it has delivered (phase 3)
 SEEN_MAX = 5000                     # the delivered ids kept (the newest): an edit of one older than that would read as new
-RATE_NAME = "ratelimit.json"        # <state>/github/ratelimit.json: the newest X-RateLimit headers any call here saw, for the next time a limit is hit and nobody knows which bucket
+RATE_NAME = "ratelimit.json"        # <state>/github/ratelimit.json: the X-RateLimit headers seen here, per resource and per counter (note_rate), for the next time a limit is hit
 RATE_LOW = 500                      # one log line (instance timezone) when a call sees fewer than this many left, once per window
-RATE_PROBE_S = 60.0                 # while a rate limit holds, GET /rate_limit (it costs no call) this often, to resume the moment the bucket has room again
-RATE_RESUME_MIN = 50                # ...and resume when that many calls are left
 
 
 # ----------------------------------------------------------------------------- config ([github])
@@ -537,10 +535,9 @@ class GitHubError(Exception):
 
 class GitHubDown(GitHubError):
     """GitHub did not answer, or answered 5xx, 429 or a rate limit: try later."""
-    def __init__(self, status: int, text: str, retry_after: float = 0.0, primary: bool = False):
+    def __init__(self, status: int, text: str, retry_after: float = 0.0):
         super().__init__(status, text)
         self.retry_after = retry_after
-        self.primary = primary      # a primary limit of the core bucket (x-ratelimit-remaining 0, no Retry-After): the bucket may have room again before the reset; a secondary limit or another resource waits out what GitHub said
 
 
 class GitHubBudget(GitHubDown):
@@ -581,7 +578,7 @@ def uncapped() -> Iterator[None]:
         _UNCAPPED.on = was
 
 
-_RATE: dict[str, Any] = {"saved": 0.0, "window": {}, "last": {}}      # last: resource -> its newest record
+_RATE: dict[str, Any] = {"saved": 0.0, "warned": set(), "last": {}, "counters": {}}      # last: resource -> its newest record; counters: "<resource>@<reset>" -> that counter's newest
 _RATE_LOCK = threading.Lock()
 _NEVER = threading.Event()
 
@@ -592,10 +589,36 @@ def rate_seen(resource: str = "core") -> dict[str, Any]:
         return dict(_RATE["last"].get(resource) or {})
 
 
+def _newer(into: dict[str, Any], key: str, rec: dict[str, Any]) -> None:
+    if key not in into or rec.get("at", 0) >= into[key].get("at", 0):
+        into[key] = rec
+
+
+def _rate_merged(p: Path) -> dict[str, Any]:
+    """What goes to ratelimit.json: the file as it stands (another process writes it too; a file of the old shape has no "counters") with this
+    process's records over it, the newer of two winning. A counter leaves an hour after its reset. Called under _RATE_LOCK."""
+    last, counters = dict(_RATE["last"]), dict(_RATE["counters"])
+    try:
+        old = json.loads(p.read_text(encoding="utf-8"))
+        kept = old.pop("counters", {})
+        for res, rec in old.items():
+            _newer(last, res, rec)
+            _newer(counters, f"{res}@{rec['reset']}", rec)
+        for key, rec in kept.items():
+            _newer(counters, key, rec)
+    except Exception:  # noqa: BLE001  -- no file yet, or one that cannot be read: this process's records alone
+        pass
+    floor = time.time() - 3600
+    _RATE["counters"] = {k: v for k, v in counters.items() if v.get("reset", 0) >= floor}
+    return {**last, "counters": _RATE["counters"]}
+
+
 def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = None) -> None:
     """Keep what a response says about the rate limit (nothing recorded it, so a limit once could not be traced to a bucket).
+    One resource name can cover several counters (GitHub answers `core` for two REST counters of one App installation, and each installation
+    has its own), told apart only by their reset time: the file keeps each under "counters", beside the newest record of each resource.
     The headers go to <state>/github/ratelimit.json (at most twice a minute, and at once on a 403 or 429), and one line goes to the log, in the instance timezone, the
-    first time a window is seen under RATE_LOW calls. Never raises."""
+    first time a counter's window is seen under RATE_LOW calls. Never raises."""
     try:
         def h(k: str) -> str:
             return str(hdr.get(k) or "") if hdr is not None else ""
@@ -604,19 +627,19 @@ def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = Non
         rec = {"limit": int(h("x-ratelimit-limit") or 0), "remaining": int(h("x-ratelimit-remaining") or 0), "used": int(h("x-ratelimit-used") or 0),
                "reset": int(h("x-ratelimit-reset") or 0), "resource": h("x-ratelimit-resource"), "at": int(time.time()), "status": int(status)}
         res = rec["resource"] = rec["resource"] or "core"
+        key = f"{res}@{rec['reset']}"
         with _RATE_LOCK:
-            _RATE["last"][res] = rec
+            _RATE["last"][res] = _RATE["counters"][key] = rec
             due = time.time() - float(_RATE["saved"]) >= 30.0 or status in (403, 429)
-            low = bool(rec["remaining"] < RATE_LOW and rec["reset"] and _RATE["window"].get(res) != rec["reset"])
-            if due:
-                _RATE["saved"] = time.time()
+            low = bool(rec["remaining"] < RATE_LOW and rec["reset"] and key not in _RATE["warned"])
             if low:
-                _RATE["window"][res] = rec["reset"]
-            if due:                                           # one file, one record per resource, written under the lock with a name of its own
+                _RATE["warned"].add(key)
+            if due:                                           # one file, written under the lock with a temp name of its own
+                _RATE["saved"] = time.time()
                 p = _cfg.state("github", RATE_NAME)
                 p.parent.mkdir(parents=True, exist_ok=True)
                 tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-                _atomic.write_text(p, json.dumps(_RATE["last"]) + "\n", tmp=tmp)
+                _atomic.write_text(p, json.dumps(_rate_merged(p)) + "\n", tmp=tmp)
         if low:
             reset_at = time.strftime("%H:%M", time.gmtime(rec["reset"]))
             (say or (lambda m: print(m, file=sys.stderr, flush=True)))(
@@ -625,26 +648,12 @@ def note_rate(hdr: Any, status: int = 0, say: Callable[[str], None] | None = Non
         pass
 
 
-def wait_rate_limit(gh: "GitHub", retry_after: float, stop: threading.Event | None = None, primary: bool = True) -> float:
-    """A rate limit holds (a 403 or 429 with GitHub's reset in `retry_after` s): wait for it, but ask GET /rate_limit (which costs no call) every RATE_PROBE_S
-    for room, so the queue drains the moment the bucket has RATE_RESUME_MIN calls again, early or at the reset, and never a backoff later (the
-    worker used to double its wait to 10 min whatever GitHub said). `primary` False (a Retry-After answer, a secondary limit, a resource other than core):
-    the full time is waited, the core bucket having room says nothing about it. A probe that fails for any reason is a look not made. -> the seconds waited."""
+def wait_rate_limit(retry_after: float, stop: threading.Event | None = None) -> float:
+    """A rate limit holds (a 403 or 429): wait out `retry_after` s, which is GitHub's Retry-After or the time to the reset header of the counter
+    that refused, and two seconds more. GET /rate_limit is not asked: it reports one counter, so it can show room while the one that refused is
+    spent. A stop event ends the wait. -> the seconds waited."""
     t0 = time.monotonic()
-    end = t0 + max(0.0, float(retry_after)) + 2.0
-    ev = stop or _NEVER
-    while time.monotonic() < end:
-        if ev.wait(min(RATE_PROBE_S, max(0.5, end - time.monotonic()))):
-            break
-        if time.monotonic() >= end:
-            break
-        if not primary:
-            continue
-        try:
-            if gh.core_left() >= RATE_RESUME_MIN:
-                break
-        except Exception:  # noqa: BLE001  -- a GitHubError or a bad answer: no look this time, the wait goes on
-            continue
+    (stop or _NEVER).wait(max(0.0, float(retry_after)) + 2.0)
     return time.monotonic() - t0
 
 
@@ -808,7 +817,8 @@ class GitHub:
         except (urllib.error.URLError, OSError) as e:          # no network, a refused connection, a timeout
             raise GitHubDown(0, f"{type(e).__name__}: {e}") from e
         text = raw.decode("utf-8", "replace")
-        note_rate(hdr, status)
+        if path != "/rate_limit":                               # it costs nothing, and its headers are not the counter a refused call spent
+            note_rate(hdr, status)
         if status == 304 and known:                             # unchanged since the ETag: the kept answer, free (and not in the ledger)
             self.cached += 1
             return copy.deepcopy(known[1])
@@ -832,8 +842,7 @@ class GitHub:
                     ra = max(0.0, float(hdr.get("x-ratelimit-reset")) - time.time())
                 except ValueError:
                     ra = 0.0
-            primary = status in (403, 429) and hdr.get("x-ratelimit-remaining") == "0" and not hdr.get("retry-after") and (hdr.get("x-ratelimit-resource") or "core") == "core"
-            raise GitHubDown(status, text[:300], ra, primary)
+            raise GitHubDown(status, text[:300], ra)
         if status >= 400:
             raise GitHubError(status, text[:300])
         if not text.strip():
@@ -848,15 +857,6 @@ class GitHub:
                 if len(self._etags) > 200:                      # a bound: the oldest kept answer goes
                     self._etags.pop(next(iter(self._etags)))
         return out
-
-    def rate_limit(self) -> dict[str, Any]:
-        """GET /rate_limit: the buckets as GitHub counts them now. This call costs nothing against them."""
-        r = self.request("GET", "/rate_limit")
-        return r if isinstance(r, dict) else {}
-
-    def core_left(self) -> int:
-        """The calls left in the core bucket (GitHubDown propagates)."""
-        return int(((self.rate_limit().get("resources") or {}).get("core") or {}).get("remaining") or 0)
 
     # issues
     def create_issue(self, title: str, body: str, max_wait: float | None = None) -> dict[str, Any]:
@@ -1290,7 +1290,7 @@ def drain(gh: GitHub | None = None, store: Path | None = None, limit: int = 0, s
 
 
 def _drain_jobs(gh: GitHub, store: Path, limit: int, say: Callable[[str], None], now: float) -> dict[str, Any]:
-    done, down, limited, primary = 0, "", 0.0, False
+    done, down, limited = 0, "", 0.0
     names: dict[str, str] | None = None
     synced = _synced()
     window = merge_seconds()
@@ -1379,7 +1379,7 @@ def _drain_jobs(gh: GitHub, store: Path, limit: int, say: Callable[[str], None],
                 q.unlink(missing_ok=True)
             done += len(taken)
         except GitHubDown as e:
-            down = str(e); limited = float(e.retry_after) if e.status in (403, 429) else 0.0; primary = bool(e.primary)
+            down = str(e); limited = float(e.retry_after) if e.status in (403, 429) else 0.0
             try:
                 job["tried"] = int(job.get("tried") or 0) + 1; job["error"] = down[:300]
                 write_atomic(p, _job_text(job))
@@ -1389,7 +1389,7 @@ def _drain_jobs(gh: GitHub, store: Path, limit: int, say: Callable[[str], None],
             break
         except GitHubError as e:
             _fail(p, str(e)); say(f"{gid}: GitHub refused the job ({e}); moved to failed/")
-    return {"done": done, "left": len(pending()), "down": down, **({"held": held, "next_due": next_due} if held else {}), **({"retry_after": limited, "primary": primary} if down and limited else {})}
+    return {"done": done, "left": len(pending()), "down": down, **({"held": held, "next_due": next_due} if held else {}), **({"retry_after": limited} if down and limited else {})}
 
 
 def _fail(p: Path, why: str) -> None:
@@ -1425,9 +1425,9 @@ def worker_loop(stop: threading.Event | None = None) -> None:
         except Exception as e:  # noqa: BLE001  — the worker never dies
             print(f"ghsync: drain failed: {e}", file=sys.stderr, flush=True); r = {"down": str(e)}
         waited = False
-        if r.get("retry_after"):                          # a rate limit with GitHub's reset: wait for the bucket (probing it for free), then drain at once
+        if r.get("retry_after"):                          # a rate limit with GitHub's reset: wait for that reset, then drain at once
             try:
-                wait_rate_limit(client(), float(r["retry_after"]), stop, bool(r.get("primary"))); back = 30.0; _EVENT.set(); waited = True   # …and the next pass starts at once
+                wait_rate_limit(float(r["retry_after"]), stop); back = 30.0; _EVENT.set(); waited = True   # …and the next pass starts at once
             except Exception as e:  # noqa: BLE001  -- the worker never dies: the plain backoff below
                 print(f"ghsync: waiting for the rate limit failed: {e}", file=sys.stderr, flush=True)
         if waited:
@@ -1575,7 +1575,7 @@ def comments_loop(stop: threading.Event | None = None) -> None:
                 if e.status in (403, 429) and e.retry_after:
                     print(f"ghsync: comments: GitHub's rate limit holds ({str(e)[:120]}); waiting for it (resets in {e.retry_after:.0f} s)", file=sys.stderr, flush=True)
                     try:
-                        wait_rate_limit(client(), e.retry_after, stop, e.primary); back = 0.0; continue
+                        wait_rate_limit(e.retry_after, stop); back = 0.0; continue
                     except Exception as e2:  # noqa: BLE001  -- the reader never dies: the plain backoff below
                         print(f"ghsync: comments: waiting for the rate limit failed: {e2}", file=sys.stderr, flush=True)
                 back = min(max(back * 2, wait), 600.0)

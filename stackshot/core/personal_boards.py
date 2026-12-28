@@ -1,17 +1,9 @@
 """personal_boards.py: which members of the members file still lack a personal board, and the settings of the verb that makes one (`stackshot board-personal`, cli.py).
 
-A person's own board (`[board] kind = "personal"`, the person its only member) is made by the owner running that verb, never on a request path: signing in only notes in the access log that a board is
-due (`personal_board_due`, core/invites.py). This module decides who is due and which port a new board takes. It makes nothing: the board itself is made by core/board_create.py, the one creation path.
+See docs/core-modules.md, "personal_boards.py": who is due and the `[board_create]` settings.
 
-The choices that are the owner's are settings of `[board_create]`, each with a default that makes nothing appear by itself:
-
-    personal_port_base   the port numbers above it are the ones a personal board takes (unset: the verb refuses and says so)
-    personal_accounts    "signed_in" (the default): a member counts once an account has signed in with their address; "registered": every registered address counts, even before the first sign-in
-    personal_job         true: the fixed job `stackshot personal-boards` (core/personal_job.py) makes them with no hand step (unset: it makes nothing)
-    personal_spend_cap_usd_per_day, personal_backup_destination
-                         that job's daily spend cap (default 10) and backup destination (a short name, in the board's brain record)
-
-`missing` reads the members as the members file holds them (`frontdoor_files.member_pairs`) and the boards as (name, kind) pairs (`kinds_in`): nothing else."""
+This module decides and makes nothing; core/board_create.py is the one creation path.
+"""
 from __future__ import annotations
 
 import os

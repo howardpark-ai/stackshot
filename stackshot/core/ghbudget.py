@@ -1,30 +1,8 @@
 """ghbudget.py — the one hourly ledger of the GitHub calls this host makes with its token.
 
-One `gh` token on the host serves everything and GitHub gives it 5,000 REST calls an hour. Before this module only the mirror's writes
-were counted, in memory (ghsync.GitHub._writes), so a restart forgot them and nothing counted the reads: the runners page, the side
-panel, the merged-PR checks, the comment reader, and anchor-hub, which is a service of its own and calls `gh api`. Now every one of
-them goes through this ledger:
+See docs/core-modules.md, "ghbudget.py": the ledger's files, the two caps and the caller tags.
 
-    <state>/github/budget.json   {"w": [epoch, …], "r": [epoch, …], "by": {"w": {caller: [epoch, …]}, "r": {…}}}  the calls of the last hour, one stamp each
-    <state>/github/budget.lock   flock(2) guards the read-modify-write, so the server and anchor-hub (two processes) share it
-
-The shape is a locked state file, not an in-process queue, because anchor-hub cannot reach the server's memory and a socket would be
-a second service to keep up; the same file also survives a restart, which the old in-memory deque did not. It is deliberately the
-same kind of thing as ratelimit.json: a small file under <state>/github, written by temp file and rename.
-
-Two caps, one ledger: writes ([github] hourly_budget, 250) and reads ([github] read_budget, 1500). A write over its cap sleeps in
-ghsync's paced queue until the oldest stamp of the hour expires; a read over its cap is refused at once with the seconds until it
-would be allowed (GitHubBudget in ghsync, RunnersError in runners.py, an error in anchor-hub's gh()), because a page or a poll cannot
-sleep for minutes: its caller degrades or tries again at its next pass. A 304 (a conditional read answered "unchanged") is never
-counted, as GitHub does not count it either; neither is a call that never reached GitHub (no network) nor GET /rate_limit.
-
-Who made a call: every call may carry a caller tag (one of CALLERS: which part of stackshot asked), given as `caller=` to note() and take(), or
-for a block of code with `with tag("step_proof"):` (a thread's tag, which the GitHub client reads when its request names none). The tags are
-kept beside the stamps, in the optional "by" key, so "w" and "r" mean what they always did and an older reader or writer of the file ignores or drops "by"
-without harm. A call with no tag, an unknown tag, or one an older process made is "other": by_caller() counts it as the stamps of the hour that no
-tag claims, so the per-caller counts always add up to the totals. Nothing here changes what a cap counts.
-
-Never raises: a ledger that cannot be read or written falls back to the process's own memory for that call (the pre-ledger behaviour).
+Never raises: a ledger that cannot be read or written falls back to the process's memory.
 """
 from __future__ import annotations
 

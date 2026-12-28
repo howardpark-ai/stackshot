@@ -11,12 +11,10 @@ be loaded is logged and recorded, and the old code goes on (a second request for
     tests/run-suite puller_reload     → exit 0 / 1"""
 import contextlib, io, os, pathlib, re, runpy, shutil, sys, tempfile, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _env
 tmp = pathlib.Path(_scratch.mkdtemp(prefix="pullerreload-"))
+_env.write(tmp, pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))      # a failed reload is recorded in <paths.state>: a temp one, never the host's
 os.environ["STACKSHOT_URL"] = "http://127.0.0.1:1"      # never contacted: every poll below is a stub
-_t = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")      # a failed reload is recorded in <paths.state>: a temp one, never the host's
-_t, _n = re.subn(r'(?m)^state = "[^"]*"', f'state = "{tmp}/state"', _t); assert _n == 1
-(tmp / "stackshot.toml").write_text(_t, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = str(tmp / "stackshot.toml")
 os.environ.pop("STACKSHOT_PULLER_RELOAD_AT", None)
 fails = []; ran = []
 def check(name, cond, got=None):

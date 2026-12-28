@@ -48,10 +48,10 @@ from stackshot.web import server
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.model import glossary_words as G
 from stackshot.web import glossary_line as GL
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from fastmcp import Client
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
 async def _call(name, args):

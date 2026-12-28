@@ -406,6 +406,20 @@ async def _ui_callback(request: Request):
     return r
 
 
+def forget_kept_rows(request: Request) -> str:
+    """The session this request carries is being ended: the rows kept for a late board under its address are deleted (web/kept_rows.py). -> the address, '' when the request carries no sign-in of ours."""
+    who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
+    if who:
+        from stackshot.web import all_boards as _all_boards
+        _all_boards.forget(who, _ui_session_of(request))
+    return who
+
+
+def _ui_session_of(request: Request) -> float:
+    """Which sign-in the request's cookie is: when it was made (a renewal keeps it, a new sign-in has its own)."""
+    return _ui_signed_once(request).get("iat") or 0
+
+
 def _ui_signed_once(request: Request) -> dict[str, Any]:
     """The payload of a session cookie this server signed for an address, run out or not, {} for none or anything else. Only for ending what that person has open: it lets nobody in."""
     try:
@@ -419,8 +433,10 @@ SIGNED_OUT: list = []      # called with the payload of the session cookie whose
 
 
 def _ui_tell_signed_out(request: Request) -> None:
-    """Tell `SIGNED_OUT` whose sign-in this request's signed cookie was."""
+    """The sign-in in this request's signed cookie has ended: the rows kept for a late board under its address are deleted (web/kept_rows.py), and `SIGNED_OUT` is told whose it was."""
     if d := _ui_signed_once(request):
+        from stackshot.web import all_boards as _all_boards
+        _all_boards.forget(str(d["email"]), _ui_session_of(request))
         for told in SIGNED_OUT:
             told(d)
 
@@ -443,7 +459,7 @@ async def ui_logout(request: Request):
         return PlainTextResponse("not signed out: to sign out, type this address into the browser's address bar", status_code=403, headers={"Cache-Control": "no-store"})
     from starlette.responses import HTMLResponse
     from stackshot.web.routes import my_boards as _mb
-    who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
+    who = forget_kept_rows(request)
     if who and _access.hourly("signout:" + who):      # a visit with no session of ours signs nobody out: no line; a cookie that stays valid is not a line for each visit: one an hour per account
         _access.event("signout", "ok", actor=who, account=who, board=_board())
     r = HTMLResponse(_mb.signed_out_page(), headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
