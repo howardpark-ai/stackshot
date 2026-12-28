@@ -37,12 +37,17 @@ from stackshot.model.answer_code import AnswerKind
 
 class ItemMixin:
     """The item page: Board's methods, moved here unchanged (render.py)."""
-    def item(self, gid):
-        """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
+    def _index(self):
         kept = getattr(self, "_by_gid", None)
         if kept is None or kept[0] is not self.rows:      # one index serves every lookup of the draw; reversed: of two rows with one id, the first
             kept = self._by_gid = (self.rows, {r["gid"]: r for r in reversed(self.rows)})
-        return kept[1][str(gid)]
+        return kept[1]
+    def item(self, gid):
+        """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
+        return self._index()[str(gid)]
+    def admit(self, row):
+        """`item()` finds `row` for the rest of the draw, though no row list holds it (a test item on its own page)."""
+        self._index()[row["gid"]] = row
     def item_versions(self, r):
         """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
         it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).

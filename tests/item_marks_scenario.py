@@ -293,6 +293,7 @@ is proved with a normal item beside it (the normal item is present, and unchange
   5  Slack          the urgent post of a due decision goes out for the normal item only
   6  audit, store   the audit's loaders (next_report.load_all, wait_loops.read_raw), the anchors' item list, a project's open-item count, the GitHub move and the store's file list leave it out; the explicit list and the read by id still have it
   7  GitHub         the save of a test item queues no mirror job
+  8  its own pages  its item page and brief page draw by its address, naming no other test item; a normal item's page names none
 
     tests/run-suite item_marks        -> exit 0 / 1"""
     import datetime as dt, inspect, json, os, pathlib, re, sys, time, logging
@@ -458,6 +459,18 @@ is proved with a normal item beside it (the normal item is present, and unchange
 
     # ---- 7. the GitHub mirror
     check("7 the save of a normal item queued a mirror job and a test item's queued none", NA in jobs and ND in jobs and not ({TD, TA, QT} & set(jobs)), jobs)
+
+    # ---- 8. its own two pages, by its address
+    from starlette.testclient import TestClient
+    web = TestClient(server.mcp.http_app())
+    for g, word in ((TA, "test agent work"), (TD, "test decision")):
+        for tail, how in (("", {}), ("/brief", {}), ("/brief", {"Sec-Fetch-Dest": "empty"})):
+            r = web.get(f"/items/{_gh.href_id(g)}{tail}", headers=how)
+            others = [s for s in SUBJ_T if s != word and s in r.text]
+            check(f"8 GET /items/<test item>{tail} {how} draws it, and no other test item", r.status_code == 200 and word in r.text and not others, (r.status_code, others, r.text[:200]))
+    r = web.get(f"/items/{_gh.href_id(NA)}")
+    check("8 a normal item's page names no test item", r.status_code == 200 and not any(s in r.text for s in SUBJ_T), r.status_code)
+    check("8 an id the store does not hold is still 404 on both pages", web.get("/items/999999").status_code == 404 and web.get("/items/999999/brief").status_code == 404)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

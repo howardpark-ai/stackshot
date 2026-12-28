@@ -138,10 +138,32 @@ from stackshot.core import timing as _timing
 
 
 
+def _row(L: str, t: dict, zone) -> dict:
+    """An item as its file holds it, made into a board row (in place): its letter and board id, its owner and its own clock."""
+    t["metadata"] = t.get("metadata") or {}
+    if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
+    t["L"] = L; t["gid"] = f"{L}{t['id']}"
+    t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
+    t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), zone)   # item clock first, file mtime for legacy items
+    return t
+
+
 class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
     @_timing.timed("load", cpu=True)
     @one_read()
+    def admit_test_item(self, gid: str) -> None:
+        """For a page drawn by the item's own address (its item page and brief): make the test item `gid` one that `item()` finds. It joins no row, so no list, count or panel holds it. Any other id changes nothing."""
+        L, key = gid[:1], gid[1:]
+        t = load_dir(os.path.join(self.data_dir, L), test=True).get(key) if L.isalpha() else None
+        if t is None or not _cstore.is_test(t) or t.get("status") == "deleted":
+            return
+        _row(L, t, _cfg.tz())
+        open_ids = {r["gid"] for r in self.rows if r.get("status") != "completed"}
+        t["_after"] = [g for g in after_of(t) if g in open_ids] if t.get("status") != "completed" else []
+        t["_fresh"], t["_age"] = freshness(t, self.now)
+        self.admit(t)
+
     def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):
         """`viewer`: the member the home page is drawn for (the signed-in one). On a board of several members Your move holds only what names that member, another member's move is listed under
         Waiting and a session that acts as a member says so; anything else (one member, a name that is no member, none) draws the page every member shares.
@@ -182,12 +204,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
             merged = load_dir(d, skip_status="completed" if open_only else "")
             for t in merged.values():
                 if t.get("status") == "deleted": continue
-                t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
-                t["L"] = L; t["gid"] = f"{L}{t['id']}"
-                t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
-                t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
-                rows.append(t)
+                rows.append(_row(L, t, ZONE))
         open_ids = {r["gid"] for r in rows if r.get("status") != "completed"}
         for t in rows:
             t["_after"] = [g for g in after_of(t) if g in open_ids and g != t["gid"]] if t.get("status") != "completed" else []   # the open items it waits on
