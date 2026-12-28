@@ -239,7 +239,7 @@ try:
             return (), {}
 
         _bp.panel_state = no_panel
-        _mb._signin = types.SimpleNamespace(_ui_signed_address=lambda r: WHO, _ui_email=lambda r: WHO, _ui_is_navigation=_mb._signin._ui_is_navigation)
+        _mb._signin = types.SimpleNamespace(_ui_signed_address=lambda r: WHO, _ui_email=lambda r: WHO, _ui_session_of=lambda r: 0, _ui_is_navigation=_mb._signin._ui_is_navigation)
         _mb._door_members = types.SimpleNamespace(listed=lambda w: True, boards_of=lambda w: BOARDS, board_ids_of=lambda w: BOARDS)
 
         def side_rows(n):
