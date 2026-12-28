@@ -45,7 +45,7 @@ from stackshot.web.runners import RunnersError
 T0 = dt.datetime(2026, 10, 27, 12, 0, 0, tzinfo=dt.timezone.utc).timestamp()
 ZONE_HOURS = 4; ABBR = f"+{ZONE_HOURS:02d}"                   # the instance timezone pinned above (Asia/Dubai, UTC+4, no DST) and its own abbreviation
 CLK = dt.datetime.fromtimestamp(T0, dt.timezone(dt.timedelta(hours=ZONE_HOURS))).strftime("%H:%M")      # T0's clock time in that zone ("16:00")
-CLOCK = [T0]; R._now = lambda: CLOCK[0]; R2._now = R._now
+CLOCK = [T0]; _env.clock(lambda: CLOCK[0], "runners")
 def iso(t): return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 def rn(name, box, online=True, busy=False): return {"id": sum(map(ord, name)), "name": name, "status": "online" if online else "offline", "busy": busy,
                                                      "labels": [{"name": x} for x in ("self-hosted", "Linux", "X64", box, "pool", "light")]}
