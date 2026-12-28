@@ -83,8 +83,6 @@ def part_front_turn():
     (T / "store/next-id").write_text("50")
     (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [
         {"url": "https://mail.google.com/mail/u/0/#all/1111111111111111", "items": ["a33", "a34"], "added": 1, "by": "t"}]}))
-    push_log = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
     CTL, CALLS = T / "fake-control.json", T / "fake-calls.jsonl"
     (T / "fake_claude.py").write_text(f'''import sys, os, json
 ctl = json.load(open({str(CTL)!r}))
@@ -97,7 +95,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
         end = time.time() + until
         while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()):
             time.sleep(0.02)
-    def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
     def pushes_to(who, needle=""): return [x for x in pushes() if x[0] in (who, UID[who]) and needle in x[1]]
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -124,7 +121,7 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     held.mark_client("home-front")      # the rollout gate: its hook fetches held lines (a notice is held only for such a session)
     held.mark_client("team-back")
     held.mark_client("solo-front")      # the front-only project's agent fetches held lines too, so a hold for it could be filed
-    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+    _env.no_publish(); pushes = _env.push_log(T)
     handoff_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):

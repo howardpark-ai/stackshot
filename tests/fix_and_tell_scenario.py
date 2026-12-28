@@ -198,6 +198,13 @@ def part_five_fixes():
     item(6)
     res, made = upd(6, next="falcon-main: test it", dropped=[1])
     check("1 a step marked dropped in the same call is no case either", mt(6)["next"] == "falcon-main: test it" and kinds(made) == [], (mt(6), made))
+    item(7, "falcon-main: build it\nfalcon-main: test it")
+    res, made = upd(7, next="falcon-main: build it\nfalcon-main: test it", done=[1])
+    check("1 a next that still lists a step the call marks goes through: the line is left out and the reply says which", not isinstance(res, ToolError) and mt(7)["next"] == "falcon-main: test it" and steps_of(7)[0][0] == "done"
+          and kinds(made) == ["next-relisted"] and "falcon-main: build it" in made[0][1], (res, mt(7), made))
+    item(8, "falcon-main: one\nfalcon-main: two\nfalcon-main: three")
+    res, made = upd(8, next="falcon-main: one\nfalcon-main: two", dropped=[2])
+    check("1 …but not when next also leaves out another open step of the writer's (the number may be wrong): refused, nothing written", isinstance(res, ToolError) and "next still lists" in str(res) and steps_of(8)[1][0] == "open", (res, mt(8)))
     item(7)
     res, made = upd(7, next="falcon-main: compile it\nfalcon-main: test it", reword={1: "falcon-main: compile it"})
     check("1 a step reworded with reword in the same call is no case: it changes, no fix", mt(7)["next"] == "falcon-main: compile it\nfalcon-main: test it" and kinds(made) == [], (res, mt(7), made))

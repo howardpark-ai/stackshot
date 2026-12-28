@@ -24,6 +24,7 @@ from stackshot.web import render as _rmod
 from stackshot.core import instance as _inst
 from stackshot.web.auth.signin import _ui_key
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 from stackshot.model.answer_code import AnswerKind
 
 
@@ -160,11 +161,7 @@ def _answers_path() -> Path:
 
 
 def _answers_load() -> dict[str, dict[str, Any]]:
-    try:
-        d = json.loads(_answers_path().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _statefile.read_object(_answers_path()) or {}
 
 
 def _answers_save(d: dict[str, dict[str, Any]]) -> None:

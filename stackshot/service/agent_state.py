@@ -21,17 +21,23 @@ the new one, never half of one. A temporary file a crashed write left behind (`.
 folder beside the other server-written files, outside the store and the fleet folders whose file times the board's views and republish stand on, so a push every few minutes republishes nothing. The file carries what
 was pushed (clipped and normalised) and `received`, the server's own clock at the push. Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py. `load_shared` reads the file `[agent_state] shared_path` names (another board's on the same box; empty = off) for the audit's reader when this board has none of its own; `post` never reads or writes it.
 
+A BOARD WITH ITS OWN MACHINE (`[agents_box.boards.<board_name>]`) can name that machine's token with `client = "<machine name>"` in its entry. On that board only that token's push is stored, a member's token
+included; a push of any other token is answered 200 `{"ok": true, "ignored": ...}` and not stored (the instance owner's push to every board it keeps does not replace the board machine's snapshot), a member's
+other token keeps its 403, and `[agent_state] shared_path` is not read. Each stored and each refused push leaves a line on stderr, with the machine name and never the token. With no `client` nothing differs.
+
 A service module: it imports core and the standard library only. The route that calls it (`_client_post`) is the surface's."""
 from __future__ import annotations
 
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import nums as _nums
@@ -53,6 +59,23 @@ _LOCK = threading.Lock()    # reading the stored `written` and replacing the fil
 
 def path() -> Path:
     return _cfg.state(FILE)
+
+
+def board_client() -> str:
+    """[agents_box.boards.<board_name>] client: the token name of this board's own machine; "" for none, and on a board with no entry."""
+    return str(_cfg.get("agents_box", "client") or "").strip() if _ab.own_board() else ""
+
+
+def _log(what: str, machine: str) -> None:
+    print(f"agent-state: board {_ab.own_board()}: {what} {machine!r}", file=sys.stderr, flush=True)
+
+
+def admits_held(machine: str) -> bool:
+    """May a member's token `machine`, otherwise held from this write, post here? Only the one this board's own entry names. The refusal of another on such a board is logged."""
+    client = board_client()
+    if client and machine != client:
+        _log("refused a push of", machine)
+    return bool(client) and machine == client
 
 
 def too_large(length: Any) -> str:
@@ -196,6 +219,10 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
     400 `{error}` for a body it refuses (the last snapshot stays), 503 on a standby copy or a file that cannot be written."""
     if _ro.is_read_only():
         return 503, {"error": _ro.REFUSAL}
+    client = board_client()
+    if client and machine != client:
+        _log("not stored, a push of a token that is not the board's machine:", machine)
+        return 200, {"ok": True, "ignored": "this board takes the agent state of its own machine alone"}
     snap, why = validate(body)
     if snap is None:
         return 400, {"error": why}
@@ -206,6 +233,8 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
             _write(snap)
         except OSError as e:
             return 503, {"error": f"the snapshot could not be written ({e.__class__.__name__}); the last one stays"}
+    if client:
+        _log("stored the push of the board's machine", machine)
     return 200, {"ok": True, "agents": len(snap["agents"])}
 
 
@@ -223,6 +252,6 @@ def load() -> dict[str, Any] | None:
 
 
 def load_shared() -> dict[str, Any] | None:
-    """The snapshot of the file `[agent_state] shared_path` names (another board's `agent-state.json` on this box), None when none is set or it cannot be read as one. Read only: this board never writes it, and `post` never reads it (a push is judged against this board's own file)."""
-    p = _cfg.agent_state_shared_path()
+    """The snapshot of the file `[agent_state] shared_path` names (another board's `agent-state.json` on this box), None when none is set or it cannot be read as one. None on a board whose entry names its own machine's `client`. Read only: this board never writes it, and `post` never reads it (a push is judged against this board's own file)."""
+    p = "" if board_client() else _cfg.agent_state_shared_path()      # another machine's agents, maybe under the same names
     return _read(Path(p).expanduser()) if p else None

@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import http.client
 import logging
 import os
 import subprocess
@@ -31,13 +30,12 @@ from urllib.parse import urlsplit
 from stackshot.core import frontdoor_config as _fc
 from stackshot.core import frontdoor_signin_config as _sc
 from stackshot.core import frontdoor_splitter_config as _sp
-from stackshot.core import local_socket as _local
 from stackshot.frontdoor import backend as _backend
 from stackshot.frontdoor import config as _config
 from stackshot.core import proc as _proc
+from stackshot.frontdoor.probe import STEP_TIMEOUT, Failed, status
 
 TOOL = "sessions"
-STEP_TIMEOUT = 20.0          # one request, and the connection's handshake
 CALL_TIMEOUT = 40.0          # a whole tool call
 RETRY_SECONDS = 2.0
 ACCEPTED_BEFORE = "DEPLOY_SIGNIN_ACCEPTED_BEFORE"      # deploy.sh: the boards that took the sign-in service's signature before it restarted anything
@@ -45,15 +43,9 @@ PROXY_VARS = ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PRO
 PARTS = ("signin", "door", "splitter")
 LABEL = {"signin": "sign-in service", "door": "front door", "splitter": "splitter"}
 UNITS = {"signin": "stackshot-signin.service", "door": "stackshot-frontdoor.service", "splitter": "stackshot-splitter.service"}
-INITIALIZE = (b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},'
-              b'"clientInfo":{"name":"stackshot-front-door-check","version":"1"}}}')
 
 
 UNTOLD = "none of the [[frontdoor.backends]] boards can be told to be this machine's own (to have it tried, give exactly one of them a loopback url on [server] port)"
-
-
-class Failed(Exception):
-    """A part did not do its work: the message is what a person reads."""
 
 
 class Unusable(Exception):
@@ -61,26 +53,6 @@ class Unusable(Exception):
 
 
 # ---------------------------------------------------------------- one request, one tool call
-
-def status(url: str, method: str = "GET", headers: dict[str, str] | None = None) -> int:
-    """The HTTP status of one request to `url`, made directly (no proxy of the environment, no redirect followed). A POST sends an MCP initialize. Failed when nothing answers."""
-    u = urlsplit(url)
-    where = f"{method} {u.path or '/'}"
-    try:
-        if path := _local.of(url):
-            c: http.client.HTTPConnection = _local.Connection(path, u.hostname or "", u.port, timeout=STEP_TIMEOUT)
-        else:
-            make = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
-            c = make(u.hostname or "", u.port, timeout=STEP_TIMEOUT)
-        try:
-            h = {"Accept": "application/json, text/event-stream", **({"Content-Type": "application/json"} if method == "POST" else {}), **(headers or {})}
-            c.request(method, u.path or "/", body=INITIALIZE if method == "POST" else None, headers=h)
-            return c.getresponse().status
-        finally:
-            c.close()
-    except Exception as e:      # noqa: BLE001  (only the class: a message of the HTTP library can quote a header, and a header here can hold the token)
-        raise Failed(f"{where}: no answer ({e.__class__.__name__})") from None
-
 
 async def _ignore(message: Any) -> None:
     """The log lines a server sends its client are not part of this check's output."""
