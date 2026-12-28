@@ -14,7 +14,7 @@ primary, build collecting aliases from that list and ~/.claude.json (the previou
 pages.py: touch, other_write and turn_activity seeing the same calls by both routes and by an alias.
 
     tests/run-suite connectors        → exit 0 / 1"""
-import json, os, re, shutil, subprocess, sys, pathlib, tempfile, logging
+import json, os, re, shutil, signal, subprocess, sys, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="connectorstest-"); T = pathlib.Path(tmp)
@@ -185,6 +185,27 @@ r = ex("async () => { const x = codemode.stackshot_get; return x({id: 's1'}); }"
 check("unreadable: a method taken as a value", not r.ok and "other than" in r.why, r)
 r = ex("async () => mycodemode.stackshot_get({id: 's1'}) + obj.codemode.x({})")
 check("a longer or qualified identifier is not codemode", r.ok and not r.calls, r)
+
+# a stray closing bracket: unreadable, and the reader returns (each read is cut off after 2 s, so a loop fails the check)
+class Stuck(BaseException): pass
+def cut_off(*_): raise Stuck
+def bounded(read, *args):
+    signal.signal(signal.SIGALRM, cut_off)
+    signal.setitimer(signal.ITIMER_REAL, 2)
+    try:
+        return read(*args)
+    except Stuck:
+        return None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+for src in ("{)", "{]", "{a]", "{a:[)", "{a:[}", "{a:{]}", "{a: 1)", "{m() {} ]", "{...x)", "{[k]: 1)", "{a:`${)`)"):
+    got = bounded(c.read_args, src)
+    check(f"stray bracket {src}: read_args returns unreadable", got is not None and not got[1] and got[2], got)
+for src in ("[)", "[}", "[1, )", "[...x}"):
+    got = bounded(c._Lit(src).arr)
+    check(f"stray bracket {src}: the array read returns unreadable", got is not None and not got[1] and got[2], got)
+r = bounded(ex, "async () => codemode.stackshot_get({)})")
+check("unreadable: a stray closing bracket, the call still returned", r is not None and not r.ok and names(r) == ["stackshot.get"] and not r.calls[0].clean, r)
 
 # ---- 7. matches, own, plain
 r = ex('async () => { await codemode.gbrain_put_page({slug: "projects/alpha", content: "x"}); await codemode.gacme_send_gmail_message({to: "a"}); await codemode.stackshot_brief({}); }')
