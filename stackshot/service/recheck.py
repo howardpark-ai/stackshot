@@ -392,6 +392,7 @@ def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
         usd = _spend.price(s.model, reply.input_tokens, reply.output_tokens)
         _spend.record(log, _spend.DAILY, usd)
     verdict, reason = _lines.parse(reply.text)
+    reason = reason.encode("utf-8", "replace").decode("utf-8")      # a lone surrogate, which JSON allows, cannot be written to the log or sent
     row.update(verdict=verdict, reason=reason, model=s.model, usd=str(usd))
     return True
 
@@ -533,13 +534,34 @@ def _tell(state: dict[str, Any], now: float) -> None:
     if judged:
         since = round(time.time(), 3) - 0.001
         for change in dict.fromkeys(r["change"] for r in judged):
-            state.setdefault("outbox", []).extend({**m, "since": since} for m in _outgoing(change, [r for r in judged if r["change"] == change]))
+            rows = [r for r in judged if r["change"] == change]
+            try:
+                out = _outgoing(change, rows)
+            except OSError:
+                raise                   # the log cannot be written at all: the rows stay for a later pass
+            except Exception:  # noqa: BLE001  — one row cannot be recorded: each on its own, so only that one is lost
+                out = []
+                for row in rows:
+                    try:
+                        out += _outgoing(change, [row])
+                    except OSError:
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        _say(f"a judged line of {row['location']} is dropped, it cannot be recorded: {e.__class__.__name__}: {e}")
+            state.setdefault("outbox", []).extend({**m, "since": since} for m in out)
         state["judged"] = []
         _keep(state)
     for message in list(state.get("outbox") or []):
         if now < message.get("after", 0):
             continue
-        if _told(message) or not _deliver([message]):
+        try:
+            over = _told(message) or not _deliver([message])
+        except OSError:
+            raise
+        except Exception as e:  # noqa: BLE001  — as above: it does not hold up the rest
+            _say(f"a message is dropped, it cannot be recorded: {e.__class__.__name__}: {e}")
+            over = True
+        if over:
             state["outbox"].remove(message)
         else:
             message["after"] = now + RETRY_S

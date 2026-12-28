@@ -571,5 +571,19 @@ log = new_rows()
 check("a full queue drops the oldest, with a row", len(waiting()) == 2 and [r["reason"] for r in log if r["action"] == "dropped"] == ["the queue is full"], log)
 recheck.QUEUE_MAX = limit
 
+# ---- text the log cannot hold
+reset(); queued(98, ["- waiting one for {}", "- waiting two for {}"]); new_rows()
+MODEL.answer = json.dumps({"verdict": "right", "reason": "odd " + chr(0xD800)})
+day(1)
+MODEL.answer = None
+check("a lone surrogate in a reason: replaced, and both lines logged", len(asked()) == 2 and actions(new_rows()) == ["kept", "kept"] and not waiting(), rows()[-2:])
+
+reset(); queued(99, ["- waiting for {}"]); new_rows()
+held = json.loads(STATE.read_text())
+held["judged"] = [{"trigger": "t", "change": "c", "location": "page:projects/alpha", "hash": "h", "line": "- x", "verdict": "right", "reason": chr(0xD800), "model": "m", "usd": "0"}]
+STATE.write_text(json.dumps(held))
+day(1)
+check("a row that cannot be recorded does not stall the rest", len(asked()) == 1 and len(sent()) == 1 and actions(new_rows()) == ["sent"] and not json.loads(STATE.read_text()).get("judged"), rows()[-2:])
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
