@@ -34,7 +34,7 @@ _LOOPBACK = ("127.0.0.1", "::1", "localhost")
 # What a member who is no admin is not offered unless `[frontdoor] member_withheld_tools` says otherwise: the tools that overwrite or delete with no history, can plant standing
 # instructions or approvals, or change settings others share.
 MEMBER_WITHHELD = frozenset((
-    "delete_page", "forget", "forget_fact", "remove_link", "put_raw_data", "takes_update", "takes_resolve",
+    "delete_page", "forget", "forget_fact", "learned_undo", "remove_link", "put_raw_data", "takes_update", "takes_resolve",
     "put_skill", "delete_skill", "set_skill_policy", "correct", "memory_write", "memory_propose", "confirm_memory", "propose_decide", "action_propose",
     "join_brain", "leave_brain", "sync_brain_skills", "household_add", "household_mark", "accept_wakeshift_terms", "onboarding_off", "set_memory_writeback",
     "log_ingest", "bump_versions",

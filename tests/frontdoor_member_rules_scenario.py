@@ -84,8 +84,8 @@ def backend(name, tools):
     return m.http_app()
 
 BOARD_TOOLS = ("get", "create", "message", "invite")
-BRAIN_TOOLS = ("query", "remember", "edit_page", "put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact")
-LOSSY = {"put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact"}
+BRAIN_TOOLS = ("query", "remember", "edit_page", "put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact", "learned_undo")
+LOSSY = {"put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact", "learned_undo"}
 SERVERS = {n: Server(backend(n, BRAIN_TOOLS if n.endswith("brain") else BOARD_TOOLS)) for n in ("team", "team-brain", "own", "own-brain")}
 
 FULL = ["claude.ai", "portal"]
