@@ -687,8 +687,8 @@ def part_five_fixes():
     upd_md = (pathlib.Path(STACK) / "stackshot/web/tools/text/update.md").read_text(encoding="utf-8")
     check("7 tool text: it says a longer subject, or one ending in an ellipsis, is refused (never cut), a bare address in a description becomes a link, and a time of day on an ask-by is dropped", "is refused, so reword it, never clip it" in shared and "a longer one is cut at a word" not in shared and "in a description it becomes a link to itself" in shared and "a time of day is dropped" in shared, None)
     check("7 tool text: it says a step left out unmarked stays open and the reply names it, and no longer says it is refused", "keeps that step open as written and the reply names it" in upd_md and "the old one is refused" not in upd_md, None)
-    app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf-8")
-    check("7 tool text: the server instructions no longer say a left-out line is marked done or dropped in that update", "is marked done or dropped in that update" not in app_src and "stays open unless marked done or dropped" in app_src, None)
+    said = server.mcp.instructions
+    check("7 tool text: the server instructions no longer say a left-out line is marked done or dropped in that update", "is marked done or dropped in that update" not in said and "stays open unless marked done or dropped" in said, said)
     check("7 tool text: …and the work line is cut, not refused, over its limit (no 'refused' beside the limit)", "refused" not in re.search(r"## param WORK.*?(?=\n## )", upd_md, re.S).group(0), None)
     return ran, fails
 

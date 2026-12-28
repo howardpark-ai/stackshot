@@ -39,16 +39,12 @@ reader = re.search(r'run\(\["python3", "-c", "([^"]+)"\]', (STACK / "stackshot/c
 check("the reader's command line is in the table as the code sends it", reader and f"python3 -c '{reader[1]}'" in section)
 
 # ---- the reader, asked by the server's own functions through a stub ssh
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="agentsreader-"); T = pathlib.Path(tmp)
 BOX = T / "agents-home"; CONF = T / "agents-reader.json"; CALLS = T / "calls.log"; RAN = T / "ran"; PWNED = T / "pwned"; READER = STACK / "tools/agents_reader.py"; SYSLOG = T / "syslog.log"
 toml = _instance.set_person(_instance.apply(_instance.base_toml()))
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, timezone=None)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
 for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "STACKSHOT_SALA"): os.environ.pop(k, None)
 
 def put(rel, text):
