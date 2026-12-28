@@ -98,7 +98,7 @@ def _auth():
                 got = _keys.sign_in(token, owns=_scope.owns_agent, others=_asked_among_others())
                 if got is None:
                     return None
-                marked = {"member": got.member} if got.member else {}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not
+                marked = {**({"member": got.member} if got.member else {}), **({"vm_held": True} if got.vm_held else {})}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not
                 return AccessToken(token=token, client_id="agent-key", scopes=scopes, expires_at=None,
                                    claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid, **marked})
             # compared as bytes: compare_digest raises TypeError on text with a non-ASCII character, which any client can send, and the app answered 500 instead of 401

@@ -38,6 +38,7 @@ from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.model.answer_code import AnswerKind
+from stackshot.core.text import one_line
 
 
 def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -> str:
@@ -56,7 +57,7 @@ def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -
     if not ans:
         return ""
     a = next((x for x in reversed(ans) if x.get("kind") != AnswerKind.COMMENT and not _mgates.partial(x)), ans[-1])
-    one = lambda v: " / ".join(" ".join(ln.split()) for ln in str(v or "").splitlines() if ln.strip())
+    one = lambda v: " / ".join(one_line(ln) for ln in str(v or "").splitlines() if ln.strip())
     try:
         when = dt.datetime.fromtimestamp(float(a["ts"]), _hooks().zone()).isoformat(timespec="seconds")
     except (KeyError, TypeError, ValueError, OverflowError, OSError):

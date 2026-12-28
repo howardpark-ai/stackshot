@@ -40,6 +40,7 @@ from stackshot.model import josa as _josa
 from stackshot.model.line_forms import FENCE_RX, NUM_RX, lines_of, structured
 from stackshot.model import model as _model
 from stackshot.model.item import is_completed, meta_of
+from stackshot.core.text import one_line
 
 SUB_RX = re.compile(r"^[ \t]*(?:[-*+\u2022]|\d{1,3}[.)])[ \t]+(\S.*)$")      # a bullet or a numbered line, the marker off in group 1: under an item (more indented than it) it is a sub-item
 SHELL_TAGS = frozenset("sh bash shell powershell pwsh console".split())      # a fence in a description holds commands only when tagged so; an untagged one holds pasted output
@@ -412,7 +413,7 @@ def prose_of(text: Any) -> str:
             fence = m.group(1)
             continue
         out.append(SPAN_RX.sub(" ", ln))
-    return " ".join(" ".join(out).split())
+    return one_line(" ".join(out))
 
 
 # ------------------------------------------------------------------------------------------------------------ what looks like a shell command

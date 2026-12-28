@@ -394,10 +394,9 @@ would read differently with the name in its place keeps the line and is listed.
     from stackshot.web.routes import client_api as _rt_client
     import stackshot.core.config as _cfg_
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     sent = []
     _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
     telling.front_sender = lambda who: False
@@ -1056,11 +1055,11 @@ sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.path.join(os.getcwd(), "t
 import _env
 from fastmcp.exceptions import ToolError
 from stackshot.core import members
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, server
+from stackshot.web import publish as _web_publish, server
 from stackshot.web.tools import anchors as _wa, route as _wr, update as _wu, create as _wc, text as _text
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
 OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]

@@ -77,6 +77,7 @@ MISMATCH_EVENT = "agent_key_mismatch"
 KEY_UNKNOWN, SENDER_DIFFERS = "key-unknown", "sender-differs"
 MALFORMED, MODE_OFF, WRONG_BOARD, BOARD_NAME = "malformed", "mode-off", _ident.AGENT_WRONG_BOARD, "board-name"
 CHECK_FAILED = "check-failed"
+MARK_UNREAD = "mark-unreadable"      # a key whose entry carries no mark it may stand without, or one that is no known word (agent_key_store.mark_of)
 NO_KEY = "no-key"
 KEY_RULES = {NO_KEY: "no_key_log_from", SENDER_DIFFERS: "wrong_key_log_from"}      # a key rule and the `[agent_keys]` key that switches it on
 LOG_DAYS = 3      # the full days a key rule only logs, after the day its config key names
@@ -367,6 +368,14 @@ def verify(tool: str, args: Any, headers: Any) -> str:
         return UNCHECKED
 
 
+def vm_held(agent: str) -> bool:
+    """Whether the key `agent` holds is held to what a VM-held key may do (service/vm_held.py): anything but a key that reads as ordinary, a store that cannot be read included."""
+    try:
+        return _store.mark_of_agent(agent) != _store.ORDINARY
+    except _store.StoreError:
+        return True
+
+
 # ------------------------------------------------------------------------------------------------ sign-in by a bearer key
 
 @dataclass(frozen=True)
@@ -375,6 +384,7 @@ class SignedIn:
     board: str      # this board's name, lower case
     sid: str        # the store's stamp of the key (agent_key_store.stamp)
     member: str = ""      # the member whose own agent the key is marked as; "" for an unmarked key
+    vm_held: bool = False      # a VM-held key: at the front door it reaches no personal brain
 
 
 _KEY_IN = re.compile(rf"(?<![A-Za-z0-9._~+/-]){re.escape(_store.PREFIX)}")      # the prefix where a token could start: at the front, or after a character no bearer token holds (RFC 6750), such as a space, a tab or a quote
@@ -422,8 +432,9 @@ def sign_in(token: Any, *, owns: Callable[[str, str], bool] | None = None, other
             if not others:
                 _refused(KEY_UNKNOWN)
             return None
+        mark = _store.mark_of(entry)
         if stopped:      # this board holds it, so no other board's answer stands for it: its line is written whoever asks
-            _refused(KEY_UNKNOWN, _name(str(entry.get("agent") or "")))
+            _refused(KEY_UNKNOWN if mark else MARK_UNREAD, _name(str(entry.get("agent") or "")))
             return None
         agent, board, home = str(entry.get("agent") or ""), _store.board_name().casefold(), str(entry.get("board") or "")
         if home.casefold() != board:
@@ -433,7 +444,7 @@ def sign_in(token: Any, *, owns: Callable[[str, str], bool] | None = None, other
             _refused(BOARD_NAME, _name(agent))
             return None
         _access.event(SIGNIN_EVENT, "ok", actor=_name(agent), board=board)
-        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent, owns))
+        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent, owns), mark != _store.ORDINARY)
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked signs nobody in
         print(f"agent keys: key not checked for a sign-in: {e.__class__.__name__}", file=sys.stderr, flush=True)
         _refused(CHECK_FAILED)

@@ -25,7 +25,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import readonly as _ro
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project_pass as _ipp
 from stackshot.model import migration as _mig
@@ -33,8 +32,8 @@ from stackshot.model import model as _model
 from stackshot.model.ids import _norm_id
 from stackshot.service import item_read as _item_read
 from stackshot.service import migrations as _migrations
-from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _legacy_needs, _path
 from stackshot.model.item import is_open, meta_of
@@ -210,13 +209,7 @@ def _phase_sweep() -> list[str]:
     t0 = time.time()
     swept = diff = moved = refused = 0
     stamped: list[str] = []
-    for gid, _p in _item_files():
-        try:
-            it = _svcstore._load_open(gid)
-        except Exception:  # noqa: BLE001  — a file that vanished or does not read is left to the pass that owns it
-            continue
-        if it is None:
-            continue
+    for gid, _p, it in _open_items():                # a file that does not read is left to the pass that owns it
         meta = it.get("metadata")
         if not isinstance(meta, dict):
             continue

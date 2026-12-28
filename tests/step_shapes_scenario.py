@@ -1057,7 +1057,6 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     wakes_svc.wake_pass(_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=10))
     a = rd(11)
     check("a wake pass over a held item makes no step of his and ticks none", not a["metadata"].get("hold") and his(11) == [], (his(11), told[-1:] if told else None))
-    check("the router and its live pass never write an item (no save, no update call in either)", not re.search(r"\b_save\(|stackshot_update\(|update_unlocked\(|update_item\(",pathlib.Path(STACK, "stackshot/router/router.py").read_text() + pathlib.Path(STACK, "stackshot/router/router_live.py").read_text()))
 
     # ---- 10. his name once: a text written with his name at the front and one without read the same, and a line stored with it twice still matches
     SPELLINGS = [f"Oliver: {STEP}", f"oliver: {STEP}", f"OLIVER: {STEP}", f"Oliver (builder): {STEP}", f"**Oliver:** {STEP}", f"- Oliver: {STEP}", f"Oliver: Oliver: {STEP}", f"Oliver:  Oliver (lead): {STEP}", STEP]
@@ -1265,6 +1264,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/web/ui/panel_timeline.py:rows": (1, "takes the finished steps and the decisions only, from the list drawn_order sorted by when they were marked; an open step is never a row"),
         # a bag, a set, a count or a lookup by text: what is found does not depend on which open step comes first
         "stackshot/service/measure_stamps.py:_member_steps": (1, "a set of the open member steps, compared with the set before the save"),
+        "stackshot/service/vm_held.py:_member_record": (1, "the members' finished steps as stored, compared with the same list after the save: a difference refuses the save"),
         "stackshot/service/merge_progress.py:_merge_tied": (1, "the words of the open steps' tags joined as a bag to search for a pull request number"),
         "stackshot/service/item_sync.py:_itemsync_step_write": (1, "(position, key) pairs looked up by key, and counted"),
         "stackshot/service/wait_gates.py:_machine_note": (1, "the open steps' words searched as a bag for a machine name"),

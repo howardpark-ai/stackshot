@@ -23,7 +23,7 @@ lab-hub-slack are surface agents.
   5  published  roster.json is written beside roles.json and projects.json by the same sync, with a board on every entry, not rewritten while unchanged, rewritten when a page or the record changes
   6  identical  roles.json and projects.json are byte for byte the same with the roster sync and without it
   7  report     `registry_report --roster-drift` lists every line and exits 0; the audit's read() is not touched by it
-  8  pinned     exactly these modules name the roster: the model, its publisher, the report, board-create, the boards reader, roster_read, the client verb's reader and the off-the-map check
+  8  pinned     who may import or use the roster is held by tests/importer_rules_scenario.py
   9  create     board-create's apply writes an empty roster to the new board's state folder, and a board's own existing file is left as it is
   10 atomic     roster.json is written through a temp file beside it and os.replace; a failed write leaves the old file whole and no temp file
   11 one name   two boards, the home board reached by the other through [board_create] main_state: both rosters carry the same name for the home board's agents (its address), no drift line
@@ -230,15 +230,6 @@ lab-hub-slack are surface agents.
     res = RR.read(sessions=lambda: None, items=[], pending={}, live_pages=False)
     check("7: the audit's read() carries no roster finding (the drift is not an audit finding and opens no item)", all("roster" not in json.dumps(f) and f["line"] not in {d["kind"] for d in rows} for f in res["findings"]) and "roster" not in json.dumps({k: v for k, v in res.items() if k != "findings"}), res["findings"])
 
-    # ---- 8. no reader of membership uses it
-    model = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
-    readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/audit/page_agents.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py", "stackshot/tools/registry_agents_backfill.py"}      # The agents backfill builds each board's roster to check that the planned rows change no cell; nothing decides membership by it. S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
-    allowed = model | readers
-    use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
-    users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
-    check("8: exactly these modules name the roster: the model, its publisher, the report, board-create, the boards reader, roster_read.py, the client verb's reader, the off-the-map check and the agents backfill (no other reader without an update here)", set(users) == allowed, users)
-    for f in ("anchors/anchors.py", "router/router_live.py", "service/audit_ticks.py"):
-        check(f"8: {f} (the readers of membership) does not name roster.json or core.roster", not re.search(r"roster\.json|core import[^\n]*\broster\b|core\.roster", pathlib.Path(STACK, "stackshot", f).read_text(encoding="utf-8")), f)
 
     # ---- 9. board-create
     from stackshot.core import board_create as BC
