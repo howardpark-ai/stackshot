@@ -28,6 +28,7 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core import xlock as _xlock
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
@@ -123,20 +124,24 @@ def wake_rows() -> list[tuple[str, Path, dict[str, Any], dt.datetime]]:
     releases the hold; a wake an item carries with no hold and no until (a hand-off's backstop, or one stored before until) is only a notice: the pass tells and drops it."""
     out = []
     for gid, p in _item_files():
-        row = wake_row(gid, p)
+        row = wake_row(gid, p, cached=True)
         if row is not None:
             out.append(row)
     return out
 
 
-def wake_row(gid: str, p: Path) -> tuple[str, Path, dict[str, Any], dt.datetime] | None:
-    """One item file as wake_rows reads it: (gid, path, item, the moment its wake falls due), or None when it is not an open item with a readable wake."""
+def wake_row(gid: str, p: Path, cached: bool = False) -> tuple[str, Path, dict[str, Any], dt.datetime] | None:
+    """One item file as wake_rows reads it: (gid, path, item, the moment its wake falls due), or None when it is not an open item with a readable wake.
+    `cached`: take the file from core/filecache.py, for the scan; the read under the item lock leaves it off and reads the file."""
     try:
         st = os.stat(p)
         if _remembered_closed(p, st):    # read as closed before and not written since: not read again (service/store.py)
             return None
-        with open(p, encoding="utf-8") as f:
-            it = json.load(f)
+        if cached:
+            it = _filecache.read_json_copy(p)
+        else:
+            with open(p, encoding="utf-8") as f:
+                it = json.load(f)
     except Exception:
         return None
     if not is_open(it):      # a closed item has no wake: the project it reads through is not looked up for it

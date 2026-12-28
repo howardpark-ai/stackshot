@@ -44,6 +44,7 @@ logging.disable(logging.INFO)
 from stackshot.web import server as _server  # noqa: F401  (the server's import installs the services' hooks)
 from stackshot.core import filecache as FC
 from stackshot.core import store as CS
+from stackshot.service import autospawn as AS
 from stackshot.service import caller_pass as CP
 from stackshot.service import consent_end as CE
 from stackshot.service import consent_twin as CT
@@ -54,6 +55,7 @@ from stackshot.service import handoff as HO
 from stackshot.service import item_open as IO
 from stackshot.service import item_sync as IS
 from stackshot.service import job_gap as JG
+from stackshot.service import member_scope as MS
 from stackshot.service import request_item as RI
 from stackshot.service import sent_match as SM
 from stackshot.service import stall_alarm as SA
@@ -62,6 +64,7 @@ from stackshot.service import stamp as SP
 from stackshot.service import store as SS
 from stackshot.service import telling as TE
 from stackshot.service import terminal_prompt as TP
+from stackshot.service import wakes as WK
 from stackshot.service.items import open_items
 from stackshot.service.store import _legacy_needs, _load
 from stackshot.model.item import is_open, meta_of
@@ -110,6 +113,10 @@ def board(v):
         out[n]["metadata"].update(meta)
     for n in (4, 5 if one == "a" else 6):       # a closed item and one open item that names it
         out[n]["description"] = f"after {CE._gh.shown('a4')} v{v}"
+    for n in (1, 4):      # a wake on an open item and on a closed one
+        out[n]["metadata"]["wake"] = f"2030-01-0{v}"
+    for n in (2, 4):      # a mover that has done a step of an open item and of a closed one
+        out[n]["metadata"].update(mover=f"mover-{one}", steps=[{"text": f"mover-{one}: did it", "status": "done"}])
     return out
 
 
@@ -315,6 +322,14 @@ def plain(x):
     return json.loads(json.dumps(x, default=str))
 
 
+def wake_rows():
+    return plain([[g, it, at] for g, _p, it, at in WK.wake_rows()])
+
+
+def read_file(p):
+    return json.loads(pathlib.Path(p).read_text(encoding="utf-8"))
+
+
 def tick_stall():
     seen = []
     during([(ST._stallsvc, "stall_on", lambda now=None: True), (ST._handoff, "handoff_paused", lambda: False), (ST._stallsvc, "STALL_LAST", [0.0]), (ST._queued, "enabled", lambda: False),
@@ -408,6 +423,10 @@ def passes():
             ("contacts._contact_follow_rename", CO, contact_pass(CO._contact_follow_rename, "old-name", "other-name"), {"_loaded_rows": op}),
             ("contacts._contact_backfill", CO, lambda: plain(CO._contact_backfill(dry=True)), {"_loaded_rows": op})):
         out[name] = (fn, before(mod, fn, **readers))
+    for name, fn in (("wakes.wake_rows", wake_rows),
+                     ("member_scope.held_names", lambda: [sorted(x) for x in MS.held_names(strict=True)]),
+                     ("autospawn.started_counts", AS.started_counts)):
+        out[name] = (fn, before(FC, fn, read_json_copy=read_file))
     return out
 
 
@@ -450,6 +469,13 @@ check("_load_open of a kept file opens it no more", not opened, opened[:3])
 one, two = SS._load_open("a1"), SS._load_open("a1")
 one["metadata"]["caller_key"] = "changed by the caller"
 check("_load_open gives each caller its own copy", one is not two and two["metadata"]["caller_key"] != one["metadata"]["caller_key"])
+opened = []
+during([(FC.json, "load", lambda f, _load_json=json.load: opened.append(f.name) or _load_json(f))], lambda: [READERS[n][0]() for n in ("wakes.wake_rows", "member_scope.held_names", "autospawn.started_counts")])
+kept = [p for p in opened if p.startswith(str(CS.STORE / "a") + os.sep)]
+check("the wake scan, the held names and the started counts open no kept item file", not kept, kept[:3])
+opened = []
+during([(WK.json, "load", lambda f, _load_json=json.load: opened.append(f.name) or _load_json(f))], lambda: WK.wake_row("a1", path(1)))
+check("the wake pass's read under the item lock reads the file", str(path(1)) in opened, opened)
 empty = [name for name, got in v1.items() if not got]
 check("every reader has something to answer on this board", not empty, empty)
 
