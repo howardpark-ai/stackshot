@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-"""tools/text_check.py — the reading pack for a tool-text change (run by hand; no workflow runs it, and it calls no model).
-
-tools/tool_text.py `touched` is mechanical: it sees that a tool function or an output helper changed, and whether the snapshot changed with it. It cannot read
-whether the words still say what the code now does. That reading is done before the merge by the maintainer's reviewer subagent (CONTRIBUTING.md, "The tool-text
-gates", item 4). This script gathers what it reads, for a pull request that touches a tool function or an output helper: the tools the change reaches, the
-functions with a changed body, whether the PR changed tests/tool_text.snapshot/, the current text of the reached tools (description, parameters, the labels
-of the lines they return, all from the snapshot at the PR's head) and the diff of the watched files, the hunks of the changed functions first.
+"""tools/text_check.py: the reading pack for a tool-text change (run by hand; no workflow runs it, and it calls no model).
 
     text_check.py pack --base SHA --head SHA     print the reading pack, or one `nothing to read: <why>` line
 
-Also takes --repo (default: this checkout), --exact (compare --base itself, not its fork point with --head) and, for the size caps, --max-diff-chars and
---max-text-chars. The affected tools are those whose function changed (`@mcp.tool(name=…)`) or that list a changed function among their output helpers
-(HELPERS in tool_text.py), the same watch `touched` keeps. The diff is cut to 60,000 characters and the cut is said in the pack; the tools' text is kept to 165,000 by leaving out whole tools, which the pack names (a tool is cut
-in the middle only when it alone is longer than the cap).
-Standard library only: no dependency, no lock, no network."""
+Full notes: docs/tool-notes.md, "tools/text_check.py".
+"""
 from __future__ import annotations
 
 import argparse

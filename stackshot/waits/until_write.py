@@ -19,7 +19,6 @@ from typing import Any, Callable
 
 from stackshot.waits import waiting as _wt
 from stackshot.core.text import one_line as _one
-from stackshot.model.item import is_open
 
 KINDS = _wt._WAIT_KINDS
 LEGACY_FIELDS = ("wake", "ask_by", "hold", "hold_set")      # the stored fields a wait no longer writes: `until` takes their date
@@ -128,11 +127,6 @@ def fold(meta: dict[str, Any]) -> str:
     for k in LEGACY_FIELDS:
         meta.pop(k, None)
     return u
-
-
-def fold_item(item: dict[str, Any]) -> str:
-    m = item.get("metadata")
-    return fold(m) if isinstance(m, dict) and is_open(item) else ""
 
 
 def needs_date(meta: dict[str, Any]) -> bool:

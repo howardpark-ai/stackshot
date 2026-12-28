@@ -33,7 +33,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.router import page_debt as _page_debt  # noqa: E402
-from stackshot.projects import pages as _pages  # noqa: E402
 from stackshot.projects import project_archive as _arc  # noqa: E402
 from stackshot.projects import project_registry as _pr  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402

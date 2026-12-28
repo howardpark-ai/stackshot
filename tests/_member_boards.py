@@ -122,9 +122,9 @@ def start_board(name):
     return server.mcp.http_app()
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
+def held_port():
+    """A socket bound to a port of its own and not yet listening: the port stays this one's until the server given the socket listens on it."""
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); return s
 
 
 class Boards:
@@ -138,7 +138,8 @@ class Boards:
         members.write_text(json.dumps({k: {"boards": v, "emails": [EMAIL[k]]} for k, v in ON.items()}), encoding="utf-8")
         ko = self.root / "locales"; ko.mkdir()
         (ko / "ko.json").write_text(json.dumps(LOCALE), encoding="utf-8")
-        self.ports = {n: free_port() for n in CHILDREN}
+        self.socks = {n: held_port() for n in CHILDREN}      # each handed to its child, so no other server can take the port
+        self.ports = {n: s.getsockname()[1] for n, s in self.socks.items()}
         key = os.urandom(32)
         for n in ("main", *CHILDREN):      # one sign-in key for the server at `/` and every board behind the one address, so one cookie is good at each
             (self.root / n / "secrets").mkdir(parents=True, exist_ok=True)
@@ -158,8 +159,8 @@ class Boards:
         try:
             for n in CHILDREN:
                 with open(self.root / f"{n}.err", "wb") as err:
-                    self.procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--board", n, str(self.root / n), str(self.ports[n]), json.dumps(self.ports), str(self.members), str(self.ko), "personal" if n in self.personal else "shared"],
-                                                       stdout=subprocess.DEVNULL, stderr=err))
+                    self.procs.append(subprocess.Popen([sys.executable, os.path.abspath(__file__), "--board", n, str(self.root / n), str(self.ports[n]), json.dumps(self.ports), str(self.members), str(self.ko), "personal" if n in self.personal else "shared", str(self.socks[n].fileno())],
+                                                       stdout=subprocess.DEVNULL, stderr=err, pass_fds=[self.socks[n].fileno()]))
             app = start_board("main")
             from stackshot.web.auth import signin as _signin
             for n, p in zip(CHILDREN, self.procs):
@@ -171,7 +172,8 @@ class Boards:
                     except OSError:
                         time.sleep(0.1)
                 else:
-                    raise SystemExit(f"board {n} is not listening")
+                    raise SystemExit(f"board {n} is not listening: " + (self.root / f"{n}.err").read_text(errors="replace")[-2000:])
+                self.socks[n].close()      # the child has its own handle and listens on it
             self.cookie = {k: "stackshot_ui=" + _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + H})) for k, e in EMAIL.items()}
             self.seen = []      # (who, address, the body) of every request `get` made
             self._root = TestClient(app, base_url=BOARD, raise_server_exceptions=False).__enter__()
@@ -188,6 +190,8 @@ class Boards:
             self._stop()
 
     def _stop(self):
+        for s in self.socks.values():
+            s.close()
         if self.link is not None:
             self.link.unlink(missing_ok=True)
         for p in self.procs:      # these children only, by their own handles
@@ -238,5 +242,5 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--board":   
     make_board(_name, _dir, _ports, _members_file, _ko, sys.argv[8])
     _app = start_board(_name)
     import uvicorn
-    uvicorn.run(_app, host="127.0.0.1", port=_port, log_level="critical", lifespan="on")
+    uvicorn.Server(uvicorn.Config(_app, log_level="critical", lifespan="on")).run(sockets=[socket.socket(fileno=int(sys.argv[9]))])
     raise SystemExit(0)

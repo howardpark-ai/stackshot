@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import time
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg

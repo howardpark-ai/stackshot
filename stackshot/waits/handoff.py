@@ -112,9 +112,6 @@ def _add_event(r: dict[str, Any], now: float, text: str) -> None:
     r["events"] = ev[-EVENTS_KEEP:]
 
 
-add_event = _add_event
-
-
 # ---------------------------------------------------------------------------------------------------------------- recording
 def detect(before: dict[str, Any] | None, after: dict[str, Any], writer: str, writer_id: str, derive: Callable[[dict[str, Any]], "_model.Model"],
            same: Callable[[Any, Any], bool] = default_same) -> str:

@@ -275,8 +275,9 @@ version of such a file is not in it either. e2fsprogs does this in the file: not
 Left out, wherever under `/home` they are:
 
 - `.credentials.json*`, `.claude.json*` (Claude Code's sign-in, the connectors' tokens and settings)
-- `client.token`, `agent-keys/` (the board's machine token and agents' keys; `vm/keys.py` issues them again)
-- in `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`
+- `client.token`, `client-tokens/*.token`, `agent-keys/` (machine tokens and agents' keys; `vm/keys.py` issues a VM's again)
+- in `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
+- `.cache/stackshot/gh-token`
 - `.config/gh/hosts.yml`, `.config/gws/`, `.config/gcloud/`, `.config/rclone/rclone.conf`, `.codex/auth.json`
 - `.aws/credentials`, `.git-credentials`, `.netrc`, `.ssh/id_*`
 
@@ -289,6 +290,11 @@ first backup). It writes the new disk beside the present one, compares it with t
 `create --restore-from`, which asks for the same name and account and makes a data disk of the copy's size. Which user a name stands for is
 yours to keep: do not give a removed user's name to another.
 
+Root reads a copy to check it and again to write the disk, so `restore` and `--restore-from` take one only when no other account can
+change it in between: the folder and its files are root's and not writable by others, and every folder above it is root's and not writable
+by others (a sticky one such as `/tmp` will do). `backup` refuses a destination that would fail this. A copy carried from another host is
+made root's first (`sudo chown -R root:root DIR && sudo chmod -R go-w DIR`).
+
 Where copies go, how long they are kept and a nightly timer are not decided, so none is set up.
 
 ## Removing a VM
@@ -296,6 +302,9 @@ Where copies go, how long they are kept and a nightly timer are not decided, so 
 `remove` deletes the VM, its system disk and its keys. The data disk, and any a restore set aside, move to `/var/lib/stackshot-vm/.kept/NAME/`
 (`NAME.2` and so on after that) with a manifest: a copy with the credential files still in it, which `create --restore-from` takes. No command
 deletes it. When nothing in it is wanted any more, delete that folder by hand.
+
+A `remove` that was cut off, also between two disks or before the manifest, is finished by running it again: the disks end up in the folder
+it had begun, noted in the VM's folder (`keeping`).
 
 ## What needs root after setup
 

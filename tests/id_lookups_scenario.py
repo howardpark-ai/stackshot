@@ -30,13 +30,9 @@ mention matcher of both render copies.
     BW = "bo" + "ard"; BWC = BW.capitalize(); BWU = BW.upper()  # the id word, built so no source line holds the literal id shape
     tmp = _scratch.mkdtemp(prefix="idforms-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml, n = re.subn(r'(?m)^board_url = "[^"]*"', 'board_url = "https://board.example.org/"', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    toml = _env.write(tmp, toml, rulebook=False, rules=False, timezone=None)
     for d in ("store", "state", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     sys.path.insert(0, STACK)
     fails = []; ran = []
     def check(name, cond, got=None):

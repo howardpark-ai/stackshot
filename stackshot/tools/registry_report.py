@@ -67,9 +67,6 @@ LINE_KEY = "open items on a key no project owns"
 LINE_TWO = "two projects on one page"
 LINE_WATCH = "router.watch row names an agent not on the page"
 LINE_QUIET = "router.quiet row names an agent not on the page"
-LINE_KEEPER_NOT_LISTED = "keeper-not-listed"
-LINE_KEEPER_TWO = "keeper-two-marks"
-LINE_KEEPER_RETIRED = "keeper-retired"
 LINE_KEEPER_NOT_DERIVED = "keeper-not-derived"
 LINE_KEEPER_PAGE = "keeper-page-ignored"
 SHOWN = 6                # items or ids named on one line; the rest are counted
@@ -79,10 +76,6 @@ DRILL_MARKER = re.compile(r"-drill-\d{8}-\d{6}-\d+$")   # a page a rehearsal wri
 # ---------------------------------------------------------------------------- small helpers
 def _norm(x: Any) -> str:
     return _pr._norm_key(x)
-
-
-def _top2(key: str) -> str:
-    return "/".join(key.split("/")[:2])
 
 
 def _f(page: str, line: str, name: str, fix: str, project: str = "") -> dict[str, str]:

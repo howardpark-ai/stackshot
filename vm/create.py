@@ -423,7 +423,7 @@ def not_saved(spec):
                       f"`virsh -c qemu:///system start {spec.name}`, then run rebuild again")
 
 
-def run_step(step, spec):
+def run_step(step, spec, host):
     if step.kind == "ask":
         for question in step.what:
             holds(question)
@@ -498,7 +498,7 @@ def run_step(step, spec):
         read = lambda f: (path / f).read_text() if spec.keys else ""
         write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key")), 0o600)
     elif step.kind == "keep":
-        keep_disks(path, Path(step.content), spec)
+        keep_disks(host, path, Path(step.content), spec)
     elif step.kind == "delete":
         if path.is_dir():
             remove_folder(path)
@@ -561,6 +561,7 @@ def write(path, content, mode):
 
 DISK_ID = "data.id"      # in a VM's folder: the UUID of the filesystem on its data disk, by which a copy is known to be of this VM's
 KEPT = ".kept"           # in the state folder: the data disks `remove` kept. No VM's name starts with a dot
+KEEPING = "keeping"      # in a VM's folder: the folder under KEPT that `remove` is moving its data disks into
 DATA_DISKS = re.compile(r"data(-before-restore-[0-9]+)?\.qcow2")      # the one the guest is given, and those a restore set aside
 
 
@@ -622,8 +623,22 @@ def checked_copy(folder, name=None, account=None):
     return said
 
 
+def data_disks(folder):
+    return [p for p in sorted(folder.glob("*.qcow2")) if DATA_DISKS.fullmatch(p.name)]
+
+
 def kept_folder(host, name):
-    """where `remove` keeps this VM's data disks: a folder that is not there yet"""
+    """where `remove` keeps this VM's data disks: the folder that a removal which was cut off had begun, or one that is not there yet"""
+    note = host.vm(name) / KEEPING
+    if note.is_file():
+        begun = note.read_text().strip()
+        if not re.fullmatch(re.escape(name) + r"(\.[0-9]+)?", begun):
+            raise Refused(f"{note} does not name a folder of {name}'s under {host.state / KEPT}: see what wrote it")
+        return host.state / KEPT / begun
+    return new_kept_folder(host, name)
+
+
+def new_kept_folder(host, name):
     there, n = host.state / KEPT / name, 1
     while os.path.lexists(there):
         n += 1
@@ -631,19 +646,32 @@ def kept_folder(host, name):
     return there
 
 
-def keep_disks(folder, to, spec):
-    """every data disk of a VM that is being removed moves into `to`: renamed, so that it is the same file, whole"""
-    disks = [p for p in sorted(folder.glob("*.qcow2")) if DATA_DISKS.fullmatch(p.name)]
-    if not disks:
+def keep_disks(host, folder, to, spec):
+    """every data disk of a VM that is being removed moves into `to`: renamed, so that it is the same file, whole. A removal that is cut
+    off anywhere in here is finished by the next: the VM's folder says where its disks were going, and the manifest is written last"""
+    disks, disk_id = data_disks(folder), disk_id_of(folder)
+    if disks:
+        # nothing is renamed over a disk that is there already, or added to a copy that is finished
+        if (to / "manifest.json").exists() or any(os.path.lexists(to / d.name) for d in disks):
+            seal(to, spec, disk_id)
+            to = new_kept_folder(host, spec.name)
+        to.parent.mkdir(mode=0o700, exist_ok=True)
+        write(folder / KEEPING, to.name + "\n", 0o600)
+        to.mkdir(mode=0o700, exist_ok=True)
+        for disk in disks:
+            os.rename(disk, to / disk.name)
+        for changed in (to, to.parent, folder):
+            sync_folder(changed)
+    seal(to, spec, disk_id)
+
+
+def seal(to, spec, disk_id):
+    """the manifest of the data disks in `to`, if it holds some and has none yet. They are made root's, so `--restore-from` takes them"""
+    if (to / "manifest.json").exists() or not data_disks(to):
         return
-    disk_id = disk_id_of(folder)
-    to.parent.mkdir(mode=0o700, exist_ok=True)
-    to.mkdir(mode=0o700)
-    for disk in disks:
-        os.rename(disk, to / disk.name)
-        (to / disk.name).chmod(0o600)
-    for changed in (to, to.parent, folder):
-        sync_folder(changed)
+    for disk in data_disks(to):
+        os.chown(disk, os.geteuid(), os.getegid())
+        disk.chmod(0o600)
     write_manifest(to, spec, disk_id, "kept")
     say(f"kept: the data disk is in {to}; delete that folder by hand when nothing in it is wanted", to=sys.stdout)
 
@@ -901,14 +929,40 @@ def stands_alone(disk, kind, held=False):
         raise Refused(f"{disk} is not a {kind} file that stands alone ({'it refers to another file' if other else f'it is {found}'})")
 
 
-def roots_folder(host, folder):
+def roots_own(host, path, above=False):
+    """`path` is a folder that no one but root can change. `above`: it only leads to such a folder, so it may be a shared one that is
+    sticky (/tmp), where no account renames or removes what is another's"""
+    said = path.lstat()
+    owners = (0, host.owner) if above else (host.owner,)
+    shared = above and said.st_mode & stat.S_ISVTX
+    if not stat.S_ISDIR(said.st_mode) or said.st_uid not in owners or (said.st_mode & 0o022 and not shared):
+        raise Refused(f"{path} is not a folder that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
+                      + ("keep the copy below folders that only root can write" if above else f"`chown root:root {path} && chmod go-w {path}`")
+                      + ", then run this again")
+
+
+def roots_above(host, folder):
+    """no other account can swap `folder`, or one on the way to it, for another"""
+    for path in folder.parents:
+        roots_own(host, path, above=True)
+
+
+def roots_copy(host, folder):
+    """a copy is read by root twice, to check it and to write a disk from it: no one else can change it, or swap it, in between"""
+    roots_above(host, folder)
+    roots_folder(host, folder, within=())
+    for p in folder.iterdir():
+        said = p.lstat()
+        if said.st_uid != host.owner or said.st_mode & 0o022:
+            raise Refused(f"{p} is not a file that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
+                          f"`chown root:root {p} && chmod go-w {p}`, then run this again")
+
+
+def roots_folder(host, folder, within=None):
     """a folder from elsewhere that no one but root can change while it is taken in, and that leads nowhere else: root sets the owner and
     the mode of what is in it"""
-    for path in (host.state, folder):
-        said = path.lstat()
-        if not stat.S_ISDIR(said.st_mode) or said.st_uid != host.owner or said.st_mode & 0o022:
-            raise Refused(f"{path} is not a folder that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
-                          f"`chown root:root {path} && chmod go-w {path}`, then run this again")
+    for path in (*((host.state,) if within is None else within), folder):
+        roots_own(host, path)
     other = sorted(p.name for p in folder.iterdir() if p.is_symlink() or not p.is_file())
     if other:
         raise Refused(f"{folder} holds something that is not a plain file: {', '.join(other)}")
@@ -979,7 +1033,7 @@ def undo(verb, host, spec, reached):
     left = (remove_plan if verb == "create" else undo_adopt_plan)(host, spec, reached)
     try:
         while left:
-            run_step(left[0], spec)
+            run_step(left[0], spec, host)
             left.pop(0)
     except (Refused, OSError, KeyboardInterrupt) as e:
         how = f"`remove {spec.name} --apply` does it" if verb == "create" else "do it by hand and adopt again (`remove` would delete the disks too)"
@@ -1023,6 +1077,7 @@ def command(host, a):
         restored = None
         if a.restore_from:
             copy = Path(a.restore_from).resolve()
+            roots_copy(host, copy)
             restored = copy, checked_copy(copy, spec.name, spec.account)
             if "data.qcow2" not in restored[1]["files"]:
                 raise Refused(f"{copy} holds no data.qcow2")
@@ -1062,7 +1117,7 @@ def command(host, a):
     try:
         for step in steps:
             started.append(step)
-            run_step(step, spec)
+            run_step(step, spec, host)
     except (Refused, OSError, KeyboardInterrupt) as e:
         deaf()
         if a.verb in ("create", "adopt"):
