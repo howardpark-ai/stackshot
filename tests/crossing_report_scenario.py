@@ -21,20 +21,16 @@ def check(name, cond, got=None):
 
 def config(root, extra=""):
     t = _instance.apply(_instance.base_toml(), owner=True)
-    t = t.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"), ("state", f"{root}/state"),
-                     ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Seoul")):
-        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
     t, n = re.subn(r'(?m)^# mode = "off"(?=\s+# "off" \(the default\): nothing\. "observe": a write)', 'mode = "enforce"', t); assert n == 1, "agent_keys mode"
     for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
     (root / "store/next-id").write_text("10")
-    (root / "stackshot.toml").write_text(t + extra, encoding="utf-8")
+    _env.write(root, t + extra, rulebook=False, timezone="Asia/Seoul")
 
 
 main_root, beta_root = T / "main", T / "boards/beta"
 config(main_root, f'\n[board_create]\nboards_dir = "{T / "boards"}"\n')
 config(beta_root)
-os.environ.update(STACKSHOT_CONFIG=str(main_root / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), HOME=str(T / "home")); (T / "home").mkdir()
+os.environ.update(STACKSHOT_CONFIG=str(main_root / "stackshot.toml"), STACKSHOT_FLEET_DIR=str(T / "fleet"), HOME=str(T / "home")); (T / "home").mkdir()
 
 from fastmcp.exceptions import ToolError
 from stackshot.core import access_log, config as _cfg
