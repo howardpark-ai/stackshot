@@ -61,14 +61,14 @@ jobs:
               event, ref = os.environ["EVENT"], os.environ["REF"]
               if event == "pull_request":
                   head = os.environ["HEAD_REF"]
-                  return bool(head) and not head.startswith("vm/")
+                  return bool(head) and not head.lower().startswith("vm/")
               if event == "merge_group":
                   refs = group_refs(os.environ["GROUP_SHA"])
                   print("pull requests in this entry, by head branch:", refs)
-                  return not any(r.startswith("vm/") for r in refs)
+                  return not any(r.lower().startswith("vm/") for r in refs)
               if event in ("push", "schedule", "workflow_dispatch"):
                   # queue/** stacks waiting pull requests, whose branches the push does not name
-                  return ref.startswith("refs/heads/") and not ref.startswith(("refs/heads/vm/", "refs/heads/queue/"))
+                  return ref.startswith("refs/heads/") and not ref.lower().startswith(("refs/heads/vm/", "refs/heads/queue/"))
               return False
 
           try:
