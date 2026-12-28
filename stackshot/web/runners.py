@@ -12,8 +12,9 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
                       recent_runs: the hosted-versus-local split and queue wait of the jobs of each repo's latest runs), both kept recent_cache_s apart from the runners; the recent read has its own time ([runners] recent_s, 10 s), a
                       run whose jobs GitHub does not give in time is left out, and a read that fails keeps the last good table under one quiet grey line ("Recent jobs as of HH:MM (GitHub did not answer in time)"; only a missing permission is a red line); a runner with no machine label
                       is placed by its name's prefix before -<n>; [runners] switch = false drops the CI switch reads. A read the token may not make is one line naming the permission.
-  A machine that answers and none of whose runners carries a role label (heavy, light, pool, [runners] role_labels), while other machines' do, was taken out of the router: no job reaches it. Its runners read
-                      "disabled" with "taken out of CI on purpose" and no button, never idle; its offline runners are left off. With no runner online nothing tells this from an outage, so it reads offline.
+  A machine none of whose runners carries a role label (heavy, light, pool, [runners] role_labels), while other machines' do, was taken out of the router: no job reaches it. Its runners read
+                      "disabled" with "taken out of CI on purpose" and no button, never idle and never a warning. While the machine answers its offline runners are left off; with none online they are kept and read the same.
+                      An outage removes no label, so a routed machine that stops by itself still reads offline.
   POST /runners/switch   (server.py) the button: box + action (off = Disable, on = Enable) + the page's token → switch_box() below runs pool-mode.sh for that machine.
 
 Where the facts come from (read only; nothing here changes the pool except the button):
@@ -1253,14 +1254,14 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
             failed.append("org:" + login)
     roles = _ROLE_LABELS | {str(x).lower() for x in (conf("role_labels") or [])}
     routed = {_box_of(r) for _col, r in listed if _labels_of(r) & roles}      # the machines a job can be sent to by a role label
-    answering = {_box_of(r) for _col, r in listed if r.get("status") == "online"}      # a machine with none online stays offline on the page: the labels alone cannot tell an outage from a machine taken out
+    answering = {_box_of(r) for _col, r in listed if r.get("status") == "online"}
     for col, r in listed:
         on = r.get("status") == "online"
         x: dict[str, Any] = {"name": str(r.get("name") or ""), "repo": col, "box": _box_of(r), "state": ("running" if r.get("busy") else "idle") if on else "offline",
                              "job": None, "kind": "", "reason": "", "disabled": False, "stopping": False}
-        if routed and x["box"] in answering - routed - {"other"} and x["state"] != "running":      # taken out of the router: it answers, none of its runners carries a role label, other machines' do ("other" is no machine)
-            if not on:
-                continue                                    # left off: the machine itself answers
+        if routed and x["box"] not in routed | {"other"} and x["state"] != "running":      # taken out of the router: none of its runners carries a role label, other machines' do ("other" is no machine). A machine that stops by itself keeps its labels
+            if not on and x["box"] in answering:
+                continue                                    # left off: the machine itself answers. With none of it online the rows are kept, so the machine does not vanish from the page
             x["retired"] = True
         runners.append(x)
     # The running jobs. A repo's own runner is looked for in that repo's runs; an org runner (any repo's jobs) in the runs of every repo that read, in config order.

@@ -690,6 +690,7 @@
   "runners.pace.heading": "Per day, last 14 days",
   "runners.pace.merged": "Merged pull requests",
   "runners.pace.items": "Completed items",
+  "runners.pace.items_rule": "Done items only: dropped and superseded ones are not counted. Counted {time}.",
   "runners.pace.today": "so far today",
   "runners.pace.yesterday": "Yesterday: {n}",
   "runners.pace.today_end": "{date} so far",

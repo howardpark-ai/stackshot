@@ -315,7 +315,7 @@ def _plot(points: list[tuple[float | None, str, str]], first: str, top: str, las
             f'<div class="dgp"><svg viewBox="0 0 {len(points) * 10} 100" preserveAspectRatio="none" aria-hidden="true"><path d="{"".join(path)}"/></svg><div class="dgc">{"".join(cols)}</div></div></div>')
 
 
-def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) -> str:
+def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date, note: str = "") -> str:
     """One count per day for the days ending `today`, which is not over: its dot is hollow and the figure says "so far". `dates` and `counts` are the last hourly count's and can end before `today` (just after
     midnight): a day it did not reach is a gap, "—", never another day's figure."""
     known = dict(zip(dates, counts, strict=True))
@@ -330,7 +330,8 @@ def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date) 
     figures = (f'<div class="dnum"><b>{counts[-1]}</b><em class="dvs">{_e(_i18n.t("runners.pace.today"))}</em></div>'
                f'<span>{_e(_i18n.t("runners.pace.yesterday", n=counts[-2]))}</span>')
     graph = _plot(points, _day(dates[0]), _i18n.t("runners.decision.graph_top", top=top), _i18n.t("runners.pace.today_end", date=_day(dates[-1])))
-    return f'<div class="rcard"><span>{_e(label)}</span>{figures}{graph}</div>'
+    said = f'<span>{_e(note)}</span>' if note else ""      # under the graph, so the two cards' graphs stay level
+    return f'<div class="rcard"><span>{_e(label)}</span>{figures}{graph}{said}</div>'
 
 
 def pace_html(viewer: str, now: float) -> str:
@@ -358,7 +359,8 @@ def pace_html(viewer: str, now: float) -> str:
     if _figure.stale(d, now):
         head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")))}</p>'
     today = dt.datetime.fromtimestamp(now, _cfg.tz()).date()
-    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k], today) for k in ("merged", "items") if p[k] is not None]
+    notes = {"items": _i18n.t("runners.pace.items_rule", time=_when(d["generated"], now))}      # the board's brief lists every completed item as of now: said on the card, so the two are not read as one number
+    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k], today, notes.get(k, "")) for k in ("merged", "items") if p[k] is not None]
     return head + f'<div class="dcards dpace">{"".join(cards)}</div>'
 
 
