@@ -47,6 +47,7 @@ ROLLUP_MERGE = re.compile(r"^Merge pull request #\d+ from [^/\s]+/rollup/")     
 ROLLUPS = 10                                          # the newest rollup merges of a log whose parts are read
 ROLLUP_PARTS: "dict[str, list[int]]" = {}             # rollup merge sha → the pull requests it brought in; a merge never changes, so one read is kept
 _ROLLUP_FAILED: "dict[str, float]" = {}               # rollup merge sha → when its read failed; not asked again for a minute
+REVERTED = re.compile(r"^This reverts commit ([0-9a-f]{7,64})", re.M)      # what `git revert` writes in its commit's message
 COMMIT_REF = re.compile(r"[0-9a-f]{7,64}|HEAD")      # what is taken for a commit: no other word a client sent reaches git
 
 
@@ -420,17 +421,27 @@ def merged_prs(head: str, limit: int = 3000, cwd: "Path | _cfg.RemoteCheckout | 
 
 def rollup_parts(msha: str) -> "list[int] | None":
     """The pull requests rollup merge `msha` of this checkout brought in; None when that cannot be read now. A part is a commit the rollup branch merged (a second parent on its first-parent line, not
-    already in main) that is the head of a pull request on origin (refs/pull/<n>/head, which only GitHub writes): no commit message or pull request text is taken for it."""
+    already in main) that is the head of a pull request on origin (refs/pull/<n>/head, which only GitHub writes): no commit message or pull request text is taken for it.
+    A merge the rollup branch reverted (`git revert`, on that first-parent line) brings nothing in, unless the revert is itself reverted: a message can only take a part out this way, never name one."""
     if msha in ROLLUP_PARTS:
         return ROLLUP_PARTS[msha]
     failed = _ROLLUP_FAILED.get(msha)
     if failed is not None and time.monotonic() - failed < 60:
         return None
     try:
-        log = git("log", "--first-parent", "--merges", "--format=%P", f"{msha}^1..{msha}^2")
+        log = git("log", "--topo-order", "-z", "--format=%H%n%P%n%B", f"{msha}^1..{msha}^2")
         log.check_returncode()
+        commits = {c: (p.split(), body) for c, p, body in (rec.split("\n", 2) for rec in log.stdout.split("\0") if rec)}      # newest first, the rollup's tip ahead of all
+        line, at = [], next(iter(commits), "")
+        while at in commits:
+            line.append(at)
+            at = next(iter(commits[at][0]), "")
+        undone: set[str] = set()
+        for c in line:                                   # newest first: a revert that was itself reverted is passed over before it could take anything out
+            if c not in undone:
+                undone.update(x for named in REVERTED.findall(commits[c][1]) for x in line if x.startswith(named))
         heads = set()
-        for p in (p for ln in log.stdout.splitlines() for p in ln.split()[1:]):
+        for p in (p for c in line if c not in undone for p in commits[c][0][1:]):
             r = git(*_ancestor_args(p, f"{msha}^1"))
             if r.returncode == 1:
                 heads.add(p)
