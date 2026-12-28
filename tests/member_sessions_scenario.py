@@ -1598,7 +1598,8 @@ item(1653, owner="sam-helper", mover="home-linnet-main", next="home-linnet-main:
 status, out = first_agent("sambox", FINCH, "home-linnet-main")
 check("member's machine: a name their own item holds is not listed, and the refusal says the way", status == 409 and "take the name off" in str(out) and agent_row("home-linnet-main") is None, (status, out))
 ok, text, _sent = tool(MEMBER, "update", item_id="a1653", sender="sam-helper", mover=BUILDER, dropped=[1], next=[f"{BUILDER}: do the thing"])
-check("member: takes the name off their item", ok and "home-linnet-main" not in json.dumps({k: v for k, v in meta(1653).items() if k in ("mover", "then", "needs", "observers", "tell_him", "contact", "next")}), (ok, text, meta(1653)))
+check("member: takes the name off their item", ok and "home-linnet-main" not in json.dumps({k: v for k, v in meta(1653).items() if k in ("mover", "then", "needs", "observers", "tell_him", "contact")})
+      and not any(x.startswith("home-linnet-main:") for x in str(meta(1653).get("next")).split("\n")), (ok, text, meta(1653)))      # the owner's OK line quotes the step it asks to remove
 status, out = first_agent("sambox", FINCH, "home-linnet-main")
 check("member's machine: then lists the agent", status == 200 and (agent_row("home-linnet-main") or {}).get("member") == SAM, (status, out))
 status, out = code("sambox", "register", uuid=uid(1653), name="home-linnet-main")

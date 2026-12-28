@@ -72,7 +72,7 @@ def _script_recovered(gid: str, own: Callable[[str], bool], history: str, by: st
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     open_ix = _steps.open_order(steps)
     mine = [i for i in open_ix if own(_steps.strip_opener(_steps.first_line(steps[i]["text"])))]
-    rest = [i for i in open_ix if i not in mine]
+    rest = [i for i in open_ix if i not in mine and not _owner_ok.card_passes(meta, steps[i]["text"])]
     if not rest:
         return False
     if mine:

@@ -91,12 +91,12 @@ def _changes(before: dict[str, Any], item: dict[str, Any]) -> list[str]:
 
 def hold(before: dict[str, Any] | None, item: dict[str, Any], who: str, new: bool) -> None:
     """Put `item`, about to be saved by the member `who`, on the owner's OK when the write adds it or changes what an agent would act on. A second change while one waits keeps the first "before"."""
-    if _key_card.asks_about(item):      # the server's card about a caller's key keeps its own Approve and Reject
+    if _key_card.asks_about(item) or item.get("status") == "completed" and not new:      # the server's card about a caller's key keeps its own Approve and Reject; a close is a done mark
         return
     meta = dict(meta_of(item))
     rec = record(before) if before is not None else None
     if rec is None:
-        if not new and (before is None or item.get("status") == "completed" or not _changes(before, item)):      # a close is a done mark
+        if not new and (before is None or not _changes(before, item)):
             return
         was_meta = meta_of(before) if before is not None else {}
         rec = {"new": new, "prior": {k: was_meta[k] for k in _PRIOR if k in was_meta} if before is not None else {k: meta[k] for k in _PRIOR if k in meta}}
@@ -104,7 +104,7 @@ def hold(before: dict[str, Any] | None, item: dict[str, Any], who: str, new: boo
             rec["was"] = {"subject": before.get("subject"), "description": before.get("description"), **{k: was_meta[k] for k in _WAS if k in was_meta}}
     else:
         rec = dict(rec)
-    rec.update(by=who, at=time.time())
+    rec.update(by=who, at=time.time(), moved={**(rec.get("moved") or {}), **{k: meta[k] for k in ("mover", "then") if k in meta}})      # who the member's own write hands it to: OK keeps that
     meta[MARK] = rec
     if rec["new"]:
         what = f"{who} added this item. OK to let agents act on it?"
@@ -132,6 +132,14 @@ def keep(before: dict[str, Any] | None, item: dict[str, Any]) -> None:
     item["metadata"] = meta
 
 
+def card_passes(meta: dict[str, Any], step: str) -> bool:
+    """Whether `step` is the owner's OK line of a held card that the card's own write is clearing: it holds no close up."""
+    if not in_card_write() or not isinstance(meta.get(MARK), dict):
+        return False
+    asked = " ".join(str(meta.get("ask") or "").split("\n")[0].split())
+    return bool(asked) and asked in " ".join(step.split())
+
+
 def end(item: dict[str, Any], ok: bool) -> bool:
     """Take the hold off `item` as the owner ruled: the prior question and move come back; Reject puts an edit back and closes a new item. → whether the item was new."""
     meta = dict(meta_of(item))
@@ -139,6 +147,8 @@ def end(item: dict[str, Any], ok: bool) -> bool:
     for k in (*_PRIOR, "step", "step_lines"):
         meta.pop(k, None)
     meta.update(rec.get("prior") or {})
+    if ok:
+        meta.update(rec.get("moved") or {})
     if not ok and not rec.get("new"):
         was = rec.get("was") or {}
         item["subject"], item["description"] = was.get("subject"), was.get("description")

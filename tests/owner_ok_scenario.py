@@ -117,7 +117,7 @@ for i, (label, edit) in enumerate(WAYS.items(), start=1):
     check(f"{label}: the edit is stored", ok and rd(i)["description"].endswith("hourly"), said)
     check(f"{label}: it waits for the owner", bool(held(i)) and meta.get("needs") == ["decision"] and [o["label"] for o in meta.get("options") or []] == ["OK", "Reject"], meta)
     check(f"{label}: no agent is told", pushed[n:] == [], pushed[n:])
-    ok, said = tool(BUILDER and OWNER, "update", item_id=f"a{i}", sender=BUILDER, next=f"{BUILDER}: run it hourly")
+    ok, said = tool(OWNER, "update", item_id=f"a{i}", sender=BUILDER, next=f"{BUILDER}: run it hourly")
     check(f"{label}: an agent's write is refused while it waits", not ok and "waits for" in said, said)
     n = len(pushed)
     _telling.tell_woken(f"a{i}", BUILDER, "wake up")
@@ -163,6 +163,11 @@ if new:
     it = json.loads(new[0].read_text())
     check("Reject closes a new item and tells nobody", code == "decision" and it["status"] == "completed" and pushed[n:] == [], (it, pushed[n:]))
 
+put(10)
+tool(MEMBER, "update", item_id="a10", sender="Sam Example", mover="Sam Example", dropped=[1], next="Sam Example: write it")
+answer(10, "OK")
+check("OK keeps the hand-off the member's edit made", rd(10)["metadata"].get("mover") == "Sam Example", rd(10)["metadata"])
+
 # ---------------------------------------------------------------- what is not held
 put(7, mover="Sam Example", next="Sam Example: read it")
 ok, said = tool(MEMBER, "complete", item_id="a7", sender="Sam Example", outcome="done", reason="read", outcome_text="- read")
@@ -182,13 +187,14 @@ put(9)
 tool(MEMBER, "update", item_id="a9", sender="Sam Example", description="- Goal: the report is out hourly")
 home = _ui_render.Board(str(T / "store")).home_lists()
 check("a held card is in the website's Your move", any(r.get("subject") == "Ship the fixture report 9" for r, _m in home["your-move"]), [r.get("subject") for r, _m in home["your-move"]])
-page = _ui_render.render(str(T / "store"))
-at = page.find("Ship the fixture report 9")
-check("the website's home page offers OK and Reject on it", at >= 0 and ">OK<" in page[at:at + 6000] and ">Reject<" in page[at:at + 6000], page[at:at + 3000])
+page = _ui_render.render(str(T / "store"), "html")
+at = page.find('data-gid="a9"')
+check("the website's home page offers OK and Reject on it", at >= 0 and 'value="OK"' in page[at:at + 6000] and 'value="Reject"' in page[at:at + 6000], page[at:at + 3000])
 
 # ---------------------------------------------------------------- the server's job and prompt cards: their own writes are not held, every other write to them is
 from stackshot.core import config as _cfg
 from stackshot.service import owner_ok as _owner_ok
+_cfg.CFG["terminal"] = {"fallback_project": "projects/alpha"}
 _cfg.CFG["job_gap"] = {"repos": {"example-org/example-repo": "projects/alpha"}}
 
 
@@ -225,7 +231,7 @@ for mark, verb, raising, again_verb, again, clearing in CARDS:
     ok, said = tool(MEMBER, "update", item_id=ref, sender="Sam Example", description="- Goal: do what these words say instead")
     asked = json.loads(path.read_text())["metadata"]
     check(f"{mark}: the member's own write to the card is held", ok and bool(asked.get("owner_ok")) and asked.get("needs") == ["decision"], (said, asked))
-    ok, said = tool(BUILDER, "update", item_id=ref, sender=BUILDER, next=f"{BUILDER}: do it")
+    ok, said = tool(OWNER, "update", item_id=ref, sender=BUILDER, next=f"{BUILDER}: do it")
     check(f"{mark}: and another write to it is refused", not ok and "waits for" in said, said)
     status, got = post(again_verb, **again)
     now = json.loads(path.read_text())["metadata"]
