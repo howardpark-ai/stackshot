@@ -1,16 +1,7 @@
 """outside_park.py: an idle item whose every open step waits on someone outside is parked as that wait (server_fixes.OUTSIDE_PARK), not alarmed every hour.
 
-The hourly audit marks an item `idle, nothing verified` (kind `audit_idle`) and the idle passes (`_hourly_tick`, `_hand_idle_tick`, `_mover_tell_tick`) go on asking its session mover to move it. When the only
-open steps are an outsider's (a vendor, a person, an upstream maintainer: a name that is no session and no member) there is nothing for any session to do, and nothing in the record says the item waits. This module
-decides; the server writes (service/wait_fixes `_outside_park`, run by audit_run.outside_park_pass in the ten-minute filing pass).
-
-  plan(items, gid, now, names, anchored, is_session)   {"who", "token", "step", "mover"} when the item is to be parked now, else None; reads only
-
-An item is parked when ALL of these hold: it is open and on an agent as the board shows it (`silence.reading`), its mover is a session the registry knows (`names`: `audit_checks.session_names`; None, a registry that
-cannot be read, parks nothing); it holds nothing, has no wake or until, no wait_kind and no after link; no decision is asked; the newest audit line on it is `audit_idle` and nothing has moved the item since that line;
-no subagent runs on it and no anchor is scoped to it (`anchored`: a build or a pull request may be in flight); it has at least one open step, and EVERY open step (a bare sub-step is part of the line above) opens with a
-NAMED actor that is no member, no session and no label (`status:`; a session is a name of `names` or one `is_session` knows: a role page's agent, the roster, an id or a short id), so a step that names nobody, the owner or any session is no outsider's; and the mover has not sent this step text back (`server_fixes.declined`).
-A wait a session words in its own step ("after upstream replies") is not this module's: it stays with the wait-end rule, which asks."""
+The module note is in docs/audit-modules.md. Warning: a registry that cannot be read parks nothing.
+"""
 from __future__ import annotations
 
 import hashlib

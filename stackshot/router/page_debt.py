@@ -49,6 +49,7 @@ from stackshot.core import config as _cfg
 from stackshot.core.lines import append_record, records
 from stackshot.router import router as _router
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 TIMELINE = "<!-- timeline -->"
 MAX_EDITS = 6
@@ -126,11 +127,8 @@ def read_log() -> list[dict[str, Any]]:
 
 
 def read_days() -> dict[str, str]:
-    try:
-        d = json.loads(days_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+    d = _statefile.read_object(days_path())
+    return {} if d is None else {str(k): str(v) for k, v in d.items()}
 
 
 def write_days(d: dict[str, str]) -> None:

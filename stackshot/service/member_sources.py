@@ -17,7 +17,6 @@ from typing import Any
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
-from stackshot.core import members as _members
 from stackshot.service import member_scope as _scope
 from stackshot.service import released_live as _live
 from stackshot.model.item import meta_of

@@ -34,15 +34,12 @@ import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threadi
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="translate-"); T = pathlib.Path(tmp)
 
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, timezone=None, rules=False)
 for d in ("store/a", "state", "secrets"): (T / d).mkdir(parents=True)
 
 from stackshot.core import config as cfg                     # noqa: E402
@@ -1201,6 +1198,28 @@ for word in ("Today", "She", "Everyone"):
     said = tr.prepare(f"{word}'s board decision is recorded on the item.").system()
     check(f"guard: {word}'s board decision is not told to the model as a person's answer", "own answer on the item" not in said, said[-200:])
 configure()
+
+# ---------------------------------------------------------------- the product name sala in Korean script: the model is told the spelling, and the wrong one is not stored
+SALA, NOT_SALA = "\uC0B4\uB77C", "\uC0AC\uB97C\uB77C"
+APP = "\uC571 \uD655\uC778"                                   # "checking the app", a label
+SRC = "Check of Sign out in the sala app"
+
+
+def sala_stored(source, said):
+    reset()
+    fake = Fake(lambda user: "1| " + said)
+    with contextlib.redirect_stderr(io.StringIO()):
+        translator(fake)._source("a1", source, [])
+    return cache_of("a1").get("strings", {}).get(tr.key(source)), fake
+
+
+got, fake = sala_stored(SRC, f"{NOT_SALA} {APP}")
+check("sala: the model is told its Korean spelling", SALA in fake.calls[0][0], fake.calls[0][0])
+check("sala: a wrong spelling is not stored, and counts as a try", got is None and cache_of("a1").get("tries") == {tr.key(SRC): 1}, (got, cache_of("a1")))
+for name, source, said in (("the right spelling", SRC, f"{SALA} {APP}"), ("the Latin name", SRC, f"sala {APP}"),
+                           ("the wrong spelling the source quotes", f"Never write {NOT_SALA} for the sala app", f"sala \uC571\uC5D0 {NOT_SALA}\uB294 \uC4F0\uC9C0 \uB9C8\uC138\uC694")):
+    got, _ = sala_stored(source, said)
+    check(f"sala: {name} is stored", got == said, got)
 
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)

@@ -16,7 +16,7 @@ session other than the mover, and closed ones are left alone.
 A call that carries `checked` (release.sh, after a live check that passed at that commit, or, for a repository in [released.repos], after its deploy left its checkout at that commit) settles nothing and tells
 nobody: it writes the live line on each open item the pull request is tied to (`merge_progress.live_pass`), once.
 
-The settle of one item is `proofs.proof_item` (service/proofs.py), the readers of git are service/released_live.py. What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py.
+The settle of one item is `proofs.proof_item` (service/proofs.py), the readers of git are service/released_live.py. What it still reaches in web/ (the page publish) comes through `Hooks` in service/checks_hooks.py.
 
 This module also holds what release.sh's report is read with: the open items anchored to its pull requests (`_pr_items`; the key of a URL and this checkout's own repository are released_live.py's), and the
 green report that goes log-only (`_release_green`, `_release_green_ok`, `AUTO_RULER`, `_RELEASE_SENDER`).
@@ -109,6 +109,21 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
     if n not in merged:
         raise ToolError(f"Refused: {shown} is not merged: {full[:7]} holds no merge commit for it (\"Merge pull request #{n} from …\"); nothing written")
     msha, mct = merged[n]
+    brought = [] if foreign else _live.ROLLUP_PARTS.get(msha, [])
+    parts = [] if n in brought else brought      # a rollup's release is the release of each pull request it brought in
+
+    def with_parts(res: dict[str, Any]) -> dict[str, Any]:
+        for p in parts:
+            try:
+                sub = released(f"https://github.com/{own}/pull/{p}", msha, dry, checked)
+            except ToolError as e:
+                print(f"released: PR #{p} of rollup PR #{n} not settled: {e}", file=sys.stderr, flush=True)
+                continue
+            for k in ("items", "live"):
+                if sub.get(k):
+                    res[k] = [*res[k], *({**x, "pr": p} for x in sub[k])]
+        return res
+
     mct = _live.merged_time(repo, n, mct)      # GitHub's merge time, not the time of the merge commit (the merge queue makes that one earlier)
     if foreign:
         not_live = _live.foreign_live(repo, msha)
@@ -133,7 +148,7 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
         rows = _mprog.live_pass(key, proof, now, dry)
         if not dry and any(r["action"] == "written" for r in rows):
             _hooks().publish()
-        return {"pr": pr, "sha": msha, "items": [], "live": rows, "proof": proof}
+        return with_parts({"pr": pr, "sha": msha, "items": [], "live": rows, "proof": proof})
     when = f"merged at {msha[:7]} on {_stallsvc.stall_when(mct)}, " + (f"in the checkout at {head[:7]}" if foreign else f"in the last-good commit {good[:7]}")
     anchors = _live.released_anchors()
     rows = []
@@ -155,7 +170,7 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
         told = {r["item"]: recent[r["item"]] for r in rows if r.get("told") and r.get("item") in recent}
         _evwaits.evwait_hook(_ew.PR_RELEASED, repo, n, f"{shown} is live: {when}", told=told)
         _evwaits.evwait_hook(_ew.PR_MERGED, repo, n, f"{shown} is merged and live: {when}", told=told)
-    return {"pr": pr, "sha": msha, "items": rows}
+    return with_parts({"pr": pr, "sha": msha, "items": rows})
 
 
 def sweep_released(dry: bool = False) -> dict[str, Any]:
@@ -303,7 +318,8 @@ def _release_green(to: str, text: str, sender: str, machine: str, pr: str) -> st
     _routing.rule(nid, "merged", reason="log-only: a green release, ruled automatically", by=AUTO_RULER)
     commented = []
     note = "released: " + _clip_line(re.sub(r"^\[release\]\s*", "", gist), 400)
-    for g in dict.fromkeys(g for gs in _pr_items([pr]).values() for g in gs):
+    urls = [pr, *(f"https://github.com/{k.replace('#', '/pull/')}" for k in _live.released_parts(_live._pr_key(pr)))]
+    for g in dict.fromkeys(g for gs in _pr_items(urls).values() for g in gs):
         try:
             with _writes.ITEM_LOCK:         # read and saved under the item lock: a write that lands between is kept
                 _writes.save(g, _svcstore._load(g), note=note)       # unchanged: the server's note in the History; no clock moves, no page owed

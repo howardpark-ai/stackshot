@@ -351,6 +351,10 @@ if a[:2] == ["pr", "merge"]:   # the plain merge call (the ruleset is off, RT_MQ
     if env("RT_MERGE") == "fail":
         print("Merging pull request...", file=sys.stderr); print("HTTP 504: We couldn't respond to your request in time.", file=sys.stderr); sys.exit(1)
     sys.exit(0)
+if a[:1] == ["api"] and "/actions/runs/" in a[1] and "/jobs?" in a[1]:   # a cancelled main run's jobs (release.sh failed_runs): steps when it was cancelled after it started (RT_MAIN<id> or RT_MAIN, as for run view), no job when replaced while queued
+    rid = a[1].split("/actions/runs/")[1].split("/")[0]
+    v = env(f"RT_MAIN{rid}", env("RT_MAIN", "pass")).split(",")[0]
+    print(json.dumps({"jobs": [] if v == "replaced" else [{"id": 900 + int(rid), "steps": [{"name": "the suite map", "conclusion": "success"}]}]})); sys.exit(0)
 if a[:1] == ["api"] and "/check-runs/" in a[1]:   # a job's annotations (main_green: a suite that failed only when measured)
     print(env("RT_ANN", "[]")); sys.exit(0)
 if a[:1] == ["api"] and "/actions/workflows/" in a[1]:   # main's runs, newest first, 100 a page (the fast path's (b)): RT_RUNS in the shape gh run list uses
@@ -938,9 +942,9 @@ def _dump(name, s):
     with open(stem + ".trace", "w") as f: f.write("".join(_norm(l, s["dir"]) + "\n" for l in [*s["trace"], *(["warm unit:"] + s["trace_warm"] if s["trace_warm"] else [])]))
 
 def _warm_gone(d):
-    """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone and the command's process has ended, so what a scenario reads is the end state, never a moment before it"""
+    """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone, the command's process has ended and the unit let go of its lock (it prunes after the removal), so what a scenario reads is the end state, never a moment before it"""
     pid = (d / "warm.pid").read_text().strip() if (d / "warm.pid").exists() else ""
-    return not any(x.is_dir() for x in (d / "releases").glob("suitemap-warm.*")) and not (pid and os.path.exists(f"/proc/{pid}"))
+    return not any(x.is_dir() for x in (d / "releases").glob("suitemap-warm.*")) and file_free(d / "releases/suitemap-warm.lock") and not (pid and os.path.exists(f"/proc/{pid}"))
 
 def warm_finish(s, secs=30):
     """a scenario with RT_WARMMODE=hang: let the command end (warm.release), wait for the unit's log to say how and for its checkout and the command to be gone, and read the build's files again: (the unit's log, the command's lines, the scratch folders left)"""

@@ -1,28 +1,12 @@
 """step_proof.py — a step of an item's `next` that names the event which completes it (the proof), and how the words of a step are read for one.
 
-A step "release PR #4" is finished by one event: PR #4 going live. Before this, nothing tied the two, so the step sat open after the release and the item read
-"doing" while its only work was done. A proof is the tie. Two kinds, each an event the server can see for itself:
-
-    pr_merged <owner>/<repo>#<n>     the pull request is merged (GitHub says so; the done check's own read, `checks.pr_merged`)
-    pr_released <owner>/<repo>#<n>   the pull request is merged AND live: its merge is in the last-good commit release.sh records and in the checkout's HEAD
-                                     (`released_live.released_is_live`); this repository's pull requests, and those of a repository [released.repos] lists (live when their merge is an ancestor of that
-                                     checkout's HEAD)
-
-Where a step's proof comes from, in the order the server looks:
-  1. The explicit form, `metadata.step_proof`: {<the step's key (steps.key): "pr_merged owner/repo#n" | "pr_released owner/repo#n">}, written by `update`/`create`'s `step_proof`
-     parameter. The author states that this event completes the step: the step is ticked when it arrives, whatever the step's words say after it.
-  2. The step's words, read by the patterns below. A step is a *pure* proof step only when the phrase is all the step does: "release PR #4", "release #4", "release <the PR's URL>",
-     "merge PR #4", "merge #4", each optionally followed by one short parenthetical naming nothing to do ("(in its turn)") and a closing full stop, and nothing else in the step but its session prefix. Anything else (words after the phrase, words before it, a second phrase, a gate such as "(after #7)") makes the phrase a follow-up ("and verify the pages", ", restart x", " - check prod", "(needs an ok)", "then ...", "release PR #5 after release PR #4"): the step is never ticked by the words alone, the mover is told once
-     that the event happened. When unsure, it is a follow-up. A *gate* ("once #4 is released ...", "when PR #4 is merged, ...", "after #4 lands", "release it after #4", the last
-     only on a step that says "release") is a condition on the step, never its proof: it is never ticked, the mover is told once that the condition is met.
-  Never matched: a negated or undecided phrase ("do not release PR #4 yet", "do not yet release", "cannot release", "Do NOT, before the freeze lifts, release", "don't merge #4", "pre-release #4", "decide whether to release PR #4"), a step that only mentions a PR ("review PR #4", "verify #4 is live"), "released"/"merged"
-  after a PR that is not named by number or URL.
-
-Pure functions of strings: no server import, so the server, the backfill tool and the tests share one copy of what a step's words say."""
+The module note is in docs/model-modules.md. Warnings: when unsure, a step is a follow-up and is never ticked by its words alone.
+"""
 from __future__ import annotations
 
 import re
 from typing import Any, Callable, Iterator, NamedTuple
+from stackshot.core.text import one_line
 
 PR_MERGED, PR_RELEASED = "pr_merged", "pr_released"
 KINDS = (PR_MERGED, PR_RELEASED)
@@ -219,7 +203,7 @@ def parse_spec(spec: Any) -> list[tuple[Any, str]] | None:
     for e in spec:
         if not isinstance(e, dict) or "step" not in e or not str(e.get("proof") or "").strip():
             raise ProofError(f"each step_proof entry names a step and its proof ({e!r}). Pass {EXPLICIT_HOW}")
-        out.append((e["step"], " ".join(str(e["proof"]).split())))
+        out.append((e["step"], one_line(str(e["proof"]))))
     return out
 
 
@@ -228,7 +212,7 @@ _PROOF_RX = re.compile(r"^(pr_merged|pr_released)\s+(\S+)$", re.I)
 
 def split_proof(text: str) -> tuple[str, str]:
     """A proof as written ("pr_merged #4", "pr_released owner/repo#4", "pr_merged <URL>") → (kind, the PR ref as written); "none" → ("none", ""); refused with the forms otherwise."""
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     if s.lower() == "none":
         return "none", ""
     m = _PROOF_RX.match(s)
@@ -243,5 +227,5 @@ def stored(kind: str, key: str) -> str:
 
 def read_stored(v: Any) -> tuple[str, str]:
     """A stored proof "pr_merged owner/repo#n" → (kind, key), ("", "") when it is none."""
-    m = _PROOF_RX.match(" ".join(str(v or "").split()))
+    m = _PROOF_RX.match(one_line(v))
     return (m.group(1).lower(), m.group(2)) if m else ("", "")

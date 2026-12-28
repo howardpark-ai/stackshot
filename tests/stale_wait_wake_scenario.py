@@ -408,4 +408,12 @@ unit = pathlib.Path(STACK, "units/stackshot-minute.service.in").read_text()
 limit = int(re.search(r"(?m)^TimeoutStopSec=(\d+)", unit).group(1))
 check("10 the round's wait and the check's wait together stay under the unit's stop timeout", MIN_RUN.STOP_WAIT + getattr(MIN_RUN, "LATE_WAIT", 1e9) < limit, limit)
 
+# ================================================================ the import direction
+# run.py installs the server's hooks (web/server.py), and the server imports the wake: the wake importing run.py again, inside a function too, would close that cycle. What both use is health/notice.py
+import ast
+for module in ("stale_wait_wake", "notice"):
+    tree = ast.parse(pathlib.Path(STACK, "stackshot", "health", f"{module}.py").read_text(encoding="utf-8"))
+    names = [f"{n.module}.{a.name}" if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names]
+    check(f"health/{module}.py does not import health/run.py", not [x for x in names if x == "stackshot.health.run" or x.startswith("stackshot.health.run.")], names)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

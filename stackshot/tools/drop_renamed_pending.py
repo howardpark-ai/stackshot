@@ -67,7 +67,8 @@ def plan(names: list[str]) -> list[tuple[str, str, str, dict[str, Any]]]:
     return [(pid, str(d["ids"].get(pid) or pid), n, dict(a)) for pid, m in sorted(d["pending_agents"].items()) for n, a in m.items() if str(n).casefold() in want]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description="Take named agents out of the project record's pending agents. Dry run unless --apply; --undo puts them back.")
     ap.add_argument("--name", action="append", default=[], help="an agent name to drop (repeat for each); compared case-folded")
     ap.add_argument("--apply", action="store_true", help="write the undo file, then drop the entries")
@@ -138,4 +139,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
