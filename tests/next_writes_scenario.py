@@ -347,9 +347,13 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         hit = "a commit hash" in _nr7.report_signals(ln)
         check(f"N7: {'a hash that is waited on is quiet' if quiet else 'a hash that reports finished work is noted'}: {ln!r}", hit != quiet, _nr7.report_signals(ln))
     for text in ("turn the export on as soon as PR #12 is live", "tell the reviewer once the export is live", "fix the PR 12 test", "rerun PR #12 checks",
-                 "review [the fix](https://github.com/o/r/commit/015cc0de01)", "merge [the branch with 12 tests](https://github.com/o/r/pull/12)", "run `grep -c '12 tests' run.log` on the server"):
+                 "review [the fix](https://github.com/o/r/commit/015cc0de01)", "merge [the branch with 12 tests](https://github.com/o/r/pull/12)", "run `grep -c '12 tests' run.log` on the server",
+                 "fix 3 tests", "re-check the 12 tests", "after PR 12 deployed, check it", "make sure it is live", "check whether PR 12 deployed", "confirm it is merged", "merge once all checks are green"):
         got = _fg7.next_report_faults(f"home-agent: {text}", set(), "a create")
         check(f"N7: an action is not refused as a report: {text!r}", not got, got)
+    for line in ("home-agent: 3 tests failed, look", "home-agent: all tests green", "home-agent: 12/12 tests, ship it", "ops-check: PR 12 deployed"):
+        got = _fg7.next_report_faults(line, set(), "a create")
+        check(f"N7: a report is refused: {line!r}", bool(got), got)
     rj, past = next(ids), "home-agent: the export is merged"
     _update_svc._update(f"a{rj}", next=past, dropped=[1], sender="home-agent")      # stored before the check
     passes("N7: a stored report line sent back unchanged is not refused", lambda: upd(rj, next=f"{past}\nhome-agent: tell the reviewer"), lambda: ("open", past) in st(rj))

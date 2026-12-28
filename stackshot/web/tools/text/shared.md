@@ -58,9 +58,10 @@ leads to), or close the item with complete, which is exempt; {{OWNER}}'s server-
 that quotes a commit id as a result (right after "merged", "pushed", "head", "at" and the like): put it on the project
 page, or link the words that name the commit. A hash the step waits on passes when the wait word is right before it
 ("once <hash> reaches main"), and only the step's first line is read, not the indented lines under it; (5) a new or reworded step
-whose first line reads as a report: a test count ("12 tests"; the number in "PR 12" is none), a past-tense report ("merged",
-"PR 12 deployed"), or "is/was/now/already/got/been live, merged, deployed or released" with no condition word before it
-(once, when, after, if, as soon as, check ...): write the action, and put the result on the project page. A step with a bare
+whose first line reads as a report: a test count with a result word on it ("12 tests passed", "3 tests failed", "12/12 tests"; "fix 3
+tests" passes, and the number in "PR 12" is no count), a past-tense report ("merged", "PR 12 deployed"), or "is/was/now/already/got/been
+live, merged, deployed or released"; none of these with a condition word before it (once, when, after, if, as soon as, check, confirm,
+verify, make sure ...): write the action, and put the result on the project page. A step with a bare
 "PR 12 live" or a "since 09:30" stamp is written all the same and the reply notes it.
 
 ## text ITEM_FORM

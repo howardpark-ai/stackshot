@@ -129,7 +129,7 @@ RX_STAMP = re.compile(r"\b(?:at work |working |in progress )?since \d{1,2}[:.]\d
 _STATUS_VERB = r"(?:is|was|now|already|got|been)\s+(?:now\s+|already\s+)?(?:live|merged|deployed|released)\b"
 RX_STATUS_VERB = re.compile(rf"\b{_STATUS_VERB}", re.I)
 RX_STATUS = re.compile(rf"\b(?:{_STATUS_VERB}|PR\s*#?\d+\s+(?:is\s+)?(?:merged|live|deployed|released)\b)", re.I)
-RX_COND = re.compile(r"\b(?:as soon as|once|when|whenever|until|till|after|before|if|unless|wait|waits|waiting|check|verify|confirm|whether|that|so)\b", re.I)
+RX_COND = re.compile(r"\b(?:as soon as|once|when|whenever|until|till|after|before|if|unless|wait|waits|waiting|check|verify|confirm|make sure|whether|that|so)\b", re.I)
 
 
 def _status_hit(ln: str) -> "re.Match[str] | None":
@@ -197,22 +197,26 @@ def quoted_result_hash(ln: str) -> str:
     return ""
 
 
+# A count is a result only with a result word on it: "231 passed", "12 tests failed", "all checks green", "12/12 tests"; "fix 3 tests" is work to do.
+_RX_RESULT_IN = re.compile(r"\b(?:passed|passing|pass|green)\b", re.I)
+_RX_RESULT_AFTER = re.compile(r"^\s*[,:]?\s*(?:(?:are|were|all|now|still|have|has)\s+)*(?:passed|pass|failed|fail|green|red)\b", re.I)
+_RX_RESULT_BEFORE = re.compile(r"(?:\b(?:passed|failed|green|red)\s*[:,]?\s*|\b\d+/)$", re.I)
+_RX_ACTOR = re.compile(r"^[\w.@-]+(?: \([^)]*\))?:\s*")      # "my-check: ..." is a name, never a condition word
 _RX_PR_BEFORE = re.compile(r"(?:\bPR |#)$", re.I)      # the number that names a pull request or an issue ("fix the PR 12 test") is no count
 
 
 def refused_report(ln: str) -> tuple[str, str] | None:
-    """What makes a line of next a report the write check refuses, as (kind, the matched words, 40 characters at most), None for none: a test count, a past-tense report, or "is/was/now/… live, merged, deployed, released"
-    with no condition word earlier in the line. Narrower than report_signals: a bare "PR N live", a hash and a since-time stamp are left to their own checks. `ln` is the line as written: its markdown links (words and all),
-    naked URLs, backticked commands (a span with a space), list marker and bold marks are cut here."""
+    """What makes a line of next a report the write check refuses, as (kind, the matched words, 40 characters at most), None for none: a test count with a result word on it (passed, failed, green, red, "12/12"), a past-tense
+    report, or "is/was/now/… live, merged, deployed, released"; none of the three with a condition word earlier in the line. Narrower than report_signals: a bare "PR N live", a hash and a since-time stamp are left to their
+    own checks. `ln` is the line as written: its markdown links (words and all), naked URLs, backticked commands (a span with a space), list marker and bold marks are cut here."""
     ln = _RX_NAKED.sub("", RX_LINK_URL.sub("link", ln))
     ln = _RX_CODE.sub(lambda m: "command" if " " in m.group(1).strip() else m.group(0), ln)
     ln = _MARKER.sub("", ln.replace("**", "")).strip()
-    count = next((m for m in RX_COUNT.finditer(ln) if not _RX_PR_BEFORE.search(ln[:m.start()])), None)
-    status = RX_STATUS_VERB.search(ln)
-    if status and RX_COND.search(ln[:status.start()]):
-        status = None
-    for kind, m in (("a test count", count), ("a past-tense report", RX_PAST.search(ln) or status)):
-        if m:
+    count = next((m for m in RX_COUNT.finditer(ln) if not _RX_PR_BEFORE.search(ln[:m.start()])
+                  and (_RX_RESULT_IN.search(m.group(0)) or _RX_RESULT_AFTER.search(ln[m.end():]) or _RX_RESULT_BEFORE.search(ln[:m.start()]))), None)
+    actor = _RX_ACTOR.match(ln)
+    for kind, m in (("a test count", count), ("a past-tense report", RX_PAST.search(ln) or RX_STATUS_VERB.search(ln))):
+        if m and not RX_COND.search(ln[actor.end() if actor else 0:m.start()]):
             return kind, m.group(0).strip()[:40]
     return None
 
