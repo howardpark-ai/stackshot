@@ -766,7 +766,8 @@ def main_daily(dry: bool, force: bool) -> int:
     return 0 if res["sent"] or res["why"] in ("dry run", "already sent", "no refusals in the last 24 hours") or res["why"].startswith("not enabled") else 1
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -804,4 +805,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

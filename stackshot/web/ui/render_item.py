@@ -21,7 +21,7 @@ from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model 
 from stackshot.web.i18n import t as _t
 from stackshot.model import consent_step as _cstep, step_commands as _scmd
 from stackshot.web.ui.render_state import (one_read, _vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
-    needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
+    needs_of, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, esc_dq, md_block
@@ -591,14 +591,14 @@ class ItemMixin:
         member = str((answer or {}).get("member") or "")      # the signed-in member of a board of several members: the step block is their part of the step, drawn only when they have one
         step_here = bool(his and not asked and _ip.step_block(r)) and (not member or _steps.takes_part(m, member))
         if step_here and answer:       # a your-step item: the step, directly under the state line, then the note box with its arrow and the Done chip
-            sb_html = (f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, member=member)}</div></div>'
+            sb_html = (f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, member=member, about=parts is None)}</div></div>'
                        f'<form class="ianswer" data-step method="post" action="{e(answer["action"])}"><input type="hidden" name="token" value="{e(answer["token"])}">'
                        f'<label class="avh" for="atext">{_t("home.step_note_aria")}</label>'
                        + _abox(f'<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
                                f'<div class="abtns">{self.where_tip(r, answer, parts is not None)}{_send_btn("note", " data-needs-text")}</div>') +
                        '<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"]) + '</form>')
         elif step_here:                 # signed out (or no token): the step is still the page's
-            sb_html = f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r)}</div></div>'
+            sb_html = f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, about=parts is None)}</div></div>'
         others_draft = bool(member and _ip.step_block(r)) and member != _steps.member_for(m.get("step"), m)      # the draft of a step asked of another member is theirs to post
         draft_html = "" if sb_html or others_draft else self.draft_alone_html(r)      # a draft on an item that is not in the Your step block (stored before the step, or a step that is not his) is still on the page, under the state line
         others = bool(member) and not _mgates.may_answer(m, member)      # the item asks another member: a note box, which answers nothing
@@ -673,7 +673,7 @@ class ItemMixin:
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             if sb_html:
                 with _words.as_written():      # the panel asks whether the step repeats the brief's question, both as written
-                    parts.update(step_written=self.your_step_html(r, member=member))
+                    parts.update(step_written=self.your_step_html(r, member=member, about=False))
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
                          rows=_ptl.with_files(_ptl.rows(checklist, m, answers_of(r)), self.file_rows(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",

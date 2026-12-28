@@ -946,6 +946,11 @@ def http_status(e) -> int | None:
         try: return int(v)
         except (TypeError, ValueError): continue
     return None
+def refusal(e) -> bool:
+    """True when Google itself says this account may not have the thing (not found, forbidden, a malformed id), or the
+    account has no client for that service; False for anything else (the network, a 5xx, an expired token)."""
+    if isinstance(e, AttributeError): return True                       # a["gmail"] is None: Gmail is not read on this account
+    return http_status(e) in (400, 403, 404)
 def rate_limited(e) -> bool:
     """Whether Google refused a call for its rate or quota (a 429, or a 403 whose body gives such a reason), which says nothing about the thing asked for."""
     status = http_status(e)
