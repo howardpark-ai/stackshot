@@ -1247,6 +1247,7 @@ enabled = false                                     # true = the server sends th
 # model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
 # daily_cap_usd = 0.10                              # the most spent in one day (KST). Unset, or not a number above zero, means no call
 # settle_minutes = 30                               # how long after the event the lines are read, so a keeper can fix them first
+# queue_days = 7                                    # how long a line there was no room for waits to be judged on a later day before it is let go
 
 [keywords]                                          # extra words for the matchers that read free text. They ship with English words only; a language the instance writes in adds its own here.
 # Each list ADDS to the English words (it never replaces them), and a missing section or key is an empty list: the English behavior, exactly. A "words" list holds literal words or

@@ -3,7 +3,10 @@
 
 A write only appends one line to `<state>/recheck-queue.jsonl` (`on_save`, `on_session_rename`): no model is called on a request. One thread of the server (`start`) reads that queue and the hub's merge log
 (anchors/merge_log.py), waits `settle_minutes` so a keeper can fix the line themselves, then reads the lines as they are then. It reads this board's own store and pages alone, never a second brain marked
-`shared`. Every line that was judged, or skipped for a cap, is one row of `<state>/recheck.jsonl`. It never edits a line, and it never writes to a person."""
+`shared`. It never edits a line, and it never writes to a person.
+
+A line there is no room for (more than eight on a trigger, or no room under the daily cap), and a line the model's answer says nothing readable about, waits in `later` of `<state>/recheck.json` for a later
+day. Every line judged, queued, expired or dropped is one row of `<state>/recheck.jsonl`."""
 from __future__ import annotations
 
 import contextlib
@@ -17,6 +20,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -35,7 +39,8 @@ from stackshot.model.item import is_completed, meta_of
 DEFAULT_MODEL = "global.anthropic.claude-sonnet-5-6"
 SENDER = "stackshot line check"
 SETTLE_MINUTES = 30
-PER_TRIGGER = 8         # lines judged for one trigger; the rest are logged as skipped
+PER_TRIGGER = 8         # lines judged for one trigger on its own day, and the most one call holds; the rest wait for a later day
+QUEUE_DAYS = 7          # how long a waiting line is worth judging: a week is more than a busy stretch at the cap takes, and an older change is stale news to its keeper
 TRIES = 3               # passes a model that cannot be called, or a message that is not sent, is given before it is given up
 RETRY_S = 600
 PASS_S = 60
@@ -49,6 +54,7 @@ class Settings:
     model: str
     daily_cap: Decimal | None
     settle_s: float
+    queue_s: float
 
 
 def settings() -> Settings | None:
@@ -60,7 +66,10 @@ def settings() -> Settings | None:
     wait = t.get("settle_minutes", SETTLE_MINUTES)
     if isinstance(wait, bool) or not isinstance(wait, (int, float)) or not 0 <= wait <= 1440:
         wait = SETTLE_MINUTES
-    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), wait * 60)
+    days = t.get("queue_days", QUEUE_DAYS)
+    if isinstance(days, bool) or not isinstance(days, (int, float)) or not 0 <= days <= 90:
+        days = QUEUE_DAYS
+    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), wait * 60, days * 86400)
 
 
 def _say(text: str) -> None:
@@ -223,40 +232,50 @@ def _loaded(gid: str) -> dict[str, Any] | None:
         return None
 
 
+def _change(p: dict[str, Any]) -> str:
+    """What changed, in words, for one trigger, read now; "" when the change has been undone."""
+    from stackshot.github import ghsync as _gh  # noqa: PLC0415
+    kind = p["kind"]
+    if kind in ("close", "renamed"):
+        gid = str(p.get("gid") or "")
+        item = _loaded(gid)
+        if item is None or (is_completed(item)) != (kind == "close"):
+            return ""
+        meta, shown, subject = meta_of(item), _gh.shown(gid), _lines.cut(item.get("subject"), 200)
+        if kind == "close":
+            how = _lines.cut(meta.get("outcome_text") or meta.get("reason"), 500)
+            return f'{shown} "{subject}" was closed ({meta.get("outcome") or "no outcome"}).' + (f" How it ended: {how}" if how else "")
+        if str(item.get("subject") or "").strip() == p.get("old"):
+            return ""
+        return f'{shown} was renamed from "{_lines.cut(p.get("old"), 200)}" to "{subject}".'
+    if kind == "session":
+        old, new = p["old"], p["new"]
+        if _sr.same(old, new) is False:     # the old name is another session's now: a line that uses it may mean that one
+            return ""
+        new = _sr.display_name(new) or new
+        return "" if new == old else f'The session "{old}" was renamed to "{new}".'     # equal: renamed back
+    return f"The pull request {p['pr']} was merged."
+
+
 def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     """(what changed, in words; the lines that mention it) for one pending trigger, read now. ("", []) when the change has been undone."""
     from stackshot.github import ghsync as _gh  # noqa: PLC0415
+    change = _change(p)
+    if not change:
+        return "", []
     kind, gid = p["kind"], str(p.get("gid") or "")
     skip = ""
     matches: Any
     if kind in ("close", "renamed"):
-        item = _loaded(gid)
-        if item is None or (is_completed(item)) != (kind == "close"):
-            return "", []
-        meta, shown, subject, skip = meta_of(item), _gh.shown(gid), _lines.cut(item.get("subject"), 200), gid
-        if kind == "close":
-            how = _lines.cut(meta.get("outcome_text") or meta.get("reason"), 500)
-            change = f'{shown} "{subject}" was closed ({meta.get("outcome") or "no outcome"}).' + (f" How it ended: {how}" if how else "")
-        else:
-            if str(item.get("subject") or "").strip() == p.get("old"):
-                return "", []
-            change = f'{shown} was renamed from "{_lines.cut(p.get("old"), 200)}" to "{subject}".'
         from stackshot.core.instance import BOARD_URL  # noqa: PLC0415
-        rx = _lines.item_forms_re(_gh.id_forms(shown), _gh.item_link(BOARD_URL, gid))
+        skip = gid
+        rx = _lines.item_forms_re(_gh.id_forms(_gh.shown(gid)), _gh.item_link(BOARD_URL, gid))
         matches = lambda line, project, own: bool(rx.search(line))      # noqa: E731
     elif kind == "session":
-        old, new = p["old"], p["new"]
-        if _sr.same(old, new) is False:     # the old name is another session's now: a line that uses it may mean that one
-            return "", []
-        new = _sr.display_name(new) or new
-        if new == old:                      # renamed back
-            return "", []
-        change = f'The session "{old}" was renamed to "{new}".'
-        rx = _lines.word_re(old)
+        rx = _lines.word_re(p["old"])
         matches = lambda line, project, own: bool(rx.search(line))      # noqa: E731
     else:
         pr = p["pr"]
-        change = f"The pull request {pr} was merged."
         anchored, pages = _anchors()
         repo = pr.rpartition("#")[0]
         numbers = _gh.item_numbers(g for g, _ in _cstore._item_files())
@@ -332,7 +351,11 @@ def _done(trigger: str) -> set[tuple[str, str]]:
 
 def _judged(trigger: str) -> int:
     """The lines of this trigger that already had their turn under the cap: a later pass of it has only the room left over."""
-    return sum(r.get("action") != "skipped:cap" for r in _logged(trigger))
+    return sum(bool(r.get("model")) or r.get("action") not in ("queued", "expired", "dropped", "skipped:cap") for r in _logged(trigger))
+
+
+def _hash(line: str) -> str:
+    return hashlib.sha256(" ".join(line.split()).encode()).hexdigest()[:16]
 
 
 def _write(row: dict[str, Any], **more: Any) -> None:
@@ -346,31 +369,159 @@ def make_model(s: Settings) -> Any:
     return _translate.bedrock_model(_translate.Settings(s.aws_profile, s.region, s.model, s.daily_cap), retries=0)
 
 
-def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
-    """Judge one line into `row`. False when the spend cap has no room for the call. A call that raises is charged the most it can have cost."""
+def _judge(model: Any, s: Settings, rows: list[dict[str, Any]]) -> int:
+    """Judge the first of `rows`, which share one change, in one call: into as many of them as the daily cap has room for at the call's worst. How many that was, 0 for none. A call that raises is charged the most
+    it can have cost."""
     log = _cfg.state("recheck-spend.log")
-    asked = _lines.question(row["change"], row["where"], row["line"])
-    worst = _spend.price(s.model, len((_lines.SYSTEM + asked).encode()), _lines.MAX_TOKENS)       # a token is a byte at least
     with _spend.turn(log, _spend.DAILY):
         why = _spend.reason(log, _spend.DAILY, s.daily_cap)
-        if not why and _spend.spent(log, _spend.DAILY) + worst > s.daily_cap:
-            why = f"the daily cap of  has no room for another call"
+        n = 0
+        if not why:
+            spent = _spend.spent(log, _spend.DAILY)
+            for n in range(min(len(rows), PER_TRIGGER), 0, -1):
+                system, asked, most = _lines.request(rows[0]["change"], [(r["where"], r["line"]) for r in rows[:n]])
+                worst = _spend.price(s.model, len((system + asked).encode()), most)       # a token is a byte at least
+                if spent + worst <= s.daily_cap:
+                    break
+            else:
+                n, why = 0, f"the daily cap of ${s.daily_cap} has no room for another call"
         if why:
             _say(why)
-            return False
+            return 0
         try:
-            reply = model(_lines.SYSTEM, asked, _lines.MAX_TOKENS)
+            reply = model(system, asked, most)
         except BaseException:
             _spend.record(log, _spend.DAILY, worst)
             raise
         usd = _spend.price(s.model, reply.input_tokens, reply.output_tokens)
         _spend.record(log, _spend.DAILY, usd)
-    verdict, reason = _lines.parse(reply.text)
-    row.update(verdict=verdict, reason=reason, model=s.model, usd=str(usd))
-    return True
+    share = (usd / n).quantize(Decimal("1e-9"))
+    for i, (row, (verdict, reason)) in enumerate(zip(rows[:n], _lines.answers(reply.text, n))):
+        row.update(verdict=verdict, reason=reason, model=s.model, usd=str(usd - share * (n - 1) if i == 0 else share))       # the rows of a call add up to what it cost
+    return n
 
 
-def _process(p: dict[str, Any], s: Settings) -> bool:
+# ---------------------------------------------------------------- the lines that wait
+
+def _spent_on(row: dict[str, Any]) -> dict[str, Any]:
+    return {**{k: row.get(k, "") for k in ("verdict", "reason", "model")}, "usd": row.get("usd", "0")}
+
+
+def _defer(state: dict[str, Any], p: dict[str, Any], row: dict[str, Any], why: str, now: float) -> None:
+    """Put a line of the trigger `p` among those that wait, once however often it is put there, and log it. The state is on disk before the log says so: a line logged here is never looked for again."""
+    later = state.setdefault("later", {})
+    key = f"{row['location']} {row['hash']}"
+    entry = later.setdefault(key, {"at": now, "after": now, "tries": 0, "location": row["location"], "hash": row["hash"], "line": row["line"], "triggers": {}, "change": ""})
+    entry["triggers"][p["id"]] = {k: p[k] for k in ("kind", "gid", "old", "new", "pr") if k in p}
+    entry["change"] = row["change"]
+    if row.get("model"):        # it had a call today, and the answer said nothing readable about it: next time it is asked on its own
+        entry["after"], entry["tries"] = now, max(1, entry["tries"])
+    _keep(state)
+    _write(row, **{**_spent_on(row), "reason": why}, action="queued")
+
+
+def _waiting_row(entry: dict[str, Any]) -> dict[str, Any]:
+    return {"trigger": next(iter(entry["triggers"])), "change": entry["change"], "location": entry["location"], "hash": entry["hash"], "line": entry["line"]}
+
+
+def _day(t: float) -> Any:
+    return datetime.fromtimestamp(t, _spend.KST).date()
+
+
+def _reread(entry: dict[str, Any], keys: set[str], changes: dict[str, str]) -> tuple[dict[str, Any] | None, str]:
+    """(the row to judge, "") for a waiting line, read now; (None, why) when it is gone, its text changed or every change that reached it has been undone. Raises when it cannot be read."""
+    from stackshot.github import ghsync as _gh  # noqa: PLC0415
+    from stackshot.service import store as _svcstore  # noqa: PLC0415
+    kind, _, rest = entry["location"].partition(":")
+    if kind == "page":
+        where, project, gid = f"page {rest}, Current state", rest, ""
+        lines = _page_lines(rest) if rest in keys else []
+    else:
+        gid, _, field = rest.rpartition(":")
+        item = _svcstore._load_open(gid)
+        meta = meta_of(item) if item else {}
+        where, project = f"{_gh.shown(gid)}, {field}", str(meta.get("project") or "")
+        lines = [ln for f, ln in _lines.item_lines(item.get("description"), meta.get("next")) if f == field] if item else []
+    line = next((ln for ln in lines if _hash(ln) == entry["hash"]), "")
+    if not line:
+        return None, "the line is gone or its text changed"
+    said = []
+    for tid, p in entry["triggers"].items():
+        if tid not in changes:
+            changes[tid] = _change(p)
+        if changes[tid]:
+            said.append((tid, changes[tid]))
+    if not said:
+        return None, "the change was undone"
+    return {"trigger": said[0][0], "change": "\n".join(c for _, c in said), "location": entry["location"], "hash": entry["hash"], "line": line, "where": where, "project": project, "gid": gid}, ""
+
+
+def _work_later(state: dict[str, Any], s: Settings, now: float) -> None:
+    """The lines that wait: expire the old, then judge those queued on an earlier day (KST), oldest first, while the cap has room. A line leaves `later` only with a readable verdict, or expired or dropped."""
+    later = state.setdefault("later", {})
+    for key, e in list(later.items()):
+        if now - e["at"] > s.queue_s:
+            del later[key]
+            _keep(state)
+            _write(_waiting_row(e), action="expired")
+    if state.get("outbox") and now >= state.get("outbox_at", 0):
+        state["outbox"], state["outbox_at"] = _deliver(state["outbox"]), now + RETRY_S
+        _keep(state)
+    if now < state.get("hold", 0) or _spend.reason(_cfg.state("recheck-spend.log"), _spend.DAILY, s.daily_cap):
+        return
+    due = sorted((k for k, e in later.items() if _day(e["after"]) < _day(now)), key=lambda k: (later[k]["tries"] >= TRIES, later[k]["at"]))     # one that keeps failing goes behind the rest
+    if not due:
+        return
+    keys, changes, rows = set(_page_keys()), {}, []
+    for key in due:
+        try:
+            row, gone = _reread(later[key], keys, changes)
+        except Exception as e:  # noqa: BLE001  — not read is not gone: it waits
+            _say(f"{later[key]['location']} not read: {e.__class__.__name__}: {e}")
+            continue
+        if row is None:
+            dropped = later.pop(key)
+            _keep(state)
+            _write(_waiting_row(dropped), action="dropped", reason=gone)
+        else:
+            rows.append((key, row))
+    model = None
+    while rows:
+        head = rows[0][1]["change"]
+        size = 1 if later[rows[0][0]]["tries"] else PER_TRIGGER       # one that failed, or got no readable answer, is asked on its own, with the one-line prompt
+        batch = [(k, r) for k, r in rows if r["change"] == head and (size == 1 or not later[k]["tries"])][:size]
+        try:
+            model = model or make_model(s)
+            n = _judge(model, s, [r for _, r in batch])
+        except Exception as e:  # noqa: BLE001
+            _say(f"a waiting line could not be judged: {e.__class__.__name__}: {e}")
+            for k, _ in batch:
+                later[k]["tries"] += 1
+            state["fails"] = state.get("fails", 0) + 1
+            midnight = datetime.combine(_day(now) + timedelta(days=1), datetime.min.time(), _spend.KST).timestamp()
+            state["hold"] = now + RETRY_S if state["fails"] < TRIES else midnight     # each failure is charged, so a model that is down does not get the day's cap
+            break
+        if not n:
+            state["hold"] = now + RETRY_S
+            break
+        state["fails"] = 0
+        judged = []
+        for k, row in batch[:n]:
+            if row["verdict"] == _lines.UNREADABLE:
+                later[k]["after"], later[k]["tries"] = now, max(1, later[k]["tries"])
+                _write(row, **{**_spent_on(row), "reason": "answer"}, action="queued")
+            else:
+                judged.append(row)
+                del later[k]
+        out = _outgoing(head, judged)
+        state["outbox"] = state.get("outbox", []) + _deliver(out)
+        state["outbox_at"] = now + RETRY_S
+        _keep(state)
+        rows = [(k, r) for k, r in rows if k not in {key for key, _ in batch[:n]}]
+    _keep(state)
+
+
+def _process(state: dict[str, Any], p: dict[str, Any], s: Settings, now: float) -> bool:
     """One trigger's lines: judge, send what is wrong, log each. False when the model could not be called or a message was not sent, and a later pass has it to do."""
     p["unsent"] = _deliver(p.get("unsent") or [])       # first: nothing below may lose them
     change, found = _found(p)
@@ -378,26 +529,36 @@ def _process(p: dict[str, Any], s: Settings) -> bool:
     done = _done(p["id"]) | {(row["location"], row["hash"]) for row in held}
     todo = []
     for row in found:
-        row.update(trigger=p["id"], change=change, hash=hashlib.sha256(" ".join(row["line"].split()).encode()).hexdigest()[:16])
+        row.update(trigger=p["id"], change=change, hash=_hash(row["line"]))
         if (row["location"], row["hash"]) not in done:
             done.add((row["location"], row["hash"]))
             todo.append(row)
+    waiting = [row for row in todo if f"{row['location']} {row['hash']}" in state.get("later", {})]
+    for row in waiting:
+        _defer(state, p, row, "already queued", now)
+    todo = [row for row in todo if row not in waiting]
     room = max(0, PER_TRIGGER - _judged(p["id"]) - len(held))
     for row in todo[room:]:
-        _write(row, action="skipped:cap")
+        _defer(state, p, row, "cap", now)
     todo = todo[:room]
-    judged, left, model, down = [], [], None, ""
-    for i, row in enumerate(todo):
+    judged, left, model, down, i = [], [], None, "", 0
+    while i < len(todo):
         try:
             model = model or make_model(s)
-            if not _judge(model, s, row):
-                for over in todo[i:]:
-                    _write(over, action="skipped:spend")
-                break
+            n = _judge(model, s, todo[i:i + 1] if p.get("tries") else todo[i:])       # after a failure, one at a time: a line the model refuses takes no other down with it
         except Exception as e:  # noqa: BLE001  — Unavailable, a refused input, a timeout, a spend log that cannot be written
             down, left = f"{e.__class__.__name__}: {e}", todo[i:]
             break
-        judged.append(row)
+        if not n:
+            for over in todo[i:]:
+                _defer(state, p, over, "spend", now)
+            break
+        for row in todo[i:i + n]:
+            if row["verdict"] == _lines.UNREADABLE:
+                _defer(state, p, row, "answer", now)
+            else:
+                judged.append(row)
+        i += n
     p["unsent"] += _deliver(_outgoing(change, judged))
     if down:
         _say(f"a line could not be judged: {down}")
@@ -419,7 +580,7 @@ def _outgoing(change: str, judged: list[dict[str, Any]]) -> list[dict[str, Any]]
     wrong: dict[str, list[dict[str, Any]]] = {}
     for row in judged:
         if row["verdict"] != "wrong":
-            _close_rows([row], "no_message" if row["verdict"] == _lines.UNREADABLE else "kept")
+            _close_rows([row], "kept")
             continue
         try:
             row["keeper"] = keeper_of(row)
@@ -467,11 +628,15 @@ def run_once(now: float | None = None) -> None:
         state = _state()
         _take_in(state, s, now)
         _keep(state)
+        try:
+            _work_later(state, s, now)         # before the triggers: the oldest lines get the day's cap first
+        except Exception as e:  # noqa: BLE001
+            _say(f"the waiting lines were not worked: {e.__class__.__name__}: {e}")
         for key, p in list(state["pending"].items()):
             if p["due"] > now:
                 continue
             try:
-                over = _process(p, s)
+                over = _process(state, p, s, now)
             except Exception as e:  # noqa: BLE001  — one trigger that cannot be handled does not hold up the rest
                 _say(f"{p['id']} dropped: {e.__class__.__name__}: {e}")
                 for m in p.get("unsent") or []:
