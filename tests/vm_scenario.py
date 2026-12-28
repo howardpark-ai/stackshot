@@ -1284,7 +1284,7 @@ def stopped_at_the_address(call, *a):
 
 
 folder = both("cut-keep")
-stopped_at_the_address(cut.run_step, cut.Step("signins", folder), None)
+stopped_at_the_address(cut.run_step, cut.Step("signins", folder), None, None)
 check("sign-ins: what is cut off while removing the two files has removed the token", not (folder / "client.token").exists(), list(folder.iterdir()))
 folder = both("cut-remove")
 stopped_at_the_address(cut.remove_folder, folder)
