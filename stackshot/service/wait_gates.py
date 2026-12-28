@@ -84,10 +84,6 @@ from stackshot.waits import watchers as _watch
 _OPTION_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)|https?://[^\s<>()\[\]]+", re.I)
 
 
-_OPT_EXAMPLE = ('options=[{"label": "Approve", "line": "Ship it now.", "recommended": true}, '
-                '{"label": "Decline", "line": "Keep it as it is.", "recommended": false}]')
-
-
 def _key_shown(k: Any) -> str:
     """A key the writer sent as it is shown back in a refusal: its repr, so a quote or a line break in it cannot pass for the text around it, cut at 30 characters of the key."""
     t = str(k)
@@ -99,8 +95,8 @@ def _option_gap(i: int, o: dict[str, Any], label: str, line: str) -> str:
     lacks = " and no ".join(w for w, v in (("label", label), ("line", line)) if not v)
     other = [k for k in o if k not in ("label", "line", "recommended")]
     shown = ", ".join(_key_shown(k) for k in other[:4]) + (f" and {len(other) - 4} more" if len(other) > 4 else "")
-    seen = f" It carries the key{'s' if len(other) > 1 else ''} {shown}; the form takes label, line and recommended only." if other else ""
-    return f"Refused: option {i} has no {lacks}.{seen} Each option is one object with a label and a line: {_OPT_FORM}. An example that passes: {_OPT_EXAMPLE}"
+    slots = {"i": i, "lacks": lacks, "s": "s" if len(other) > 1 else "", "keys": shown, "form": _OPT_FORM}
+    return _mg.gate_refusal("options", slots, "gap_keys" if other else "gap")
 
 
 def _gate_options(options: Any, links: bool = True) -> list[dict[str, Any]] | None:
@@ -116,17 +112,18 @@ def _gate_options(options: Any, links: bool = True) -> list[dict[str, Any]] | No
         try:
             options = json.loads(t)
         except ValueError:
-            raise ToolError(f"Refused: options must be a list: {_OPT_FORM}")
+            raise ToolError(_mg.gate_refusal("options", {"form": _OPT_FORM}, "not_list"))
     if not isinstance(options, list):
-        raise ToolError(f"Refused: options must be a list: {_OPT_FORM}")
+        raise ToolError(_mg.gate_refusal("options", {"form": _OPT_FORM}, "not_list"))
     if not options:
         return []
     if not _hooks().options_min() <= len(options) <= _hooks().options_max():
-        raise ToolError(f"Refused: options takes {_hooks().options_min()} to {_hooks().options_max()} entries, got {len(options)}: {_OPT_FORM}")
+        slots = {"least": _hooks().options_min(), "most": _hooks().options_max(), "n": len(options), "form": _OPT_FORM}
+        raise ToolError(_mg.gate_refusal("options", slots, "count"))
     out, seen, faults, recs = [], set(), [], 0      # every option that fails is a fault of its own
     for i, o in enumerate(options, 1):
         if not isinstance(o, dict):
-            faults.append(f"Refused: option {i} is not an object: {_OPT_FORM}")
+            faults.append(_mg.gate_refusal("options", {"i": i, "form": _OPT_FORM}, "not_object"))
             continue
         label, line, rec = _svcstore._shown_ids(str(o.get("label") or "").strip()), _svcstore._shown_ids(_hooks().unlink_ids(str(o.get("line") or "").strip())), o.get("recommended", False)
         if isinstance(rec, str):
@@ -145,30 +142,28 @@ def _gate_options(options: Any, links: bool = True) -> list[dict[str, Any]] | No
             continue
         hit = _OPTION_LINK.search(label + " " + line)
         if hit:
-            faults.append(f"Refused: option {i} ({label}) carries a link ({hit.group(0)[:80]}). An option is a clickable card that selects or unselects, so a link in it shows as raw text and can take the select click: "
-                            f"take the link out of the option and put it in the ask's Decide part, where a mockup goes as {_MOCKUP_ASK}; the option's line says in words what it is.")
+            faults.append(_mg.gate_refusal("options", {"i": i, "label": label, "hit": hit.group(0)[:80], "mockup": _MOCKUP_ASK}, "link"))
             continue
         if any(c in label + line for c in "\r\n\v\f\x85\u2028\u2029"):
-            faults.append(f"Refused: option {i} ({label}): its label and line are one line each")
+            faults.append(_mg.gate_refusal("options", {"i": i, "label": label}, "two_lines"))
             continue
         lead = _ol.lone_letter_lead(label)
         if lead:
-            faults.append(f"Refused: option {i} ({label}) opens with a lone letter ({lead}). The board letters the options itself (A, B, C by place in the list you give), so a letter in a label can cross its own: "
-                            f"the same option could read as A on the card and B in the label. Name each design of a mockup by name, and use the same words in the mockup and in the options: label=\"One-line strip\", not \"B: one-line strip\".")
+            faults.append(_mg.gate_refusal("options", {"i": i, "label": label, "lead": lead}, "lone_letter"))
             continue
         if len(label) > _hooks().option_label_max():
-            faults.append(f"Refused: option {i}'s label is longer than {_hooks().option_label_max()} characters; put the detail in its line")
+            faults.append(_mg.gate_refusal("options", {"i": i, "most": _hooks().option_label_max()}, "label_long"))
             continue
         if len(line) > _hooks().option_line_max():
-            faults.append(f"Refused: option {i} ({label}): its line is longer than {_hooks().option_line_max()} characters; one sentence")
+            faults.append(_mg.gate_refusal("options", {"i": i, "label": label, "most": _hooks().option_line_max()}, "line_long"))
             continue
         if label.lower() in seen:
-            faults.append(f"Refused: two options are labelled {label}")
+            faults.append(_mg.gate_refusal("options", {"label": label}, "same_label"))
             continue
         seen.add(label.lower())
         out.append({"label": label, "line": line, "recommended": rec is True})
     if recs != 1:
-        faults.append(f"Refused: exactly one option is recommended (recommended: true), got {recs}")
+        faults.append(_mg.gate_refusal("options", {"n": recs}, "recommended"))
     if faults:
         raise _faults.refusals(faults)
     return out

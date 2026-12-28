@@ -1002,7 +1002,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
 # item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
-# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1392,6 +1392,28 @@ _SAY_OWN_ACTION = {
 }
 
 
+# the shape of options=[...] (service/wait_gates.py _gate_options)
+_SAY_OPTION_GAP = "option {i} has no {lacks}."
+_SAY_OPTION_FORM = (" Each option is one object with a label and a line: {form}. An example that passes: "
+                    'options=[{{"label": "Approve", "line": "Ship it now.", "recommended": true}}, {{"label": "Decline", "line": "Keep it as it is.", "recommended": false}}]')
+_SAY_OPTIONS = {
+    "not_list": "options must be a list: {form}",
+    "count": "options takes {least} to {most} entries, got {n}: {form}",
+    "not_object": "option {i} is not an object: {form}",
+    "gap": _SAY_OPTION_GAP + _SAY_OPTION_FORM,
+    "gap_keys": _SAY_OPTION_GAP + " It carries the key{s} {keys}; the form takes label, line and recommended only." + _SAY_OPTION_FORM,
+    "link": ("option {i} ({label}) carries a link ({hit}). An option is a clickable card that selects or unselects, so a link in it shows as raw text and can take the select click: "
+             "take the link out of the option and put it in the ask's Decide part, where a mockup goes as {mockup}; the option's line says in words what it is."),
+    "two_lines": "option {i} ({label}): its label and line are one line each",
+    "lone_letter": ("option {i} ({label}) opens with a lone letter ({lead}). The board letters the options itself (A, B, C by place in the list you give), so a letter in a label can cross its own: "
+                    "the same option could read as A on the card and B in the label. Name each design of a mockup by name, and use the same words in the mockup and in the options: label=\"One-line strip\", not \"B: one-line strip\"."),
+    "label_long": "option {i}'s label is longer than {most} characters; put the detail in its line",
+    "line_long": "option {i} ({label}): its line is longer than {most} characters; one sentence",
+    "same_label": "two options are labelled {label}",
+    "recommended": "exactly one option is recommended (recommended: true), got {n}",
+}
+
+
 # ---------------------------------------------------------------------------------------------------------------- the field and member gates' sentences
 _SAY_SUBJECT = {
     "empty": "the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words.",
@@ -1563,6 +1585,7 @@ def rules() -> tuple[Rule, ...]:
         Rule("one_decision", None, _SAY_ONE_DECISION, on=CALLED),
         Rule("design_link", None, _SAY_DESIGN_LINK, on=CALLED),
         Rule("own_action", None, _SAY_OWN_ACTION, on=CALLED),
+        Rule("options", None, _SAY_OPTIONS, on=CALLED),
         Rule("subject", None, _SAY_SUBJECT, on=CALLED),
         Rule("recycle_item", None, _SAY_RECYCLE_ITEM, on=CALLED),
         Rule("description_form", None, _SAY_DESCRIPTION_FORM, on=CALLED),
