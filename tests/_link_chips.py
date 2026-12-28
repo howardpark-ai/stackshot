@@ -38,8 +38,7 @@ class Env:
 def start() -> Env:
     env = Env(); env._stops = []
     tmp = _scratch.mkdtemp(prefix="linkchips-"); T = pathlib.Path(tmp)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]      # held and handed to the server: no other server can take the port
     env.base = f"http://127.0.0.1:{port}"
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
     toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
@@ -79,8 +78,8 @@ def start() -> Env:
     from stackshot.web import server, publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=port, log_level="critical", lifespan="on"))
-    th = threading.Thread(target=srv.run, daemon=True); th.start()
+    srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), log_level="critical", lifespan="on"))
+    th = threading.Thread(target=srv.run, kwargs={"sockets": [sock]}, daemon=True); th.start()
     for _ in range(200):
         if srv.started: break
         time.sleep(0.05)

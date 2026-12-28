@@ -47,7 +47,6 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
 import datetime as dt
-import fcntl
 import json
 import re
 import secrets
@@ -58,6 +57,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import flock as _flock
 from stackshot.core.lines import MSG_MAX, records
 from stackshot.core import atomic as _atomic
 from stackshot.core.datewords import ordinal as _ordinal
@@ -126,18 +126,9 @@ def _file(key: str) -> Path:
     return dir_() / (re.sub(r"[^A-Za-z0-9._-]", "_", key)[:120] + ".jsonl")
 
 
-class _locked:
+def _locked():
     """An exclusive lock on the store (one lock file for all sessions: the lines are few and the work is short)."""
-    def __enter__(self):
-        dir_().mkdir(parents=True, exist_ok=True)
-        self.f = open(dir_() / "lock", "w")
-        fcntl.flock(self.f, fcntl.LOCK_EX)
-        return self
-
-    def __exit__(self, *a):
-        fcntl.flock(self.f, fcntl.LOCK_UN)
-        self.f.close()
-        return False
+    return _flock.held(dir_() / "lock")
 
 
 def _read(path: Path) -> list[dict[str, Any]]:

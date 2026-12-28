@@ -216,7 +216,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
         if not str(b.get("home") or "").strip() and not b.get("remote"):
             out.append(f"[[brains]] {name} has no home, so its pages are neither read nor written through the gbrain CLI (the CLI would run on the default brain): set home = \"<its GBRAIN_HOME folder>\" on that entry")
     gb = _c.get("gbrain", cfg=cfg)
-    plain = str(_c.get("pages", "flavor", cfg=cfg) or "plain").strip().lower() != "gbrain"      # the plain flavor never reaches the default brain's CLI
+    plain = str(_c.PAGES_FLAVOR.raw(cfg) or "plain").strip().lower() != "gbrain"      # the plain flavor never reaches the default brain's CLI
     if second_here and not plain and not str((gb.get("home") if isinstance(gb, dict) else "") or "").strip():
         out.append("[gbrain] home is not set while a second brain is configured, so the default brain's gbrain CLI calls are refused (the CLI would run on whichever brain its own home holds): set home = \"<its GBRAIN_HOME folder>\" under [gbrain]")
     if isinstance(gb, dict) and "shared" in gb and not isinstance(gb["shared"], bool):

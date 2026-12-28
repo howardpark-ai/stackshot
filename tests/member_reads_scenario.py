@@ -205,12 +205,11 @@ the person's own is, and where another member's record is shown it carries their
     from stackshot.waits import stall as _stall
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, get as _wt_get, route as _wt_route
     from stackshot.web.auth import signin as _signin
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []      # (item, the line)
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note)))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note))

@@ -243,7 +243,7 @@ def lines_of(ev):
     for f in sorted((T / "state/access").glob("*.jsonl")) if (T / "state/access").exists() else []:
         out += [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
     return [r for r in out if r["event"] == ev]
-KEY = _ks.issue("home-front", board="main", machine="box-a"); KEY_B = _ks.issue("team-back", board="main", machine="box-a")
+KEY = _ks.issue("home-front", board="main", machine="box-a", mark=_ks.ORDINARY); KEY_B = _ks.issue("team-back", board="main", machine="box-a", mark=_ks.ORDINARY)
 H = ak.HEADER
 check("the header name is one lower-case word of hyphens", H == "x-stackshot-agent-key")
 for m in (None, "off", "bogus"):

@@ -26,10 +26,11 @@ OUT = str(_cfg.secrets("anchor-hub", "google"))
 ENVS = {str(k): str(v) for k, v in (_cfg.get("anchor_hub", "google_oauth_envs") or {}).items()}   # label → the Workspace instance's oauth.env
 PORT = 8765
 
-def main():
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if not ENVS:
         sys.exit("stackshot.toml [anchor_hub] google_oauth_envs names no Workspace instance (label = path to its oauth.env)")
-    label = sys.argv[1] if len(sys.argv) > 1 else next(iter(ENVS))
+    label = argv[0] if argv else next(iter(ENVS))
     if label not in ENVS:
         sys.exit(f"unknown label {label!r}; known: {', '.join(ENVS)}")
     env = dict(l.split("=", 1) for l in open(os.path.expanduser(ENVS[label])).read().splitlines() if "=" in l and not l.startswith("#"))
@@ -57,5 +58,6 @@ def main():
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         f.write(creds.to_json())
     print(f"stored refresh token for {email} → {path}  (scopes: drive.readonly, gmail.readonly)")
+    return 0
 
-if __name__ == "__main__": main()
+if __name__ == "__main__": sys.exit(main())

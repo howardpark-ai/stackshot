@@ -131,7 +131,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import writes
 _env.no_publish()
 _wt.cap_needs_owner = lambda: False     # this scenario sets waits far ahead; the cap on a session's wake has its own scenario (waiting)
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 def refused(name, f, *want):

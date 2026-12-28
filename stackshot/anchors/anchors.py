@@ -1428,7 +1428,7 @@ def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bo
 def front_value() -> str:
     """The board's one front agent as sole_front reads it: `[front] agent` while the settings still name one, else the front the board's record stores (core/board_fields.py, `project.py board-set front NAME`). "" when neither."""
     from stackshot.core import board_fields as _bf
-    return str(_cfg.get("front", "agent") or "").strip() or _bf.get(_bf.FRONT)
+    return str(_cfg.FRONT_AGENT.raw() or "").strip() or _bf.get(_bf.FRONT)
 
 
 def _general_value(scope: str) -> str:
@@ -1571,7 +1571,7 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
         return ""
     reg = registry() if reg is None else reg
     got = _general_resolve(value, reg)[0]
-    if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.get("front", "agent") or "").strip():
+    if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.FRONT_AGENT.raw() or "").strip():
         got = _board_agent(value, reg, False, any_board=True)[0]      # the explicit setting stands though the roster files the agent under another board (a board run as its own server)
         got = got or _door_front_elsewhere(value)
     return got

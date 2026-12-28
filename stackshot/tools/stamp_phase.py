@@ -45,6 +45,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.tools import migrate_model as MM  # noqa: E402  — the migration script's pieces: the copy guard, the appliers, the report table
+from stackshot.core import atomic as _atomic  # noqa: E402
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "stamp-dryrun"
 DEFAULT_RUN = Path.home() / ".local" / "share" / "stackshot-runs" / "stamp-run"
 BATCH = 40
@@ -141,11 +142,7 @@ def write_atomic(path: Path, obj: Any) -> None:
     """The file written whole and fsynced, then moved into place, and the folder fsynced: what is on disk when this returns is complete."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(obj, indent=1, ensure_ascii=False) + "\n", tmp=tmp, fsync=True)
     fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -470,7 +467,8 @@ def undo(a: argparse.Namespace, app: Any = None) -> int:
     return 1 if counts.get("refused") or counts.get("batch refused") else 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description="Stamp the stored phase and the kind of its wait on the open items: the server works the two values out and writes them.")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="the whole pass on a copy of the store (--store); nothing live and not even the copy is written")
@@ -494,4 +492,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

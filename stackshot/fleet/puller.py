@@ -91,6 +91,7 @@ from stackshot import paths as _paths, version as _version
 from stackshot.core.nowindow import quiet as _quiet_kwargs
 HERE = str(_paths.ROOT)      # the checkout: the package sits in HERE/stackshot, and the reload and the self-update work on this folder
 from stackshot.fleet import client as _client  # noqa: E402  (the address, the token, the POST)
+from stackshot.fleet import testslots as _testslots  # noqa: E402  (stdlib only: the test runner's slot record on this box)
 from stackshot.core import config as _cfg  # noqa: E402  (ROUTER_CWD_PREFIX; [client] self_update, paths.state)
 from stackshot.core import agentbox as _agentbox  # noqa: E402  (the server's way to reach this box: never used by the puller, which runs on it)
 from stackshot.model import said as _said  # noqa: E402  (stdlib only: the transcript's last error, for `stopped`)
@@ -100,7 +101,7 @@ _agentbox.LOCAL_ONLY = True
 # Provision on the Windows boxes restarts the puller task when this differs from the log's last `puller <v>: polling` line: bump it whenever running pullers must pick a change up.
 # From 8 on a running puller notices the change itself and reloads (see "Reloading"); a puller older than 8 still needs that one restart.
 # A change to _entry, _fresh, RELOAD or _RELOAD_FILES itself takes effect only after a real restart (the running loop is the old one).
-VERSION = "14"
+VERSION = "15"
 WINDOWS = os.name == "nt"
 RELOAD = "reload"          # main()'s answer when the checkout's VERSION is not the one loaded: _entry runs the file afresh
 RELOAD_MIN_GAP = 600.0     # a reload at most this often (s): a file that keeps differing cannot make a loop
@@ -1214,12 +1215,22 @@ def deliver(rec: dict, text: str, reg: str) -> bool:
         return False
 
 
+def slot_facts() -> dict:
+    """{"test_slots": the reading} on a box whose config names the test runner's slot record and has it ([runners] test_slots_dir), else {}. Never raises: the poll goes without it."""
+    try:
+        r = _testslots.reading(str(_cfg.get("runners", "test_slots_dir") or "").strip(), time.time())
+    except Exception as e:                        # noqa: BLE001
+        print(f"test slots not read: {type(e).__name__}", file=sys.stderr, flush=True)
+        return {}
+    return {} if r is None else {"test_slots": r}
+
+
 def once(reg: str, only: list[str] | None, wait: float, dry: bool = False) -> int:
     """One poll. → 0 fine · 1 a delivery failed · 2 the server was not reached (or refused)."""
     recs = sessions(reg, only)
     by = {str(r.get("sessionId")).lower(): r for r in recs}
     body = {"sessions": report(recs), "facts": {"claude": cli_version(recs), "gbrain": gbrain_version(), "platform": sys.platform, "puller_version": VERSION,
-                                               "stackshot": head(), "stackshot_version": _version.read(CHECKOUT) or "", "updates": attempts()},
+                                               "stackshot": head(), "stackshot_version": _version.read(CHECKOUT) or "", "updates": attempts(), **slot_facts()},
             "wait": 0 if dry else wait, "partial": bool(only)}
     global _IN_POLL
     _IN_POLL = True

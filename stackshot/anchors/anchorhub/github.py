@@ -22,6 +22,17 @@ RETRY_FIRST = 4 * GHPOLL   # s; the wait after that, doubled by each further fai
 RETRY_MAX = 3600   # s
 
 
+class Look:
+    """What the look at the anchor in hand has read and found. The receiver keeps one and begins it again for each anchor; the poll thread's duties write it."""
+    def __init__(self):
+        self.touched: list[str] = []      # the conditional paths read for the anchor being looked at (reader() appends here: the list is emptied, never replaced)
+        self.errs: list[str] = []         # the error texts of the failed reads of the anchor itself (an issue or pull request's issue read, a releases read): what says, after the look, that GitHub refused the anchor
+        self.nothing = False              # the anchor's issue read answered "not found"
+        self.failed = False               # the look failed for a reason that is not the anchor's (a refusal, GitHub's error, a network): it is then not counted as read, and a catch-up tries it again
+    def begin(self):
+        self.touched.clear(); self.errs.clear(); self.nothing = False; self.failed = False
+
+
 class GitHubReceiver(TokenDuty, CiDuty, IssueDuty, RepoListDuty, ReleaseDuty, NotificationDuty):
     """The GitHub receiver: the poll over the bound anchors. start() sets it up and starts its thread or threads. Each duty class holds the methods of one duty; the state is this object's."""
     def __init__(self, hub: Hub):
@@ -37,10 +48,7 @@ class GitHubReceiver(TokenDuty, CiDuty, IssueDuty, RepoListDuty, ReleaseDuty, No
         # for each of them. An ETag is saved only once the pass has finished with the anchor it belongs to (`committed`, filled by settle()): a save in the
         # middle of a read (the clean stop of a restart, the minute's save) never holds an ETag whose answer the saved state has not taken in yet, so a
         # change that arrives meanwhile is a 200 after the restart and is reported. A 304 needs no body: what the answer would have said is in the saved state.
-        self.failed: list[bool] = [False]                            # set when the look at the anchor in hand failed for a reason that is not the anchor's (a refusal, GitHub's error, a network): it is then not counted as read, and a catch-up tries it again
-        self.touched: list[str] = []                                # the conditional paths read for the anchor being looked at
-        self.errs: list[str] = []                                   # the error texts of the failed reads of the anchor itself (an issue or pull request's issue read, a releases read) in the look in hand (the poll thread alone): what says, after the look, that GitHub refused the anchor
-        self.nothing: list[bool] = [False]                          # the anchor's issue read answered "not found" in the look in hand
+        self.look = Look()
         self.committed: dict[str, dict[str, str]] = {}              # anchor id → {path: ETag} as of its last finished look: what is saved
         self.resolved: dict[str, dict] = {}                         # anchor id → {path, etag, info}: the board's label, answered from here on a 304
         self.looked: dict[str, float] = {}                          # anchor id → when the poll last finished with it (a finished anchor that is skipped counts). Saved with the ETags and dropped with them when the login changes: an anchor that is not here has not been read under this login, and is what a catch-up still has to do
@@ -64,7 +72,7 @@ class GitHubReceiver(TokenDuty, CiDuty, IssueDuty, RepoListDuty, ReleaseDuty, No
         self.gone: dict[str, float] = {}                            # anchor id → when the read of an issue or pull request that had been read before first answered "not found" (a deleted repository or issue) AND another read of the same repository has answered since (the token still has access, so the 404 is about this number and not about the token); dropped by the next read that finds it, and by the anchor's leaving the bindings. Saved as github_repos
         self.suspect: dict[str, float] = {}                         # anchor id → when the read of an anchor that had been read before first answered "not found" (memory only): it becomes `gone` once `repo_ok` shows a later read of the repository that was not a 404
         self.repo_ok: dict[str, float] = {}                         # repo (lower case) → when a read of an issue or pull request under it last got an answer that was not "not found" (a 304 counts): the token still reaches the repository
-        self.gh = reader(lambda *a, **kw: subprocess.run(*a, **kw), self.etags, self.touched)      # run is looked up on each call: a test puts its fake in this module's `subprocess`
+        self.gh = reader(lambda *a, **kw: subprocess.run(*a, **kw), self.etags, self.look.touched)      # run is looked up on each call: a test puts its fake in this module's `subprocess`
         self.me, self.app_token = self.start_check()
         # The notifications are the one read the App token cannot make. `[anchor_hub] notifications_token_file` names a file with a classic personal token that has the `notifications` scope and nothing else; it is
         # used for that endpoint alone, every other read keeps the token `gh` holds. The file is looked at on every use (its size, time and mode are the cache's key), so a replaced file is taken up without a restart.
@@ -192,10 +200,10 @@ class GitHubReceiver(TokenDuty, CiDuty, IssueDuty, RepoListDuty, ReleaseDuty, No
     def settle(self, a_id):
         """The look at `a_id` is finished: the ETags it read (and still holds: a read that failed after its 200 dropped its ETag) are what is saved for it."""
         per = self.committed.setdefault(a_id, {})
-        for p in dict.fromkeys(self.touched):
+        for p in dict.fromkeys(self.look.touched):
             if p in self.etags: per.pop(p, None); per[p] = self.etags[p]
         while len(per) > PER_ANCHOR_ETAGS: per.pop(next(iter(per)))
-        self.touched.clear()
+        self.look.touched.clear()
     def snapshot(self):
         """The saved read position (each list() / dict() below is one step under the GIL, the poll thread goes on meanwhile). Only watched anchors keep ETags and resolutions."""
         with self.hub.lock: bound = {_anc.anchor_id(k) or k for k in self.hub.bindings if k.startswith("github:")}
@@ -245,7 +253,7 @@ class GitHubReceiver(TokenDuty, CiDuty, IssueDuty, RepoListDuty, ReleaseDuty, No
             if self.retry.get(a_id, (0, 0.0))[1] > t0: continue      # its looks keep failing: not before its time (it reads as unread, or as it was, meanwhile)
             if (a_id not in self.looked or self.catching(a_id)) and (paced_out or self.paced() > 0):   # not read yet (or a finished anchor the fallback has still to read), and the catch-up has had its share of the hour: it waits for room, and the anchors already read go on
                 paced_out = True; continue
-            self.touched.clear(); self.errs.clear(); self.nothing[0] = False; self.failed[0] = False; asked = True
+            self.look.begin(); asked = True
             if a_id.endswith("@releases"): self.release(a_id)
             elif a_id.endswith("@notifications"): self.notifications(a_id)      # CI: GitHub's own ci_activity
             elif (mode := self.how(a_id)) == "wait": continue          # its repo's list could not be read: nothing is known of it, so it is not read and not marked read
@@ -253,10 +261,10 @@ class GitHubReceiver(TokenDuty, CiDuty, IssueDuty, RepoListDuty, ReleaseDuty, No
             else: asked = False
             self.settle(a_id)
             if not a_id.endswith("@notifications") and asked:      # a refused read (or a number with nothing under it) is said on the anchor, a read that went through takes it back: the anchors service's own retry then decides whether it counts (two refusals, minutes apart)
-                why = next((w for w in (refusal_why(e) for e in self.errs) if w), "") if self.failed[0] else self.notfound_why() if self.nothing[0] else ""
+                why = next((w for w in (refusal_why(e) for e in self.look.errs) if w), "") if self.look.failed else self.notfound_why() if self.look.nothing else ""
                 if why: self.flag(a_id, why)
-                elif not self.failed[0]: self.flag(a_id, None)
-            if self.failed[0]: bad.append(a_id)                      # a look that failed is not a read: the anchor stays unread (or keeps its old turn) and is tried again
+                elif not self.look.failed: self.flag(a_id, None)
+            if self.look.failed: bad.append(a_id)                      # a look that failed is not a read: the anchor stays unread (or keeps its old turn) and is tried again
             else:
                 self.looked[a_id] = time.time(); self.retry.pop(a_id, None); answered = answered or asked
                 if not (a_id.endswith("@releases") or a_id.endswith("@notifications")) and (ent := self.cursors.get(self.split(a_id)[0].lower())):

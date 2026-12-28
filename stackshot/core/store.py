@@ -73,7 +73,7 @@ def read_items(store: "Path | None" = None, *, test: bool = False, open_only: bo
     """The items of the store (`STORE`, or the folder `store`) by id, each as its file holds it, in the order of the sorted paths: the reader every read of the whole board takes. A file that was not written since
     this process last read it is not opened again (core/filecache.py `read_json_dir`); each call gives new objects, the caller's own to change. `test`: the test items too. `open_only`: the files that store
     status "completed" are left out without being unpacked (the caller still judges the status of the rest: an item of a retired status is open). A file that cannot be read or parsed, or holds no JSON object,
-    is left out; with `skipped` given its path is appended there. `cached` False reads every file: for a reader whose answer decides a write, or that runs under a lock. A store that cannot be listed reads as empty, as the reports' walk always did; `must_list`: it raises OSError."""
+    is left out; with `skipped` given its path is appended there. A kept file is used only while its `stat` (mtime, ctime, size, inode) is as it was, so a write by any process is read at the next call. `cached` False reads every file and neither uses nor keeps what was read. A store that cannot be listed reads as empty, as the reports' walk always did; `must_list`: it raises OSError."""
     out: "dict[str, dict[str, Any]]" = {}
     bad: list[Path] = []
     root = STORE if store is None else Path(store)

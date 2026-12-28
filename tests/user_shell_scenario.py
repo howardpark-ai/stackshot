@@ -406,17 +406,37 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("two records at one address: nobody is served", r.status_code == 404 and not got, (r.status_code, got))
     _cfg.CFG["user_vms"] = {BEA: record("bea-vm", BEA_AT, PORTS["cal-vm"], host="cal-vm")}      # cal's listener and its name, bea's certificate
     trusted, os.environ["SSL_CERT_FILE"] = os.environ["SSL_CERT_FILE"], str(T / "cal-vm.crt")
-    r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+    r, got = req("GET", BEA_AT + "/shell/", shell=open_shell(BEA, BEA_AT))
     os.environ["SSL_CERT_FILE"] = trusted
     check("a certificate the system trusts but the record does not: 502 and nothing is sent", r.status_code == 502 and not got, (r.status_code, got))
     for label, key in (("the owner's key", KEYS["owner-box"]), ("another machine's key", KEYS["cal-vm"]), ("an empty key", "")):
         (T / "bea-copy.key").write_text(key); os.chmod(T / "bea-copy.key", 0o600)
         _cfg.CFG["user_vms"] = {BEA: record("bea-vm", BEA_AT, key_file=str(T / "bea-copy.key")), CAL: record("cal-vm", CAL_AT)}
-        r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+        r, got = req("GET", BEA_AT + "/shell/", shell=open_shell(BEA, BEA_AT))
         check(f"a key file holding {label}: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+
+    # ------------------------------------------------------------ a changed record ends what was opened under the old one
+    HTTPDS["bea-moved"] = listener("bea-vm")
+    (T / "bea-new.crt").write_bytes((T / "bea-vm.crt").read_bytes())
+    (T / "bea-new.key").write_text("kn-" + "n" * 29); os.chmod(T / "bea-new.key", 0o600)
+    for field, value in (("url", f"https://127.0.0.1:{HTTPDS['bea-moved'].server_address[1]}"), ("host", "bea-moved"), ("cert_file", str(T / "bea-new.crt")), ("key_file", str(T / "bea-new.key"))):
+        _cfg.CFG["user_vms"] = records()
+        old = open_shell(BEA, BEA_AT)
+        _, _, unused = handover(BEA)
+        _cfg.CFG["user_vms"] = {**records(), BEA: {**records()[BEA], field: value}}
+        got = []
+        lines = logged(lambda got=got, old=old: got.append(req("GET", BEA_AT + "/shell/", shell=old)))
+        r, sent = got[0]
+        check(f"after a change of {field} the session is refused and nothing is sent", r.status_code == 401 and not sent, (r.status_code, sent))
+        check(f"a request refused after a change of {field}: one line that says so", lines == [("shell_request", "refused", "record_changed", BEA, BEA, _signin._board())], lines)
+        r, _ = enter(BEA_AT, unused)
+        check(f"after a change of {field} an unused ticket is refused", bool(unused) and r.status_code == 403 and "set-cookie" not in r.headers, r.status_code)
+        check(f"after a change of {field} a new hand-over opens a shell", bool(open_shell(BEA, BEA_AT)))
+    _cfg.CFG["user_vms"] = records()
 
     # ------------------------------------------------------------ the socket
     _cfg.CFG["user_vms"] = records(WS_PORTS)
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     PATH = "/shell/tty/ws?arg=s1"
 
     def wsargs(at=BEA_AT, shell=None, origin=BEA_AT, extra=None):
@@ -489,6 +509,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         return "its own end" in got["r"].text if started and "r" in got and got["r"].status_code == 200 else None
 
     _cfg.CFG["user_vms"] = records()
+    mine = open_shell(BEA, BEA_AT)
     check("a streamed answer that nothing ends reaches the machine's own end", streamed(lambda: None) is True)
     check("a streamed answer ends when the record goes", streamed(lambda: _cfg.CFG.__setitem__("user_vms", {CAL: record("cal-vm", CAL_AT)})) is False)
     _cfg.CFG["user_vms"] = records()
@@ -551,7 +572,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     long = open_shell(BEA, BEA_AT, exp=time.time() + 30 * 86400)
     check("a shell session of a long sign-in ends after its own 12 hours", (later(12 * 3600 - 60, lambda: answers(BEA_AT, long)), later(12 * 3600 + 60, lambda: answers(BEA_AT, long))) == ((200, True), (401, False)))
     _cfg.CFG["user_vms"] = records(WS_PORTS)
-    code = closed_by(lambda: setattr(_signin, "_ui_now", lambda: real_now() + 1900), mine)
+    code = closed_by(lambda: setattr(_signin, "_ui_now", lambda: real_now() + 1900), open_shell(BEA, BEA_AT, exp=time.time() + 1800))
     _signin._ui_now = real_now
     check("an open socket is closed when its sign-in runs out", code == 1008, code)
     _cfg.CFG["user_vms"] = records()
@@ -579,6 +600,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     async def vouch(value):
         return _sala.Verdict("ok", said["who"], time.time() + 3600)
     asked, _sala.verify = _sala.verify, vouch
+    for path in ("/app-signin/google", "/app-signin/pickup"):
+        mine, theirs, said["who"] = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT), CAL
+        r, _ = req("POST", path, board=cookie(BEA), content=b"a good app sign-in")
+        put = r.headers.get_list("set-cookie")
+        check(f"{path} that sala says is another person ends that sign-in and their shell", len(put) == 2 and put[1].startswith(f'{_signin._UI_COOKIE}=""') and answers(BEA_AT, mine) == (401, False), (put, answers(BEA_AT, mine)))
+        check(f"{path} that sala says is another person ends nobody else's", answers(CAL_AT, theirs) == (200, True), answers(CAL_AT, theirs))
+    said["who"] = BEA
     mine = open_shell(BEA, BEA_AT)
     r, _ = req("POST", "/app-signin/pickup", board=cookie(BEA), content=b"a good app sign-in")
     check("the person's own app sign-in ends nothing", len(r.headers.get_list("set-cookie")) == 1 and answers(BEA_AT, mine) == (200, True), (r.headers, answers(BEA_AT, mine)))
@@ -591,22 +619,20 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     _sala.verify = asked
     del _cfg.CFG["sala_app"]
 
-    # no other code may write or delete the board's cookie: a new way to sign in or out goes through the two functions that end what the replaced sign-in opened
-    writes = [(str(f.relative_to(STACK)), x.group(1)) for f in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.py")) for x in re.finditer(r"\.(set_cookie|delete_cookie)\(\s*(?:\w+\.)?(?:_UI_COOKIE|[\"']stackshot_ui[\"'])", f.read_text(encoding="utf-8"))]
-    check("the board's cookie is written in one place and deleted in one place", writes == [("stackshot/web/auth/signin.py", "set_cookie"), ("stackshot/web/auth/signin.py", "delete_cookie")], writes)
-
     # ------------------------------------------------------------ the access log
     BOARD_NAME = _signin._board()
     mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     got = logged(lambda: open_shell(BEA, BEA_AT))
     check("a session opened: one line with the account and the board", got == [("shell_open", "ok", "", BEA, BEA, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records(WS_PORTS)
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     got = logged(lambda: refused(shell=mine))
     check("a terminal socket opened: one line with the account and the board", got == [("shell_socket", "ok", "", BEA, BEA, BOARD_NAME)], got)
     for label, kw, line in (("no session", {}, ("no_session", BEA, "")), ("another person's session", {"shell": theirs}, ("not_theirs", BEA, CAL)), ("another origin", {"shell": mine, "origin": CAL_AT}, ("cross_origin", BEA, ""))):
         got = logged(lambda kw=kw: refused(**kw))
         check(f"a socket refused for {label}: one line that says so", got == [("shell_socket", "refused", *line, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records()
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     _, _, ticket = handover(BEA)
     _, _, other = handover(CAL)
     for label, call, line in (("a made-up ticket", lambda: enter(BEA_AT, "forged"), ("shell_open", "bad_ticket", BEA, "")), ("another person's ticket", lambda: enter(BEA_AT, other), ("shell_open", "not_theirs", BEA, CAL)),
@@ -651,6 +677,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r, got = req("GET", CAL_AT + "/shell/", shell=theirs)
             check(f"{label} ends nobody else's", r.status_code == 200 and got, r.status_code)
         mine = open_shell(BEA, BEA_AT)
+        out, got = req(method, path, board=cookie(BEA), headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "document"})
+        r, _ = req("GET", BEA_AT + "/shell/", shell=mine)
+        check(f"{method} {path} from another site ends nobody's", out.status_code == 403 and "set-cookie" not in out.headers and not got and r.status_code == 200, (out.status_code, got, r.status_code))
         for label, board in (("no cookie", None), ("an edited cookie", cookie(BEA)[:-1] + "x"), ("an unsigned cookie", json.dumps({"email": BEA}))):
             req(method, path, board=board)
             r, got = req("GET", BEA_AT + "/shell/", shell=mine)

@@ -54,7 +54,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import member_reach as _reach, stopping as _stopping
+from stackshot.web import member_reach as _reach, slots as _slots, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -71,6 +71,7 @@ from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
 from stackshot.service import bare_id_write as _bare_id_write
 from stackshot.service import owner_words as _owner_words
+from stackshot.service import rebullet_write as _rebullet_svc
 from stackshot.service import page_debt as _pdsvc
 from stackshot.service import project_activity as _project_activity
 from stackshot.service import proofs as _proofs
@@ -129,6 +130,16 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     if hit and request is not None:
         _requestlog.note(request, caller=hit)
     return hit
+
+
+def _token_gone(authorization: str) -> bool:
+    """Whether the token record was read and holds no such token. A record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    import hashlib
+    h = hashlib.sha256(authorization[7:].strip().encode()).hexdigest()
+    try:
+        return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
@@ -271,6 +282,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     """(status, why) when `who` is held to what is its own (service/member_scope.py) and this write reaches past it; None when it may go on. `message` is judged where the
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
+        return None
+    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
         return None
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
@@ -629,7 +642,7 @@ _VERBS: dict[str, _Verb] = {
     "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
     "cap-words": _Verb(_tool(_cap_words), fleet_wide=True),
     "state": _Verb(_tool(lambda m, b: _owner_words._state_write(b, m))),         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
-    "rebullet": _Verb(_tool(lambda m, b: _owner_words._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
+    "rebullet": _Verb(_tool(lambda m, b: _rebullet_svc._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
     "bare-board-id": _Verb(_tool(lambda m, b: _bare_id_write.write(b, m))),   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
     "migrate": _Verb(_migrate),
     "register": _Verb(_register),
@@ -785,7 +798,10 @@ async def client_write(request: Request):
         except Exception:
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
-        await run_in_threadpool(_clients.checkin, machine, sessions, body.get("facts") if isinstance(body.get("facts"), dict) else {}, bool(body.get("partial")))
+        facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")))
+        if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
+            _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
         live = {str(x.get("uuid") or x.get("sessionId") or "").lower(): str(x.get("name") or "") for x in sessions}
         mine = await run_in_threadpool(_clients.sessions_on, machine)        # only what the server holds for THIS machine is served
@@ -904,6 +920,9 @@ async def client_canvas(request: Request):
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
+        # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
+        if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
+            return PlainTextResponse("not accepted: the token record cannot be read, or still holds this token", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down

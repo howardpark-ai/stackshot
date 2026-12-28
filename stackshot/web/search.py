@@ -176,7 +176,7 @@ def _clean(text: Any, cap: int) -> str:
 
 def _plain(html_text: str) -> str:
     """A History line's HTML as the text it reads as."""
-    return " ".join(H.unescape(re.sub(r"<[^>]+>", " ", html_text or "")).split())
+    return one_line(H.unescape(re.sub(r"<[^>]+>", " ", html_text or "")))
 
 
 @contextlib.contextmanager

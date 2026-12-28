@@ -339,7 +339,6 @@ def part_ladder():
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import handoff as handoff_svc
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
@@ -357,7 +356,7 @@ def part_ladder():
         if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
         return out
     writes.save = _save_inv
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     pushes = _env.push_log(T)
     THREADS = []
     _real_tell = telling.tell_woken
@@ -606,10 +605,10 @@ def part_project():
     from stackshot.core import members as _own_members
     from stackshot.router import routing as _routing, router as _router
     from stackshot.anchors import anchors as _anc
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.model import ids as _model_ids
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     OWN = _own_members.first_name()
     # every push to a session the server would make goes to a recorder: [session id, text]
     pushes = _env.push_log(T)

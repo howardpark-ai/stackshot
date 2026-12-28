@@ -41,8 +41,7 @@ messages, one per recipient however many items it fires (`batch`)."""
 from __future__ import annotations
 
 import datetime as dt
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from stackshot.core import datewords as _datewords
@@ -110,9 +109,6 @@ def _add_event(r: dict[str, Any], now: float, text: str) -> None:
     ev = [e for e in (r.get("events") or []) if isinstance(e, dict)]
     ev.append({"at": now, "text": clean(text)[:240]})
     r["events"] = ev[-EVENTS_KEEP:]
-
-
-add_event = _add_event
 
 
 # ---------------------------------------------------------------------------------------------------------------- recording

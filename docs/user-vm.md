@@ -6,9 +6,9 @@ backs its data disk up and restores it. The guest is Ubuntu Server 26.04
 write included, and changes nothing. The plan of a `create` or an `adopt` asks libvirt and systemd what they hold, so it needs both.
 
 ```
-sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--restore-from DIR] [--apply]
-sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--apply]
-sudo vm/create.py remove  NAME [--apply]
+sudo vm/create.py create  NAME --image IMG --server IP:PORT --server-name HOST --maint-key KEY.pub [--account USER] [--no-keys | [--signins DIR] [--restore-from DIR]] [--apply]
+sudo vm/create.py rebuild NAME --image IMG [--shutdown-wait SECONDS] [--signins DIR] [--apply]
+sudo vm/create.py remove  NAME [--moved] [--apply]
 sudo vm/create.py adopt   NAME [--apply]
 ```
 
@@ -40,17 +40,54 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `maint` takes the operator's SSH key and has sudo.
 - Its own TLS certificate and relay key, in `/etc/stackshot-vm/` in the guest (readable by the account that runs everything). The host keeps them in
   `/var/lib/stackshot-vm/NAME/`, mode 600, for the relay that pins the certificate.
+  `create --no-keys` makes neither, on the host or in the guest, for a VM that serves no listener; `rebuild` and `adopt` keep that.
+  `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
+  A VM made with `--no-keys` takes no sign-ins either: `create` and `rebuild` refuse `--signins` for it.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
+
+## The VM's sign-ins
+
+A VM gets a machine token and two agent keys of its own, all held to one member (`vm/keys.py`). The board's host and the VM's host
+have no way into each other: whoever runs them carries one folder across.
+
+1. On the board's host, with that board's config (`STACKSHOT_CONFIG`). VM is the VM's name; `--url` is the board's address as the
+   guest and the VM's host both reach it.
+
+   ```
+   python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
+   ```
+
+2. Carry DIR to the VM's host as the secret it is, its modes kept (folders 700, files 600), and delete the copy on the board's host.
+3. `sudo vm/create.py create VM ... --signins DIR --apply` (or `rebuild`). Before anything is changed it asks the board whether the
+   token is live, is this VM's and is held to a member's own; a folder that holds anything else than the token, the address and two
+   keys is refused. The guest gets them in `/etc/stackshot-vm/signins/` (`client.token`, `client.url`, `agent-keys/AGENT.key`),
+   readable by the account that runs everything, and DIR is deleted. A command that fails leaves DIR: run it again, or end them.
+   The two keys are not asked about: a board takes a key only at its MCP sign-in, which not every board serves, so the VM's host
+   has nothing to ask. A key that is dead, or was put into DIR from elsewhere, shows only in the guest.
+   Nothing in this repository installs them from there into the account yet.
+
+The VM's host keeps the token and the address beside `vm.json` (root, mode 600). The seed image and `user-data` there hold the
+token and the keys, mode 600: `user-data` is root's, and so is the seed while the guest is off, but while it runs libvirt gives the
+seed to the hypervisor's account (below). To end the sign-ins, on the board's host: `python3 vm/keys.py revoke --machine VM`.
+The two keys work only while the VM's token is on the board's record, so `client.py revoke` or a `mint --rotate` of it stops them too.
+
+- `remove` and `rebuild` go on only once the board refuses the VM's token, so end the sign-ins first. A board that does not answer,
+  or answers anything else, is no refusal, and neither is a board that cannot read its token record. If that board is gone for good,
+  delete `client.token` and `client.url` in the VM's folder.
+- A rebuild keeps the data disk, and with it whatever copies of the old sign-ins the account holds: they are dead once ended. For new
+  ones, run `issue` again after `revoke` and give the folder to `rebuild --signins`.
+- A VM that moved to another host keeps its sign-ins: remove the copy left behind with `remove --moved`, which asks nothing.
+- A VM that was given sign-ins by hand is not checked: end them yourself when it goes.
 
 ## A stopped VM's disks
 
 libvirt gives a guest's disks to the hypervisor's account when it starts, and back when it stops. It gives back only what it noted: it notes
-nothing for a read-only disk (the seed, which holds the keys), and it drops notes made before the host's last boot. Two files that `create`
+nothing for a read-only disk (the seed, which holds the keys and sign-ins), and it drops notes made before the host's last boot. Two files that `create`
 and `adopt` write, and `remove` deletes, close both gaps:
 
 | File | Read by | What it does |
 |---|---|---|
-| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | after this VM is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
+| `/etc/libvirt/hooks/qemu.d/stackshot-vm-NAME` | libvirt, at each change of any guest | before this VM starts (`prepare`), refuses it without its firewall rules; after it is off (`release`), makes its three disks root's; one line in the journal (`journalctl -t stackshot-vm`) |
 | `/etc/tmpfiles.d/stackshot-vm-NAME.conf` | systemd, at boot, before libvirt starts | makes them root's after a power cut, for a VM that is not started again |
 
 Both name the three files in full and follow no symlink. A hook of the host's own, `/etc/libvirt/hooks/qemu` or another file in `qemu.d`, stays as
@@ -67,7 +104,8 @@ If the hook fails, the VM still counts as off: the journal line then says which 
 ## What the guest may reach
 
 The rules are on the host, so nothing inside the guest can change them. They are one nftables table for each VM, loaded by a
-systemd unit at boot. libvirt requires that unit, so a host whose rules did not load starts no VM.
+systemd unit at boot, before libvirt starts. Each VM depends on its own unit alone: its hook refuses the start when its rules are not loaded,
+and libvirt and the other VMs start as usual.
 
 | From the guest | |
 |---|---|
@@ -242,7 +280,8 @@ sudo stackshot-vm adopt NAME --apply
 
 `adopt` refuses a VM whose subnet or forwarded port is taken there, a disk that refers to another file, a folder that root does not own or that
 others can write, and one that holds anything but plain files. It makes the folder and all in it root's, with the modes `create` sets, whatever the
-copy made of them. A failed one leaves the files' content as it was. Remove the old one with `remove` only after the new one answers.
+copy made of them. A failed one leaves the files' content as it was. Remove the old one with `remove` only after the new one answers. Where the VM
+was given sign-ins, that is `remove --moved`: they go on with the copy.
 
 To move the data disk alone, onto a new VM with its own system disk and keys: shut the VM down and disable its autostart as above, `backup`
 it, carry the copy's folder across, and `create NAME ... --restore-from DIR` on the new host. The copy holds no credential files, so the user
@@ -272,12 +311,18 @@ version of such a file is not in it either. e2fsprogs does this in the file: not
 Left out, wherever under `/home` they are:
 
 - `.credentials.json*`, `.claude.json*` (Claude Code's sign-in, the connectors' tokens and settings)
-- `client.token`, `agent-keys/` (the board's machine token and agents' keys; `vm/keys.py` issues them again)
-- in `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`
+- `client.token`, `client-tokens/*.token`, `agent-keys/` (machine tokens and agents' keys; `vm/keys.py` issues a VM's again)
+- in an account's `.config/stackshot/`, stackshot's secrets folder: every file and folder but `*.toml*`, `client.url`, `plugin.json`,
+  `test-launcher`, `clean-text-deny`, `frontdoor-members.json`, `translate-names.json`, `locales/`, `boards/` and `jobs/stackshot.toml`. That covers
+  `github-tokens.json`, `clients.json`, `keys*.json`, `oauth.env`, `*.key`, `*.token`, `portal/`, `anchor-hub/`, `render-cookie*`
+- `.config/stackshot/boards/<name>/secrets/`, whole (a hosted board's own secrets; the rest of the board's folder is kept)
+- in any `.config/stackshot/`: `*.token`, `*.key`, `*.password`, `*.env`, `*secret*`, `portal-token`, `notifications-token`, `render-cookie*`
+- each file directly in an account's `.cache/stackshot/` (`gh-token`)
+- `.gbrain/config.json*`, `.gbrain-owner.json` (a database address, API keys, a token)
 - `.config/gh/hosts.yml`, `.config/gws/`, `.config/gcloud/`, `.config/rclone/rclone.conf`, `.codex/auth.json`
 - `.aws/credentials`, `.git-credentials`, `.netrc`, `.ssh/id_*`
 
-A link where one of these files or folders is expected stops the backup. The list is of names: a secret anywhere else, in a chat's transcript
+A link where one of these files or folders is expected stops the backup. A secret anywhere else (a file written to a path of your own with `--out`, say), in a chat's transcript
 or a project's `.env`, stays, so carry a copy as a secret.
 
 `restore` takes only a copy of this VM's own disk: the same name, account and filesystem (recorded in the VM's folder, `data.id`, by its
@@ -286,13 +331,23 @@ first backup). It writes the new disk beside the present one, compares it with t
 `create --restore-from`, which asks for the same name and account and makes a data disk of the copy's size. Which user a name stands for is
 yours to keep: do not give a removed user's name to another.
 
+Root reads a copy to check it and again to write the disk, so `restore` and `--restore-from` take one only when no other account can
+change it in between: the folder and its files are root's and not writable by others, and every folder above it is root's and not writable
+by others (a sticky one such as `/tmp` will do). `backup` checks the folders above the destination before it starts and the finished copy as
+`restore` will, and fails on either. A copy carried from another host is
+made root's first (`sudo chown -R root:root DIR && sudo chmod -R go-w DIR`).
+
 Where copies go, how long they are kept and a nightly timer are not decided, so none is set up.
 
 ## Removing a VM
 
 `remove` deletes the VM, its system disk and its keys. The data disk, and any a restore set aside, move to `/var/lib/stackshot-vm/.kept/NAME/`
 (`NAME.2` and so on after that) with a manifest: a copy with the credential files still in it, which `create --restore-from` takes. No command
-deletes it. When nothing in it is wanted any more, delete that folder by hand.
+deletes it. When nothing in it is wanted any more, delete that folder by hand. A VM that was given sign-ins is removed only as "The VM's
+sign-ins" says.
+
+A `remove` that was cut off, also between two disks or before the manifest, is finished by running it again: the disks end up in the folder
+it had begun, noted in the VM's folder (`keeping`).
 
 ## What needs root after setup
 

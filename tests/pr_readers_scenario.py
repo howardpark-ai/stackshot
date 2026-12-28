@@ -419,14 +419,13 @@ read, the step proof's sweep): one request in a window instead of three, the nex
     from stackshot.service import wait_gates as wait_gates_svc
     from stackshot.waits import waiting as _wt
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import checks as checks_svc, proofs as proofs_svc, released_live as rlive_svc
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     _env.no_publish()
     _wt.cap_needs_owner = lambda: False
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     rlive_svc._OWN_REPO[:] = ["example-owner/stackshot"]
     rlive_svc.HERE = T / "repo"
     def gid(i): return f"a{i}"
@@ -592,7 +591,7 @@ that runs it. The tool is run as a process, the way CI and tools/prepush run it.
     step = wf[i:] if i >= 0 else ""
     check("the workflow has the advisory title step, after the text check", i > wf.find("tools/clean_text.py --from-env") > 0, i)
     check("the step runs the tool on PR_TITLE from the environment and never fails the job",
-          "python3 tools/title_check.py --from-env --github" in step and "continue-on-error: true" in step, step)
+          'tool="$RUNNER_TEMP/base-tools/tools/title_check.py"' in step and 'python3 -I "$tool" --from-env --github' in step and "continue-on-error: true" in step, step)
     check("the step runs on a pull request only, and after a failed text check", "github.event_name == 'pull_request'" in step and "!cancelled()" in step, step)
     check("no event value is written into the shell text of the step", "${{" not in step.split("run:")[1], step)
 

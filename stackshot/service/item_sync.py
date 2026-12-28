@@ -23,7 +23,6 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
 from stackshot.core import front_pick as _fp
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
@@ -31,18 +30,20 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model import title_label as _title_label
+from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.field_gates import _close_reason_max, _fit, next_faults
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
 from stackshot.service import item_open as _item_open
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import open_items
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import update as _update_svc
 from stackshot.service import writes as _writes
-from stackshot.model.item import is_open, meta_of
+from stackshot.model.item import meta_of
 
 
 # ----------------------------------------------------------------------------- an item a script keeps in step with a condition (client.py post item-sync)
@@ -54,18 +55,12 @@ _ITEMSYNC_OPEN_MAX = 10      # open items this route may hold per project: a mar
 
 
 def _itemsync_open_items() -> list[tuple[str, str, str]]:
-    """(id, marker, project) of every open item this route filed, read from the store (the mark is looked for as text first, so a store of thousands is cheap to scan). The marker is the item's whole key:
+    """(id, marker, project) of every open item this route filed, read from the store. The marker is the item's whole key:
     a call for a marker never sees an item another route filed, whatever its text."""
     out = []
-    for gid, p in _item_files():
-        try:
-            if '"item_sync"' not in p.read_text(encoding="utf-8"):
-                continue
-            it = _svcstore._load(gid)
-        except (OSError, ValueError, ToolError):
-            continue
+    for gid, _path, it in open_items():
         meta = meta_of(it)
-        if is_open(it) and str(meta.get("item_sync") or ""):
+        if str(meta.get("item_sync") or ""):
             out.append((gid, str(meta["item_sync"]), str(meta.get("project") or "")))
     return out
 
@@ -269,7 +264,7 @@ def _itemsync_step_write(item: dict[str, Any], step: str) -> dict[str, Any]:
     older one. A session's current step is never written over: the line that reads as the sent step is on his list beside it. The route's own older line is dropped, and no other line. The route's own step
     is the one it added to the list; a line that stood already without being its own stays the writer's. Steps are compared as the board stores them, his name off."""
     meta = meta_of(item)
-    if step.lower() in _update_svc._hooks().ask_none:
+    if step.lower() in _ASK_NONE:
         return {}
     checklist = _steps.view(meta)
     if meta.get(_hs.ANSWERED_KEY) or any(s["status"] == _steps.DONE and _steps.is_his(s["text"], unnamed_is_his=False) and _members.is_member(s["by"]) for s in checklist):
@@ -313,7 +308,7 @@ def _itemsync_open(found: list[tuple[str, str]], projects: list[str], marker: st
         _update_svc._update(gid, description=desc, sender=by, **(_itemsync_step_write(item, plan["step"]) if his else {}))      # one write: a step the board's gates refuse leaves the description, the list and the record as they were
         return 200, _itemsync_answer(gid, marker, "refreshed", True)
     step = plan["step"]
-    if step.lower() in _update_svc._hooks().ask_none:
+    if step.lower() in _ASK_NONE:
         return 400, {"error": f"step {step!r} is no step: a first open files the item with what he does (on a repeat open, none, clear and - set nothing)"}
     if projects.count(key) >= _ITEMSYNC_OPEN_MAX:
         return 400, {"error": f"{key} already has {projects.count(key)} open items filed by this route and the cap is {_ITEMSYNC_OPEN_MAX}: an open item must close before another is filed "

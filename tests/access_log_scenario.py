@@ -60,8 +60,7 @@ from starlette.testclient import TestClient
 _env.no_publish()
 
 CLOCK = [1_800_000_000.0]
-_signin._ui_now = lambda: CLOCK[0]
-access_log._now = lambda: CLOCK[0]
+_env.clock(lambda: CLOCK[0], "signin", "access_log")
 access_log._mono = lambda: CLOCK[0]
 DIR = _cfg.state("access")
 FILE = DIR / (dt.datetime.fromtimestamp(CLOCK[0], dt.timezone.utc).strftime("%Y-%m") + ".jsonl")

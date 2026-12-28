@@ -93,10 +93,10 @@ duplicate in any letter case, or a second member writing the first member's `[gi
     import contextlib, io
     from stackshot.service import answer as answer_svc
     told: list[tuple[str, str]] = []
-    _kf, _tk, _tw = telling.front_keeper, telling.tell_kind, telling.tell_woken
+    _kf, _tk = telling.front_keeper, telling.tell_kind
     telling.front_keeper = lambda who, project="": (True, "home-keeper")
     telling.tell_kind = lambda kind, gid, sid, text, tag="", **kw: told.append((sid, text))
-    telling.tell_woken = lambda gid, sid, text, tag="", **kw: told.append((sid, text))
+    restore_notices = _env.notices(lambda gid, sid, text, tag="", **kw: told.append((sid, text)))
     try:
         told.clear(); answer_svc._answer_deliver("a9", _load("a9"), {"kind": "decision", "choice": "Yes", "by": "Dana"})
         check("an answer told to a second member's front agent carries that member's mark", told and told[0][1].startswith("[for Dana] [stackshot] Dana answered "), told)
@@ -107,7 +107,8 @@ duplicate in any letter case, or a second member writing the first member's `[gi
         told.clear(); telling.tell_decided("a1", _load("a1"), ["builder-x"], "writer-w")
         check("...and the first member's item names the first member", told and "Oliver has decided" in told[0][1], told)
     finally:
-        telling.front_keeper, telling.tell_kind, telling.tell_woken = _kf, _tk, _tw
+        telling.front_keeper, telling.tell_kind = _kf, _tk
+        restore_notices()
 
     # a line telling and the tool notes write about one item names the item's member (a front agent: the member it acts as), never the first member
     from stackshot.web.tools import notes as wtnotes
