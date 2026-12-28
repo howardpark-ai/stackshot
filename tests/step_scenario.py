@@ -1053,7 +1053,7 @@ def steps17(i):
 def said17(i, *words):
     """The block holds exactly these steps, in this order, each said by its own item."""
     got = steps17(i)
-    return len(got) == len(words) and all(w in li for w, li in zip(words, got))
+    return len(got) == len(words) and all(w in li for w, li in zip(words, got, strict=True))
 PASTE17, DONE17 = "In Slack, open your DM with Sam and paste the message", "Say done here"
 item(1700, needs=["team-back"], next="team-back: build it")
 upd(1700, step="Send Sam the update on Slack", draft="Hi Sam,\nthe update\n", next=f"Oliver: {PASTE17}\nOliver: {DONE17}\nteam-back: check it")

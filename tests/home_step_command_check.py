@@ -174,7 +174,7 @@ try:
                 pg.goto(BASE + path); pg.wait_for_selector(sel)
                 got = pg.evaluate("(sel) => [...document.querySelector(sel).querySelectorAll('ol.stepol > li')].map(li => [li.textContent, !!li.querySelector('.draft')])", sel)
                 if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a8-{width}.png"), full_page=True)
-                check(f"{name} at {width} px: the message to paste sits in the paste step, and the summary is no third step", [d for _, d in got] == [True, False] and all(t in li for t, (li, _) in zip(PASTE, got)), got)
+                check(f"{name} at {width} px: the message to paste sits in the paste step, and the summary is no third step", [d for _, d in got] == [True, False] and all(t in li for t, (li, _) in zip(PASTE, got, strict=True)), got)
             for name, path, sel in (("home", "/", "li#task-a-6 .hnext"), ("panel", "/", "#brief article.bitem[data-key='a6']"), ("item", "/items/a6", ".istepbody")):
                 pg.goto(BASE + path)
                 if name == "panel": pg.click("li#task-a-6 a[href='/items/a6']")
