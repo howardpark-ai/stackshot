@@ -255,6 +255,24 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
               and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1 and "cookie" not in got[0]["headers"], (r.status_code, got))
     r, got = req("GET", "/sessions/tty/", None, headers={"accept": "application/json", "sec-fetch-mode": "cors"})
     check("the terminal's page signed out is still 401 and nothing is sent", r.status_code == 401 and not got, (r.status_code, got))
+
+    # ------------------------------------------------------------ the app's sign-out, passed on: /ui/logout's rule
+    PAGE = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+    for p in ("/sessions/app-signin/signout", "/sessions/app-signin/signout/", "/sessions/app-signin/signout?to=/x", "/sessions/app%2Dsignin/%73ignout", "/sessions/%61pp-signin/signout%2F"):
+        for method in ("GET", "HEAD"):
+            for label, more in (("another site's link", {**PAGE, "sec-fetch-site": "cross-site"}), ("a sister origin", {**PAGE, "sec-fetch-site": "same-site"}),
+                                ("a frame", {"sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin"}), ("an image", {"sec-fetch-dest": "image", "sec-fetch-site": "same-origin"})):
+                r, got = req(method, p, ADA, headers=more)
+                if p.endswith("%2F"):      # an encoded slash is no address at all
+                    check(f"{method} {p} from {label}: 404, nothing sent", r.status_code == 404 and not got, (r.status_code, got))
+                else:
+                    check(f"{method} {p} from {label}: 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    for p, want in (("/sessions/app-signin/signout", "/app-signin/signout"), ("/sessions/app-signin/signout?to=/x", "/app-signin/signout?to=/x")):
+        for label, more in (("this origin", {**PAGE, "sec-fetch-site": "same-origin"}), ("a typed address", {**PAGE, "sec-fetch-site": "none"}), ("a client with no fetch metadata", {})):
+            r, got = req("GET", p, ADA, headers=more)
+            check(f"{p} from {label} is passed on", r.status_code == 200 and len(got) == 1 and got[0]["path"] == want, (r.status_code, got))
+    r, got = req("GET", "/sessions/api/sessions", ADA, headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "empty"})
+    check("another address passed on is not held to the sign-out's rule", r.status_code == 200 and len(got) == 1, (r.status_code, got))
     r, got = req("GET", "/sessions/tty/", BEA)
     check("the terminal's page for a member who is no owner is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
     for p in ("/sessions//api", "/sessions/a%2fb", "/sessions/a%5cb", "/sessions/%2e%2e/x", "/sessions/a%00b", "/sessions/a\\b"):
