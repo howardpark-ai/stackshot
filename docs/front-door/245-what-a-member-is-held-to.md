@@ -1,5 +1,7 @@
 ## What a member is held to
 
+**Every member who is not an admin** is withheld the tools that overwrite or delete with no history, can plant standing instructions or approvals, or change settings others share. A new member is held the same way, with nothing to write. The list is `MEMBER_WITHHELD` in `stackshot/core/frontdoor_config.py`: page deletion and `forget`, `remove_link`, raw data, shared skills and enrolment in them, `correct`, `memory_write`, the proposal and approval tools, household records, `takes_update` and `takes_resolve`, `bump_versions`, `invite` and a few owner settings. Adding items and pages, page edits (versions are kept), `remember`, item updates and messages stay; the board holds a member's messages to their own sessions. The admins are the members the members file marks `"admin": true`, else its first member. An agent marked as a member's own is held like its member; an unmarked agent is no member and is not touched. `member_withheld_tools = []` under `[frontdoor]` turns this off, and another list replaces it.
+
 `[frontdoor.members."<member>"]` narrows what one member reaches through the front door. The key is the member's key in the members file.
 
 ```toml

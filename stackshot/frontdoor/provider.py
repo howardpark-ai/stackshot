@@ -180,10 +180,24 @@ class Door:
         """The `[frontdoor.members]` rule `user` is held to: their own, or, for an agent whose key is marked as a member's own, that member's."""
         return self.settings.members.get(_ident.agent_member(user) or user or "")
 
+    def ordinary_member(self, user: str | None) -> bool:
+        """Whether `user` is a member who is no admin, or an agent marked as such a member's own (an unmarked agent is no member). The admins are the members the members file marks `admin`,
+        else its first member alone (`core/members.admins`). A members file that cannot be read makes every member ordinary."""
+        member = _ident.agent_member(user) if _ident.agent_of(user) else user
+        if not member:
+            return False
+        try:
+            records = _config.read_member_records(self.settings.members_file)
+        except _config.FileError as e:
+            log.error("members: %s", e)
+            return True
+        return member not in ([m for m, r in records.items() if r.admin] or list(records)[:1])
+
     def withheld(self, user: str | None) -> frozenset[str]:
-        """The tool names the member `user`, or an agent marked as theirs, is not offered."""
+        """The tool names `user` is not offered: their `[frontdoor.members]` table's, and, for a member who is no admin, `member_withheld_tools`."""
         rule = self.rule_of(user)
-        return rule.withheld if rule else frozenset()
+        own = rule.withheld if rule else frozenset()
+        return own | self.settings.member_withheld if self.ordinary_member(user) else own
 
     def signed_as(self, user: str) -> str:
         """The identity signed to a board for `user`: a held connection is said so, and the board holds it to its own. An agent's identity goes as it is: the board reads no other shape of it."""

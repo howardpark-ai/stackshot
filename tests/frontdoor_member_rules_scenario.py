@@ -42,7 +42,8 @@ SECRET = "identity-secret-0123456789abcdef"
 ident_file = secret_file("identity.key", SECRET)
 token_file = secret_file("backend.token", "BACKEND-0123456789abcdef")
 members_path = T / "members.json"
-members_path.write_text(json.dumps({"pat": ["team", "team-brain", "own", "own-brain"], "sam": ["team", "team-brain", "own"]}))
+members_path.write_text(json.dumps({"pat": ["team", "team-brain", "own", "own-brain"], "sam": ["team", "team-brain", "own"],
+                                    "alex": {"boards": ["team", "team-brain", "own", "own-brain"], "admin": True}}))
 CALLS = []      # (backend, tool) of every call that reached a backend
 
 # ------------------------------------------------------------------------------------------------ stand-ins
@@ -82,8 +83,9 @@ def backend(name, tools):
         return JSONResponse({"ok": True})
     return m.http_app()
 
-BOARD_TOOLS = ("get", "message", "invite")
-BRAIN_TOOLS = ("query", "delete_page", "forget", "forget_fact")
+BOARD_TOOLS = ("get", "create", "message", "invite")
+BRAIN_TOOLS = ("query", "remember", "edit_page", "put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact")
+LOSSY = {"put_raw_data", "put_skill", "delete_skill", "delete_page", "forget", "forget_fact", "invite"}
 SERVERS = {n: Server(backend(n, BRAIN_TOOLS if n.endswith("brain") else BOARD_TOOLS)) for n in ("team", "team-brain", "own", "own-brain")}
 
 FULL = ["claude.ai", "portal"]
@@ -136,7 +138,7 @@ def front_part(door_url):
         names, text = run(listed(identity))
         withheld = names & {"delete_page", "forget", "forget_fact", "invite"}
         if identity == "sam":
-            check("list: a member with no rule has every tool", len(withheld) == 4 and {"get", "query"} <= names, names)
+            check("list: a member with no rule who is no admin is not offered them either", not withheld and {"get", "query"} <= names, names)
             continue
         check(f"list: {label}: the withheld tools are not listed, the rest are", not withheld and {"get", "message", "query"} <= names, names)
         check(f"instructions: {label}: the other board is {'named' if identity == full else 'not named'}", ("team" in text) == (identity == full), text)
@@ -164,6 +166,40 @@ def front_part(door_url):
     check("held after full: a list kept for the full connection does not serve the held one", not ok, got)
     ok, got = run(call("!app:claude.ai|sam", "get", board="team"))
     check("a member with no rule is as before whatever the app", ok and got["signed"] == "sam", got)
+
+    # what every member who is no admin is held to, with nothing written for them: `sam` has no rule, `alex` is an admin
+    names, _ = run(listed("sam"))
+    check("default: an ordinary member lists none of the tools that lose or plant, and keeps create, remember, edit_page", not names & LOSSY and {"create", "remember", "edit_page", "message"} <= names, names)
+    before = len(CALLS)
+    for tool in sorted(LOSSY):
+        ok, got = run(call("sam", tool))
+        check(f"default: an ordinary member's call of {tool} is refused", not ok and "not offered" in got, got)
+    check("default: none of them reached a backend", len(CALLS) == before, CALLS[before:])
+    for tool in ("create", "remember", "edit_page"):
+        ok, got = run(call("sam", tool, board="team"))
+        check(f"default: an ordinary member's {tool} still works", ok and got["tool"] == tool and got["signed"] == "sam", got)
+    names, _ = run(listed("alex"))
+    check("default: an admin lists every tool", LOSSY <= names, names)
+    for tool in ("put_raw_data", "delete_page"):
+        ok, got = run(call("alex", tool, board="team"))
+        check(f"default: an admin's {tool} works", ok and got["tool"] == tool, got)
+
+def default_part(door):
+    agent = lambda member="": ident.agent("own", "bot", "sid-1", member)
+    check("default: an agent marked as an ordinary member's own is held like them", ident.agent_of(agent("sam")) and "put_skill" in door.withheld(agent("sam")))
+    check("default: an unmarked agent, and an admin's own, are not touched", ident.agent_of(agent()) and door.withheld(agent()) == door.withheld(agent("alex")) == frozenset())
+    check("default: a member added later is held with nothing written for them", "put_skill" in door.withheld("new.member@example.test"))
+    off = fdapp.build(fc.parse(cfg(member_withheld_tools=[]))[0])[1]
+    check("default: member_withheld_tools = [] turns it back", off.withheld("sam") == frozenset())
+    s, notes = fc.parse(cfg(member_withheld_tools="put_skill"))
+    check("default: a member_withheld_tools that is no list blocks the start and withholds the built-in list", bool(fc.blocking(s)) and bool(notes) and "put_skill" in s.member_withheld, notes)
+    unmarked = T / "unmarked.json"
+    unmarked.write_text(json.dumps({"first": ["own"], "second": ["own"]}))
+    plain = fdapp.build(fc.parse(cfg(members_file=str(unmarked)))[0])[1]
+    check("default: with nobody marked admin, the first member is the admin", plain.withheld("first") == frozenset() and "put_skill" in plain.withheld("second"))
+    unmarked.write_text("not json")
+    lost = fdapp.build(fc.parse(cfg(members_file=str(T / "absent.json")))[0])[1]
+    check("default: a members file that cannot be read withholds", "put_skill" in lost.withheld("first"))
 
 # ------------------------------------------------------------------------------------------------ the board's side of a held connection
 def scope_part():
@@ -386,6 +422,7 @@ try:
     front, door = fdapp.build(SETTINGS)
     fd = Server(fdapp.asgi_app(front, door)); started.append(fd.start())
     front_part(fd.url)
+    default_part(door)
     account_rules()
     grant_part()
     signin_part()
