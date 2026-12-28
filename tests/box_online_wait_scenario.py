@@ -327,6 +327,11 @@ _lag = _records(lab_b=("lab-b", "1", 0), host_b=("box-b", "1", 86400))
 check("renamed, two records: a machine behind is listed once, online as its newest record says", _lag == [("lab-b", True)], _lag)
 _lag = _records(host_b=("box-b", "1", 86400), lab_b=("lab-b", "1", 0))
 check("renamed, two records: the order of the records does not matter", _lag == [("lab-b", True)], _lag)
+def _card(): return _clients._view(_clients.load(), time.time())["b"][0]["online"]["ok"]
+_records(lab_b=("lab-b", "1", 0), host_b=("box-b", "1", 86400))
+check("renamed, two records: the machine's card is online as its newest record says, the stale one sorting last", _card() is True, _clients.load()["machines"])
+_records(host_b=("box-b", "1", 86400), lab_b=("lab-b", "1", 0))
+check("renamed, two records: ...and in the other order", _card() is True, _clients.load()["machines"])
 # a name that two ids claim names neither machine
 _good = (T / "names.tsv").read_text()
 (T / "names.tsv").write_text("lab-b\tlab-b\tb\t\t\tid-2\tshared,box-b\nlab-c\tlab-c\tc\t\t\tid-3\tShared\n")

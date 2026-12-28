@@ -280,6 +280,11 @@ def current(machine: str) -> dict[str, Any]:
     return out
 
 
+def _checked_in(m: dict[str, Any]) -> str:
+    """When the record's puller last checked in, "" never: one format (_iso), so text order is time order. Of two records of one machine the later one speaks for it."""
+    return str(m.get("puller") or "")
+
+
 def reporting(st: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Current name -> the record that speaks for the box: among its records that report a puller VERSION, the one whose puller checked in last (a box minted again under
     a new name leaves its old record behind). A box whose letter is not drawn ([fleet] retired_letters) is left out."""
@@ -288,7 +293,7 @@ def reporting(st: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     for name, m in (st or load())["machines"].items():
         if not m.get("puller_version") or m.get("letter") in gone: continue
         now = _flt.current_name(str(m.get("fleet") or name), table)
-        if now not in out or str(m.get("puller") or "") > str(out[now].get("puller") or ""):      # one format (_iso): text order is time order
+        if now not in out or _checked_in(m) > _checked_in(out[now]):
             out[now] = m
     return out
 
@@ -837,7 +842,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
     links = session_links()
     asleep = sleeping_sessions(); sleep_name = sleeper_names()
     home = sleeper_homes(st, asleep)                      # a sleeper stored under a retired box's letter is read under the agents' machine's
-    for name, m in st["machines"].items():
+    for name, m in sorted(st["machines"].items(), key=lambda kv: _checked_in(kv[1])):      # one card per letter: the record that checked in last is written last
         L = m["letter"]; on = _lv.puller_online(m, now)
         rows = {}
         for u, s in st["sessions"].items():               # the puller's list, and what the hooks registered: the machine's truth
