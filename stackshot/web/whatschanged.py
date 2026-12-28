@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import atomic as _atomic
 from stackshot.core import datewords as _datewords
 from stackshot.web import snapshot_dir as _snapshot_dir
 
@@ -134,19 +133,7 @@ def _write(path: Path, data: Any) -> None:
     a temp file from mkstemp, which is 0600 by itself; set again here so that it holds whatever the umask), and the temp file is removed when the write or the
     rename fails, so a failing disk leaves no `.tmp` litter per start."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2, sort_keys=True)
-            f.write("\n")
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    _atomic.write_fresh(path, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", prefix=path.name + ".", mode=0o600)
 
 
 def record(snapshot: Path, today: dt.date | None = None, state_dir: Path | None = None) -> str:
