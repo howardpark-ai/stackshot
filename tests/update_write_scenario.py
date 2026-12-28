@@ -631,8 +631,8 @@ defs = {n.name for n in srv.body if isinstance(n, (ast.FunctionDef, ast.AsyncFun
 MOVED = ("_update_unlocked", "_update_locked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs",
          "_stale_wait_notes", "_mark_next_stale", "_handoff_to", "_contact_after_move", "_doing_wait_note", "_fix_loose_reason", "_reads_time_wait")
 check("11 web/server.py defines none of the moved bodies and keeps no copy under their old names", not (defs & set(MOVED)), sorted(defs & set(MOVED)))
-here = {n.name for _rel in ("update", "update_waits", "update_notes") for n in ast.parse(pathlib.Path(STACK, f"stackshot/service/{_rel}.py").read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef)}
-check("11 each of them is defined once, in service/update.py or the two modules it moved wait helpers and note builders to (with the public names for the three writes)", {"update_unlocked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs", "_stale_wait_notes",
+here = {n.name for _rel in ("update", "update_waits", "update_notes", "update_wait_store") for n in ast.parse(pathlib.Path(STACK, f"stackshot/service/{_rel}.py").read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef)}
+check("11 each of them is defined once, in service/update.py or the modules it moved wait helpers, note builders and the stored wait to (with the public names for the three writes)", {"update_unlocked", "_handover_by_hand", "_wait_is_bare", "_hands_on", "_retired_note", "_next_names_session", "_wait_refs", "_stale_wait_notes",
       "_mark_next_stale", "_handoff_to", "_contact_after_move", "_doing_wait_note", "_fix_loose_reason", "_reads_time_wait", "update_item", "complete_item", "confirm_item"} <= here, sorted(here))
 _tool_src = {rel: pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in ("stackshot/web/server.py", "stackshot/web/tools/complete.py", "stackshot/web/tools/update.py")}
 _tool_src_of = {}

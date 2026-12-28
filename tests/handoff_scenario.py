@@ -1074,9 +1074,9 @@ check("15.1e an item waiting on his decision with an until is parked by neither 
 for n_, kw_ in ((158, {"until": FUT}), (159, {"until": FUT, "wait_kind": "time"}), (160, {"until": FUT, "wait_kind": "relay"}), (161, {"hold": True, "wake": FUT}), (162, {})):
     item(n_, mover="home-front", **kw_)
     check(f"15.1e a{n_} {sorted(kw_)}: _date_parked is _is_parked for an item with no hold flag, and neither parks a decision", (_item_read._date_parked(rd(n_)) == _item_read._is_parked(rd(n_))) or bool(mt(n_).get("hold")), mt(n_))
-# 15.1f the backstop reading fails closed: when handoff.detect raises inside _hands_on (service/update.py), the date stays the hand-off's backstop (the item stays active) and the failure is logged
+# 15.1f the backstop reading fails closed: when handoff.detect raises inside _hands_on (service/update_wait_store.py), the date stays the hand-off's backstop (the item stays active) and the failure is logged
 import contextlib as _cl
-from stackshot.service import update as _upd_svc
+from stackshot.service import update_wait_store as _wait_store
 _real_detect = H.detect
 def _raising_detect(*a, **k):
     if sys._getframe(1).f_code.co_name == "_hands_on":
@@ -1086,7 +1086,7 @@ _err = _io.StringIO()
 H.detect = _raising_detect
 try:
     with _cl.redirect_stderr(_err):
-        direct_ = _upd_svc._hands_on("a149", rd(150), rd(150), None, "home-send")
+        direct_ = _wait_store._hands_on("a149", rd(150), rd(150), None, "home-send")
         item(149); upd(149, "home-send", next="home-send: do the thing now", wake=FUT)      # a write that hands nothing on: the reading fails, so the date is kept as the backstop and the item is not parked
 finally:
     H.detect = _real_detect
