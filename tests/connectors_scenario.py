@@ -194,7 +194,7 @@ def bounded(read, *args):
     signal.setitimer(signal.ITIMER_REAL, 2)
     try:
         return read(*args)
-    except Stuck:
+    except (Stuck, ValueError):
         return None
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
@@ -206,6 +206,15 @@ for src in ("[)", "[}", "[1, )", "[...x}"):
     check(f"stray bracket {src}: the array read returns unreadable", got is not None and not got[1] and got[2], got)
 r = bounded(ex, "async () => codemode.stackshot_get({)})")
 check("unreadable: a stray closing bracket, the call still returned", r is not None and not r.ok and names(r) == ["stackshot.get"] and not r.calls[0].clean, r)
+
+# a \u{…} escape with no closing brace, no hex digits or a number past the last code point: unreadable too
+for src in (r'{a:\"\u{41z', r'{a:"\u{41x', r'{a:"\u{41"}', r'{a:"\u{zz}"}', r'{a:"\u{}"}', r'{a:"\u{110000}"}', r'{a:"\u{FFFFFFFFFF}"}', r'{"\u{q}": 1}'):
+    got = bounded(c.read_args, src)
+    check(f"bad escape {src}: read_args returns unreadable", got is not None and not got[1] and got[2], got)
+r = bounded(ex, r"async () => codemode.stackshot_get({id: '\u{zz}'})")
+check("unreadable: a bad escape, the call still returned", r is not None and not r.ok and "escape" in r.why and names(r) == ["stackshot.get"] and not r.calls[0].clean, r)
+got = bounded(c.read_args, r'{a:"\u{41}\u{1F600}"}')
+check("a good \\u{…} escape still reads", got == ({"a": "A" + chr(0x1F600)}, True, ""), got)
 
 # ---- 7. matches, own, plain
 r = ex('async () => { await codemode.gbrain_put_page({slug: "projects/alpha", content: "x"}); await codemode.gacme_send_gmail_message({to: "a"}); await codemode.stackshot_brief({}); }')
