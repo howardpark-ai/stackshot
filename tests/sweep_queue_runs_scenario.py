@@ -232,6 +232,24 @@ for label, got, want in (("no stamp: the first release takes the turn, the next 
                          ("a stamp that is no number does not stop the sweep", due(text="junk\n"), ["first=0", "second=1"]),
                          ("a stamp from the future does not stop the sweep", due(age=-900), ["first=0", "second=1"])):
     check(f"h: {label}", got == want, got)
+
+
+# the shared turn cannot be taken or recorded: the release still sweeps, on its own SWEEP_EVERY timer. A link into a missing folder fails to open for every user
+def alone(stamp, hold=False):
+    held = f'exec 8>>{stamp}.lock; flock -n 8\n' if hold else ""
+    harness = (f'set -u\nSWEEP_EVERY=180\nSWEEP_STAMP={stamp}\nsweep_at=0\n{due_fn}\n{held}sweep_due; echo "first=$?"; sweep_due; echo "second=$?"\n'
+               'sweep_at=$(($(date +%s) - 200)); sweep_due; echo "later=$?"\n')
+    return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60).stdout.split()
+
+
+(T / "no-stamp").symlink_to(T / "missing" / "x")
+(T / "no-lock.lock").symlink_to(T / "missing" / "x")
+(T / "dir-stamp").mkdir()
+for label, name in (("a stamp that cannot be written", "no-stamp"), ("a lock that cannot be written", "no-lock"), ("a stamp path that is a directory", "dir-stamp")):
+    got = alone(T / name)
+    check(f"h: {label}: the release sweeps on its own timer, once per turn", got == ["first=0", "second=1", "later=0"], got)
+got = alone(T / "held", hold=True)
+check("h: a lock another release holds is no turn, and the release's own timer does not take one", got == ["first=1", "second=1", "later=1"], got)
 r, say = sweep("#!/bin/sh\necho 'sweep_queue_runs: gh run failed' >&2\nexit 1\n")
 check("h: a sweep that exits 1 is rc 0 and one log line", "rc=0" in r.stdout and len(say) == 1 and "queue sweep: exit 1" in say[0] and "release goes on" in say[0], (r.stdout, say))
 r, say = sweep("#!/bin/sh\nkill -9 $$\n")

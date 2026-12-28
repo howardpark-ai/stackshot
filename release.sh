@@ -170,6 +170,7 @@ SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$ENGINE/tools/sweep_queue_runs.py}"   # cance
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
 SWEEP_EVERY=180; SWEEP_STAMP="$LOGDIR/sweep-queue.stamp"   # one queue sweep per box and repository in this many s, however many releases wait (sweep_due)
+sweep_at=0   # sweep_due: this release's own last turn, used only while the shared stamp or its lock cannot be written
 RUNNER_POLL=300   # seconds between two reads of the queued check runs while the line has not been said (runner_wait_look)
 RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
 POLL_QUEUE="${RELEASE_POLL_QUEUE:-60}"      # seconds between two reads of the PR's merge-queue state while wait_merged waits (every read is a GitHub call from one shared hourly budget)
@@ -1870,12 +1871,17 @@ except Exception: pass' 2>/dev/null)" || return 0
     runner_told=1; say "$out"
     return 0
 }
-sweep_due() {   # 0 when no release on this box has swept this repository's queue in the last SWEEP_EVERY s, and this one takes the turn: the stamp is read and written under a lock, so two releases never both take it
-    (   flock -n 5 || exit 1
+sweep_due() {   # 0 when no release on this box has swept this repository's queue in the last SWEEP_EVERY s, and this one takes the turn: the stamp is read and written under a lock, so two releases never both take it. Where the lock or the stamp cannot be written, this release keeps the SWEEP_EVERY timer itself (sweep_at)
+    local rc=0 now
+    (   flock -n 5 || exit 3
         last="$(cat "$SWEEP_STAMP" 2>/dev/null)"; now="$(date +%s)"
-        [[ "$last" =~ ^[0-9]+$ ]] && [ "$now" -ge "$last" ] && [ $((now - last)) -lt "$SWEEP_EVERY" ] && exit 1
+        [[ "$last" =~ ^[0-9]+$ ]] && [ "$now" -ge "$last" ] && [ $((now - last)) -lt "$SWEEP_EVERY" ] && exit 3
         echo "$now" > "$SWEEP_STAMP"
-    ) 5>>"$SWEEP_STAMP.lock"
+    ) 5>>"$SWEEP_STAMP.lock" || rc=$?
+    case $rc in 0) return 0 ;; 3) return 1 ;; esac   # anything else: the shared lock or stamp could not be written
+    now="$(date +%s)"
+    [ $((now - sweep_at)) -ge "$SWEEP_EVERY" ] || return 1
+    sweep_at="$now"
 }
 sweep_queue() {   # while the release waits on GitHub's merge queue: cancels the unfinished merge_group runs of entries the queue has replaced (tools/sweep_queue_runs.py), so they stop holding the runner cap. Fails soft: any failure is one log line, never a failed or paused release
     trace "fn sweep_queue"
