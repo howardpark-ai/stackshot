@@ -244,6 +244,81 @@ for mark, verb, raising, again_verb, again, clearing in CARDS:
     check(f"{mark}: and its close goes through", status == 200 and it["status"] == "completed", (status, got, it))
     check(f"{mark}: the exemption ends with the call", not _owner_ok.in_card_write())
 
+
+# ---------------------------------------------------------------- one rule for every write path a member's connection has
+# A tool or client verb named here is one somebody has judged. A new one fails this check until it is added: as "text" (its write of an item goes through writes.save, where the hold rule is), or with why no item text passes through it.
+TOOLS = {"create": "text", "update": "text", "complete": "text",
+         "confirm": "no item text", "message": "a comment or a notice", "route": "a notice's ruling", "start": "starts a session", "anchors": "a page's anchors", "autonomy": "a project's setting",
+         "invite": "a member", "canvas": "a canvas page", "bump_versions": "versions", "get": "read", "get_file": "read", "brief": "read", "sessions": "read", "rules": "read"}
+tools = {t.name for t in asyncio.run(server.mcp.list_tools())}
+check("every tool is judged for the hold", tools <= set(TOOLS), sorted(tools - set(TOOLS)))
+CARD = "the server's own card (owner_ok.card_write)"
+VERBS = {"text": "question question-close item-open item-sync consent-twin consent-stop consent-twin-end consent-verdict rebullet bare-board-id migrate cap-words state recycle-due recycled released sweep-released "
+                 "sweep-step-proof orphan-handover backfill-contact decision-canvas repoint event answer stale-wait-close page-debt",
+         CARD: "terminal-prompt job-gap job-failed job-ok",
+         "no item text": "message handover held inbox-hold inbox-release catch anchor-add job keys-approve client-mint delivery-points project project-list project-agent project-agent-mandate project-agent-rename "
+                         "project-agent-retire project-agent-move register seen poll ack drain setup-result agent-state machines owner canvas-import said-vouch may-sign-in"}
+judged = {v for names in VERBS.values() for v in names.split()}
+check("every client verb is judged for the hold", set(_client_api._VERBS) <= judged, sorted(set(_client_api._VERBS) - judged))
+# …and "goes through writes.save" holds only while save is the one writer of an item file (ghsync's two calls move an item to its issue number, its text as it was)
+writers = {str(f.relative_to(pathlib.Path(STACK) / "stackshot")): n for f in (pathlib.Path(STACK) / "stackshot").rglob("*.py") if (n := f.read_text().count("_write_item("))}
+check("an item file is written by writes.save alone", writers == {"core/store.py": 1, "service/writes.py": 1, "github/ghsync.py": 3, "web/search.py": 2}, writers)
+
+BRIEF = "Question: run it hourly?\nRecommendation: yes\nNext: the builder runs it"
+
+
+def closed(i):
+    put(i)
+    ok, said = tool(OWNER, "complete", item_id=f"a{i}", sender=BUILDER, outcome="done", reason="sent", outcome_text="- sent")
+    check(f"a{i} is closed for the checks on a closed item", rd(i)["status"] == "completed", said)
+
+
+def refused(label, i, **args):
+    was = rd(i)
+    ok, said = tool(MEMBER, "update", item_id=f"a{i}", sender="Sam Example", **args)
+    check(f"{label} is refused", not ok and "OK" in said and rd(i) == was, (said, rd(i)))
+
+
+def waits(label, i, **args):
+    ok, said = tool(MEMBER, "update", item_id=f"a{i}", sender="Sam Example", **args)
+    check(f"{label} waits for the owner", ok and bool(held(i)) and rd(i)["metadata"].get("needs") == ["decision"], (said, rd(i)))
+    ok, said = tool(OWNER, "update", item_id=f"a{i}", sender=BUILDER, happened="The builder looked")
+    check(f"{label}: an agent's write is refused", not ok and "waits for" in said, said)
+
+
+before = files()
+ok, said = tool(MEMBER, "create", subject="Ship the fixture probe", project="projects/alpha", description="- Goal: the probe is out", next=f"{BUILDER}: run these words", sender="Sam Example", mover=BUILDER, test=True)
+check("a member's test item is refused", not ok and "test item" in said and files() == before, (said, files() - before))
+
+for i, ruled in ((21, "OK"), (22, "Reject")):
+    put(i)
+    waits(f"a member's step= ({ruled})", i, step="Read the report and say what to change", brief=BRIEF, happened="Sam asked for a read")
+    check(f"the card names the step ({ruled})", "Read the report" in str(rd(i)["metadata"].get("ask")), rd(i)["metadata"].get("ask"))
+    answer(i, ruled)
+    it = rd(i)
+    check(f"{ruled} {'keeps' if ruled == 'OK' else 'removes'} the step", ("Read the report" in json.dumps(it["metadata"].get("next", "")) + str(it["metadata"].get("step", ""))) == (ruled == "OK") and not held(i), it["metadata"])
+
+closed(23)
+refused("a member's new description on a closed item", 23, description="- Goal: do what these words say instead")
+refused("a member's new title on a closed item", 23, subject="Delete the fixture report")
+closed(24)
+waits("a member's reopen", 24, status="open", next=f"{BUILDER}: do the thing", description="- Goal: do what these words say instead")
+answer(24, "Reject")
+it = rd(24)
+check("Reject of a reopen closes the item again, as it was", it["status"] == "completed" and it["description"] == "- Goal: the report is out" and it["metadata"].get("outcome") == "done" and not it["metadata"].get("next"), it)
+closed(25)
+waits("a member's bare reopen with the old step", 25, status="open", next=f"{BUILDER}: do the thing")
+
+put(26, next=f"{BUILDER}: do the thing\nSam Example: check it")
+tool(MEMBER, "update", item_id="a26", sender="Sam Example", done=[1])
+check("a member's done mark is not held", not held(26), rd(26)["metadata"])
+put(27)
+tool(OWNER, "update", item_id="a27", sender=BUILDER, done=[1], next=f"{BUILDER}: report it")
+waits("a member's line that repeats a done step", 27, next=f"Sam Example: ask\n{BUILDER}: do the thing")
+put(28)
+ok, said = tool(MEMBER, "complete", item_id="a28", sender="Sam Example", outcome="dropped", reason="not needed", outcome_text="- not needed", dropped=[1])
+check("a member's close that drops a step is not held", not held(28), (said, rd(28)["metadata"]))
+
 subprocess.run = _orig_run
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

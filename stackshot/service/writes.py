@@ -427,7 +427,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
         held_guard(gid, before)
     if _owner_ok.in_card_write():
         _owner_ok.keep(before, item)
-    elif _owner_ok.by_member() and not _cstore.is_test(item):      # before the save settles whose move it is: a held item is the owner's decision
+    elif _owner_ok.by_member():      # before the save settles whose move it is: a held item is the owner's decision
         _owner_ok.hold(before, item, writer or _scope.CALLER.get(), before is None and not p.exists())
     _settle_stored(gid, item, before, writer, author, ctx, written)
     _vm.check_save(gid, _gh.shown(gid), before, item)      # a VM-held key's write of its item leaves what is a member's as it was
