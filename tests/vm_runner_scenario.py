@@ -80,7 +80,7 @@ def labels(job, event, ref, answer, matrix):
     e = re.sub(r"'[^']*'", lambda s: keep(s.group(0)[1:-1]), m.group(1))
     e = re.sub(r"\bvars\.\w+", lambda _: keep(SELF), e)
     for name, value in sorted(values.items(), key=lambda kv: -len(kv[0])):
-        e = re.sub(re.escape(name) + r"(?![\w.])", lambda _: keep(value), e)
+        e = re.sub(re.escape(name) + r"(?![\w.])", lambda _, v=value: keep(v), e)
     e = e.replace("&&", " and ").replace("||", " or ")
     if not re.fullmatch(r"(V\d+|and|or|==|!=|\(|\)|\s)+", e):
         return [f"unread: {runs_on}"]

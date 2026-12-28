@@ -2113,7 +2113,7 @@ conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
       and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request", "a ready pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
-pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check", "start-set", "client-probe")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
+pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check", "start-set", "client-probe", "route")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py; `route` picks the runner for every event, judged in tests/vm_runner_scenario.py
 check("merge_group: every job that reads the pull request is skipped for a merge-queue entry (its `if:` evaluated for the event: skipped counts as passing), as for a queue/** push",
       pr_jobs and all(holds(y["jobs"][n].get("if", "True"), *EVENTS[MG]) is False for n in pr_jobs), {n: y["jobs"][n].get("if") for n in pr_jobs})
 # the whole of the run, not only the steps named above: every step of `suites` (by position and name: the unnamed ones too) and every other job, evaluated for the event
