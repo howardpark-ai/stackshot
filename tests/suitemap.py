@@ -56,6 +56,8 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
   tests/suitemap.py run [-T secs] [-j N] [--report FILE] suite…  run the suites plainly, as pytest items (tests/_pytest_suites.py); exit 1 when one fails; exit 2 with one line on stderr when no
                                                           suite is named (a launch error, a variable that expanded to nothing, an empty `select`:
                                                           never a green run of nothing; a caller whose selection may be empty tests it first).
+                                                          With no -j it runs one suite at a time, except on a GitHub-hosted runner (GITHUB_ACTIONS=true,
+                                                          RUNNER_ENVIRONMENT=github-hosted), where it runs HOSTED_JOBS at once, so CI's steps need no flag.
                                                           With --report, the run also writes FILE: which commit and which suites ran, and
                                                           whether each passed (what `complete` reads; not a map: `select` refuses it).
                                                           A suite that fails (not a timeout, exit 124) is run once more: a pass on the rerun is green and
@@ -2875,6 +2877,12 @@ class SuiteRun:
 
 
 MAX_JOBS = 6   # `run -j`: the most suites at once, whatever is asked, so that a run stays well under a 16 GiB memory limit
+HOSTED_JOBS = 4   # `run` with no -j on a GitHub-hosted runner, which the job has to itself (4 CPUs for a public repository)
+
+
+def default_jobs(env):
+    """`run` with no -j: HOSTED_JOBS on a GitHub-hosted runner of GitHub Actions, else 1 (a machine of ours runs several jobs at once, and a run typed by hand stays as it was)."""
+    return HOSTED_JOBS if env.get("GITHUB_ACTIONS") == "true" and env.get("RUNNER_ENVIRONMENT") == "github-hosted" else 1
 
 
 def run_parallel(args, jobs):
@@ -2966,9 +2974,10 @@ def run(args):
         root = os.path.dirname(HERE)   # typed as `python3 tests/suitemap.py run`, or sent so by the launcher: go on in the test environment
         os.environ.setdefault("UV_PROJECT_ENVIRONMENT", os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "stackshot", "test-venv"))   # tests/run-suite's
         os.execvp("uv", ["uv", "run", "--locked", "--project", root, "--only-group", "tests", "python", *sys.argv])
-    jobs = min(args.jobs, MAX_JOBS, os.cpu_count() or 1)
+    asked = default_jobs(os.environ) if args.jobs is None else args.jobs
+    jobs = min(asked, MAX_JOBS, os.cpu_count() or 1)
     if args.timeout is None:   # 0 is `timeout`'s own "no limit"
-        args.timeout = 1800 if args.jobs > 1 else 600
+        args.timeout = 1800 if asked > 1 else 600
     if jobs > 1 and len(args.suites) > 1:
         rc, done = run_parallel(args, jobs)
         if rc > 1:   # a cancel
@@ -4579,7 +4588,7 @@ def main():
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
     p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
     p.add_argument("-T", "--timeout", type=int, help="seconds a suite may take (default 600; with -j 1800, as a suite is slower beside others)"); p.add_argument("--report"); p.add_argument("suites", nargs="*")
-    p.add_argument("-j", "--jobs", type=int, default=1, help=f"run this many suites at once (default 1; never more than {MAX_JOBS} or the CPU count). Each suite's output is printed whole when it ends, with its result and time; every *_check runs one at a time after the others")
+    p.add_argument("-j", "--jobs", type=int, help=f"run this many suites at once (default 1, or {HOSTED_JOBS} on a GitHub-hosted runner; never more than {MAX_JOBS} or the CPU count). Each suite's output is printed whole when it ends, with its result and time; every *_check runs one at a time after the others")
     p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--runs", type=int, default=0, help="balance by the median of the times the newest N merge-queue runs measured (needs gh and a token; a failure plans by the map)"); p.add_argument("--runs-dir", help="the same, from a folder holding one folder of run reports a run"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
