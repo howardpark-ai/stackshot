@@ -31,6 +31,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import recheck_lines as _lines
 from stackshot.service import translate_spend as _spend
 from stackshot.model.item import is_completed, meta_of
+from stackshot.core import atomic as _atomic
 
 DEFAULT_MODEL = "global.anthropic.claude-sonnet-5-6"
 SENDER = "stackshot line check"
@@ -126,9 +127,7 @@ def _size(path: Any) -> int:
 def _keep(state: dict[str, Any]) -> None:
     path = _cfg.state("recheck.json")
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f)
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(state), tmp=tmp)
 
 
 def _appended(path: Any, offset: int) -> tuple[list[dict[str, Any]], int]:
@@ -259,8 +258,9 @@ def _found(p: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
         change = f"The pull request {pr} was merged."
         anchored, pages = _anchors()
         repo = pr.rpartition("#")[0]
+        numbers = _gh.item_numbers(g for g, _ in _cstore._item_files())
         # a number alone ("PR 12") counts only where the repository is known: the item or its page has an anchor in it
-        matches = lambda line, project, own: _lines.names_pr(line, pr, repo in anchored.get(own, ()) or project in pages.get(repo, ()), _cfg.canon_repo)      # noqa: E731
+        matches = lambda line, project, own: _lines.names_pr(line, pr, repo in anchored.get(own, ()) or project in pages.get(repo, ()), _cfg.canon_repo, numbers)      # noqa: E731
     found = []
     for key in _page_keys():
         found += [{"location": f"page:{key}", "where": f"page {key}, Current state", "project": key, "gid": "", "line": line}

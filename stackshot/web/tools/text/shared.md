@@ -283,7 +283,7 @@ The item's title, as a task, one short whole line of at most {{SUBJECT_MAX}} cha
 ## param DESCRIPTION
 The item's background as `- ` bullets, at most {{DESC_MAX_LINES}} lines, every line `- ` included at most
 {{DESC_LINE_MAX}} characters, live state only (never steps or commands): description="- Goal: the export finishes in
-under a minute\n- Problem: the nightly run takes 9 minutes". The first bullet opens `Goal:`, a
+under a minute\n- Problem: the nightly run takes 9 minutes". What finished looks like goes in a `- Done when: …` bullet: `Done:` and `Resolved:` read as a changelog and are refused. The first bullet opens `Goal:`, a
 symptom or cause goes in a later `Problem:` bullet, {{OWNER}}'s words go in a bullet such as `- {{OWNER}}: …`, and
 parallel bullets go under one parent bullet, indented two spaces. A longer bullet is split onto further lines, which
 count toward the {{DESC_MAX_LINES}}. Wording that must reach a reader as written (a post, an email or a message to send) goes between `{keep}` and `{/keep}`: the Korean copy leaves it untouched and no page shows the markers.

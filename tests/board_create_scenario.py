@@ -1314,6 +1314,54 @@ def part_rules_owner():
     reset_members()
 
 
+def part_personal_rerun():
+    """A repeat never changes a board's kind: a personal board (by its config, or recorded and not hosted) takes no second member from a request that says shared, and a refusal writes nothing."""
+    shutil.rmtree(BOARDS, ignore_errors=True); shutil.rmtree(T / "store", ignore_errors=True); reset_members()
+    owner = OWNER_CFG.read_text()
+    served = '\n[board_create.brain_server]\nhost = "127.0.0.1"\nport = 5999\nadmin_user = "admin"\n'
+    if served not in owner:
+        OWNER_CFG.write_text(owner + served)
+    fake = Fake()
+    record = BOARDS / "solo/data/board-data/project-record.json"
+
+    def refused(label, want, *argv):
+        for extra in ((), ("--yes",)):
+            snap, mem = tree(BOARDS), MEMBERS.read_bytes()
+            code, out = run_cli(*argv, *extra, server=fake)
+            check(f"rerun: {label}{' with --yes' if extra else ' dry run'} is refused, says what to do and writes nothing",
+                  code == (1 if extra else 2) and want in out and tree(BOARDS) == snap and MEMBERS.read_bytes() == mem, (code, out))
+
+    try:
+        mine = ("solo", "alice@example.com", "--port", "8051")
+        code, out = run_cli(*mine, "--kind", "personal", "--yes", server=fake)
+        check("rerun: the personal board is made", code == 0 and record.exists(), (code, out))
+        record.unlink()      # a board from before its agents went on record: a refused run must not write them
+        theirs = ("solo", "mallory@example.com", "--port", "8051")
+        refused("another address with no --kind", "--kind personal", *theirs)
+        refused("another address with --kind shared", "--kind personal", *theirs, "--kind", "shared")
+        refused("another address with --kind personal", "exactly one member", *theirs, "--kind", "personal")
+        refused("both addresses with no --kind", "--kind personal", "solo", "alice@example.com", "mallory@example.com", "--port", "8051")
+        refused("its own member with no --kind", "--kind personal", *mine)
+        code, out = run_cli(*mine, "--kind", "personal", "--yes", server=fake)
+        check("rerun: its own member with --kind personal goes on as before", code == 0 and record.exists(), (code, out))
+
+        team = ("team", "bob@example.com", "--port", "8061")
+        code, out = run_cli(*team, "--yes", server=fake)
+        check("rerun: the shared board is made", code == 0, (code, out))
+        refused("a shared board asked for as personal", "leave --kind personal out", *team, "--kind", "personal")
+        code, out = run_cli("team", "bob@example.com", "carol@example.com", "--port", "8061", "--yes", server=fake)
+        held = json.loads(MEMBERS.read_text())
+        check("rerun: a shared board still takes another member", code == 0 and "team" in held.get("carol@example.com", {}).get("boards", []), (code, out))
+
+        MEMBERS.write_text(json.dumps({"dana": {"boards": ["later"], "emails": ["dana@example.com"], "unhosted": ["later"]}}), encoding="utf-8")
+        refused("a recorded, not hosted personal board for another address with no --kind", "--kind personal", "later", "mallory@example.com", "--port", "8071")
+        code, out = run_cli("later", "dana@example.com", "--port", "8071", "--kind", "personal", "--yes", server=fake)
+        check("rerun: a recorded personal board is made for its own member", code == 0 and (BOARDS / "later/stackshot.toml").exists(), (code, out))
+    finally:
+        OWNER_CFG.write_text(owner)
+        reset_members()
+
+
 def part_agents():
     """A new personal board has its two agents on record; a shared or a no-agent board has none; a repeat or a record already there changes nothing; a name another board holds is refused."""
     from stackshot.core import board_fields as bf
@@ -1373,8 +1421,8 @@ def part_agents():
     check("agents: the test's board says it runs no agent", tomllib.loads(cfg.read_text())["board"]["agents"] is False)
     got = rerun("pat", 8071, "c", "personal")
     check("agents: a no-agent board rerun without --no-agent gets none", got == (False, False), got)
-    got = rerun("lab", 8061, "b", "personal")
-    check("agents: a shared board rerun as personal gets none", got == (False, False), got)
+    e = raised(made, "lab", 8061, "b", "personal")
+    check("agents: a shared board rerun as personal is refused and gets none", isinstance(e, bc.CreateError) and not record("lab").exists(), e)
 
     # a record that is there is shown as it is
     for label, text in (("an empty file", ""), ("a record with no front", '{"schema": 1, "projects": {}}')):
@@ -1447,7 +1495,7 @@ def part_agents():
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_agents, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_voyage, part_refusals, part_failures, part_cli, part_existing_brain, part_personal, part_agents, part_personal_rerun, part_minter, part_socket, part_handover_text, part_psql, part_rules_owner):
         try:
             part()
         except Exception:      # noqa: BLE001

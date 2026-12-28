@@ -37,7 +37,6 @@ import argparse
 import ast
 import asyncio
 import difflib
-import inspect
 import json
 import os
 import re

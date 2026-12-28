@@ -13,7 +13,8 @@ board does is carry the call over (web/sala_relay.py: the key header is the rela
   * a per-address limit (nonce and google 10 a minute each, update calls 30 a minute together): the 11th call is a 429 with Retry-After, counted before anything is sent. The address is the
     connection's, as uvicorn gives it (`request.client`), and goes to the listener as X-Forwarded-For;
   * sign-out also deletes the board's own session cookie and the rows kept for a late board under its address, so one tap signs the app out of both. It does so whatever sala answered: leaving
-    the board's session standing after a failed sign-out would be the worse mistake;
+    the board's session standing after a failed sign-out would be the worse mistake. It answers only what `/ui/logout` answers (a page a person opens from this origin, or by typing the
+    address): another site's link, or a frame or image, is a 403 with nothing sent and nothing deleted;
   * a sign-in that succeeds (sala set its cookie) over the board session of another person ends that session, as a sign-in to the board does: one browser is never two people.
 With no `[sala_app]` table every path here is a 404 and nothing is sent. The routes are always registered, so a change of the table needs no restart.
 """
@@ -98,6 +99,8 @@ async def passthrough(request: Request) -> Response:
         return _text(404, "not found")
     if request.method not in door.methods:
         return _text(405, "method not allowed", {"Allow": ", ".join(sorted(door.methods))})
+    if door.ends_board_session and not (_signin._ui_opened_as_page(request) and request.headers.get("sec-fetch-site", "none") in ("none", "same-origin")):      # /ui/logout's rule
+        return _text(403, "not signed out: sign out from the app's own menu")
     if door.bucket:
         wait = LIMITS[door.bucket].allow(_source(_sp.caller_address(request)))
         if wait:

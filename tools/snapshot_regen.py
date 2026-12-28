@@ -1,29 +1,14 @@
 #!/usr/bin/env python3
 """tools/snapshot_regen.py — release.sh's mend for the one conflict that is no author's to resolve: a generated file (tests/tool_text.snapshot/, the four split docs, stackshot.example.toml).
 
-When two PRs both change tool text, or both add a part of a split doc or a fragment of the example config, merging main into the later one conflicts on the generated file and
-on nothing else, and the by-hand fix is always the same: merge main into the branch, take main's copy, run the file's generator, then its check, commit and push. release.sh calls this when `gh pr update-branch`
-(or GitHub's mergeable check) says the PR conflicts with main:
+    python3 tools/snapshot_regen.py --repo DIR --branch NAME --head SHA [--base origin/main] [--remote origin] [--list PATH]
 
-    python3 tools/snapshot_regen.py --repo DIR --branch NAME --head SHA [--base origin/main] [--remote origin]
+It works in a temporary worktree of its own, never in the checkout it is given, and never forces a push.
 
-It works in a temporary worktree of its own (a folder under $TMPDIR, locked with flock while it runs, removed with the worktree on every way out, a SIGTERM and a
-SIGINT included), never in the checkout it is given:
+Full notes: docs/tool-notes.md, "tools/snapshot_regen.py".
 
-    1. merge --base into --head (no commit). A clean merge, or a head that already contains the base, is not this tool's job: declined.
-    2. the conflicted paths (git's unmerged entries) must all be generated files: listed in .github/single-writer-files and with a command in GENERATORS of tools/single_writer.py
-       (the one table; this tool has no list of its own). Any other path, too: declined, and the caller fails as it always did.
-    3. take --base's copy of each (git checkout <base> -- <path>; for a listed folder, the whole folder as --base has it), run its generator, and nothing but those files may differ from the index after it.
-    4. each file's check command must pass on the result.
-    5. commit the merge ("Merge main into <branch>; regenerate the tool-text snapshot", or "... regenerate generated files" for any other) with no hooks, and push it to <remote> as refs/heads/<branch>: a plain push, never
-       forced, so a branch that moved since --head (its author pushed) is refused and the caller fails as before. No GitHub API call is made: only git's own transport.
-
-With `--list PATH` (release.sh --repo, [snapshot_mend] list) the generated files are the ones PATH names in --base's copy of it, so a PR cannot widen its own list: one path a line,
-`#` and blank lines skipped, a folder naming every file under it. Step 3 then takes --base's copy of each conflicted file and runs nothing, and step 4 is not there; a copy that cannot
-be taken (--base deleted the file) is declined.
-
-stdout: one line, `pushed <sha>` (exit 0) or `declined: <why>` (exit 1); the details go to stderr. Exit 2: a bug (the traceback is on stderr). The caller treats anything but 0
-as "not mended". tool_text.py's `update` and `check` need fastmcp and re-execute themselves through the tests' uv environment, so uv must be on PATH (the release unit's is)."""
+stdout: one line, `pushed <sha>` (exit 0) or `declined: <why>` (exit 1). Exit 2: a bug. The caller treats anything but 0 as "not mended".
+"""
 from __future__ import annotations
 
 import argparse

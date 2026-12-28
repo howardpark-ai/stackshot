@@ -43,6 +43,7 @@ from stackshot.projects import projects as _prj
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 STATUS = "archived"
 
@@ -163,9 +164,8 @@ def wait_path() -> Path: return _cfg.state("archive-wait.json")
 
 def waiting() -> dict[str, dict]:
     """The wait list: {project page key: {"since": date, "by": who}} of the projects that have no agent and wait for their open items to go ({} when none)."""
-    try: d = json.loads(wait_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
-    return {str(k): (v if isinstance(v, dict) else {}) for k, v in d.items()} if isinstance(d, dict) else {}
+    d = _statefile.read_object(wait_path()) or {}
+    return {str(k): (v if isinstance(v, dict) else {}) for k, v in d.items()}
 
 
 def _write_wait(d: dict) -> None:

@@ -80,6 +80,8 @@ The `suites` job's step "no new lint finding" runs `tools/lint_ratchet.py`: a fi
 | push to `queue/**`, manual run on a branch | the merge base with origin's main |
 | manual run on main | main itself: the run can find nothing new |
 
+A pull request whose selection runs in the shards runs the same lint check once more in the `shards` job, after the plan (step "no new lint finding, before the shards start"): on a new finding that job fails, the shards are skipped and `suites` fails at its lint step. Such a run reports no suite failure; the run of the push that fixes the finding does.
+
 The next step, "no new type error", runs `tools/type_ratchet.py` against the same base commit: a file of `stackshot/model/` may not have more pyright errors of a rule than it has there. The settings are `[tool.pyright]` in pyproject.toml, the version is the one uv.lock pins, and pyright uses the runner's `node`. It counts an error that a change elsewhere causes in `stackshot/model/`. `tools/prepush` runs it only for a change of `stackshot/model/` or of what sets the check up.
 
 ## Dependencies and the one test environment

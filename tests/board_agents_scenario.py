@@ -1,7 +1,7 @@
 """Scenario test for a board whose front and back agents are members with no project (core/board_fields.py `front` and `back`). Fixture data, no live store, no network.
 
 Covers: roles (anchors.session_roles and file_roles) and the roster for the pair; the builder, lead, background agent and contact of a project that lists no agent; a `keeper:` line naming the back agent; the front counting
-as a front agent of any project; the message gate's pass to the back agent; the Projects page showing the pair once; a board with neither field behaving as before.
+as a front agent of any project; the message gate's pass to the back agent; the cold call's candidates; the Projects page showing the pair once; a board with neither field behaving as before.
 
     tests/run-suite board_agents        → exit 0 / 1"""
 import json, logging, os, pathlib, sys
@@ -30,7 +30,7 @@ def check(name, cond, got=None):
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
 from stackshot.projects import pages, project_verbs as pv
 from stackshot.anchors import anchors
-from stackshot.service import admission, gates, messaging
+from stackshot.service import admission, gates, handoff_cold, messaging
 from stackshot.model import holders
 from stackshot.waits import builderless
 from stackshot.web.ui import render
@@ -59,6 +59,9 @@ ros = anchors._roster()
 check("2: the roster lists both on the board with no project", all(n in ros.entries and ros.entries[n].projects == () for n in (FRT, BCK)) and ros.entries[FRT].front and not ros.entries[BCK].front, sorted(ros.entries))
 check("2: a project that lists no agent has the back agent as builder, lead and background agent", (anchors.builder_of("projects/bare"), anchors.background_agent("projects/bare"), anchors.background_lead("projects/bare")) == ([BCK], BCK, BCK),
       (anchors.builder_of("projects/bare"), anchors.background_agent("projects/bare"), anchors.background_lead("projects/bare")))
+offered = lambda project: sorted(a["name"] for a in handoff_cold.handoff_agents(project))
+check("2: the cold call may hand an item of a project that lists no agent to the board's back agent, never to the front", offered("projects/bare") == [BCK], offered("projects/bare"))
+check("2: the cold call offers a project with its own agents only those, and a key with no page none", (offered("projects/fore"), offered("projects/nope")) == ([FB], []), (offered("projects/fore"), offered("projects/nope")))
 check("2: a project with its own agents keeps its own builder", anchors.builder_of("projects/fore") == [FB], anchors.builder_of("projects/fore"))
 check("2: the contact of a project with no front is the board's front", anchors.contact_main("projects/bare") == FRT, anchors.contact_main("projects/bare"))
 check("2: a `keeper:` line naming the back agent stands", (reg.get("projects/bare") or {}).get("session") == BCK and not (reg.get("projects/bare") or {}).get("keeper_problems"), reg.get("projects/bare"))
@@ -97,6 +100,8 @@ pv.board_set("back", BCK, by="cli")
 _stored_roles.write(T / "store", {"projects/desk": {FRT: "front", BCK: "builder"}})
 roles, reg = state()
 check("3: a listed pair keeps the project its page and record give it", roles[FRT]["project"] == "projects/desk" and "board_agent" not in roles[FRT], roles.get(FRT))
+check("3: a back agent still listed on a project is offered for that project's items only", (handoff_cold.handoff_agents("projects/bare"), [a["name"] for a in handoff_cold.handoff_agents("projects/desk")]) == ([], [BCK]),
+      (handoff_cold.handoff_agents("projects/bare"), handoff_cold.handoff_agents("projects/desk")))
 board = render.Board(f"{tmp}/store")
 check("3: the project's row leaves the pair out", board.project_agents("projects/desk") == (False, []), board.project_agents("projects/desk"))
 

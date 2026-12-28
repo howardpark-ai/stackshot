@@ -5,9 +5,11 @@ release.sh is run by the release suites' harness beside its stubs: no network, n
   2  a write that cannot happen (a folder stands where the file goes): the same exit status, deploy, messages and decision trace, and nothing printed about it
   3  a group release: each PR has its own events, up to deployed
   4  stage_event itself: quotes, backslashes, control characters and a long detail still make one JSON line; no stage is null; a FIFO at the path or a write that stalls holds nothing
+  5  the import direction: web/ui/releasing.py reads release.sh's files through core/release_stage.py, never through audit/
 
     tests/run-suite release_events        -> exit 0 / 1"""
 from _release_harness import BASE, GOOD, STACK, _norm, check, fast, finish, json, os, pathlib, re, red, shutil, subprocess, sys, tempfile, time
+import ast
 
 sys.path.insert(0, STACK)
 from stackshot.core import release_stage as rs
@@ -88,5 +90,8 @@ with tempfile.TemporaryDirectory(prefix="relevents-") as d:
     t0 = time.time()
     r = subprocess.run([bash, "-c", head + 'for i in 1 2 3 4 5 6 7 8; do stage_event done deployed; done\necho "after $EV_OFF"', "bash", d], env={**os.environ, "PATH": f"{slow}:{os.environ['PATH']}"}, capture_output=True, text=True, timeout=60)
     check("4 a write that stalls is cut after its limit, once: the later events are not tried", r.returncode == 0 and r.stdout == "after 1\n" and 0.9 <= time.time() - t0 < 6, (time.time() - t0, r.stdout, r.stderr))
+
+names = {f"{n.module}.{a.name}" for n in ast.walk(ast.parse(pathlib.Path(STACK, "stackshot/web/ui/releasing.py").read_text(encoding="utf-8"))) if isinstance(n, ast.ImportFrom) for a in n.names}
+check("5 web/ui/releasing.py reads a release from core/ and imports nothing of audit/: the two stay out of one import cycle", "stackshot.core.release_stage" in names and not any(x.startswith("stackshot.audit") for x in names), sorted(names))
 
 finish()

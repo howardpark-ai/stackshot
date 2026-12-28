@@ -365,6 +365,17 @@ check("the app's sign-out deletes the signed-out account's kept rows and no othe
 st, hs, bd, got = call("GET", "/app-update/latest", headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))
 check("a signed-in caller's update check carries no board session cookie either way", st == 200 and not [c for c in cookies(hs) if c.startswith(_signin._UI_COOKIE + "=")], cookies(hs))
 
+reset_limits()
+own = (("cookie", f"{_signin._UI_COOKIE}={SESSION}"),)
+for method in ("GET", "HEAD"):
+    for label, more in (("another site's link", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "document"))), ("a sister origin's link", (("sec-fetch-site", "same-site"), ("sec-fetch-dest", "document"))),
+                        ("another site's image", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "image"))), ("a frame of this origin", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "iframe")))):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label}: 403, no cookie touched, nothing sent", st == 403 and not cookies(hs) and not got, (st, cookies(hs), len(got)))
+    for label, more in (("the app's menu link", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "document"))), ("a typed address", (("sec-fetch-site", "none"), ("sec-fetch-dest", "document"))), ("a client that says nothing", ())):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label} signs out", st == 200 and len(got) == 1 and any(c.startswith(_signin._UI_COOKIE + "=") for c in cookies(hs)), (st, cookies(hs), len(got)))
+
 # ---------------------------------------------------------------- off, standby
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)

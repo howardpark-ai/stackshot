@@ -23,7 +23,6 @@ import stat
 import statistics
 import subprocess
 import sys
-import tempfile
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
