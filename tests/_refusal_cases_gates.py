@@ -153,6 +153,15 @@ def _waits(env) -> None:
     case("gates/waits-mode-with-clear", lambda: waits([], "all"))
     case("gates/waits-mode-unknown", lambda: waits([relay, time_line(3)], "some"))
     case("gates/waits-time-shape", lambda: waits([{"kind": "time", "until": "soon"}, relay]), near=True)
+    def past_the_parser():
+        from stackshot.waits import wait_list_write as wlw
+        was, wlw.parse = wlw.parse, lambda spec: [dict(line) for line in spec]      # the list's parser refuses a bad date first, so the gate's own words are reached only past it
+        try:
+            waits([{"kind": "time", "until": "soon"}, relay])
+        finally:
+            wlw.parse = was
+
+    case("gates/waits-time-shape-at-gate", past_the_parser, near=True)
     case("gates/waits-time-past", lambda: waits([{"kind": "time", "until": "2020-01-01"}, relay]), near=True)
     case("gates/waits-repeat", lambda: waits([relay, dict(relay)]), near=True)
     case("gates/waits-one-line", lambda: waits([relay]), near=True)
