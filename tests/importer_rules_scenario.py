@@ -135,13 +135,15 @@ got = names_provider(*graph("stackshot/frontdoor/infer.py"))      # provider imp
 check("frontdoor/infer.py does not import provider, inside a function either", not got, got)
 planted(names_provider, "stackshot/frontdoor/infer.py", "def f():\n    from . import provider", "from stackshot.frontdoor.provider import BOARD_PARAM")
 
-# ---- the agent key store is not wired into anything else. `ast.dump` holds every name the code writes (a parameter and a keyword too) and every string (docstrings and byte strings)
-def names_store(tree, path): return reaches(tree, path, STORE) or bool(re.search(r"\bagent_key_store\b", ast.dump(tree)))
+# ---- the agent key store is not wired into anything else. `ast.dump` holds every name the code writes (a parameter and a keyword too) and every string (docstrings and byte strings);
+# a string literal that holds the store's name inside a longer word is a use too (`by_name`), which the dump's whole-word match does not see
+def names_store(tree, path): return reaches(tree, path, STORE, True) or bool(re.search(r"\bagent_key_store\b", ast.dump(tree)))
 STORE = "stackshot.service.agent_key_store"
 got = sorted(p for p, t in PACKAGE if p.split("/")[1] in ("web", "router", "service", "core", "model", "projects") and p.rsplit("/", 1)[-1] not in ("agent_key_store.py", "agent_keys.py")
              and names_store(t, p))
 check("only service/agent_keys.py imports the agent key store", not got and reaches(*graph("stackshot/service/agent_keys.py"), STORE), got)
-planted(names_store, "stackshot/service/fake.py", "def f(agent_key_store): pass", "f(agent_key_store=1)", "def f():\n    'uses agent_key_store'", "from . import agent_key_store", "p = b'agent_key_store'")
+planted(names_store, "stackshot/service/fake.py", "def f(agent_key_store): pass", "f(agent_key_store=1)", "def f():\n    'uses agent_key_store'", "from . import agent_key_store", "p = b'agent_key_store'",
+        "x = 'rmod_agent_key_store'")
 def key_tool(tree, path): return ["agent_key"] * ("agent_key" in ast.dump(tree).replace("agent_keys", "")) + imports_any(tree, path, ("stackshot.tools.agent_keys",))
 got = key_tool(*graph("stackshot/web/server.py"))
 check("the tool server names neither the agent key store nor the operator's key tool", not got, got)
@@ -149,12 +151,13 @@ planted(key_tool, "stackshot/web/server.py", "from stackshot.service import agen
         "f(agent_key=1)", "def f():\n    'takes an agent_key'")
 
 # ---- the delivery programs do not read the owner mark
-def reads_mark(tree, path): return re.findall(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", ast.dump(tree).replace("\\", ""))
+# the dump writes a newline as `\n`, which dropping the backslashes glues to the word before it, so each string literal is read by its value too
+def reads_mark(tree, path): return [w for s in (ast.dump(tree), *literals(tree)) for w in re.findall(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", s.replace("\\", ""))]
 for path in ("stackshot/fleet/push.py", "stackshot/fleet/inbox.py"):
     got = reads_mark(*graph(path))
     check(f"{path.removeprefix('stackshot/')} has no test of the owner mark (nothing there reads `[for ...]`)", not got, got)
 planted(reads_mark, "stackshot/fleet/push.py", "re.match(r'\\[for [a-z]+\\]', t)", "t.startswith('[for ')", "def for_owner(t): pass", "x = FOR_OWNER", "f(for_owner=True)",
-        "t.startswith(b'[for ')", "def f(for_owner=False): pass")
+        "t.startswith(b'[for ')", "def f(for_owner=False): pass", "x = '[for\\n'")
 
 # ---- the audit's notices to an agent are written in one place
 def notices(tree): return sum(isinstance(n, ast.Attribute) and getattr(n.value, "id", None) == "_notice" for n in ast.walk(tree))
