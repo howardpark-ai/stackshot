@@ -83,14 +83,14 @@ units = ["server", "minute", "hub", "puller"]
 globs = ["stackshot/core/retired_inputs.py", "stackshot/core/nowindow.py"]
 units = ["server", "minute", "puller"]
 
-# shared helpers the hub imports at its start, through the modules that write files, lock them, flatten lines and word dates
+# shared helpers the hub imports at its start, through the modules that write files, lock them and word dates
 [[rule]]
-globs = ["stackshot/core/atomic.py", "stackshot/core/text.py", "stackshot/core/flock.py", "stackshot/core/datewords.py"]
+globs = ["stackshot/core/atomic.py", "stackshot/core/flock.py", "stackshot/core/datewords.py"]
 units = ["server", "minute", "hub"]
 
-# the shared child-process helper: the server, the minute runner, the hub and the puller all import it at their start
+# the shared child-process and text helpers: the server, the minute runner, the hub and the puller all import them
 [[rule]]
-globs = ["stackshot/core/proc.py"]
+globs = ["stackshot/core/proc.py", "stackshot/core/text.py"]
 units = ["server", "minute", "hub", "puller"]
 
 # every program finds the checkout's files through these

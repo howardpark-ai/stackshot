@@ -1446,6 +1446,12 @@ def web_legacy_redirects() -> bool:
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
 
 
+def web_client_api_under_name() -> bool:
+    """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
+    BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
+    return get("web", "client_api_under_name") is True
+
+
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address, and a value that is a second name beside the board's stored one."""
     v = get("web", "path_prefix", default=None, cfg=cfg)

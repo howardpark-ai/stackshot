@@ -11,14 +11,15 @@
   8  the lines there was no room for wait: judged once on a later day, read again first, expired, and kept through a failed call
 
     tests/run-suite recheck   -> exit 0 / 1"""
-import json, logging, os, pathlib, subprocess, sys, threading, time
+import datetime, json, logging, os, pathlib, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
-# Passes below run hours past now, and waiting lines are judged by KST day: start the clock at midday KST.
-_real_time = time.time
-_shift = 12 * 3600 - (_real_time() + 9 * 3600) % 86400
-time.time = lambda: _real_time() + _shift
+# Waiting lines are judged on a later calendar day (KST) and cases run passes up to ten hours ahead: the clock starts at noon, so only day() crosses midnight.
+_clock = time.time
+_started = datetime.datetime.fromtimestamp(_clock(), datetime.timezone(datetime.timedelta(hours=9)))
+_shift = (_started.replace(hour=12, minute=0, second=0, microsecond=0) - _started).total_seconds()
+time.time = lambda: _clock() + _shift
 tmp = _scratch.mkdtemp(prefix="recheck-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 _env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone=None)
