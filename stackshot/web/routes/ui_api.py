@@ -555,7 +555,7 @@ _AUDIT_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 async def audit_now(request: Request):
     """POST: start the audit now (audit.cue("button")): in [audit] mode "script" a detached `audit.py run`, in mode "agent" a cue to the audit agent; the answer is its
     code with its text: 202 started or cued · 409 a run is in progress · 404 the audit is not enabled · 503 the run could not start (agent mode: the agent is not live). Any other method is 405."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "audit/now")      # the side panel's alone: the instance admin's
     if g is not None:
         return g
     if request.method != "POST":
@@ -570,7 +570,7 @@ async def audit_now(request: Request):
 async def audits_page(request: Request):
     """The Audits page: the paces the audits run at, the audit groups with their audits, the latest findings and the recent runs (ui/render_panel.py Board.audits_html, from audit_overview). Behind the board's sign-in,
     drawn on request; its Audit now button posts to /audit/now, like the side panel card's."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "audits")      # the side panel's alone: the instance admin's
     if g is not None:
         return g
     from stackshot.web.routes import my_boards as _mb
@@ -596,7 +596,7 @@ def _autospawn_status() -> dict[str, Any]:
 
 async def audit_status(request: Request):
     """The audit at a glance (audit.status): enabled, the agent, a run in progress and since when, the last run, the next."""
-    g = _admin.guard(request)
+    g = _admin.guard(request, "audit/status")      # the side panel's alone: the instance admin's
     if g is not None:
         return g
     out = _audit.status()

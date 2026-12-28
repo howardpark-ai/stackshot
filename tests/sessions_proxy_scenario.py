@@ -205,13 +205,17 @@ COOKIE = {e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600}
 app = server.mcp.http_app()
 VISITOR, FORGED = "203.0.113.9", "198.51.100.1"
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISITOR, 40000)) as c:
+    def relayed(got):
+        """`got` without the server's own question for the admin's Advanced setting (web/panel_gate.py), asked while a page with a side panel is drawn: it passes no visitor's request on."""
+        return [g for g in got if (g["method"], g["path"]) != ("GET", "/api/prefs") or "x-forwarded-prefix" in g["headers"]]
+
     def req(method, path, who=None, **kw):
         c.cookies.clear()
         if who:
             c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
         n = len(seen)
         r = c.request(method, path, follow_redirects=False, **kw)
-        return r, seen[n:]
+        return r, relayed(seen[n:])
 
     # ------------------------------------------------------------ who may
     r, got = req("GET", "/sessions/api/sessions")
@@ -906,7 +910,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
             if r.status_code != 302:
                 break
             path = r.headers["location"]
-        return r, hops, seen[n:]
+        return r, hops, relayed(seen[n:])
 
     def framed(hops):
         return any(h == "/board" or h.startswith("/board?") for h in hops)
@@ -1018,7 +1022,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     def at(path, who=ADA, **kw):
         named.cookies.clear(); named.cookies.set(_signin._UI_COOKIE, COOKIE[who])
         n = len(seen)
-        return named.request("GET", path, follow_redirects=False, **kw), seen[n:]
+        return named.request("GET", path, follow_redirects=False, **kw), relayed(seen[n:])
 
     r, got = at("/xyz/", headers=DOC)
     check("on: /<board>/ is the board's home, not the chat", r.headers.get("location") != "/chat" and not got, (r.status_code, r.headers.get("location")))

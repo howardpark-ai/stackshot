@@ -372,7 +372,7 @@ try:
               links == [("/", "all")] + [(f"/?board={n}", n) for n in ("main", "barn", "lag", "bad", "nope", "gone", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
         links_only = re.sub(r'<span class="xp".*?</span></span>', "", chips, flags=re.S)
         check("the chips row is not a form, and its one button is the `?` of the totals", "<button" not in links_only and "<form" not in chips and "data-" not in links_only and chips.count("<button") == 1 and 'data-xp="totals"' in chips)
-        check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
+        check("the header draws no title and so no logo; the `all` chip is the way to /", '<div class="hbar noname">' in page and '<img class="logo"' not in page, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
         order = boards_in(page)
         check("the boards the page names are the file's, in its order (a board with rows in some state, and each grey one)", order == ["main", "barn", "lag", "bad", "nope", "gone", "ghost"], order)
         main_s, side_s = part(page, "main"), part(page, "barn")

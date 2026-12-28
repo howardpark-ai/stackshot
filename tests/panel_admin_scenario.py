@@ -8,7 +8,7 @@ Covers:
   * the page stamp of a reader without the panel names none of its blocks.
 
     tests/run-suite panel_admin       -> exit 0 / 1"""
-import contextlib, datetime, http.server, io, json, logging, os, pathlib, secrets, socket, ssl, sys, threading, time
+import contextlib, datetime, http.server, io, json, os, pathlib, secrets, socket, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -88,7 +88,7 @@ threading.Thread(target=httpd.serve_forever, daemon=True).start()
 os.environ["SSL_CERT_FILE"] = str(tmp / "ca.pem")
 
 PANEL = ('id="panel"', 'id="panel-edge"', 'id="panel-scrim"', 'id="panel-open"', 'id="panel-colors"', 'class="panel-pin"', "projects-panel=", "audit-panel=", "anchorhub=")
-ROUTES = (("GET", "/audit/status"), ("GET", "/audits"), ("POST", "/prefs/panel-open"), ("POST", "/prefs/panel-order"), ("GET", "/colors/combos"), ("POST", "/colors/combos"), ("POST", "/colors/combos/delete"))
+ROUTES = (("GET", "/audit/status"), ("GET", "/audits"), ("POST", "/audit/now"), ("GET", "/receivers.json"), ("POST", "/prefs/panel-open"), ("POST", "/prefs/panel-order"), ("GET", "/colors/combos"), ("POST", "/colors/combos"), ("POST", "/colors/combos/delete"))
 PLAIN = {"accept": "text/html"}      # a page asked for, not a browser's navigation: with the relay on, a navigation by the admin goes to the sessions app
 
 

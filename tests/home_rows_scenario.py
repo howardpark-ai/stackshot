@@ -241,9 +241,9 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
             for rule, found in (("empty-region", R.empty_regions(root)), ("repeated-text", R.repeated_text(root)), ("setting-agrees", R.settings_agree(root, named)), ("untranslated", R.untranslated(root, ENGLISH, other))):
                 check(f"{name}: the real page passes {rule}", not found, found[:4])
             check(f"{name}: the header's links are found", len(R.header_links(root)) >= 3, R.header_links(root))
-            check(f"{name}: the real page has the pieces the rules read (the untitled row, chips with one marked, the panel button with its Korean label) and no Log out icon or dialog (the sala app's account popup has them)",
+            check(f"{name}: the real page has the pieces the rules read (the untitled row, chips with one marked, the panel button with its Korean label for the instance admin and none for anyone else) and no Log out icon or dialog (the sala app's account popup has them)",
                   root.first("header.top").first(".hbar.noname") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
-                  and root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]
+                  and ((root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]) if who == HL.ADA else root.first("button.pbtn") is None)
                   and root.first("button.lbtn") is None and root.first("#logout-dialog") is None and root.first("#theme") is None, name)
         for name in ("all", "two", "one"):
             check(f"{name}: no title in the header, the tab reads `stackshot: <ada's display name>` and never her address, the one marked chip is the page's selection", R.parse(pages[name][0]).first("header.top").first(".site") is None and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)

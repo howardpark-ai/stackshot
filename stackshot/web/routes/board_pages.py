@@ -564,7 +564,7 @@ async def site_file(request: Request):
             return PlainTextResponse("board not rendered yet", status_code=503)
         text = _admin.board_md_for(r["full"], _admin.is_admin(request), _admin.is_machine_admin(request))
         return PlainTextResponse(text if _admin.may_open_sessions(request) else _admin.without_session_links(text), media_type="text/markdown")
-    if _admin_only_file(name) and not (_admin.is_admin(request) if name.startswith("receivers") else _admin.is_machine_admin(request)):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+    if _admin_only_file(name) and not _admin.is_machine_admin(request):       # the Anchor hub's and the Machines' data are the side panel's alone: the instance admin's (web/auth/admin.py)
         _admin.log_refusal(_signin._ui_email(request), name)
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if name == "receivers.json":          # anchor-hub's live receiver checks, read on each request (no render, no git)

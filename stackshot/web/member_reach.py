@@ -30,9 +30,10 @@ CLIENT_READS = frozenset({
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
     "/", "/.well-known/assetlinks.json", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
-    "/app-update/{rest:path}", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
+    "/app-update/{rest:path}", "/audit/status", "/audits", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
     "/canvas/{n}/versions/{id}", "/canvas/{n}/versions/{id}/raw", "/chat", "/client/canvases/{n}", "/client/colors/combos", "/client/colors/combos/delete",
-    "/client/for-you/seen", "/client/items/{key}", "/client/items/{key}/files/{id}/{name}", "/client/{what}", "/closed", "/drive", "/find", "/for-you/seen", "/fragment-routes.json", "/frontdoor/home-rows", "/frontdoor/owns", "/frontdoor/page-written", "/frontdoor/search",
+    "/client/for-you/seen", "/client/items/{key}", "/client/items/{key}/files/{id}/{name}", "/client/{what}", "/closed",
+    "/drive", "/find", "/for-you/seen", "/fragment-routes.json", "/frontdoor/home-rows", "/frontdoor/owns", "/frontdoor/page-written", "/frontdoor/search",
     "/frontdoor/verify", "/harness", "/hook/github", "/index.html", "/items/{key}/answer", "/items/{key}/answer-frame", "/items/{key}/brief", "/items/{key}/files",
     "/items/{key}/files-up/{token}", "/items/{key}/files/{id}/{name}", "/items/{key}/send-report", "/jobs", "/jobs/{name}", "/jobs/{name}/on/{machine}", "/join",
     "/keys/enroll", "/keys/pass", "/landed", "/landed/clear", "/landed/seen", "/landed/unclear", "/lane/{lane}", "/machines", "/new", "/not-set-up/{row}", "/open",

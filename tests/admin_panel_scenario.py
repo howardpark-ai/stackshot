@@ -4,8 +4,8 @@ web/auth/admin.py, web/ui/render_panel.py panel_blocks) — made-up members, a t
 Covers:
   * who the admin is: the first member when no member is written `admin = true`, else the members written so (several allowed), by address and by the viewer name a page is drawn for; a one-member board's
     page (viewer "") is the admin's, a board of several drawn for nobody is not; `admin` that is not true or false is a fault of the config (problems());
-  * the page: the admin's side panel holds Machines, Runners, Anchor hub, Audit and Projects; any other member's holds Projects only (and the language and color settings), the four sections empty and
-    no text of them (no machine name, no Audit now button, no receiver card), on the home and on an item page; the page script asks no receivers.json for anyone but the admin;
+  * the page: the admin's side panel holds Machines, Runners, Anchor hub, Audit and Projects; any other member's page has no side panel, and
+    no text of the admin's sections (no machine name, no Audit now button, no receiver card), on the home and on an item page; the page script asks no receivers.json for anyone but the admin;
   * the routes: /runners, /runners.json, /runners/switch, /audits, /audit/status, /audit/now, /receivers.json and /versions.json answer a member who is no admin 403 with the one sentence, no-store, and
     do not run what they feed (no audit cued); board.md is whole for the admin and, for anyone else, has no Machines section, no Anchor hub section and no machines part in its head line (the file and a
     standby's in-memory render alike); the admin is let in; signed out is the sign-in as before; the MCP `brief` tool
@@ -109,8 +109,7 @@ if True:
         for path, label in (("/", "the home"), ("/items/a1", "an item page")):
             adm, mem = req("GET", path, ADA), req("GET", path, BEA)
             check(f"{label}: the admin's page is 200 and its panel has its admin sections, each with its heading", adm.status_code == 200 and all(section(adm.text, k) and 'class="hdr"' in section(adm.text, k) for k in DRAWN), [(k, (section(adm.text, k) or "-")[:120]) for k in SECTIONS])
-            check(f"{label}: a member who is no admin gets 200 and the four sections empty", mem.status_code == 200 and all(section(mem.text, k) == "" for k in SECTIONS), [(k, (section(mem.text, k) or "")[:80]) for k in SECTIONS])
-            check(f"{label}: ... with Projects and the language and color settings still there", bool(section(mem.text, "projects-panel")) and 'id="panel-colors"' in mem.text, mem.status_code)
+            check(f"{label}: a member who is no admin gets 200 and no side panel: no frame, no button, no color tool's mount", mem.status_code == 200 and not any(w in mem.text for w in ('id="panel"', 'id="panel-open"', 'id="panel-colors"', "<!--ps:")), mem.status_code)
             bare = re.sub(r"(?is)<script.*?</script>", "", mem.text)
             check(f"{label}: ... and no text of the admin's sections: no machine name, no Audit card or button, no receiver card", "boxmark-a" not in bare and 'id="audit"' not in bare and "data-rcv" not in bare and "/audit/now" not in bare, [m for m in ("boxmark-a", "id=audit", "data-rcv", "/audit/now") if m in bare])
         adm_home, mem_home = req("GET", "/", ADA).text, req("GET", "/", BEA).text
