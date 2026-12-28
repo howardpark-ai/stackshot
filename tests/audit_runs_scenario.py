@@ -474,7 +474,6 @@ store, no network, no model call, no message really sent. The timelines run the 
     from stackshot.core import config as _cfg
     from stackshot.web.tools import text as _web_tools_text
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import retire_passes as retire_svc
@@ -494,7 +493,7 @@ store, no network, no model call, no message really sent. The timelines run the 
     from stackshot.model import last_activity as LA
     from stackshot.tools import next_report as NR
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.no_push()
     class _Clock:
         """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""

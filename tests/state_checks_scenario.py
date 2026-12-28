@@ -63,7 +63,6 @@ from stackshot.service import agents as _agents
 from stackshot.service import update as _update_svc
 from stackshot.github import ghsync as _gh
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
@@ -74,7 +73,7 @@ wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 from stackshot.projects import pages as pg
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told_ = []
 _env.notices(lambda gid, owner, note, tag="wake": told_.append((tag, gid, owner, note)))
 telling.front_sender = lambda who: False      # kept stubbed: this suite sets a reminder wake on an alive item another session moves, as home-front, to touch a state field; the real front test would refuse it (suite watch covers the rule)
