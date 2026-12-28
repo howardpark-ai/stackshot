@@ -56,7 +56,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
 from stackshot.core import atomic as _atomic
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
 from stackshot.core import statefile as _statefile
 
 COUNTED = ("create", "update", "complete", "confirm", "message")      # the write tools whose calls get a correction pass and are counted in the weekly report (every other tool's calls are logged too: see `record`)
@@ -185,8 +185,7 @@ CHECKED = ("wake", "subject-prefix", "description-bullet", "outcome-bullet", "bu
 
 
 def _arg(a: dict[str, Any], k: str) -> str:
-    v = a.get(k)
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(a.get(k))
 
 
 def undone(kind: str, d: dict[str, Any], a: dict[str, Any]) -> bool:

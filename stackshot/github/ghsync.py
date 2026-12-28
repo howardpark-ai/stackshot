@@ -36,6 +36,7 @@ from stackshot.core import readonly as _ro  # noqa: E402  — a warm standby cop
 from stackshot.core import ghbudget as _gb   # noqa: E402  — the hourly ledger of GitHub calls shared with the other readers of the host's token
 from stackshot.core import xlock as _xlock   # noqa: E402  — the item lock: one per name, so XLock("item") is the lock the service layer takes (this module is below it and does not import it)
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile  # noqa: E402
 
 API_DEFAULT = "https://api.github.com"
 MAP_NAME = "github.json"            # in the store, committed with it by the publisher
@@ -1174,11 +1175,7 @@ def _load_item(store: Path, gid: str) -> dict[str, Any] | None:
     p = _item_file(store, gid)
     if not p.exists():
         return None
-    try:
-        it = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return it if isinstance(it, dict) else None
+    return _statefile.read_object(p)
 
 
 def find_by_marker(gh: GitHub, gid: str) -> int:
@@ -1467,11 +1464,8 @@ def comments_state() -> dict[str, Any]:
     (a comment created before it is history, never delivered, however late it is edited), "seen": [the ids of the owner's
     comments delivered or skipped, the newest SEEN_MAX], "login": whose comments read as the owner's}; {} before the first run
     (the next read starts at "now"). A "copied" key an older version wrote is left alone and unread."""
-    try:
-        d = json.loads(_comments_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) and d.get("since") else {}
+    d = _statefile.read_object(_comments_path())
+    return d if d and d.get("since") else {}
 
 
 def _save_comments_state(d: dict[str, Any]) -> None:
@@ -1616,11 +1610,8 @@ def open_items(store: Path) -> list[tuple[str, Path, dict[str, Any]]]:
         for p in d.glob("*.json"):
             if p.name.startswith(".") or not p.stem.isdigit():
                 continue
-            try:
-                it = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(it, dict) and it.get("status") in ("open", "on_hold") and not _cstore.is_test(it):      # a test item is never moved onto GitHub
+            it = _statefile.read_object(p)
+            if it and it.get("status") in ("open", "on_hold") and not _cstore.is_test(it):      # a test item is never moved onto GitHub
                 out.append((f"{d.name}{p.stem}", p, it))
     return sorted(out, key=lambda t: _gid_key(t[0]))
 
@@ -1738,17 +1729,11 @@ def _move(store: Path, old: str, new: str, n: int, p: Path, it: dict[str, Any]) 
     lock covers is never lost to the re-key); the scan for the lists that name `old` is a read without it, so an item another re-key moves meanwhile is found again by its id (the map)
     under the lock, and the scan is repeated while an item file came or went during it. The publisher's next commit records the rename."""
     q = _item_file(store, new)
-    def read(f: Path) -> dict[str, Any] | None:
-        try:
-            x = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return x if isinstance(x, dict) else None
     def take(cur: dict[str, Any]) -> None:
         cur = dict(cur); cur["id"] = str(n); _write_item(q, cur)
     with _xlock.XLock("item"):              # the item lock, as every writer of an item file takes it (writes.ITEM_LOCK is this lock): a save of the item, in this process or the minute passes', waits for the move and sees the new file, never the old one's last read
-        cur = read(p) if p.exists() else (dict(it) if it else None)   # as it is now: an earlier move may have rewritten its after list
-        have = read(q) if q.exists() else None
+        cur = _statefile.read_object(p) if p.exists() else (dict(it) if it else None)   # as it is now: an earlier move may have rewritten its after list
+        have = _statefile.read_object(q) if q.exists() else None
         if cur is not None and (have is None or _updated(cur) > _updated(have)):
             take(cur)
         elif have is None:
@@ -1789,11 +1774,8 @@ def _move_anchors(store: Path, old: str, new: str) -> int:
     if not f.exists():
         return 0
     with _xlock.XLock("anchors"):           # the anchors lock (anchors.LOCK is this lock; this module is below it): the read, the rewrite and the replace of the file are one hold, as the sweep's and the anchors tool's are; the re-key's own item-lock holds are over by now, and nothing is taken while this one is held
-        try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return 0
-        if not isinstance(d, dict):
+        d = _statefile.read_object(f)
+        if d is None:
             return 0
         k = 0
         for entries in d.values():
