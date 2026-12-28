@@ -580,7 +580,7 @@ def part_brief():
             line = re.search(r'<p class="bstate">(.*?)</p>', t_)
             check("a hand-off not yet taken is still said, once, without the age the head has", line and re.sub(r"<[^>]+>", "", line.group(1)) == "handed over, not yet taken" and t_.count("handed over, not yet taken") == 1, t_)
             t_ = a35_with(to="somebody-else", at=now - 120, taken_at=now - 100)
-            line = re.search(r'<p class="bstate">(.*?)</p>', t_)
+            line = re.search(r'<p class="bstate bsince">(.*?)</p>', t_)      # the step under way says it
             check("a since that is not the head's age is still said", line and re.sub(r"<[^>]+>", "", line.group(1)).startswith("since "), t_)
         finally:
             (STORE / "a/35.json").write_bytes(kept_)
