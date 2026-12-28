@@ -32,7 +32,7 @@ def serve(port, how):
     import _env
     _env.sign_in("google")
     if how == "open":
-        async def anyone(request, script=False):
+        async def anyone(request, script=False, say=True):
             return "stranger@example.invalid", None
 
         async def answer(*a, **k):

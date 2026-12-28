@@ -581,8 +581,8 @@ check("expired history: Google's own 404 (the status, with no '404' in the text)
 class StatusCode(Exception):
     status_code = 404
 check("expired history: the status is read from resp.status, status_code or status, never from the text",
-      gw.http_status(HttpErr(404, "x")) == 404 and gw.http_status(StatusCode("404")) == 404 and gw.http_status(types.SimpleNamespace(status=404)) == 404
-      and gw.http_status(Exception("HTTP 404 /history?startHistoryId=404")) is None and gw.http_status(HttpErr(503, "404")) == 503, gw.http_status(HttpErr(503, "404")))
+      core.http_status(HttpErr(404, "x")) == 404 and core.http_status(StatusCode("404")) == 404 and core.http_status(types.SimpleNamespace(status=404)) == 404
+      and core.http_status(Exception("HTTP 404 /history?startHistoryId=404")) is None and core.http_status(HttpErr(503, "404")) == 503, core.http_status(HttpErr(503, "404")))
 
 # ---- API calls per poll: no get for a mailbox nobody reads, a cap on gets per poll, and mail never delivered twice
 class Many(Account):
