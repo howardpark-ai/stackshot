@@ -3,7 +3,7 @@
 A client reads a tool with no annotation as one that writes and may destroy, and asks the person before every call of it. Covers:
   * every tool the server's source registers is in the listing (the one a board has only with [invites] included), so none escapes the checks below;
   * every tool says readOnlyHint and, unless it only reads, destructiveHint (the spec reads a missing one as true);
-  * every tool that writes says readOnlyHint false and openWorldHint false (the spec reads a missing one as true: a call that reaches outside the board);
+  * every tool that writes says readOnlyHint false and openWorldHint: false unless the call itself asks an outside service (the set below), since the spec reads a missing one as true;
   * the read-only tools are exactly the set below: a tool that writes for any of its arguments is not one of them;
   * destructiveHint has the spec's meaning: false for a tool that only adds, true for one that may change or remove what is already there (the set below).
 
@@ -17,6 +17,7 @@ import tool_text as tt
 
 READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions", "start"}
 DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "message", "route", "update"}
+OPEN_WORLD = {"bump_versions"}      # asks npm and GitHub releases for the latest versions
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
@@ -33,8 +34,8 @@ try:
     check("the listing holds every tool the source registers", source == set(tools), sorted(source ^ set(tools)))
     bare = sorted(n for n, a in tools.items() if a is None or a.read_only_hint is None or (not a.read_only_hint and a.destructive_hint is None))
     check("every tool is annotated", not bare, bare)
-    opens = sorted(n for n, a in tools.items() if n not in READ_ONLY and (a is None or a.read_only_hint is not False or a.open_world_hint is not False))
-    check("every write tool says readOnlyHint false and openWorldHint false", not opens, opens)
+    opens = sorted(n for n, a in tools.items() if n not in READ_ONLY and (a is None or a.read_only_hint is not False or a.open_world_hint is not (n in OPEN_WORLD)))
+    check("every write tool says readOnlyHint false, and openWorldHint true only in the pinned set", not opens, opens)
     reads = {n for n, a in tools.items() if a is not None and a.read_only_hint}
     check("the read-only tools are exactly the pinned set", reads == READ_ONLY, sorted(reads ^ READ_ONLY))
     destroys = {n for n, a in tools.items() if a is not None and not a.read_only_hint and a.destructive_hint}
