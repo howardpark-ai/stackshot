@@ -423,7 +423,7 @@ for folder, how, says in (("stackshot-vm", "refused", "no attributes here"), ("q
 # The command runs with its syncs, renames and started commands logged, in order; FAIL_SYNC names a file whose sync fails
 SYNC_PROBE = r'''
 import os, runpy, subprocess, sys
-log, fsync, replace, fchmod, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, os.fchmod, subprocess.run
+log, fsync, replace, fchmod, start = open(os.environ["SYNC_LOG"], "a"), os.fsync, os.replace, os.fchmod, subprocess.Popen
 def say(*words): print(*words, sep="\t", file=log, flush=True)
 def synced(fd):
     path = os.readlink(f"/proc/self/fd/{fd}")
@@ -436,10 +436,11 @@ def renamed(a, b):
 def moded(fd, mode):
     say("mode", os.readlink(f"/proc/self/fd/{fd}"), os.fstat(fd).st_size, oct(os.fstat(fd).st_mode & 0o777), oct(mode))
     fchmod(fd, mode)
-def started(argv, **how):
-    say("run", argv[0], *argv[1:])
-    return start(argv, **how)
-os.fsync, os.replace, os.fchmod, subprocess.run = synced, renamed, moded, started
+class started(start):
+    def __init__(self, argv, **how):
+        say("run", argv[0], *argv[1:])
+        super().__init__(argv, **how)
+os.fsync, os.replace, os.fchmod, subprocess.Popen = synced, renamed, moded, started
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
