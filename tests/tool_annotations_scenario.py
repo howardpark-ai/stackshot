@@ -3,7 +3,7 @@
 A client reads a tool with no annotation as one that writes and may destroy, and asks the person before every call of it. Covers:
   * every tool the server's source registers is in the listing (the one a board has only with [invites] included), so none escapes the checks below;
   * every tool says readOnlyHint and, unless it only reads, destructiveHint (the spec reads a missing one as true);
-  * every tool that writes says readOnlyHint false and openWorldHint: false unless the call itself asks an outside service (the set below), since the spec reads a missing one as true;
+  * every tool that writes says readOnlyHint false and openWorldHint: false unless the tool's job is to ask an outside service (the set below), since the spec reads a missing one as true;
   * the read-only tools are exactly the set below: a tool that writes for any of its arguments is not one of them;
   * destructiveHint has the spec's meaning: false for a tool that only adds, true for one that may change or remove what is already there (the set below).
 
