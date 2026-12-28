@@ -11,8 +11,8 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
   - an option of an item with no draft is a button: one press records one answer under the member who pressed (not the first member), with a note in the box; a double press records one; a press on a
     rewritten question records nothing; each is 44 px tall or more. Yes and No with nothing recommended and a consent step are buttons too, held off like any other. An answer that sends a draft (a draft held, a
     Gmail draft linked, or a head that says the text is in Gmail; also beside a consent record) takes a pick and then Confirm, its text read in the block first; with no text on the item there is nothing to press;
-  - an option that offers to send or post, with no text on the item (a document, a mail thread, a Gmail draft linked in the description or next steps, a link labelled in another language, a Yes to a
-    question that asks to send), has nothing to press; the first pick of a draft answer opens the draft and sends nothing;
+  - with no draft, a question that speaks of sending or posting (ask, option labels and lines, open steps; English and Korean) has nothing to press whatever its options are called, a plain decision stays
+    one press; the first pick of a draft answer opens the draft and sends nothing; a recipient changed before Confirm refuses the press;
   - mis-taps send nothing: a press just after the buttons are drawn or swapped in, one begun then and let go later, and one that slips off its button (mouse and touch); the page is served with the
     buttons off, so none can be pressed before the script runs; one begun on a ready button and let go after the frame changed under it sends nothing;
   - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again), buttons uncovered, and a frame hidden and shown again;
@@ -682,6 +682,42 @@ def run(br):
     check("the first press shows the draft open beside Confirm", shut and read is not None and text in read.inner_text() and look(pg)["send"], (shut, body_text(pg)))
     check("...and sends nothing", posts == [] and answers(48) == [] and msgs(pg)[-1]["state"] == "open", (posts, answers(48)))
     fits("a draft opened by a pick", pg); done(pg)
+
+    # with no draft the whole question is read, never the label: words that send or post anywhere in it leave only a link, a plain decision stays one press
+    ko = lambda codes: " ".join("".join(chr(int(w[i:i + 4], 16)) for i in range(0, len(w), 4)) for w in codes.split())
+    kim_send = ko("AE40C5D0AC8C ACACC801C11CB97C BCF4B0BCAE4CC694")           # shall we send Kim the quote
+    ko_yes, ko_approve, ko_proceed = ko("B124"), ko("C2B9C778"), ko("C9C4D589")
+    send_q = "Decide: Pat to send the zebraword note or not · Recommend: send · Stakes: none · By: no date"
+    pair = lambda label, line="Go on": [{"label": label, "line": line, "recommended": True}, {"label": "Wait", "line": "Not yet", "recommended": False}]
+    linked_only = [(label, {"ask": send_q, "opts": pair(label)}) for label in ("Confirm", "Proceed", "Do it", "Accept", "Sure", "Approved", "Okay", "Yep", "A. Yes")]
+    linked_only += [(label, {"ask": f"Decide: Pat: {kim_send}", "opts": pair(label)}) for label in (ko_yes, ko_approve, ko_proceed)]
+    linked_only += [(line, {"opts": pair("A", line)}) for line in (
+        "Send back the signed NDA to Acme.", "Reply back to Kim with this.", "Publish it on the site.", "Tweet the launch note.", "DM Kim the number.", "Deliver it to Acme.",
+        ko("AE40C5D0AC8C D68CC2E0D569B2C8B2E4"), ko("BE14B85CADF8C5D0 AC8CC2DCD569B2C8B2E4"), ko("C11CBA85BCF8C744 C804B2ECD569B2C8B2E4"))]
+    plain_ask = "Decide: Pat to say whether to go on · Recommend: yes · Stakes: none · By: no date"
+    linked_only += [("the send only in the stakes", {"ask": "Decide: Pat to say whether to go on · Recommend: yes · Stakes: we send Kim the quote · By: no date", "opts": None}),
+                    ("the send only in a next step", {"ask": plain_ask, "opts": None, "next": "home-other: send Kim the quote"}),
+                    ("the send only in a next step, in Korean", {"ask": plain_ask, "opts": None, "next": f"home-other: {kim_send}"})]
+    plain = [("keep or rebuild", {"ask": "Decide: Pat to say whether to keep the old index or rebuild it · Recommend: keep · Stakes: an hour of slow search · By: no date", "opts": pair("Keep", "Leave it as it is")}),
+             ("which region", {"ask": "Decide: Pat to say which region the new database runs in · Recommend: Seoul · Stakes: latency · By: no date", "opts": pair("Seoul", "Run it in Seoul")}),
+             ("a plan to buy", {"ask": "Decide: Pat to say whether to buy the $20 a month plan · Recommend: yes · Stakes: $240 a year · By: no date", "opts": None}),
+             ("stale branches", {"ask": "Decide: Pat to say whether to delete the stale branches · Recommend: yes · Stakes: they are merged · By: no date", "opts": None, "next": "home-other: delete them and record the count"}),
+             ("when to merge", {"ask": "Decide: Pat to say whether to merge now or after the release · Recommend: after · Stakes: none · By: no date", "opts": pair("Now", "Merge it today")}),
+             ("a Korean question", {"ask": f"Decide: Pat: {ko('C0C8 C0C9C778C744 B2E4C2DC B9CCB4E4AE4CC694')}", "opts": pair(ko_yes, ko("C9C4D589D569B2C8B2E4"))})]
+    wrong = []
+    for n, (what, fields, sends) in enumerate([(w, f, False) for w, f in linked_only] + [(w, f, True) for w, f in plain]):
+        item(100 + n, **{"ask": PATS, **fields})
+        html = pat.request.get(f"{BOARD}/items/a{100 + n}/answer-frame").text().split('<div id="afbody">')[1].split('<div id="afmsg"')[0]
+        if not (('name="choice"' in html) if sends else (i18n.EN["frame.no_text"] in html and "<form" not in html and "<button" not in html)):
+            wrong.append((what, "one press" if not sends else "no button"))
+    check(f"no draft: each of {len(linked_only)} questions that send or post is link-only, each of {len(plain)} plain ones is one press", wrong == [], wrong)
+
+    # the recipient the reader saw is part of the question: changed before Confirm, the press is refused
+    item(49, ask=PATS, draft=f"Dear zebraword,\n{text}", draft_head={"to": "kim@example.org"})
+    pg = parent(pat, ("f", "/items/a49/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+    card(pg, "Ship"); item(49, ask=PATS, draft=f"Dear zebraword,\n{text}", draft_head={"to": "lee@example.org"}); press(pg); wait_state(pg, "changed")
+    check("a recipient changed between reading and Confirm records nothing and says changed", answers(49) == [] and i18n.EN["frame.changed"] in body_text(pg), (answers(49), body_text(pg)))
+    done(pg)
 
     # every redraw starts the half second again: a press made the moment the buttons are back sends nothing
     again = "() => { window.early = false; new MutationObserver((_, o) => { const b = document.querySelector('form.hanswer button[name=choice]'); if (b) { o.disconnect(); window.early = true; setTimeout(() => { window.wasOff = b.disabled; b.click() }, 20) } }).observe(document.getElementById('afbody'), {childList: true}) }"

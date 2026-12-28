@@ -47,7 +47,23 @@ _MD_URL = re.compile(r"\[([^\]\n]*)\]\((https?://[^)\s]+)\)", re.I)
 _URL = re.compile(r"https?://[^\s<>\"'`)\]]+", re.I)
 _DRAFT_WORD = re.compile(r"draft", re.I)
 _DRAFT_VIEW = re.compile(r"#drafts\b|[?&]compose=", re.I)
-_AGREES = re.compile(r"\s*(yes|approve|ok|go ahead)\b", re.I)      # an option that says no more than yes: what it agrees to is the question's
+# The words by which a question speaks of sending or posting something to someone. They decide only whether the frame offers a press, so they over-match on purpose (a wrong hit costs one tap on the
+# board). What the board refuses a write for is draft.names_text's set, which this one includes.
+_SENDS = re.compile(
+    r"(?<![a-z])(?:re-?)?(?:send(?:s|ing)?|sent|post(?:s|ed|ing)?|publish(?:es|ed|ing)?|(?:re)?tweet(?:s|ed|ing)?|dm(?:s|ed|ing|'d)?|messag(?:e|es|ed|ing)|msg|e-?mail(?:s|ed|ing)?|mail(?:s|ed|ing)?|"
+    r"repl(?:y|ies|ied|ying)|respon(?:d|ds|ded|ding|se|ses)|answer(?:s|ed|ing)?(?! (?:yes|no)\b)|forward(?:s|ed|ing)?|shar(?:e|es|ed|ing)|submit(?:s|ted|ting)?|deliver(?:s|ed|ing|y)?|"
+    r"announc(?:e|es|ed|ing|ement)|notif(?:y|ies|ied|ying)|invit(?:e|es|ed|ing|ation)|rsvp|ping(?:s|ed|ing)?|tell(?:s|ing)?|told|inform(?:s|ed|ing)?|let (?:\w+ ){1,2}know|write (?:to|back)|"
+    r"get(?:s|ting)? back to|reach(?:es|ed|ing)? out|contact(?:s|ed|ing)?|comment(?:s|ed|ing)?|upload(?:s|ed|ing)?|fax(?:es|ed|ing)?|broadcast(?:s|ing)?|circulat(?:e|es|ed|ing)|cc|bcc)(?![a-z])", re.I)
+# the same in Korean (stems, found anywhere), as code points: the repo holds no Hangul
+_SENDS_KO = tuple("".join(chr(int(w[i:i + 4], 16)) for i in range(0, len(w), 4)) for w in (
+    "BCF4B0B4 BCF4B0BC BCF4B0B8 BCF4B0C4 BCF4B0C8 BCF4B0C5 BC1CC1A1 C804C1A1 "
+    "C1A1BD80 C1A1C2E0 C1A1B2EC D68CC2E0 D68CB2F5 B2F5C7A5 B2F5C2E0 B2F5BCC0 "
+    "C804B2EC ACF5C720 AC8CC2DC AC8CC7AC C62CB9AC C62CB824 C62CB9B4 C62CB9B0 "
+    "C62CB9BC C62CB838 C62CB9BD C81CCD9C ACF5C9C0 BC1CD45C BC1CD589 ACF5AC1C "
+    "BA54C77C BB38C790 BA54C2DCC9C0 BA54C138C9C0 CE74D1A1 C54CB824 C54CB9B4 C54CB9AC "
+    "C54CB9BC C54CB838 C54CB9BD D1B5BCF4 D1B5C9C0 C5F0B77D D3ECC2A4D305 D2B8C717 "
+    "CD08B300 CD08C548 BD80CCD0 BD80CE60 "
+    ).split())
 
 
 def gmail_drafts(r: dict[str, Any]) -> list[str]:
@@ -60,23 +76,22 @@ def gmail_drafts(r: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(u for label, u in pairs if _dlinks.is_gmail_address(u) and (_DRAFT_VIEW.search(u) or _DRAFT_WORD.search(label))))
 
 
-def offers_send(r: dict[str, Any], member: str = "") -> bool:
-    """Does an option offer to send or post: by its label or line (model/draft.names_text), or, for a yes, by the question it agrees to."""
-    opts = _r.open_options(r, member) or _r.yesno_options(r)
-    said = [str(o.get(k) or "") for o in opts for k in ("label", "line")]
-    if any(_AGREES.match(str(o.get("label") or "")) for o in opts):
-        said.append(_r.open_ask(r).split(" · ")[0])
-    return any(_draft.names_text(t) for t in said)
+def speaks_of_sending(meta: dict[str, Any]) -> bool:
+    """Does the question speak of sending or posting something: its ask (every part), an option's label or line, the step, or an open step of the item (next holds the open ones)."""
+    said = [meta.get("ask"), meta.get("step"), *(o.get(k) for o in meta.get("options") or [] if isinstance(o, dict) for k in ("label", "line")),
+            re.sub(r"(?m)^\S+(?: \([^)\n]*\))?:", "", str(meta.get("next") or ""))]      # a step's opener names who takes it
+    text = _URL.sub(" ", "\n".join(str(t or "") for t in said))
+    return bool(_SENDS.search(text) or _draft.names_text(text) or any(w in text for w in _SENDS_KO))
 
 
 def one_press(r: dict[str, Any], member: str = "") -> bool:
-    """True when a press on an option sends it: every answer but one that sends a text (the item holds a draft, the decision links a Gmail draft, the draft's head says the text is in Gmail, or an
-    option offers to send or post), which takes a pick and then Confirm on the text shown, and with no text on the item is not answered here. The consent step's answer sends no draft, so it is one
-    press while its question is the one drawn: an open decision is drawn in its place."""
+    """True when a press on an option sends it: every answer but one that may send a text, which is one the item holds a draft for (a pick and then Confirm on the text shown), or one with no draft
+    whose Gmail draft is linked, whose draft head says the text is in Gmail, or that speaks of sending or posting at all (not answered here). What an option is called decides nothing. The consent
+    step's answer sends no draft, so it is one press while its question is the one drawn: an open decision is drawn in its place."""
     meta = meta_of(r)
     if _r.needs_kind(r) != "call" and _consent_step.asks(meta, member):
         return True
-    return not (_draft.of(r) or gmail_drafts(r) or _dhead.of(meta).get("in_gmail_draft") or offers_send(r, member))
+    return not (_draft.of(r) or gmail_drafts(r) or _dhead.of(meta).get("in_gmail_draft") or speaks_of_sending(meta))
 
 
 def _draft_parts(board: Any, r: dict[str, Any], form: str, press: bool) -> tuple[str, str]:
