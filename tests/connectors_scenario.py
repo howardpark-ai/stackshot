@@ -219,6 +219,21 @@ for label, head in (("of as a variable", "const of = 8; const a = of / 2;"), ("y
                     ("a private member named as a keyword", "const a = this.#return / 2;")):
     r = timed("async () => { %s %s const b = a / 2; }" % (head, GET))
     check(f"division: {label}", r.ok and names(r) == ["stackshot.get"], r)
+# a `/` taken for a regex by mistake hides what follows on the line: the reading without regex literals still finds it
+tail = ' const s = "/"; return codemode.stackshot_create({title: "t"}); }'
+for label, head in (("a parameter named await", "const f = async (await) => { return await / 2;"),
+                    ("after an object literal", "{ const a = {} / 2;"), ("after a function body", "{ const a = function () {} / 2;"),
+                    ("typeof of in a for head", "{ for (let i = typeof of / 2; i; ) {}"),
+                    ("yield beside a generator", "{ function* g() {} const yield = 8; const a = yield / 2;"),
+                    ("yield beside the text of a generator", "{ const t = '; * x'; const yield = 8; const a = yield / 2;")):
+    r = timed("async () => " + head + tail)
+    check(f"a hidden call: {label}", not r.ok and "without regex literals" in r.why and names(r) == ["stackshot.create"] and r.calls[0].args == {"title": "t"}, r)
+r = timed('async (await) => codemode.stackshot_update({a: await / 2, item_id: "s1" /* / */})')
+check("a hidden argument", not r.ok and any(x.args.get("item_id") == "s1" for x in r.calls), r)
+r = timed("""async (await) => { const a = {} / 2; const s = "/"; eval("x"); }""")
+check("a hidden eval", not r.ok and "eval" in r.why, r)
+r = timed("""async () => {\n  const t = s.replace(/'/g, '').split(/[)]/);\n  return codemode.stackshot_get({id: 's1', q: t[0].replace(/\\)/g, '')});\n}""")
+check("regex: real regex literals around a call still read with confidence", r.ok and names(r) == ["stackshot.get"] and r.calls[0].args.get("id") == "s1", r)
 for label, head in (("after for-of", "for (const x of /'/.source) {}"), ("after for-await-of", "for await (const [x] of /'/.source) {}"),
                     ("after a for-await head", "for await (const x of y) /'/.test(x);"), ("after yield in a generator", "function* g() { yield /'/; }")):
     r = timed("async () => { %s %s }" % (head, GET))
