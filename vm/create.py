@@ -54,9 +54,16 @@ def deaf():
         signal.signal(number, signal.SIG_IGN)
 
 
+HELD = None          # a list while `call` has a command: a kill is put in it, and `call` raises it once the command has ended
+
+
 def killed(number, frame):
+    """Never raise into Popen: between taking its wait lock and the `try` that gives it back, that leaves the lock taken for good"""
     deaf()
-    raise Killed(f"killed by {signal.Signals(number).name}")
+    told = Killed(f"killed by {signal.Signals(number).name}")
+    if HELD is None:
+        raise told
+    HELD.append(told)
 
 
 def catch_kills():
@@ -144,15 +151,38 @@ DISK_TOOLS = ("qemu-img", "genisoimage", "mkfs.ext4")
 TOOL_WAIT = float(os.environ.get("STACKSHOT_VM_TOOL_WAIT") or 0)     # the tests' one wait for all three
 
 
-def call(argv, wait, **how):
+def call(argv, wait, capture_output=False):
     """the one place a command is started. One that is not installed, or has not ended in time, is refused; the exit code is the caller's to read"""
+    global HELD
     argv = [str(a) for a in argv]
+    wait = TOOL_WAIT or wait
+    pipe = subprocess.PIPE if capture_output else None
+    HELD = told = []
+    out = err = None
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=TOOL_WAIT or wait, **how)
-    except subprocess.TimeoutExpired as e:
-        raise Refused(f"no answer in {e.timeout:g} s: {' '.join(argv)}") from None
+        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe, text=True, errors="replace") as child:
+            try:
+                end = time.monotonic() + wait
+                while not told:                  # in short waits, so that a kill is seen while the command runs
+                    try:
+                        out, err = child.communicate(timeout=max(0, min(0.1, end - time.monotonic())))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= end:
+                            raise
+            finally:
+                if child.returncode is None:
+                    child.kill()
+        child.stdout, child.stderr = out, err       # read by callers as subprocess.run's answer is
+        return child
+    except subprocess.TimeoutExpired:
+        raise Refused(f"no answer in {wait:g} s: {' '.join(argv)}") from None
     except OSError as e:
         raise Refused(f"cannot run {' '.join(argv)}: {e.strerror}") from None
+    finally:
+        HELD = None
+        if told:
+            raise told[0]
 
 
 def ask(argv):
