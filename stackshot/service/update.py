@@ -77,6 +77,7 @@ from stackshot.service import step_settle as _settle
 from stackshot.service import telling as _telling
 from stackshot.service import update_ask_checks as _ask_checks
 from stackshot.service import update_attached as _attached
+from stackshot.service import vm_held as _vm
 from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import wake_event as _wake_event
@@ -1418,6 +1419,10 @@ def update_item(*args: Any, **kwargs: Any) -> str:
     with _ab.lookaside(), _said.kept_scans():
         said_preread(call)          # …and the said gate's lookups: the transcripts are read, and the agents' box asked, before the item lock is taken
         with _writes.ITEM_LOCK:
+            if _vm.HELD.get():      # a VM-held key's call: whose item it is and what is open on it, read under the lock the write takes
+                gid = _norm_id(str(call.item_id or ""), bare=True)
+                stored = _load(gid)
+                _vm.check_item(gid, _gh.shown(gid), stored, _item_read._model_of(stored))
             try:
                 try:
                     return update_unlocked(call)

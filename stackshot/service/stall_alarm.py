@@ -26,7 +26,6 @@ from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import readonly as _ro
-from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.service import contacts as _contacts
@@ -35,8 +34,9 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.stall_hooks import hooks as _hooks
-from stackshot.service.store import _load, _load_open
+from stackshot.service.store import _load
 from stackshot.waits import handoff as _ho
 from stackshot.waits import stall as _stall
 from stackshot.waits import stall_alarm as _alarm
@@ -128,11 +128,8 @@ def _alarm_pass(now: float) -> list[str]:
     old = alarm_load()
     keep: dict[str, dict[str, Any]] = {g: {"at": r["at"]} for g, r in old.items() if now - float(r.get("at") or 0) < _alarm.GAP}      # the limit outlives the scope, an hour
     hot: list[tuple[str, dict[str, Any], str, dict[str, Any] | None, float, str, float | None]] = []
-    for gid, _p in _item_files():
+    for gid, _p, it in _open_items():
         try:
-            it = _load_open(gid)
-            if it is None:
-                continue
             meta = meta_of(it)
             if str(meta.get("priority") or "").strip().lower() != _alarm.PRIORITY:
                 continue

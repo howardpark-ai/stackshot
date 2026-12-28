@@ -1376,7 +1376,7 @@ def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
         act = x.get("action")
         what = (f"{x.get('item')} shows it live already" if act == "already"
                 else f"{d.get('proof') or 'live check passed at ' + opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
-        out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
+        out.append(f"stackshot: {f'[{board}] ' if board else ''}{'PR #' + str(x['pr']) if x.get('pr') else ref}: {what} — {x.get('subject') or ''}"[:400])
     return out
 
 

@@ -365,7 +365,7 @@ def part_idle_scan():
 
     try:
         from stackshot.web import server, wiring           # noqa: F401  — wires the hooks the passes call
-        from stackshot.core import store as cstore
+        from stackshot.core import filecache, store as cstore
         from stackshot.service import store as svcstore, wakes, stamp, merge_progress, sent_match, checks, stall_tick, stall as stall_svc, event_waits, watching, proofs
 
         # ---- 1  the scans of the store
@@ -390,7 +390,9 @@ def part_idle_scan():
             "stall_tick": lambda: (stall_svc.STALL_LAST.__setitem__(0, 0.0), stall_tick.stall_tick())[1],
         }
         n_open = len(OPEN) + 1
+        time.sleep(2 * filecache.FRESH_NS / 1e9)                                  # the cached reader keeps no file whose change time is this young (os.utime cannot set it back)
         for name, run in scans.items():
+            filecache.forget()                                                   # each scan starts with nothing kept, by either reader
             for k in list(svcstore._CLOSED): svcstore._CLOSED.pop(k)
             with Parsed() as first:
                 try: run()

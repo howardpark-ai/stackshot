@@ -824,6 +824,7 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
       wake_text  {pass_id, rows?}: the stored texts and which were sent; with `rows` it builds them for a pass whose `end` never completed (the route's gate applies, no pass need be held)
       send_wake  {pass_id, owner, note?}: that owner's stored text plus the note (one line, 200 characters), sent once, marked on the server; no other text goes out
     Refusals raise ToolError (the route answers 400)."""
+    from stackshot.service import retire_passes as _retire_passes, stamp as _stamp
     by = _owner_words._script_sender(spec, machine)
     _owner_words._sender_not_owner(str(spec.get("sender") or ""))
     op = str(spec.get("op") or "apply")
@@ -833,11 +834,11 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     if op not in ("begin", "apply", "end", "wake_text", "send_wake", "stamp", "unstamp", "retire", "unretire", "project_id", "unproject_id", "until", "ununtil", "members", "unmembers", "lastact", "unlastact"):
         raise ToolError("Refused: op = begin | apply | end | wake_text | send_wake | stamp | unstamp | retire | unretire | project_id | unproject_id | until | ununtil | members | unmembers | lastact | unlastact")
     if op in ("stamp", "unstamp"):
-        return _hooks().stamp_write_op(spec, op, by)
+        return _stamp._stamp_write_op(spec, op, by)
     if op in ("retire", "unretire"):
-        return _hooks().retire_write_op(spec, op, by)
+        return _retire_passes._retire_write_op(spec, op, by)
     if op in ("project_id", "unproject_id"):
-        return _hooks().pid_write_op(spec, op, by)
+        return _stamp._pid_write_op(spec, op, by)
     if op in ("until", "ununtil"):
         return _until_pass.write_op(_hooks().pass_host(), spec, op, by)
     if op in ("members", "unmembers"):
