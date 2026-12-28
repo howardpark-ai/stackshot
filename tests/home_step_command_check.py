@@ -7,7 +7,8 @@ words are drawn on screen, above the command box, once.
 The board has a second language (a ko.json of two box words, so a visitor reads Korean pages). A second item's step is an English sentence with a URL to paste, a third's is a command alone: the sentence reads in English
 with "the value below", the command alone takes the page's words. A fourth item's step is a numbered list whose second line says "run the command below", with the command on a line of next of its own, as stored by older
 writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist. A fifth item's steps hand him values with a space in them (a name, a chat message) beside
-one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three.
+one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. A sixth item's main action is only the step (the server's own line),
+beside two other steps of his: all three are drawn.
 
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -70,6 +71,9 @@ BUTTON, RUN = "+ Create new secret key", "sala sign-in-link"
 PASTED = [f"Enter the name `{NAME}`, paste `{LINK}` in Connection", f"In a new chat, send `{SAID}`", f"Open the keys page and click `{BUTTON}`", f"Open Shell and run `{RUN}`"]
 (T / "store/a/5.json").write_text(json.dumps({"id": "5", "subject": "[home] a connector", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
     "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Set up the connector", "next": "\n".join(f"Oliver: {t}" for t in PASTED)}}))
+THREE = ["Send the report to the reviewer", "Check who can open the draft", "Settle the five open points in the draft"]
+(T / "store/a/6.json").write_text(json.dumps({"id": "6", "subject": "[home] three steps", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": THREE[0], "owner_step": f"Oliver: {THREE[0]}", "next": "\n".join(f"Oliver: {t}" for t in THREE)}}))
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
@@ -150,6 +154,11 @@ try:
                 check(f"{tag}: ... none under a machine heading or a shell link, none called a command", bool(values) and not any(b["place"] or b["link"] or NOUN_CMD in b["label"] for b in values), values)
                 check(f"{tag}: the command keeps its machine heading and the shell link", [bool(b["place"] and b["link"]) for b in boxes if b["code"] == RUN] == [True], boxes)
                 check(f"{tag}: the button name is no box, and only the command line says 'command'", not any(b["code"] == BUTTON for b in boxes) and BUTTON in text and text.count("command below") + len(re.findall(r"command \d below", text)) == 1, text[:600])
+            for name, path, sel in (("home", "/", "li#task-a-6 .hnext"), ("item", "/items/a6", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                got = pg.evaluate(NUMBERED, sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a6-{width}.png"), full_page=True)
+                check(f"{name} at {width} px: the main action is drawn beside his other steps, each once", bool(got) and got["count"] == 3 and all(got["text"].count(t) == 1 for t in THREE), got)
             ctx.close()
         br.close()
 finally:

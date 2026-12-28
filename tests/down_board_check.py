@@ -8,6 +8,7 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
   - after a restart (at 390 px, light and dark) a board that is down keeps its counts and rows, marked as last known with their time, and the page refills when it answers, with no reload;
   - after a restart, rows kept only seconds ago are shown with no late notice;
   - on the real `/closed` route with its real event stream, a board that answers after 2 s is shown from its last read as slow, then its new rows are swapped in and the notice goes, with no reload;
+  - after the script reads the board again, changed or not, the header's age reads now, not the time since the page was loaded;
   - in each state the page does not scroll sideways and the notice, the cards and the sections lie inside the window.
 
     tests/run-suite down_board_check     -> exit 0 / 1
@@ -139,6 +140,21 @@ def update(pg, down):
     return pg.evaluate(STATE)
 
 
+# the header's age: how old its time stamp is and what it says
+AGE = "() => { const s = document.querySelector('#rendered [data-ts]'); return s && {seconds: Date.now() / 1000 - +s.getAttribute('data-ts'), text: s.textContent}; }"
+BACKDATE = "() => { const s = document.querySelector('#rendered [data-ts]'); s.setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 2760)); s.textContent = '46 min ago'; }"
+
+
+def age_after(pg, down):
+    """The header's age once the script has read again, the page having been made to look 46 minutes old."""
+    pg.evaluate(BACKDATE); DOWN.clear(); DOWN.update(down)
+    pg.wait_for_timeout(2100)
+    pg.evaluate("() => window.dispatchEvent(new Event('online'))")
+    try: pg.wait_for_function("() => document.querySelector('#rendered [data-ts]').textContent !== '46 min ago'", timeout=8000)
+    except Exception: pass      # still the old age: the check says so
+    return pg.evaluate(AGE)
+
+
 def fresh(ctx, url, down):
     _ab.clear(); DOWN.clear(); DOWN.update(down); REFUSE.clear()
     pg = ctx.new_page(); errs = []
@@ -162,6 +178,11 @@ try:
             pg, errs = fresh(ctx, URL + "/?board=side", ())
             good = pg.evaluate(STATE)
             check(f"{tag}: the good load has counts, rows and no notice", good["rows"] and good["cards"][:2] != ["0", "0"] and not good["notice"], good)
+            a = age_after(pg, ())
+            check(f"{tag}: a read that finds nothing changed leaves the header's age at now", a["seconds"] < 60 and "46" not in a["text"], a)
+            a = age_after(pg, {"side"})
+            check(f"{tag}: ... and so does one that swaps a change in", a["seconds"] < 60 and "46" not in a["text"], a)
+            a = age_after(pg, ())
             s = update(pg, {"side"})
             check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good["cards"], s["cards"], s["heads"]))
             check(f"{tag}: the list keeps its last rows", s["rows"] == good["rows"], (good["rows"], s["rows"]))

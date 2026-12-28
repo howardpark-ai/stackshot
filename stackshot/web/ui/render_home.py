@@ -208,8 +208,9 @@ class HomeMixin:
     def his_open_steps(self, r, member=""):
         """His open steps of the checklist (the lines of next that open with his name, or with none) as (first line without its opener, the lines under it), each said once, in order. On a board of several
         members, drawn for `member`: the open steps that are that member's or no one's (steps.member_rows), never another member's, and the line skipped below is looked for among those, name and all. The line the
-        server made on the checklist for a your-step item (the step's summary, recorded as metadata.owner_step, with his name in front of it or not) is not drawn: the summary stays where space is short.
-        Only that line is skipped, never a separate step of his that happens to say the same words, and a line that repeats an earlier one of his (any case, with or without his name) reads as one.
+        server made on the checklist for a your-step item (the step's summary, recorded as metadata.owner_step, with his name in front of it or not) is a step like the others, since the main action may stand
+        nowhere else. It is left out only when it says again what is drawn: it is his only line, the server split the summary off the step it was given (step_lines, "(+N more)"), or the step field is numbered or
+        fenced. Never is a separate step of his with the same words skipped, and a line that repeats an earlier one of his (any case, with or without his name) reads as one.
         A line whose first line is empty after his name takes the first line under it as its own. [] when he has none."""
         meta = r["metadata"] or {}
         lk = lambda t: _steps.loose_key(t).casefold()
@@ -221,7 +222,9 @@ class HomeMixin:
             if ls: cand.append((x, ls))
         line = (lambda t: _steps.owner_key(t).casefold()) if member else lk      # several members: the name is part of the line, so another member's server step never hides the same words under yours
         mir = line(meta.get(_os.KEY))
-        skip = max((i for i, (x, _) in enumerate(cand) if mir and line(x["text"]) == mir), default=-1)      # the server's own line: the last one that says the summary
+        raw = str(meta.get("step") or "")
+        again = len(cand) == 1 or meta.get("step_lines") or re.search(r"\(\+\d+ more\)\s*$", raw) or _forms.structured(raw.strip())
+        skip = max((i for i, (x, _) in enumerate(cand) if again and mir and line(x["text"]) == mir), default=-1)      # the server's own line: the last one that says the summary
         out, seen = [], set()
         for i, (x, ls) in enumerate(cand):
             if i == skip: continue
