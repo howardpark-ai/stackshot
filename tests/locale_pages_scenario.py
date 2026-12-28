@@ -100,11 +100,11 @@ def set_dir(v):
     else: _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(v)
 def reset_warned(): i18n._WARNED.clear(); i18n._LOADED.clear()
 
-# ---- 1. the repository's text: no Hangul in this file or the four sources
+# ---- 1. the repository's text: no Hangul in this file or the sources
 HANGUL = re.compile("[%s-%s%s-%s%s-%s]" % tuple(chr(c) for c in (0xAC00, 0xD7A3, 0x3131, 0x318E, 0x1100, 0x11FF)))      # built from code points: this file holds no Hangul itself
-SOURCES = ("stackshot/web/ui/search.py", "stackshot/web/ui/runners.py", "stackshot/web/runners.py", "stackshot/web/ui/colortool.py")
+SOURCES = ("stackshot/web/ui/search.py", "stackshot/web/ui/runners.py", "stackshot/web/runners.py", "stackshot/web/ui/colortool.py", "stackshot/web/ui/static/runners.js", "stackshot/web/ui/static/runners.css", "stackshot/web/ui/static/search.css")
 SRC = {rel: pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in SOURCES}
-check("this file and the four sources hold no Hangul letter", not HANGUL.search(pathlib.Path(__file__).read_text(encoding="utf-8")) and not [r for r, s in SRC.items() if HANGUL.search(s)])
+check("this file and the sources hold no Hangul letter", not HANGUL.search(pathlib.Path(__file__).read_text(encoding="utf-8")) and not [r for r, s in SRC.items() if HANGUL.search(s)])
 
 # ---- 2. the keys
 KEY_CALL = re.compile(r"""(?:\b_t|\b_i18n\.t|\bi18n\.t|\bSST)\(""")
@@ -135,7 +135,7 @@ check("the key scan reads both keys of a conditional (the first literal, and the
 used = set()
 for s in SRC.values(): used |= keys_in(s)
 used = {k for k in used if not k.endswith((".", "_"))}      # "search.kind." + k is a prefix, checked with DYN below
-check("the four sources ask for keys by their literal names (a regex that matches nothing would prove nothing)", len(used) > 60, len(used))
+check("the sources ask for keys by their literal names (a regex that matches nothing would prove nothing)", len(used) > 60, len(used))
 check("every key they ask for by its literal name is in the English catalog", not [k for k in used if k not in EN], [k for k in used if k not in EN])
 DYN = {"search.when.": [k for k, _l, _s in US.WHEN] + ["all", "dates"], "search.kind.": list(WS.KINDS), "search.row.": list(WS.KINDS), "search.state.": [k for k, _l in US.STATES],
        "runners.st.": ["running", "idle", "disabled", "offline", "restarting"], "runners.card.": ["runners", "running", "idle", "disabled", "offline"],

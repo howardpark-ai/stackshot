@@ -1,7 +1,7 @@
 """member_scope.py: which sessions a caller may name.
 
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
-through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message (service/messaging.py), save between the two agents of their VM (`vm_pair`); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
+through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message (service/messaging.py), save between the two agents of their VM (`vm_pair`) and from their own sign-in to their own cos back (`own_back`); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
 it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller writes only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
 `--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
@@ -127,12 +127,53 @@ def vm_pair(who: str, sender: str, to: str) -> bool:
             return False
         if not (owns_agent(member, a["agent"]) and owns_agent(member, b["agent"])):
             return False
-        there = _clients.sessions_on(str(machine))
-        rows = [sid for sid, v in _sr._sessions_index().items() if v.get("name") == to]
-        return bool(rows) and all(sid in there for sid in rows)
+        return _runs_on(to, str(machine))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: VM pair not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return False
+
+
+def _runs_on(name: str, machine: str) -> bool:
+    """Whether a session goes by `name` and every one that does is one `machine` reports."""
+    there = _clients.sessions_on(machine)
+    rows = [sid for sid, v in _sr._sessions_index().items() if v.get("name") == name]
+    return bool(rows) and all(sid in there for sid in rows)
+
+
+def own_back(who: str, to: str) -> bool:
+    """Whether the message of the held member `who` to `to` is one from a signed-in member to their own cos back, the one message of a member's own sign-in that reaches a session (service/messaging.py).
+    Every answer leaves one log line. Anything that cannot be read is a no."""
+    try:
+        why = _not_own_back(who, to)
+    except Exception as e:  # noqa: BLE001
+        why = f"not judged: {e.__class__.__name__}"
+    verdict = f"may not message {to[:80]!r}: {why}" if why else f"may message {to[:80]!r}, their own cos back"
+    print(f"member scope: {who!r} {verdict}", file=sys.stderr, flush=True)
+    return not why
+
+
+def _not_own_back(who: str, to: str) -> str:
+    """Why `own_back` says no, "" when it says yes. Read live: the board's kind, the key `to` holds, whose agent it is, the VM's token and the sessions that go by `to`."""
+    if who.startswith((AGENT, MACHINE)):
+        return "the caller is no signed-in member"
+    if _cfg.board_kind() != "personal":
+        return "the board is not personal"
+    p, entry = person(who), _agent_keys.live_entry(to)
+    if p is None or not entry or entry.get("agent") != to:
+        return "no working key of this board names it"
+    if entry.get("side") != "back":
+        return "its key does not record the side back"
+    member, machine = str(entry.get("member") or ""), str(entry.get("machine") or "")
+    if not member or _recorded(member) != p:
+        return "its key does not record this member"
+    if not owns_agent(member, to):
+        return "it is not this member's agent"
+    if not machine or not (vm := _token_member(machine)) or _recorded(vm) != p:
+        return "its key records no VM of this member"
+    index = _sr._sessions_index()
+    if index.unreadable or not _runs_on(to, machine):
+        return "its sessions are not all on this member's VM"
+    return ""
 
 
 def restricted(who: str) -> bool:

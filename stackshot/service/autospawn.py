@@ -284,7 +284,7 @@ def autospawn_tick(now: float | None = None) -> list[str]:
 
 
 def _pass(now: float) -> list[str]:
-    if not enabled() or _ab.withheld() or _watch.holding() or _ro.is_read_only() or not _stallsvc.stall_on(now):
+    if not enabled() or _ab.closed() or _watch.holding() or _ro.is_read_only() or not _stallsvc.stall_on(now):
         return []
     mins = _cfg.AUTOSPAWN_IDLE_MINUTES.value()
     over = _cfg.AUTOSPAWN_BUSY_OVER.value()
