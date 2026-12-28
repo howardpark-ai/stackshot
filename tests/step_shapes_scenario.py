@@ -1035,6 +1035,29 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     check("his note on a your-step ticks the server's step with his words after the arrow, and the record of it goes", r == "stepreply" and his(23) == [("done", f'Oliver: {STEP} → "the box answers, port 22 is open"')] and "owner_step" not in mt(23) and [x["by"] for x in mt(23)["steps"] if x["text"].startswith("Oliver:")] == ["Oliver"], (r, st(23), mt(23)))
     check("…the lines the session wrote stay open for it to judge", ("open", "home-agent: build it") in st(23), st(23))
 
+    # a question or a park note he writes on his own step is no result: the step stays his
+    for i in range(90, 101):
+        item(i)
+    asked_ko = "\ubb58 \ud558\ub77c\uace0?"      # "do what?"
+    park_ko = "\uc6d4\uc694\uc77c \uc624\ud6c4 2\uc2dc\uae4c\uc9c0 \ud30c\ud0b9"      # "parking until Monday 2pm"
+    later_ko = "\ub0b4\uc77c \ud560\uac8c"      # "I'll do it tomorrow", which names no time the server parks on
+    for i, act, note, what in ((90, "note", asked_ko, "a question"), (91, "done", asked_ko, "a question sent with Done"), (92, "note", park_ko, "a park note"),
+                               (93, "note", "park it", "a park note with no time"), (94, "note", later_ko, "a note that he does it later"), (95, "note", "I'll do it later", "an English note that he does it later")):
+        upd(i, step=STEP)
+        r = answer_svc._answer(f"a{i}", "", note, act)
+        check(f"{what} leaves his step open", r == "stepreply" and his(i) == [OPEN(f"Oliver: {STEP}")], (r, st(i)))
+    check("…the park note that names a time parks the item", bool(mt(92).get("until")), mt(92))
+    for i, note, what in ((96, "\ubc14\ub85c \ucf1c\uc84c\uc5b4", "a result"), (97, "it came on. what next?", "a result with a question after it"), (98, "I parked the car and plugged it in, it came on", "a result that says parked")):
+        upd(i, step=STEP)
+        r = answer_svc._answer(f"a{i}", "", note, "note")
+        check(f"{what} ticks his step", r == "stepreply" and [s for s, _ in his(i)] == ["done"], (r, st(i)))
+    upd(99, needs="decision", ask=ASK, options=OPTS)
+    r = answer_svc._answer("a99", "", park_ko, "answer")
+    check("a park note typed in place of a decision does not show the ask's step as done", r == "decision" and "done" not in [s for s, _ in his(99)] and "decision" not in (mt(99).get("needs") or []), (r, st(99), mt(99)))
+    upd(100, needs="decision", ask=ASK, options=OPTS)
+    r = answer_svc._answer("a100", "", "ship it, the box is ready", "answer")
+    check("…words that answer the decision still tick it", [s for s, _ in his(100)] == ["done"], (r, st(100)))
+
     r = upd(9, needs="decision", ask=ASK, options=OPTS)
     r = upd(9, dropped=[2])
     check("a session may drop his step (dropped is not a tick): while the ask stands the server puts a new open step back, the list and the item agree (N5)", [s for s, _ in his(9)] == ["dropped", "open"], st(9))
