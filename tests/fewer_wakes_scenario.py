@@ -65,7 +65,7 @@ def item(i, owner=A, status="open", **meta):
 for i in range(1, 6): item(i)
 item(6, owner=Y)
 for i in range(20, 31): item(i, needs=["osprey-x"], then="osprey-main")
-item(40)
+item(40, next="osprey-main: the next step")
 item(41, mover="Oliver", then="osprey-main"); item(42, mover="osprey-x"); item(43, mover="osprey-front2")      # 41: his to move · 42: the builder moves it · 43: a front agent moves it
 item(7, needs=["decision"], then="osprey-main"); item(8, needs=["osprey-main"])      # an item that waits on his decision; one that names the front agent in its needs
 (T / "store/next-id").write_text("100")

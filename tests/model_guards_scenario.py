@@ -704,8 +704,9 @@ upd(142, needs=["decision"], ask=ASK, then=FRONT)
 upd(142, needs=[BACK], next=f"{BACK}: carry on")
 check("6c mover: …the mover it goes back to is the then stored (a then the writer named), not the agent that held it", mt(142)["mover"] == FRONT and "then" not in mt(142), mt(142))
 item(143, needs=[BACK], mover=OWN, then=BACK)
-upd(143, next=f"{BACK}: carry on")
-check("6c mover: an item that never stood in his state keeps a mover Oliver a writer stored (the conflict note stays; no hand-back from nothing)", mt(143)["mover"] == OWN, mt(143))
+refused("6c mover: an item that never stood in his state keeps a mover Oliver a writer stored: a write that leaves it so is refused (no hand-back from nothing)", lambda: upd(143, next=f"{BACK}: carry on"),
+        "as its mover but nothing for him to do")
+check("6c mover: …and the stored mover stays", mt(143)["mover"] == OWN and mt(143)["then"] == BACK, mt(143))
 # the server's own saves: an idle raise adds decision to needs and saves, with no update behind it
 item(29, needs=[BACK], mover=BACK)
 it_b = _service_store._load("a29"); it_b["metadata"]["needs"] = ["decision", BACK]; it_b["metadata"]["ask"] = ASK

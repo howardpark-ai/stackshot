@@ -1236,7 +1236,7 @@ item("a", 235, needs=["decision"], ask=YESNO, options=[{**o, "recommended": Fals
 item("a", 236, mover="Oliver", ask=YESNO)
 item("a", 237, state="your-step", step=STEP, needs=["home-agent"])                     # a fresh item on his step
 DRAFT, DRAFT2 = "Hi Sam,\n\n  the total is 40.", "Hi Sam,\n\n  the total is 14."
-for i in (240, 241, 242, 243): asked_item(i, draft=DRAFT)                              # a text he is to send, shown under the ask
+for i in (240, 241, 242, 243): asked_item(i, draft=DRAFT, needs=["decision"], then="home-agent")                              # a text he is to send, shown under the ask
 snap("the reference's items")
 def drawn(g): return forms(ui_render.Board(str(STORE)).item_html(g, answer={**BOX, "action": f"/items/{g}/answer"}), "ianswer")
 for g, what in (("a230", "the option cards"), ("a234", "the Yes and No cards"), ("a235", "the box alone (stored options that draw no card)")):

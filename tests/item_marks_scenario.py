@@ -659,7 +659,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     check("5 watch_fire on it: the same turn", mt(42).get("then") == HELP and mt(42).get("needs") == ["decision"], (mt(42), _out))
 
     # ================================================================ 6. a waiting item an agent picks up drops it
-    AW = dict(wait_kind="time", hold=True, watch={"set_at": SET_AT})
+    AW = dict(wait_kind="time", hold=True, watch={"set_at": SET_AT}, wait_basis=_env.basis(FUT))
     item(50, mover=HELP, then=BACK, wake=FUT, needs=[HELP], **{k: v for k, v in AW.items()})
     check("6 an agent as the wait's picker: stray, settle drops the then alone", model.stray_then(rd(50)) and model.settle(rd(50)) == {"then": ""}, model.settle(rd(50)))
     r = upd(50, next=f"{HELP}: wait for it")

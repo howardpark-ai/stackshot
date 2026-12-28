@@ -252,7 +252,7 @@ p0 = len(pushes()); checks_svc.check_close("a96", _service_store._load("a96"), C
 check("tell_owner off: a done check's close, a session's close and an item back with the owner alone tell the front agent owner nothing", not [x for x in pushes()[p0:] if x[0] == A and re.search(r"a9[678]\b", x[1]) and not x[1].startswith("[board]")]
       and "told at once" not in out + outh, (pushes()[p0:], out, outh))
 _cfg.CFG["board"]["tell_owner"] = True
-item(99, owner="Oliver", needs=["osprey-x"], next="osprey-x: only"); item(64, owner="an-outside-party", needs=["osprey-x"], next="osprey-x: only")
+item(99, owner="Oliver", mover="osprey-x", needs=["osprey-x"], next="osprey-x: only"); item(64, owner="an-outside-party", mover="osprey-x", needs=["osprey-x"], next="osprey-x: only")
 p0 = len(pushes()); outs = [_update_svc._update("a99", work={"state": "done"}, sender="osprey-x"), _update_svc._update("a64", work={"state": "done"}, sender="osprey-x"), cl(99), cl(64)]; settle()
 check("an owner that is Oliver or no session (an outside party's name): a close tells nobody, and the reply does not say it told one", not [x for x in pushes()[p0:] if x[0] == A and re.search(r"a(99|64)\b", x[1]) and not x[1].startswith("[board]")]
       and not any("told at once" in o for o in outs), (pushes()[p0:], outs))
