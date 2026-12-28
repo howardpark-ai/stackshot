@@ -158,7 +158,7 @@ def end(item: dict[str, Any], ok: bool) -> bool:
     item["metadata"] = meta
     if not ok and rec.get("new"):
         item["status"] = "completed"
-        meta.update(outcome="dropped", reason="the owner rejected it", needs=[])
+        meta.update(outcome="dropped", reason="rejected on the card", needs=[])
         meta.pop("ask", None)
         meta.pop("options", None)
         meta.pop("next", None)
