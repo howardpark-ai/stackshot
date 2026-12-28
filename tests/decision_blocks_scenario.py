@@ -249,6 +249,9 @@ A click in the canvas picks on the form (tests/decision_blocks_scenario.py) and 
         check("fallback: the window marks the form adopted only when a block asked and the form can answer", "if(has){F.classList.add('cvadopted')" in _uicv.FIT_JS)
         check("fallback: a block whose options the script does not count the same sends no hello, so nothing is adopted", script.index("opts.length!==st.labels.length)return") < script.index("canvasDecisionHello"), "order")
 
+        from stackshot.web.ui import render_brief as _rbrief      # the module that puts the card sheet on every page
+        check("fallback: the pages' card sheet ends with that rule", _rbrief._CARDS_CSS.endswith("\nform.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}\n"), _rbrief._CARDS_CSS[-300:])
+
         # ---------------------------------------------------------------- a decided item
         r5 = get("/items/5")
         check("decided: the item page draws without error", r5.status_code == 200, r5.status_code)
