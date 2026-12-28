@@ -48,7 +48,7 @@ def item(i, owner=None, status="open", su=None, **meta):
         meta = {"mover": owner or U["home-owner"], **meta}
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                        "updated": su, "state_updated": su, "confirmed": su,
-                                                       "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                       "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -142,7 +142,7 @@ for i in range(1, 20): (T / f"store/a/{i}.json").unlink(missing_ok=True)
 import inspect
 for i in range(1, 20): (T / f"store/a/{i}.json").unlink(missing_ok=True)
 LATE = 30
-item(LATE, hold=True, wake=wk(-3600), su=now0 - 1 * DAY)
+item(LATE, hold=True, wake=wk(-3600), wait_basis=_env.basis(wk(-3600)), su=now0 - 1 * DAY)
 g30 = _wt_get.stackshot_get(f"a{LATE}")
 check("get shows a hold ten minutes past its wake as it is: no waiting line, no past-due mark, no step of a ladder and no stuck mark", "waiting: " not in g30 and "past due" not in g30 and not re.search(r"step \d of \d|\(stuck\)|stuck list", g30), g30)
 check("no waiting tick is left: it is not on the runner's table, and the server has no function of that name nor of its plan, send or record",
@@ -266,7 +266,7 @@ check("words recorded for another wake do not cover this one", not W.words_of(rd
 
 
 # ---- 5b. the records of his words behind a wake: kept for that wake, dropped when it changes or goes, and the texts that teach the cap
-item(29, su=now0 - DAY, due=day(20), wake=day(10), hold=True, cap_ok={"wake": day(10), "by": "a board answer", "due": day(20), "due_by": "a board answer"})
+item(29, su=now0 - DAY, due=day(20), wake=day(10), hold=True, cap_ok={"wake": day(10), "quote": "keep it on hold until then", "by": "a board answer", "due": day(20), "due_by": "a board answer"})
 _update_svc._update("a29", due=day(22), sender="home-owner")
 co = rd(29)["metadata"].get("cap_ok") or {}
 check("…changing the due leaves the wake's record (no record is kept for a due date any more)", wk_(co) == day(10), rd(29)["metadata"])

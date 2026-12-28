@@ -64,7 +64,7 @@ def item(i, status="open", su=None, desc=DESC, **meta):
     su = now0 - 10 * DAY if su is None else su
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": desc, "status": status,
                                                        "updated": su, "state_updated": su, "confirmed": su,
-                                                       "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                       "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "the vendor: do the thing", **meta}}))
 def mof(g): return _service_store._load(g)["metadata"]
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 mt = lambda i: rd(i)["metadata"]
@@ -350,7 +350,7 @@ FIXTURES = {"a step": S, "a step and a decision": {**S, "needs": ["decision", BA
             "a call": {**D, "state": "your-call"}, "a decision with no state": {k: v for k, v in D.items() if k != "state"},
             "a call without decision": {**D, "state": "your-call", "needs": [BACK]}, "the owner's line on a doing item": {**D, "state": "doing", "needs": [BACK]},
             "a decision on a doing item": {**D, "state": "doing"},
-            "nothing of the owner's": dict(needs=[BACK], state="doing", next="do the thing")}
+            "nothing of the owner's": dict(needs=[BACK], state="doing", next="team-back: do the thing")}
 SWEEP = {**UNDATED, "list": KINDS["list"]}
 n = 400
 for name, base in FIXTURES.items():

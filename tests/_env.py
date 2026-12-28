@@ -7,6 +7,7 @@ write() points the config at the scratch folder `tmp` (repo, store, markdown, br
 settings asked for, writes `tmp/stackshot.toml` and `tmp/RULES.md`, sets STACKSHOT_CONFIG, STACKSHOT_AUTH=off and STACKSHOT_FLEET_DIR=`tmp/fleet`, and drops STACKSHOT_URL.
 It makes no folder under `tmp`. It returns the config text as written. Every replacement must match exactly once. It runs before the suite's first `from stackshot` import.
 
+    _env.basis(wake)       the stored reason of a parked fixture item
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
     _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
     _env.push_log(T)       the delivery script (service.telling.PUSH) becomes a fake that records each push in `T/push.log` and reports it delivered; returns the reader of the recorded pushes
@@ -41,6 +42,11 @@ def _sub(toml, pattern, line):
     toml, n = re.subn(pattern, lambda _m: line, toml)
     assert n == 1, pattern
     return toml
+
+
+def basis(wake):
+    """A parked fixture item's stored reason (`wait_basis`), written for the very `wake` it stores: every write is judged whole, and a time wait with no reason is refused."""
+    return {"text": f"the window ends {wake[:10]}", "wake": wake, "by": "fixture", "at": 1.0}
 
 
 def push_log(tmp):

@@ -348,7 +348,6 @@ class Env:
     remind: Callable[[dict[str, Any], str], str] = lambda item, who: ""      # (item, mover) -> the session id to remind when the mover is a live background agent, else "" (fail closed: nothing is pushed to anything else)
     is_front: Callable[[str, str], bool] = lambda who, project: False       # (session, project) -> a front agent of that project: an automatic return never goes to one
     label: Callable[[str], str] = str
-    cover_all: bool = False                                                  # [model] switchover: an item with no hand-off record is covered too (a gone mover is looked for on every open alive item)
     ladder: bool = False                                                     # [ladder] enabled: a due hand-off enters the one ladder (ladder.py) instead of walking section 5 here; no reminder, no return to the sender
     laddered: Callable[[str, str, float], bool] = lambda gid, who, at: False            # (gid, mover, the hand-off record's `at`) -> the item is on the one ladder for that mover and that hand-off already: the ladder has it, this pass leaves it
 
@@ -447,7 +446,7 @@ def _enter(gid: str, who: str, why: str, env: Env, gone: bool = True) -> Step:
 
 def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
     """What the pass does now, over the open items (`items` {gid: item}). Pure: nothing is changed. Only an item with a hand-off record made by this machinery is looked at (an item
-    from before the deploy is the migration's, step 4: see `gone_unrecorded`; with `env.cover_all`, the [model] switchover, an item with no record is looked at for its gone mover too), alive, with a session as its mover and that mover the record's:
+    from before the deploy is the migration's, step 4: see `gone_unrecorded`; an item with no record is looked at for its gone mover too), alive, with a session as its mover and that mover the record's:
       - the mover's session is gone (the dead-pane rule), on an item written within `gone_days`: down section 5 without the sender; or
       - the hand-off was delivered (or queued, plus the inbox grace) and not taken in `minutes`, or the mover's turn ended with no write, or two pushes failed: down section 5, the
         sender last.
@@ -466,7 +465,7 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
             continue
         r = record_of(item)
         if not (r and (env.same(r.get("to"), who) or env.same(r.get("to_id"), who))):
-            if env.cover_all and is_session_name(who) and not (r and r.get("recovery_at")):      # no record of this mover: only its gone pane is looked for (no clock runs without a delivery)
+            if is_session_name(who) and not (r and r.get("recovery_at")):      # no record of this mover: only its gone pane is looked for (no clock runs without a delivery)
                 why_gone = pane(who)
                 updated = float(item.get("updated") or 0)
                 if why_gone and not (env.gone_days and updated and env.now - updated > env.gone_days * 86400) and not (env.ladder and env.laddered(gid, who, 0.0)):

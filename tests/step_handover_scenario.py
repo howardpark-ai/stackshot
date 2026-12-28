@@ -354,7 +354,7 @@ for i in (80, 81):      # waiting on his decision; 81 is the twin no agent write
     item(i, "home-two: build it\nhome-one: ship it", mover=OWNER, needs=["decision"], ask=YESNO)
 for i in (82, 83, 84, 85):      # a relay wait he moves: home-two's two steps, then the builder's
     item(i, "home-two: build it\nhome-two: test it\nhome-one: ship it", mover=OWNER, **RELAY)
-item(88, "home-two: build it\nhome-one: ship it", mover=OWNER, then="home-two")      # his move with home-two as its then: home-two holds it
+item(88, "home-two: build it\nhome-one: ship it", mover=OWNER, then="home-two", **RELAY)      # his move with home-two as its then: home-two holds it
 check("owner's move: the fixtures are his to move (stored mover the owner), the relay ones waiting", all(_sc.owner_facing(rd(i)) for i in (80, 81, 82, 83, 84, 85, 88)) and rd(82)["metadata"]["wait_kind"] == "relay", [i for i in (80, 81, 82, 83, 84, 85, 88) if not _sc.owner_facing(rd(i))])
 out80 = _update_svc._update("a80", sender="home-two", description=REWORD)
 check("owner's move: home-two's reword of an item waiting on his decision is stored and names nobody: needs stay the decision, no then, no naming line",

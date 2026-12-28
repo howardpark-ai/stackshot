@@ -18,8 +18,8 @@ table; nothing starts `claude -p`. Covered:
     refused; with the pause held the wake pass and the watchers do nothing, and `end` lifts it and fires what came due in one batch, one message per recipient.
   * the script: `tools/migrate_model.py --dry-run --store <copy>` over a copy writes its report (JSON and markdown) and changes the copy and nothing else; it refuses the live store, a copy whose
     config mirrors to GitHub, and a missing copy.
-  * the switchover ([model] switchover): off, nothing changes; on, the guards judge every write whole (an old item's residue refuses an unrelated update, a bookkeeping write still passes), the
-    hand-off pass covers an item with no record whose mover is gone, the ladder stands down, the brief says what no watcher owns, and the board speaks of the mover.
+  * the model as the board's one rule: the guards judge every write whole (an old item's residue refuses an unrelated update, a bookkeeping write still passes), the hand-off pass covers an
+    item with no record whose mover is gone, the ladder stands down, the brief says what no watcher owns, and the board speaks of the mover.
 
     tests/run-suite migration        → exit 0 / 1"""
 import contextlib, datetime, importlib.util, io, json, os, re, shutil, subprocess, sys, pathlib, tempfile, time, logging
@@ -157,7 +157,7 @@ _env.notices(_tell)
 CFG = _cfg.CFG.setdefault("model", {})
 def cfg(**kw):
     for k, v in kw.items(): CFG[k] = v
-cfg(guards=True, watchers=True, pause=False, one_mover=True, handoff=True, switchover=False)
+cfg(guards=True, watchers=True, pause=False, one_mover=True, handoff=True)
 def sent(tag=None): return [x for x in SENT if tag is None or x[3] == tag]
 
 # ================================================================ the cold call's two reads, pure
@@ -856,45 +856,36 @@ check("script: a copy whose config mirrors to GitHub is refused", p4.returncode 
 p5 = run("--apply", "--no-cold", "--report-dir", str(rdir), env={"STACKSHOT_URL": "http://127.0.0.1:1"})
 check("script: --dry-run needs --store; the real pass is a separate mode that needs the live server (nothing here reaches one)", run("--dry-run").returncode != 0, None)
 
-# ================================================================ the switchover
-cfg(switchover=False)
+# ================================================================ the model as the board's one rule
 item(70, needs=[BACK], subject="[home] an old item with a wait that has no input", wait_kind="anchor", wait_event="a thing", ask_by=day(5), mover=BACK, next="team-back: watch it")
-check("switchover: off by default", _item_read._switchover_on() is False and _item_read._old_wait_off() is False, None)
-out = _update_svc._update("g70", sender=BACK, next="team-back: watch it, still")
-check("switchover off: an update that touches only next on an old item with residue passes (the guards judge what a write touches)", mt(70)["next"].endswith("still"), out)
-cfg(switchover=True)
-check("switchover: on needs the guards, and only then", _item_read._switchover_on() is True and (cfg(guards=False), _item_read._switchover_on())[1] is False and (cfg(guards=True), _item_read._switchover_on())[1] is True, None)
-refused("switchover on: the same update is refused, the guards judging the whole item: an old item's residue", lambda: _update_svc._update("g70", sender=BACK, next="team-back: watch it, again"), "input is missing")
-check("switchover on: a bookkeeping write (a priority) still passes on that item", (_update_svc._update("g70", sender=BACK, priority="p3"), mt(70).get("priority") == "p3")[1], mt(70))
-cfg(switchover_fallback=True)
-check("switchover on: the old wake pass stands down only when the fallback is off", _item_read._old_wait_off() is False and (cfg(switchover_fallback=False), _item_read._old_wait_off())[1] is True, None)
-cfg(switchover_fallback=True)
+check("the old wake pass runs by default (switchover_fallback)", _item_read._old_wait_off() is False, None)
+refused("the same update is refused, the guards judging the whole item: an old item's residue", lambda: _update_svc._update("g70", sender=BACK, next="team-back: watch it, again"), "input is missing")
+check("a bookkeeping write (a priority) still passes on that item", (_update_svc._update("g70", sender=BACK, priority="p3"), mt(70).get("priority") == "p3")[1], mt(70))
+check("the old wake pass stands down only when the fallback is off and the guards are on", (cfg(switchover_fallback=False), _item_read._old_wait_off())[1] is True and (cfg(guards=False), _item_read._old_wait_off())[1] is False, None)
+cfg(guards=True, switchover_fallback=True)
 item(71, needs=["home-gone"], subject="[home] a mover whose pane is gone, no hand-off record", next="home-gone: the thing", mover="home-gone")
 sess = _fleet_sessions_registry._sessions_index()
 env_h = handoff_svc.handoff_env(time.time())
-check("switchover on: the hand-off pass covers an item with no record (cover_all)", env_h.cover_all is True and ho.plan({"g71": {**rd(71), "gid": "g71"}}, env_h) is not None, None)
-dead = ho.Env(now=time.time(), derive=handoff_svc.ho_derive, pane=lambda who: "no pane" if who == "home-nobody" else "", cover_all=True, background=lambda p: [BACK], label=str)
-off = ho.Env(now=time.time(), derive=handoff_svc.ho_derive, pane=lambda who: "no pane" if who == "home-nobody" else "", cover_all=False, background=lambda p: [BACK], label=str)
+check("the live hand-off env leaves an item with no record whose mover is not known to be gone", ho.plan({"g71": {**rd(71), "gid": "g71"}}, env_h) == [], None)
+dead = ho.Env(now=time.time(), derive=handoff_svc.ho_derive, pane=lambda who: "no pane" if who == "home-nobody" else "", background=lambda p: [BACK], label=str)
 gone_item = {"gid": "g72", "status": "open", "updated": time.time(), "metadata": {"owner": UF, "needs": ["home-nobody"], "project": "projects/alpha"}}
 steps = ho.plan({"g72": gone_item}, dead)
-check("switchover on: …a gone mover on it goes down section 5: the project's background agent takes it; off, the pass leaves it (the migration's)", len(steps) == 1 and steps[0].kind == "move" and steps[0].to == BACK and ho.plan({"g72": gone_item}, off) == [], steps)
-check("switchover on: there is no idle clock and no waiting ladder", not hasattr(server, "_idle_tick") and not hasattr(server, "_waiting_tick"), None)
+check("…a gone mover on it goes down section 5: the project's background agent takes it", len(steps) == 1 and steps[0].kind == "move" and steps[0].to == BACK, steps)
+check("there is no idle clock and no waiting ladder", not hasattr(server, "_idle_tick") and not hasattr(server, "_waiting_tick"), None)
 item(73, hold=True, wake=day(5), cap_ok={"wake": day(5), "quote": "park until next week", "by": "x"}, needs=[BACK], subject="[home] an old hold no watcher owns")
 brief = handoff_svc.handoff_brief()
-check("switchover on: the brief names the waits no watcher owns (an old hold and wake), and says what ends them", "waits no watcher owns: 1 item" in brief and "old wake pass" in brief, brief)
+check("the brief names the waits no watcher owns (an old hold and wake), and says what ends them", "waits no watcher owns: 1 item" in brief and "old wake pass" in brief, brief)
 cfg(switchover_fallback=False); brief = handoff_svc.handoff_brief()
-check("switchover on, fallback off: …and says that only its mover's write ends it", "end only when their mover writes" in brief, brief); cfg(switchover_fallback=True)
-cfg(switchover=False)
-# the board speaks of the mover after the switchover, of the owner before it
+check("fallback off: …and says that only its mover's write ends it", "end only when their mover writes" in brief, brief); cfg(switchover_fallback=True)
+# the board speaks of the mover
 item(80, needs=[BACK], mover=OTHER, subject="[home] the mover is not the owner", next="team-other: do it")
 item(81, needs=[BACK], subject="[home] the mover is the owner's pick", next="team-back: do it", owner=U["team-back"])
 def labels():
     b = render.Board(str(T / "store")); rows = {r["gid"]: r for r in b.rows if r["gid"] in ("g80", "g81")}
     return {g: (b.lab(r), b.mover_word()) for g, r in rows.items()}
-before_ = labels()
-cfg(switchover=True); after_ = labels(); cfg(switchover=False)
-check("render: the board's word is the mover and its label the mover's, before the switchover as after it (the creator is no one's label)",
-      before_["g80"][1] == "mover" and after_["g80"][1] == "mover" and after_["g80"][0].endswith("team-other") and after_["g81"][0] == before_["g81"][0], (before_, after_))
+got = labels()
+check("render: the board's word is the mover and its label the mover's (the creator is no one's label)",
+      got["g80"][1] == "mover" and got["g80"][0].endswith("team-other"), got)
 
 
 # ================================================================ resolve reads the number after the # for a board name with a digit
@@ -911,7 +902,7 @@ check("resolve: the match that starts first wins, a later board name does not be
 
 # ================================================================ the example config documents the switches
 ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-check("config: the example documents [model] switchover and switchover_fallback", re.search(r"(?m)^#?\s*switchover = false", ex) and re.search(r"(?m)^#?\s*switchover_fallback = true", ex), None)
+check("config: the example documents [model] switchover_fallback", re.search(r"(?m)^#?\s*switchover_fallback = true", ex), None)
 check("suites: the new suite is one the suite map finds by itself (tests/*_scenario.py, no list to add it to) and runs in the shared test environment (no lock or inline metadata of its own)",
       pathlib.Path(SCR, "migration_scenario.py").exists() and not pathlib.Path(SCR, "migration_scenario.py.lock").exists()
       and not pathlib.Path(SCR, "migration_scenario.py").read_text(encoding="utf-8").startswith("#!/usr/bin/env -S uv run"), None)

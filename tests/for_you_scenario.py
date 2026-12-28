@@ -54,7 +54,7 @@ ANS = [{"ts": 1.0, "kind": "decision", "choice": "Go", "via": "board"}]
 def item(i, owner=A, status="open", **meta):
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                        "updated": now0 - 3600, "state_updated": now0 - 3600, "confirmed": now0 - 3600,
-                                                       "metadata": {"owner": owner, **({} if {"mover", "then", "hold", "after"} & set(meta) or "decision" in (meta.get("needs") or []) else {"mover": owner}), "project": "projects/alpha", "next": "the next step", **meta}}))
+                                                       "metadata": {"owner": owner, **({} if {"mover", "then", "hold", "after"} & set(meta) or "decision" in (meta.get("needs") or []) else {"mover": owner}), "project": "projects/alpha", "next": "osprey-x: the next step", **meta}}))
 # 1-9: closes · 10-19: decisions · 20-29: reopen, check · 30-39: due dates · 50-59: routes
 item(1, said=SAID); item(2); item(3, said=SAID); item(4, said=SAID); item(5, answers=ANS); item(6, said=SAID); item(7)
 item(8, said=SAID); item(9)
@@ -252,7 +252,7 @@ p0 = len(pushes()); checks_svc.check_close("a96", _service_store._load("a96"), C
 check("tell_owner off: a done check's close, a session's close and an item back with the owner alone tell the front agent owner nothing", not [x for x in pushes()[p0:] if x[0] == A and re.search(r"a9[678]\b", x[1]) and not x[1].startswith("[board]")]
       and "told at once" not in out + outh, (pushes()[p0:], out, outh))
 _cfg.CFG["board"]["tell_owner"] = True
-item(99, owner="Oliver", needs=["osprey-x"], next="osprey-x: only"); item(64, owner="an-outside-party", needs=["osprey-x"], next="osprey-x: only")
+item(99, owner="Oliver", mover="osprey-x", needs=["osprey-x"], next="osprey-x: only"); item(64, owner="an-outside-party", mover="osprey-x", needs=["osprey-x"], next="osprey-x: only")
 p0 = len(pushes()); outs = [_update_svc._update("a99", work={"state": "done"}, sender="osprey-x"), _update_svc._update("a64", work={"state": "done"}, sender="osprey-x"), cl(99), cl(64)]; settle()
 check("an owner that is Oliver or no session (an outside party's name): a close tells nobody, and the reply does not say it told one", not [x for x in pushes()[p0:] if x[0] == A and re.search(r"a(99|64)\b", x[1]) and not x[1].startswith("[board]")]
       and not any("told at once" in o for o in outs), (pushes()[p0:], outs))

@@ -522,19 +522,17 @@ ol4 = mg.owner_next_lines("Oliver: look at this\n" + B3 + "\nteam-back: after th
 check("12 fence: an unclosed fence is no fence; a later top-level line is not swallowed", [x for x, _ in ol4] == ["Oliver: look at this", "Oliver: later"] and "team-back" not in ol4[0][1] + ol4[1][1] and B3 not in ol4[1][1], ol4)
 ol5 = mg.owner_next_lines("team-back: x\n" + B3 + "\nOliver: in a fence\n" + B3 + "\nOliver: real", rost)
 check("12 fence: a closed fence under another session's line holds no line of his", [x for x, _ in ol5] == ["Oliver: real"], ol5)
-# ---- a stored bad line is never rejudged: the switchover judges the whole item, the line stays
-GUARDS["switchover"] = True
+# ---- a stored bad line is never rejudged: a write judges the whole item, the line stays
 item(132, needs=["team-back"], next=BARE + "\nteam-back: build it", desc=DESC, state="your-step", step="Read the lines in Next and say done")
 upd(132, description="- A thing\n- It lives here\n- Done when done, with more words")
-check("12 switchover: a description write on an item holding a stored bad Oliver line passes", "more words" in rd(132)["description"], rd(132)["description"])
+check("12 whole item: a description write on an item holding a stored bad Oliver line passes", "more words" in rd(132)["description"], rd(132)["description"])
 upd(132, needs=["team-back", "external"])      # home-front is a user-facing agent (named by mover=), so the added need is external
-check("12 switchover: …a needs write", "external" in str(mt(132).get("needs")), mt(132).get("needs"))
+check("12 whole item: …a needs write", "external" in str(mt(132).get("needs")), mt(132).get("needs"))
 upd(132, step="Read the lines in Next and say done, again")      # an agent's state under his line is refused now, so the state write is his own
-check("12 switchover: …a state write", mt(132).get("state") == "your-step" and "again" in mt(132).get("step", ""), mt(132))
+check("12 whole item: …a state write", mt(132).get("state") == "your-step" and "again" in mt(132).get("step", ""), mt(132))
 upd(132, sender="team-back", next="team-back: build it again")
-check("12 switchover: …a sender's own valid line beside another session's stored bad Oliver line", "build it again" in mt(132)["next"], mt(132)["next"])
-refused_nw("12 switchover: …but a bad Oliver line the write sets is refused", 132, lambda: upd(132, next=BARE), "next line:")
-GUARDS["switchover"] = False
+check("12 whole item: …a sender's own valid line beside another session's stored bad Oliver line", "build it again" in mt(132)["next"], mt(132)["next"])
+refused_nw("12 whole item: …but a bad Oliver line the write sets is refused", 132, lambda: upd(132, next=BARE), "next line:")
 # ---- a command outside backticks (the step)
 BARE_PS = "In PowerShell, run this, typing gbrain's token when asked: ssh -t box-a 'bash /home/user/notes/scripts/x.sh'"
 item(133, needs=["team-back"], next="team-back: build it", state="your-step", step="Read the lines in Next and say done")

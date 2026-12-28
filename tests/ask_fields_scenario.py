@@ -109,7 +109,7 @@ def part_only_decision():
     check("2 options with no ask anywhere add no decision need", "decision" not in needs_of(4), meta(4))
 
     # ================================================================ 3. a parked item keeps its wait
-    item(5, next="home-front: wait for the run", mover="home-front", hold=True, wake="2099-01-01", wait_kind="time")
+    item(5, next="home-front: read the run", mover="home-front", hold=True, wake="2099-01-01", wait_kind="time", wait_basis=_env.basis("2099-01-01"))
     before = {k: meta(5).get(k) for k in ("wake", "hold", "wait_kind", "until", "mover")}
     out = upd(5, ask=ASK, options=OPTS)
     after = {k: meta(5).get(k) for k in before}

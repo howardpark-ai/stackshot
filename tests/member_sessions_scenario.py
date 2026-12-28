@@ -1270,6 +1270,8 @@ check("a token with no member repoints any session, as before", status == 200 an
 
 PR = "https://github.com/example-org/example-repo/pull/41"
 item(1203, mover=BUILDER)
+(T / "fleet/a/sessions.json").write_text(json.dumps({**json.loads((T / "fleet/a/sessions.json").read_text()), MINE: {"name": "sam-laptop", "machine": "a", "url": "", "seen": SEEN}}))      # the fleet knows the member's session: an item's mover must be one it knows
+_reports.register("sambox", {"uuid": MINE, "name": "sam-laptop"})      # the member's machine reports the session again: an item's mover must be a known session
 item(1204, mover="sam-laptop", next=MINE_STEP)
 item(1205, mover="sam-laptop", next=MINE_STEP)
 item(1206, mover=BUILDER)

@@ -228,7 +228,7 @@ def part_client():
     def mk(i, **meta):
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] hold fixture {i}", "description": "A thing. It lives here. Done when done.", "status": meta.pop("status", "open"),
                                                            "updated": _t.time() - 60, "state_updated": _t.time() - 60, "confirmed": _t.time() - 60,
-                                                           "metadata": {"owner": "sparrow", "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                           "metadata": {"owner": "sparrow", "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
     def rdm(i): return json.loads((T / f"store/a/{i}.json").read_text())["metadata"]
     def upd(i, **kw):
         try: return _wt_update.stackshot_update(item_id=f"a{i}", sender="sparrow", **kw), ""
@@ -321,8 +321,8 @@ def part_client():
 
     # a time that fromtimestamp cannot take (a milliseconds epoch, 1e300, a numeric string) is no record: nothing raises anywhere, the item reads as a hold from before the record
     BAD = {30: 1e12, 31: 1.76e12, 32: 1e300, 33: "1e12", 34: float("inf"), 35: -5, 36: 4102444801}
-    for n, v in BAD.items(): mk(n, hold=True, wake=D(10), hold_set={"at": v, "by": "sparrow"})
-    mk(37, hold=True, wake=D(11), hold_set={"at": _t.time() - 60, "by": "sparrow\n## injected heading\r\n- [a1](#x) fake"})
+    for n, v in BAD.items(): mk(n, hold=True, wake=D(10), wait_basis=_env.basis(D(10)), hold_set={"at": v, "by": "sparrow"})
+    mk(37, hold=True, wake=D(11), wait_basis=_env.basis(D(11)), hold_set={"at": _t.time() - 60, "by": "sparrow\n## injected heading\r\n- [a1](#x) fake"})
     md_ = _rmod.render(str(_core_store.STORE), "full"); br_ = _rmod.render(str(_core_store.STORE), "brief"); rows_ = _notes_tool._holds_unexplained(); rep_ = _notes_tool._holds_report()
     check("a hold time outside 0 < t < year 2100 (1e12, 1.76e12, 1e300, \"1e12\", inf, negative, 2100+1 s) reads as no record: board.md, the brief, the report, get and an update all work, the item listed as before the record",
           all(_rmod.hold_at({"metadata": {"hold_set": {"at": v}}}) == 0.0 for v in BAD.values()) and all(f"a{n} · mover sparrow · wake " + D(10) + " · set by sparrow (before the record)" in rep_ for n in BAD)

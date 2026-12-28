@@ -815,7 +815,7 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
       members / unmembers the members pass (tools/members_migrate.py --apply / --undo; its first names, people / unpeople, are read as these for one release): the first person's name stored as `by` on every stored answer with none, open or closed, and on an open item (a decision's mover when it stores none, a `you:` line of its next) where reading it makes no difference, one History line each, and put back (members_pass.write_op)
       lastact / unlastact the last-activity pass: metadata.last_activity filled from the History for the open items that have none, nothing else written, and put back (last_activity_pass.write_op)
       project_id / unproject_id the project-id pass (tools/project_id_report.py --apply / --undo): the permanent id of the item's project stored on every item, open or closed, and put back (_pid_write_op)
-      begin   holds the board-wide pause for the pass (for at most an hour, whatever renews it) and says what the server's switches are ({guards, pause, switchover, handoff, held}); the pass stops
+      begin   holds the board-wide pause for the pass (for at most an hour, whatever renews it) and says what the server's switches are ({guards, pause, handoff, held}); the pass stops
               when the guards are off, since it must be judged by them; a second caller's begin while another's pass holds the board is refused
       apply   `writes` (at most _mig.BATCH): each applied through the normal save path, author `migration`, judged by the guards; only the caller that began the pass; the hold is renewed → {"results": [...]}
       end     only the caller that began the pass: lifts the hold (never the config's own `[model] pause`) and runs one wake pass, so what came due fires in one batch; `residue` (the plan's rows with a
@@ -829,7 +829,7 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     _owner_words._sender_not_owner(str(spec.get("sender") or ""))
     op = str(spec.get("op") or "apply")
     op = _members_pass.RENAMED_OPS.get(op, op)     # a pass the earlier script began stays reversible: its undo sends the first names
-    state = lambda: {"guards": _item_read._model_guards_on(), "pause": bool(_cfg.get("model", "pause", default=False)), "switchover": _item_read._switchover_on(), "handoff": _handoff.handoff_on(),
+    state = lambda: {"guards": _item_read._model_guards_on(), "pause": bool(_cfg.get("model", "pause", default=False)), "handoff": _handoff.handoff_on(),
                      "held": _watch.holding(), "by": by}
     if op not in ("begin", "apply", "end", "wake_text", "send_wake", "stamp", "unstamp", "retire", "unretire", "project_id", "unproject_id", "until", "ununtil", "members", "unmembers", "lastact", "unlastact"):
         raise ToolError("Refused: op = begin | apply | end | wake_text | send_wake | stamp | unstamp | retire | unretire | project_id | unproject_id | until | ununtil | members | unmembers | lastact | unlastact")

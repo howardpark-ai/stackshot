@@ -644,7 +644,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
 
     # ================================================================ 5. a waiting item the user picks up keeps the then
     UW = dict(wait_kind="time", hold=True, needs=[BACK], watch={"set_at": SET_AT})
-    item(40, mover=OWN, then=HELP, wake=FUT, **UW)
+    item(40, mover=OWN, then=HELP, wake=FUT, wait_basis=_env.basis(FUT), **UW)
     check("5 the user as the wait's picker: not stray", not model.stray_then(rd(40)) and model.derive(rd(40), now0).wait.mover == OWN, model.derive(rd(40), now0))
     r = upd(40, next=f"{BACK}: wait for it")
     check("5 a save on the waiting item keeps the then, no note", NOTE not in r and mt(40).get("then") == HELP and mt(40).get("mover") == OWN, (r, mt(40)))
@@ -659,7 +659,7 @@ read is dropped by the next save of that item, on any path. `clear_then` and the
     check("5 watch_fire on it: the same turn", mt(42).get("then") == HELP and mt(42).get("needs") == ["decision"], (mt(42), _out))
 
     # ================================================================ 6. a waiting item an agent picks up drops it
-    AW = dict(wait_kind="time", hold=True, watch={"set_at": SET_AT})
+    AW = dict(wait_kind="time", hold=True, watch={"set_at": SET_AT}, wait_basis=_env.basis(FUT))
     item(50, mover=HELP, then=BACK, wake=FUT, needs=[HELP], **{k: v for k, v in AW.items()})
     check("6 an agent as the wait's picker: stray, settle drops the then alone", model.stray_then(rd(50)) and model.settle(rd(50)) == {"then": ""}, model.settle(rd(50)))
     r = upd(50, next=f"{HELP}: wait for it")

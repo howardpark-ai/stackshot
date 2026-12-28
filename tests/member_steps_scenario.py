@@ -672,9 +672,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
             nobodys(i, label)
 
     older(95, [], "- check LOG95\nalpha-build: prepare")
-    upd(95, step="sign WHY95", mover="member-a")
-    ask_b(95)
-    check("an older line with nothing above it anywhere is no member's, whoever alone had been asked", dict(settled(95)).get("check LOG95") == "", (settled(95), meta(95)["steps"]))
+    stored_95 = (T / "store/a/95.json").read_text()
+    try:
+        upd(95, step="sign WHY95", mover="member-a"); said_95 = "stored"
+    except Exception as e:  # noqa: BLE001
+        said_95 = str(e)
+    check("an older line with nothing above it anywhere names no one: a write is judged whole, so it is refused and nothing is written", "does not say who takes it" in said_95 and "LOG95" in said_95 and (T / "store/a/95.json").read_text() == stored_95, said_95)
 
     for i, label, steps, next_ in (
             (90, "its finished line", [ticked_a("member-a: file EF90"), *stored("- use PEN90")], "- use PEN90"),

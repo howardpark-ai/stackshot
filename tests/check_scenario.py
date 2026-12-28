@@ -96,7 +96,7 @@ def item(i, owner=U["home-owner"], status="open", **meta):
                                                        "updated": now0 - 60, "state_updated": now0 - 60, "confirmed": now0 - 60,
                                                        "metadata": {"owner": owner, **({} if {"needs", "hold", "after"} & set(meta) else {"mover": owner}), "project": "projects/alpha", **meta}}))
 for i in range(1, 36):
-    item(i, next="do the thing")
+    item(i, next="home-owner: do the thing")
 item(9, next="team-back: do it")                                    # a hand-off stored before the rule: never retro-refused
 item(13, next="x", status="completed", outcome="done", reason="before", check="item_closed a3")   # a closed item with a check left on it: the pass leaves it alone
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
@@ -219,7 +219,7 @@ try: _update_svc._update("a2", next="team-back: merge the PR", sender="home-owne
 except ToolError as e: _hand = str(e)
 check("the hand-off refusal steers to check first, the wake only when no check fits, and never mentions a hold or a park (Fri Oct 16th 2026)",
       _hand.index("Add check=") < _hand.index("Only when no check fits") < _hand.index("until=YYYY-MM-DD") and not re.search(r"hold|park", _hand, re.I), _hand)
-check("the refusal left the item as it was", rd(2)["metadata"].get("next") == "do the thing" and "check" not in rd(2)["metadata"], rd(2)["metadata"])
+check("the refusal left the item as it was", rd(2)["metadata"].get("next") == "home-owner: do the thing" and "check" not in rd(2)["metadata"], rd(2)["metadata"])
 _update_svc._update("a2", next="team-back: merge the PR", check="pr_merged o/r#7", sender="home-owner")
 check("…accepted with a check", rd(2)["metadata"].get("next") == "team-back: merge the PR" and rd(2)["metadata"].get("check") == "pr_merged o/r#7", rd(2)["metadata"])
 _update_svc._update("a2", next="team-back: merge the PR, then deploy", sender="home-owner")
@@ -253,9 +253,9 @@ check("needs=decision alone is not a hand-off", rd(5)["metadata"].get("needs") =
 _update_svc._update("a6", needs=["home-owner"], sender="home-owner")
 check("needs naming the owner is not a hand-off", rd(6)["metadata"].get("needs") == ["home-owner"], rd(6)["metadata"])
 _update_svc._update("a7", next="team-back: merge it", sender="team-back")
-check("next naming the writer itself is not a hand-off (the keeper's legacy line stays beside it)", rd(7)["metadata"].get("next") == "do the thing\nteam-back: merge it", rd(7)["metadata"])
+check("next naming the writer itself is not a hand-off (the keeper's legacy line stays beside it)", rd(7)["metadata"].get("next") == "home-owner: do the thing\nteam-back: merge it", rd(7)["metadata"])
 _update_svc._update("a8", next="home-owner: read it back", sender="home-stew")
-check("next naming the owner is not a hand-off (the keeper's legacy line stays beside it)", rd(8)["metadata"].get("next") == "do the thing\nhome-owner: read it back", rd(8)["metadata"])
+check("next naming the owner is not a hand-off (the keeper's legacy line stays beside it)", rd(8)["metadata"].get("next") == "home-owner: do the thing\nhome-owner: read it back", rd(8)["metadata"])
 _update_svc._update("a9", next="team-back: do it, then say so", sender="home-owner")
 check("an item handed over before the rule, re-edited: not retro-refused", rd(9)["metadata"].get("next").endswith("say so"), rd(9)["metadata"])
 _update_svc._update("a10", next="home-owner: ask in `team-back` later; see \"home-stew\" for why", sender="home-owner")
@@ -286,7 +286,7 @@ for label, nx, who in (("<session>: <action>", "kestrel-engineer: do it", "kestr
                        ("on a later line of next", "verify the deploy\n- team-back: merge it", "team-back"),
                        ("two lines, two sessions", "team-back: build it\nhome-stew: rule on it", "home-stew, team-back")):
     refused(f"{label}: a hand-off, refused without a check or a wake", lambda nx=nx: _update_svc._update("a19", next=nx, sender="home-owner"), f"hands a19 to {who}")
-check("the refusals left a19 as it was", rd(19)["metadata"].get("next") == "do the thing", rd(19)["metadata"])
+check("the refusals left a19 as it was", rd(19)["metadata"].get("next") == "home-owner: do the thing", rd(19)["metadata"])
 # 2b. a parked item's hand-off: the park's own end is the backstop (its date wherever the kind keeps it), so no date of its own is asked for; a bare date is the only offer of a date
 import datetime as _dt
 END = (_dt.date.today() + _dt.timedelta(days=12)).isoformat()
@@ -294,8 +294,8 @@ item(51, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="t
 item(52, needs=["external"], mover="home-stew", wait_kind="event", wait_event="box_online testbox", until=END, next="home-stew: wait for the release")
 item(53, mover="home-stew", wait_kind="time", until=END, next="home-stew: wait for the day")
 item(54, needs=["external"], mover="home-stew", wait_kind="relay", wait_event="the vendor's reply", next="home-stew: wait for the vendor")      # a park with no end stored
-item(55, next="do the thing")
-item(56, next="do the thing")
+item(55, next="home-owner: do the thing")
+item(56, next="home-owner: do the thing")
 for n_ in (51, 52, 53):
     kind_ = rd(n_)["metadata"].get("wait_kind")
     _update_svc._update(f"a{n_}", mover="team-back", next="team-back: take it from here", sender="home-owner")
@@ -605,20 +605,20 @@ writes.save = _orig_save
 _update_svc._update("a68", clear_check=True, sender="home-owner"); item(68, status="completed", outcome="dropped", reason="out of the passes")
 
 # clear_check: the flag removes the check, as clear_needs removes needs; check="" is not passed, as needs="" is
-item(69, check="item_closed a70", next="x", needs=["team-back"]); item(70)
+item(69, check="item_closed a70", next="team-back: x", needs=["team-back"]); item(70)
 was69 = rd(69)
 out = _update_svc._update("a69", clear_check=True, sender="home-owner")
-check("clear_check removes the check and nothing else", "check" not in rd(69)["metadata"] and rd(69)["metadata"].get("next") == "x" and rd(69)["metadata"].get("needs") == ["team-back"], rd(69)["metadata"])
+check("clear_check removes the check and nothing else", "check" not in rd(69)["metadata"] and rd(69)["metadata"].get("next") == "team-back: x" and rd(69)["metadata"].get("needs") == ["team-back"], rd(69)["metadata"])
 check("…the returned item no longer shows a check line", "updated a69" in out and "check:" not in out, out)
 check("…and the pass leaves it alone", tick(2) == [] and rd(69)["status"] == "open" and "a69" not in st()["items"], (rd(69), st()))
 out = _wt_update.stackshot_update("a69", clear_check=True, sender="home-owner")
 check("clear_check on an item with no check is a no-op, not an error", "updated a69" in out and "check" not in rd(69)["metadata"], out)
-item(71, check="item_closed a70", next="x", needs=["team-back"])
+item(71, check="item_closed a70", next="team-back: x", needs=["team-back"])
 _update_svc._update("a71", next="home-owner: y", check="", sender="home-owner"); _update_svc._update("a71", next="home-owner: z", needs="", sender="home-owner")
 check('check="" is ignored, as needs="" is: both stay', rd(71)["metadata"].get("check") == "item_closed a70" and rd(71)["metadata"].get("needs") == ["team-back"] and rd(71)["metadata"].get("next", "").endswith("z"), rd(71)["metadata"])
 _update_svc._update("a71", check="none", sender="home-owner")
 check('check="none" still clears it (the old way), as needs="none" does', "check" not in rd(71)["metadata"], rd(71)["metadata"])
-item(72, check="item_closed a70", next="x")
+item(72, check="item_closed a70", next="team-back: x")
 _update_svc._update("a72", clear_check=True, check="item_closed a62", sender="home-owner")
 check("clear_check beside a new check: the new check stands, as clear_needs beside a new needs", rd(72)["metadata"].get("check") == "item_closed a62", rd(72)["metadata"])
 check("the update description and the tool's parameters name clear_check", "clear_check=true" in _wt_update._UPDATE_DESC and "clear_check" in inspect.signature(_update_svc._update).parameters

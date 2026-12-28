@@ -57,4 +57,7 @@ def refusal(texts: Iterable[str], *, sets_wait: bool, skip: Iterable[str] = ()) 
 
 def stored_texts(meta: dict) -> list[str]:
     """The texts of an item as stored that a write may send again unchanged (its wait_basis and its step): the one reading both the service and the tool use for `skip`."""
-    return [str((meta or {}).get("wait_basis") or ""), str((meta or {}).get("step") or "")]
+    basis = (meta or {}).get("wait_basis")
+    if isinstance(basis, dict):      # the server stores {"text", "wake", "by", "at"}; a write sends the text alone
+        basis = basis.get("text")
+    return [str(basis or ""), str((meta or {}).get("step") or "")]

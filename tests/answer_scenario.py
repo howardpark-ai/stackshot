@@ -70,7 +70,7 @@ OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": Fa
 def item(L, i, status="open", **meta):
     (T / f"store/{L}/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {L}{i}", "description": DESC, "status": status,
                                                        "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
-                                                       "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step", **meta}}))
+                                                       "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "team-back: the next step", **meta}}))
 item("a", 1, needs=["decision", "home-agent"], ask=ASK, options=OPTS)      # options, a session named in needs
 item("a", 2, needs=["decision"], ask=YESNO, options=YN)                   # a yes/no ask with Approve and Decline stored as its options
 item("a", 3)                                                              # on agent: comment box only
@@ -118,7 +118,7 @@ item("a", 152, state="your-step", next="home-agent: follow up", step=STEP, needs
 item("a", 153, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
 item("a", 154, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
 item("a", 156, state="your-step", next="home-agent: follow up", step=STEP, needs=["home-agent"])              # a step he postpones: it is his again when the wait ends
-item("a", 155, state="your-step", next="home-agent: follow up", step=STEP, needs=["decision", "home-agent"], ask=ASK, options=[{"label": "Park", "line": "park it", "recommended": True, "wake": "2099-01-01"}, {"label": "Go", "line": "go", "recommended": False}], mover="Oliver", then="home-agent")
+item("a", 155, state="your-step", next="home-agent: follow up", step=STEP, needs=["decision"], ask=ASK, options=[{"label": "Park", "line": "park it", "recommended": True, "wake": "2099-01-01"}, {"label": "Go", "line": "go", "recommended": False}], mover="Oliver", then="home-agent")
 item("a", 42)                                                              # Send on an item that has no step any more
 item("a", 141, state="your-step", step=STEP, needs=["home-agent"])               # the Send note button: a note on the step, handed to the then-mover
 item("a", 142, state="your-step", step=STEP, needs=["home-agent"])               # the Send note button with an empty box: refused, the step stands
@@ -1236,7 +1236,7 @@ item("a", 235, needs=["decision"], ask=YESNO, options=[{**o, "recommended": Fals
 item("a", 236, mover="Oliver", ask=YESNO)
 item("a", 237, state="your-step", step=STEP, needs=["home-agent"])                     # a fresh item on his step
 DRAFT, DRAFT2 = "Hi Sam,\n\n  the total is 40.", "Hi Sam,\n\n  the total is 14."
-for i in (240, 241, 242, 243): asked_item(i, draft=DRAFT)                              # a text he is to send, shown under the ask
+for i in (240, 241, 242, 243): asked_item(i, draft=DRAFT, needs=["decision"], then="home-agent")                              # a text he is to send, shown under the ask
 snap("the reference's items")
 def drawn(g): return forms(ui_render.Board(str(STORE)).item_html(g, answer={**BOX, "action": f"/items/{g}/answer"}), "ianswer")
 for g, what in (("a230", "the option cards"), ("a234", "the Yes and No cards"), ("a235", "the box alone (stored options that draw no card)")):

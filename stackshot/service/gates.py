@@ -1110,7 +1110,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
     reopen judges every field (touched None) but the description only when it sets one, so an old thick text never refuses a reopen that did not write it.
     With `strict` (the migration pass) a failure of the check itself refuses instead: a write nothing could judge is not made.
     `next_text`: the lines of next this write set (the sender's own), when other sessions' lines stand beside them: the text guards on next judge these only.
-    `windows_text`: the lines of next the shell-place guard on his lines judges: an update passes the lines it sets, or "" when it leaves next alone (a whole-item judgement, the switchover's or a reopen's, never rejudges a stored line); None (a create) judges all of next.
+    `windows_text`: the lines of next the shell-place guard on his lines judges: an update passes the lines it sets, or "" when it leaves next alone (a whole-item judgement, a write's or a reopen's, never rejudges a stored line); None (a create) judges all of next.
     `defers_text`: the same for the next_defers guard (a line that defers on another open item in words while `after` does not name it): the lines the write sets, "" when it leaves next alone, None on a create.
     `work_text`: the step status line this write sets (the update's `work`, not one marked done or cleared): an alive item's line that reads as a wait is refused as a line of next is (model_guards.work_wait); "" (a create, a write that sets none) judges none.
     `old_end_ok`, `date_ends`: what an ask_by stored with no wait_kind counts for (model_guards.check). `said_in`: the write's checked `said` entries, which the snooze refusal reads to say why none of them is his recorded words.
@@ -1127,7 +1127,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
                          after_open=lambda i_: h.after_open(meta_of(i_)),
                          anchored=lambda i_: bool(gid and h.scoped_anchors(project, gid)),
                          needs=needs, hold=hold, one_mover=bool(_cfg.get("model", "one_mover", default=True)), next_text=next_text, windows_text=windows_text, creating=creating,
-                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in, work_text=work_text)[0]
+                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in, work_text=work_text, stored_next=str((before or {}).get("next") or ""), stored_steps="\n".join(str(s.get("text") or "") for s in (before or {}).get("steps") or [] if isinstance(s, dict)))[0]
     try:
         probs = _run()
         if not strict and end_default and any(p.key in ("no_end", "wait_input") for p in probs) and _default_wait_end(item, gid, creating, before):      # where the check would refuse a wait with no end (a time wait: no date), the default backstop day is stored (the line goes to the reply through call_log.fixed) and the item is judged again with it; a wait whose input is missing for another reason stays refused for that

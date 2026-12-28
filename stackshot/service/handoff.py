@@ -308,7 +308,7 @@ def handoff_env(now: float) -> "_ho.Env":
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
                    gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
-                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
+                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
                    ladder=_laddersvc.ladder_on(), laddered=lambda g, w, at: _laddersvc.laddered(g, w, now, at))
 
 
@@ -878,13 +878,12 @@ def handoff_brief() -> str:
         lines = _ho.brief_lines({g: it for g, it in all_open.items() if _ho.record_of(it)}, time.time(), _cfg.tz(), _gh.shown, _session_label, handoff_exempt)
         gone = _ho.gone_unrecorded(all_open, env)
         if gone:
-            lines.append(f"mover gone: {len(gone)} item{'' if len(gone) == 1 else 's'} whose mover has no pane " + ("(no hand-off record: the hand-off pass takes them at its next tick)" if _item_read._switchover_on()
-                         else "(from before the hand-off machinery; the migration moves them, nothing does now)"))
-        if _item_read._switchover_on():           # step 4: an old wait (a hold, an after) no watcher owns waits on the old pass only (switchover_fallback), or on nothing
-            loose = [g for g, it in all_open.items() if ((meta_of(it)).get("hold") or _item_read._after_open(meta_of(it))) and not _watch.watches(it)]
-            if loose:
-                lines.append(f"waits no watcher owns: {len(loose)} item{'' if len(loose) == 1 else 's'} ({', '.join(_gh.shown(g) for g in loose[:6])}{', ...' if len(loose) > 6 else ''}) "
-                             + ("end by the old wake pass until set by hand" if not _item_read._old_wait_off() else "end only when their mover writes: set the wait's input or end by hand"))
+            lines.append(f"mover gone: {len(gone)} item{'' if len(gone) == 1 else 's'} whose mover has no pane (no hand-off record: the hand-off pass takes them at its next tick)")
+        # an old wait (a hold, an after) no watcher owns waits on the old pass only (switchover_fallback), or on nothing
+        loose = [g for g, it in all_open.items() if ((meta_of(it)).get("hold") or _item_read._after_open(meta_of(it))) and not _watch.watches(it)]
+        if loose:
+            lines.append(f"waits no watcher owns: {len(loose)} item{'' if len(loose) == 1 else 's'} ({', '.join(_gh.shown(g) for g in loose[:6])}{', ...' if len(loose) > 6 else ''}) "
+                         + ("end by the old wake pass until set by hand" if not _item_read._old_wait_off() else "end only when their mover writes: set the wait's input or end by hand"))
         if handoff_paused():          # a held clock says what it holds: this is what fires, in one batch, when [model] pause is turned off
             n = len(_ho.plan(all_open, env))
             lines.append(f"hand-off clock paused ({'the migration pass holds the board' if _watch.holding() else '[model] pause = true'}): {n} item{'' if n == 1 else 's'} would fire now" + ("" if n else ", none due"))

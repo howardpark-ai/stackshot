@@ -38,7 +38,7 @@ def item(i, status="open", su=None, desc=DESC, **meta):
     su = now0 - 10 * DAY if su is None else su
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": desc, "status": status,
                                                        "updated": su, "state_updated": su, "confirmed": su,
-                                                       "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                       "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
 def mof(g): return _service_store._load(g)["metadata"]
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 mt = lambda i: rd(i)["metadata"]

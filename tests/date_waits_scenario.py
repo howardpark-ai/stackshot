@@ -373,7 +373,7 @@ which is alive: the wait wins ...", and the advice it gave (a bare hold=true wit
         su = now0 - 10 * DAY if su is None else su
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": desc, "status": status,
                                                            "updated": su, "state_updated": su, "confirmed": su,
-                                                           "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                           "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
     def mof(g): return _service_store._load(g)["metadata"]
     def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
     mt = lambda i: rd(i)["metadata"]
@@ -480,7 +480,7 @@ his answer on the item, and said with the uuid of his typed message. Each form i
             meta = {"mover": owner or U["home-owner"], **meta}
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                            "updated": su, "state_updated": su, "confirmed": su,
-                                                           "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                           "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
     def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
     fails = []; ran = []
     def check(name, cond, got=None):
@@ -616,7 +616,7 @@ def part_wait_reason():
             meta = {"mover": owner or U["home-owner"], **meta}
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status,
                                                            "updated": su, "state_updated": su, "confirmed": su,
-                                                           "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "do the thing", **meta}}))
+                                                           "metadata": {"owner": owner or U["home-owner"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
     def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
     fails = []; ran = []
     def check(name, cond, got=None):

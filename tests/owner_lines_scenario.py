@@ -400,7 +400,7 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     check("3 update: an opening time already past is accepted", r == "", r)
 
     # ---- 4. an unrelated write to an item already in that shape
-    put(6, mover=OWNER, needs=[OWNER], next=f"{OWNER}: {STEP}")
+    put(6, mover=BUILD, needs=[BUILD], next=f"{OWNER}: {STEP}")
     r = refusal(lambda: _wt_update.stackshot_update(item_id="a6", sender=BUILD, description=DESC + "\n- one more line"))
     check("4 update: a write that only changes the description of an item already holding such a step is not refused", r == "" and "one more line" in rd(6)["description"], r)
 

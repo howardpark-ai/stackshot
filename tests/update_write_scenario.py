@@ -61,7 +61,7 @@ BORED = {"ask_owed": "", "gate_options": None, "gate_needs": [], "gate_observers
          "tell_owner_change": "", "tell_owner_close": "", "tell_observers": "", "tell_decided": "", "tell_handback": "", "mentions_reply": "", "owner_then_default": "", "options_note": "",
          "actor_note": "", "wake_window_note": "", "wake_step_note": "", "wake_park_line": "", "render_when_words": "", "render_hold_at": "", "render_option_lines": "", "render_same_ref": False,
          "owner_want": "", "owner_state_mover": "", "owner_reached": False, "owner_quote_on": ("", "", ""), "state_apply": "", "state_end": None, "model_apply": None, "model_of": {},
-         "switchover_on": False, "eff_state": "", "ho_derive": "", "ho_same": False, "hold_held_by": "", "hold_set": None, "handoffs_in": [], "session_roster": [], "scoped_anchors": [],
+         "eff_state": "", "ho_derive": "", "ho_same": False, "hold_held_by": "", "hold_set": None, "handoffs_in": [], "session_roster": [], "scoped_anchors": [],
          "said_note": "", "parse_check": "", "parse_wake": None, "wake_at": None, "wake_event_set": None, "wait_end_sent_back": None, "store_ref": "", "step_proof_set": "",
          "step_proof_prune": "", "record_fixes": None, "front_sender": False, "contact_fronts": [], "contact_same": False, "fallback_wait_date": ("", "", ""), "date_only_wait": False,
          "basis_put": None, "basis_words": "", "cap_ok_put": None, "cap_ok_drop": None, "check_how": "", "nl_text_without": "", "finishes_own_line": False, "require_marks": None,
@@ -113,7 +113,7 @@ from stackshot.service import agent_names, agents, asks, contacts, item_read, mo
 from stackshot.waits import wait_end
 BELOW = {m: (mod, "_" + m) for mod, names_ in (
     (agents, ("contact_main", "handoffs_in", "session_roster")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")), (contacts, ("contact_alive", "contact_fronts", "contact_same")),
-    (holders, ("finishes_own_line", "is_held", "model_apply", "owner_want", "state_end")), (item_read, ("after_open", "date_parked", "model_guards_on", "model_of", "scoped_anchors", "switchover_on")),
+    (holders, ("finishes_own_line", "is_held", "model_apply", "owner_want", "state_end")), (item_read, ("after_open", "date_parked", "model_guards_on", "model_of", "scoped_anchors")),
     (mover_steps, ("eff_state", "owner_state_mover", "owner_then_default", "state_apply", "then_stands")), (owner_words, ("basis_put", "cap_ok_drop", "cap_ok_put", "owner_quote_on", "said_note")),
     (wait_fixes, ("date_only_wait", "fallback_wait_date", "hold_held_by", "hold_set", "record_fixes", "wake_park_line", "wake_step_note", "wake_window_note")),
     (wait_gates, ("anchor_wait_gate", "evwait_gate", "evwait_preread", "gate_options", "machine_note", "watch_on_write")), (agent_names, ("name_on_write",)), (_sr, ("store_ref",))) for m in names_}

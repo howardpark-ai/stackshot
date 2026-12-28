@@ -311,7 +311,7 @@ with TestClient(app) as c:
         unwritten()
         _update_svc._update("a8", description="- The -main agent wrote on a session's item", sender="home-away")
         check("pr-ended: the -main agent's write is no answer when a session is the mover", flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
-        d8 = rd(8); d8["metadata"]["mover"] = _cfg.owner(); (T / "store/a/8.json").write_text(json.dumps(d8))
+        d8 = rd(8); d8["metadata"].update(mover=_cfg.owner(), state="your-step", step="look at the pages"); (T / "store/a/8.json").write_text(json.dumps(d8))
         _update_svc._update("a8", description="- Another session wrote on the member's item", sender="home-skipped")
         check("pr-ended: another session's write on a member's item is no answer", flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
         _update_svc._update("a8", description="- The -main agent wrote what the merge means", sender="home-away")

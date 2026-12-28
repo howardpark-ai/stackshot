@@ -454,7 +454,7 @@ for MODE in ("observe", "enforce"):
         # the real update: a step status written with no sender is the agent's, never the mover's
         as_path(path, True)
         ak.load_world = world(**{"home-front": "main"})
-        item(1, needs=["home-agent"]); item(2, needs=["home-agent", "home-front"])
+        item(1, needs=["home-agent"]); item(2, needs=["home-front"], mover="home-agent")
         for label, extra in (("no sender", {}), ("empty sender", {"sender": ""})):
             e = run_tool("update", {"item_id": "a1", "work": {"text": "looking", "state": "doing"}, **extra})
             check(f"{path}: work= with {label} by an agent that is neither mover nor in needs is refused", "home-front is neither" in e, e)
@@ -519,7 +519,7 @@ for MODE in ("observe", "enforce"):
         finally:
             mcp.middleware.remove(probe)
         # the real update, on an item another agent moves and both are named on: its steps stay as they were
-        as_path(path, True); item(3, needs=["home-agent", "home-front"], mover="home-agent"); before = (T / "store/a/3.json").read_bytes()
+        as_path(path, True); item(3, needs=["home-front"], mover="home-agent"); before = (T / "store/a/3.json").read_bytes()
         for form, put in FORMS.items():
             for work in ({"text": "looking", "state": "doing"}, {"text": "build the thing", "state": "done"}, {"text": "one more step", "state": "open"}):
                 for who in ("home-agent", "other-bot", "sam"):

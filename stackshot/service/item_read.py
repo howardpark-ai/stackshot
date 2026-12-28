@@ -1,6 +1,6 @@
 """item_read.py: reading items and the facts about one item that other code asks for: the items an `after` names that are still open (`_after_open`), the item as the model reads it (`_model_of`), the anchors scoped to it
 (`_scoped_anchors`, `_scoped_anchor_exists`), what the board draws as parked (`_is_parked`) and the wait on one date alone (`_date_parked`), one item by id or none (`_load_or_none`, `_open_item_named`), the sessions of an
-item's project (`_hub_sessions`) and the two switches of the item model (`_model_guards_on`, `_switchover_on`, `_old_wait_off`).
+item's project (`_hub_sessions`) and the two switches of the item model (`_model_guards_on`, `_old_wait_off`).
 
 A service module: it reads the store (the items an `after` names, one item by id), the registry and the config, and writes nothing. The pure rules of a hold (the stored flag, what is on hold) are model/holders.py's.
 Two rules are the board renderer's (web/ui/state_shared.py: what is parked, and the lane the needs give), and a service module cannot import the surface: `Hooks` carries them, and web/wiring.py fills it once with `install` (web/server.py calls it at its import). A hook
@@ -139,18 +139,10 @@ def _model_guards_on() -> bool:
     return bool(_cfg.get("model", "guards", default=True))
 
 
-def _switchover_on() -> bool:
-    """[model] switchover (default false): the item model is the board's only rule. On: the guards judge every write, existing items included (the report-only exemption of
-    a write that touches only model fields goes), the hand-off rules and the watchers cover every item, and the old machinery stands down: the wake pass and the `after` release for an item
-    and a watcher watches. Off: the model runs beside the old machinery, as before the migration. Needs [model] guards and one that has run the migration
-    (tools/migrate_model.py): an item the migration left with residue has no watcher yet, and keeps the old machinery's wake until it is set by hand (`switchover_fallback`, default true)."""
-    return bool(_cfg.get("model", "switchover", default=False)) and _model_guards_on()
-
-
 def _old_wait_off() -> bool:
-    """The old wake pass and `after` release stand down for the items no watcher watches: [model] switchover on and [model] switchover_fallback (default true) false. With the fallback
-    (default) they keep serving only an item the migration left with residue (a wait with no input or end: no watcher owns it yet), until it is set by hand; a watched wait was never theirs."""
-    return _switchover_on() and not bool(_cfg.get("model", "switchover_fallback", default=True))
+    """The old wake pass and `after` release stand down for the items no watcher watches: [model] guards on and [model] switchover_fallback (default true) false. With the fallback
+    (default) they keep serving an item whose date or `after` no watcher owns (a plain wake, or a wait the migration left with residue); a watched wait was never theirs."""
+    return _model_guards_on() and not bool(_cfg.get("model", "switchover_fallback", default=True))
 
 
 def _load_or_none(gid: str) -> dict[str, Any] | None:
