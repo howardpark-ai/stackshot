@@ -1,0 +1,210 @@
+"""Scenario test for an agent key marked VM-held when it is issued (service/agent_key_store.py `mark_of`, service/vm_held.py). The real tools through the real server's middleware, on a scratch board; no network, no live board.
+
+  1  refused   a member's step is not ticked, dropped or reworded; a decision and its ask are not answered, cleared or closed; no member words on any tool that takes them; another agent's item is not edited or completed;
+               no tool or argument outside the list
+  2  allowed   its own items with nothing of a member's open are updated and completed, it creates an item and sends a message as itself
+  3  mark      the issuing side sets it, no call changes it, a key whose mark cannot be read is refused, and a rewritten or restored store keeps it; issuing without saying which kind is refused
+  4  others    an ordinary key, and a key from before the marks, meet none of this
+
+    tests/run-suite vm_held_key          -> exit 0 / 1"""
+import asyncio, contextlib, io, json, os, pathlib, re, sys, time, types
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance, _env
+
+tmp = _scratch.mkdtemp(prefix="vmheldkey-"); T = pathlib.Path(tmp)
+for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH", "STACKSHOT_KEY_MARK", "STACKSHOT_KEY_SESSION"): os.environ.pop(k, None)
+toml = _instance.set_emails(_instance.apply(_instance.base_toml()), ["pat@example.org"])
+toml, n = re.subn(r"(?m)^debounce_seconds = \d+", "debounce_seconds = 3600", toml); assert n == 1, "debounce_seconds"
+_env.write(tmp, toml, rulebook=False, rules=False, sessions="sala")
+os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True, exist_ok=True)
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({"00000000-0000-4000-8000-000000000001": {"name": "home-agent", "machine": "a", "seen": 4102444800}}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-agent", "status": "active"}}}))
+(T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
+os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="scratch", FASTMCP_HOME=str(T / "fastmcp"))
+import fastmcp.server.dependencies as _dep
+from stackshot.core import config as _cfg, access_log as _access, frontdoor_identity as ident
+from stackshot.service import agent_keys as ak, agent_key_store as ks, vm_held
+from stackshot.tools import agent_keys as agent_keys_tool
+from stackshot.web.auth import oauth as _oauth
+from stackshot.web import server as _server
+
+ran, fails = [], []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+ME, THEM, STORE = "home-front", "home-agent", T / "state" / ks.FILE
+ks.board_name = lambda: "main"
+_cfg.CFG["agent_keys"] = {"mode": "enforce"}
+ak.load_world = lambda: ak.World(board="main", board_of={ME: "main", THEM: "main"}.get, is_person=lambda w: False)
+MEMBER = _oauth._members.members()[0].name
+SAID = [{"tag": "Acked-by", "quote": "yes", "msg": "u1", "session": ME}]
+mcp = _server.mcp
+
+GOAL = "- Goal: A thing, finished when it works"
+def put(i, **meta):
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item a{i}", "description": GOAL, "status": "open", "updated": time.time() - 3600,
+                                                     "metadata": {"owner": "00000000-0000-4000-8000-000000000001", "project": "projects/alpha", **meta}}), encoding="utf-8")
+def stored(i): return (T / f"store/a/{i}.json").read_text(encoding="utf-8")
+def raw_log(): return "".join(f.read_text(encoding="utf-8") for f in sorted((T / "state/access").glob("*.jsonl")))
+def refusals(): return [r for r in map(json.loads, raw_log().splitlines()) if r["event"] == ident.AGENT_REFUSED_EVENT and r["reason"] == vm_held.RULE]
+
+def as_key(key):
+    claims = getattr(ak.sign_in(key), "__dict__", None)
+    claims = {"via": ident.KEY_VIA, **claims} if claims else {"via": ident.KEY_VIA, "agent": ME, "board": "main", "sid": "1"}
+    _dep.get_access_token = lambda: types.SimpleNamespace(claims=claims, client_id="test", scopes=[])
+def call(name, args):
+    """"" for a call that succeeded, else the refusal or error text"""
+    try:
+        r = asyncio.run(mcp.call_tool(name, dict(args)))
+    except Exception as e:  # noqa: BLE001 — whatever stops the call is its answer
+        return str(e) or e.__class__.__name__
+    return str(r) if getattr(r, "is_error", False) else ""
+
+def held_key(): return ks.issue(ME, mark=ks.VM_HELD)
+
+# ---- 1 refused
+KEY = held_key(); as_key(KEY)
+
+def refused(label, name, args, ids=(), want="VM-held"):
+    before = [stored(i) for i in ids]; n = len(refusals())
+    e = call(name, args)
+    check(f"refused: {label}", want in e and "Refused" in e, e)
+    check(f"refused: {label}: nothing is written", [stored(i) for i in ids] == before)
+    check(f"refused: {label}: one log line", len(refusals()) == n + 1, len(refusals()) - n)
+
+put(1, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")
+put(2, mover=ME, next=f"{ME}: build it", needs=["decision"], ask="Which of the two?", options=["one", "two"])
+for label, args in (("tick a member's step", {"done": [1]}), ("drop a member's step", {"dropped": [1]}), ("reword a member's step", {"reword": {"1": f"{MEMBER}: something else"}}),
+                    ("replace the steps", {"clear_next": True}), ("change the item while a member's step is open", {"subject": "[home] another outcome"})):
+    refused(label, "update", {"item_id": "a1", **args}, [1])
+refused("complete an item with a member's step open", "complete", {"item_id": "a1", "outcome": "done", "outcome_text": "it works"}, [1])
+for label, args in (("clear a decision", {"clear_needs": True}), ("clear its ask", {"clear_ask": True}), ("change its ask", {"ask": "Another question?"}), ("take the decision off the member", {"mover": ME, "status": "in_progress"})):
+    refused(label, "update", {"item_id": "a2", **args}, [2])
+refused("close a decision", "complete", {"item_id": "a2", "outcome": "done", "outcome_text": "it works"}, [2])
+refused("confirm an item", "confirm", {"item_id": "a2"}, [2])
+
+put(3, mover=ME, next=f"{ME}: build it")
+for tool, args in (("create", {"subject": "A new thing works", "project": "projects/alpha", "said": SAID}), ("update", {"item_id": "a3", "said": SAID}),
+                   ("update", {"item_id": "a3", "said": json.dumps(SAID)}), ("complete", {"item_id": "a3", "outcome": "done", "outcome_text": "it works", "said": SAID})):
+    refused(f"a member's words on {tool} ({type(args['said']).__name__})", tool, args, [3], want="member's words")
+
+put(4, mover=THEM, next=f"{THEM}: build it")
+for label, tool, args in (("edit another agent's item", "update", {"item_id": "a4", "subject": "[home] mine now"}), ("take another agent's item", "update", {"item_id": "a4", "mover": ME}),
+                          ("complete another agent's item", "complete", {"item_id": "a4", "outcome": "done", "outcome_text": "it works"})):
+    refused(label, tool, args, [4])
+
+put(5, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it", step_log=[])
+d = json.loads(stored(5)); d["metadata"]["next"] = f"{ME}: build it"; d["metadata"]["said"] = [{"tag": "Acked-by", "quote": "go on"}]; (T / "store/a/5.json").write_text(json.dumps(d))
+refused("clear the words stored as a member's", "update", {"item_id": "a5", "said": [], "clear_next": True, "clear_needs": True, "anchors": ["x"]}, [5], want="VM-held")
+
+for tool, args in (("route", {"to": THEM}), ("invite", {"email": "x@example.org"}), ("bump_versions", {}), ("canvas", {"action": "add"}), ("anchors", {"project": "projects/alpha", "add": ["https://github.com/o/r/pull/1"]})):
+    if tool in {t.name for t in asyncio.run(mcp.list_tools(run_middleware=False))}:
+        refused(f"{tool} is not open", tool, args)
+try:
+    vm_held.limit(ME, "a_tool_added_later", {}); got = ""
+except Exception as e:  # noqa: BLE001
+    got = str(e)
+check("refused: a tool nobody listed", "a_tool_added_later is not open" in got, got)
+refused("an argument nobody listed", "update", {"item_id": "a3", "rank": 1}, [3])
+text = call("update", {"item_id": "a1", "done": [1]})
+check("the refusal says what to do instead", "outside the VM" in text and "board" in text, text)
+check("no key is in the log", KEY not in raw_log() and KEY[4:14] not in raw_log() and ks.hash_key(KEY) not in raw_log())
+
+# ---- 2 allowed
+DONE = {"outcome": "done", "reason": "it works and nothing is left", "outcome_text": "- It works", "sender": ME}
+def allowed(label, name, args):
+    e = call(name, args); check(f"allowed: {label}", e == "", e)
+allowed("update its own item", "update", {"item_id": "a3", "description": GOAL + "\n- checked twice"})
+allowed("create an item", "create", {"subject": "A new thing works", "project": "projects/alpha", "description": GOAL, "goal": "A thing, finished when it works", "next": f"{ME}: build it", "sender": ME})
+e = call("message", {"to": THEM, "text": "the thing is built"}); check("allowed: send a message as itself", "VM-held" not in e, e)
+allowed("read an item another agent moves", "get", {"item_id": "a4"})
+allowed("complete its own item", "complete", {"item_id": "a3", **DONE})
+check("allowed: the completion is stored", json.loads(stored(3))["status"] == "completed", stored(3))
+e = call("update", {"item_id": "a4", "sender": THEM}); check("it still writes under no other name", "signed in as the agent" in e, e)
+
+# ---- 4 an ordinary key, and one from before the marks
+def unlimited(label, key):
+    as_key(key); put(6, mover=THEM, next=f"{THEM}: build it"); put(7, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")
+    e = call("update", {"item_id": "a6", "description": GOAL + "\n- checked for both"}); check(f"{label}: edits another agent's item as before", e == "", e)
+    e = call("complete", {"item_id": "a6", **DONE}); check(f"{label}: completes it as before", e == "", e)
+    for tool, args in (("update", {"item_id": "a7", "done": [1]}), ("update", {"item_id": "a7", "said": SAID}), ("bump_versions", {}), ("route", {"to": THEM})):
+        e = call(tool, args); check(f"{label}: {tool} {sorted(args)} is not limited", "VM-held" not in e, e)
+
+PLAIN = ks.issue(ME, mark=ks.ORDINARY); unlimited("ordinary", PLAIN)
+since = float((T / "state" / ks.SINCE_FILE).read_text())
+def rewrite(**change):
+    doc = json.loads(STORE.read_text()); e = doc["keys"][ME]
+    for k, v in change.items():
+        if v is None: e.pop(k, None)
+        else: e[k] = v
+    STORE.write_text(json.dumps(doc))
+OLD = ks.issue(ME, mark=ks.ORDINARY); rewrite(mark=None, created=since - 100)
+check("a key from before the marks signs in, unmarked", (got := ak.sign_in(OLD)) is not None and not got.vm_held, got)
+unlimited("before the marks", OLD)
+
+# ---- 3 the mark
+def signs(key): return ak.sign_in(key) is not None
+ks.issue("earlier-bot", mark=ks.ORDINARY); time.sleep(0.01)      # a marked key older than NEW: what a lost time of the marks is written again from
+NEW = held_key()
+check("mark: the issue stores it", ks.entry_for_key(NEW)["mark"] == ks.VM_HELD)
+as_key(NEW); put(8, mover=ME, next=f"{ME}: build it")
+for extra in ({"mark": "ordinary"}, {"agent_key_mark": "ordinary"}):
+    e = call("update", {"item_id": "a8", **extra}); check(f"mark: no call changes it ({sorted(extra)})", e != "" and ks.entry_for_key(NEW)["mark"] == ks.VM_HELD, e)
+kept = STORE.read_text()
+ks.issue("other-bot", mark=ks.ORDINARY); ks.revoke("other-bot")
+check("mark: a rewrite of the store keeps it", ks.entry_for_key(NEW)["mark"] == ks.VM_HELD)
+STORE.write_text("{}"); STORE.write_text(kept)
+check("mark: a restored store keeps it", signs(NEW) and ak.vm_held(ME))
+rewrite(mark=None)
+check("mark: a newer key whose mark was dropped is refused", not signs(NEW) and ks.live_entry(ME) is None and ak.vm_held(ME))
+(T / "state" / ks.SINCE_FILE).unlink(); ks.issue("other-bot", mark=ks.VM_HELD)
+check("mark: with the time of the marks lost, the dropped mark is refused still", not signs(NEW) and ks.mark_of(json.loads(STORE.read_text())["keys"]["other-bot"]) == ks.VM_HELD)
+for bad in ("Ordinary", "host", "", 1):
+    STORE.write_text(kept); rewrite(mark=bad)
+    check(f"mark: {bad!r} is refused", not signs(NEW) and ak.vm_held(ME))
+STORE.write_text(kept); (T / "state" / ks.SINCE_FILE).write_text("garbage\n")
+rewrite(mark=None, created=1.0)
+check("mark: with the time of the marks unreadable, an unmarked key is refused", not signs(NEW))
+try:
+    ks.issue(ME, mark=ks.ORDINARY); got = "issued"
+except ks.StoreError as e:
+    got = str(e)
+check("mark: and nothing is issued", "no key issued" in got, got)
+(T / "state" / ks.SINCE_FILE).unlink()
+STORE.write_text("garbage")
+check("mark: a store that cannot be read refuses the key and limits the agent", not signs(NEW) and ak.vm_held(ME))
+STORE.unlink()
+for mark in (None, "", "vm"):
+    try:
+        ks.issue(ME, mark=mark); got = "issued"
+    except ks.StoreError as e:
+        got = str(e)
+    check(f"mark: an issue with mark {mark!r} is refused", "no key issued" in got and not STORE.exists(), got)
+
+def tool(args, env=None):
+    out, err = io.StringIO(), io.StringIO()
+    os.environ.update(env or {})
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = agent_keys_tool.main(args)
+    finally:
+        for k in env or {}: os.environ.pop(k, None)
+    return rc, out.getvalue().strip(), err.getvalue()
+rc, out, err = tool(["issue", ME]); check("tool: an issue that does not say the kind is refused", rc == 2 and not out and "--mark" in err, (rc, err))
+rc, out, err = tool(["issue", ME, "--mark", "ordinary"], {"STACKSHOT_KEY_MARK": "vm-held"}); check("tool: two that differ are refused", rc == 2 and not out, (rc, err))
+for args, env, mark in ((["--mark", "vm-held"], None, ks.VM_HELD), ([], {"STACKSHOT_KEY_MARK": "ordinary"}, ks.ORDINARY)):
+    rc, out, err = tool(["issue", ME, *args], env)
+    check(f"tool: issues {mark} from the {'environment' if env else 'flag'}", rc == 0 and ks.entry_for_key(out)["mark"] == mark, (rc, err))
+
+# ---- the front door's identity of a VM-held key keeps the member and says it is held
+AG = ident.agent("main", ME, "1", "pat", True)
+check("identity: member and held travel together", ident.agent_member(AG) == "pat" and ident.agent_vm_held(AG) and ident.agent_of(AG) == ("main", ME, "1"), AG)
+check("identity: an ordinary member-marked key is not held", not ident.agent_vm_held(ident.agent("main", ME, "1", "pat")) and not ident.agent_vm_held(ident.agent("main", ME, "1")))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

@@ -188,6 +188,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- the one exception: the VM's cos front and cos back write to each other, by the side their keys record
     check("each key records its side", [json.loads((shop / "state/agent-keys.json").read_text())["keys"][a].get("side") for a in (FRONT, BACK)] == ["front", "back"])
+    check("both keys of a VM are marked VM-held", [json.loads((shop / "state/agent-keys.json").read_text())["keys"][a].get("mark") for a in (FRONT, BACK)] == ["vm-held", "vm-held"])
     elsewhere = json.loads(sessions.read_text())
     sessions.write_text(json.dumps({k: v for k, v in elsewhere.items() if v["name"] not in (FRONT, BACK)}))      # the pair runs in the VM alone
     uuid_of = {FRONT: "11111111-0000-4000-8000-000000000001", BACK: "11111111-0000-4000-8000-000000000002"}
@@ -255,7 +256,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- a new key for an agent whose key records a member (`tools/agent_keys.py issue`)
     def reissue(agent):
-        r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "issue", agent], capture_output=True, text=True, env=env, timeout=120)
+        r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "issue", agent, "--mark", "vm-held"], capture_output=True, text=True, env=env, timeout=120)
         return r.returncode, r.stdout.strip(), r.stderr
 
     def entry(agent):
