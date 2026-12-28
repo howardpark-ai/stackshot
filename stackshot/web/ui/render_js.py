@@ -129,7 +129,7 @@ _PORDER_JS = asset("panel-order.js").removesuffix("\n").replace("__DEF__", json.
 # the page stays where it is and the .aerr line says Sent.
 # A late refusal (a code that recorded nothing: stale, closed, toolong, nostep, …) changes nothing here: the may-or-may-not line and the brief's send-under-way marker stay. The codes listed are the "ok" ones of ui/render_parts.py (checked by tests/home_scenario.py).
 _ANSWER_JS = "<script>" + asset("answer.js").removesuffix("\n") + "</script>"
-_CARDS_JS = SEND_JS + "<script>" + asset("cards.js").removesuffix("\n") + "</script>"
+_CARDS_JS = SEND_JS + "<script>" + asset("rows.js") + asset("cards.js").removesuffix("\n") + "</script>"
 _ABOX_JS = asset("answer-box.js").removesuffix("\n")
 # The answer forms on Your move rows. The board is one static page for every viewer, so a row's form carries no token and is drawn hidden; this script asks
 # GET /answer-tokens for the tokens of the forms on the page (the item page's own token, one per item, for the signed-in viewer) and shows each form it gets one for. A viewer
@@ -163,17 +163,18 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 # in that server process, then the script asks again at once; hang(), stopped while the tab is hidden, left to the 60 s poll when the server answers at once with the same stamp, as it does
 # beyond its cap of held requests); a write by another process is only seen by the 60 s poll. Its answer takes the path of the poll's: seen(). Unreachable (a failed fetch, a non-OK answer, a redirect to a sign-in, anything that is not the stamp) → the
 # warn banner, retried every 15 s until it answers; a newer render → the page updates itself in place, or the "newer board"
-# banner while a popover is open, a field has focus or text is selected, or an answer form holds a picked card or a typed note. That check comes before the frame check below: a refresh already on its way when
+# banner when the row that changed is one the person is on (a popover open in it, a field focused or text selected there, or an answer form there with a picked card or a typed note). That check comes before the frame check below: a refresh already on its way when
 # he picks, whose page differs in its frame (a deploy), would otherwise reload the page and take the pick and the note with it (tests/decision_pick_check.py).
 # The stamp is the draw time and moves with every redraw, changed or not: /render-stamp also answers `v` (the held copy's stackshot-shell and stackshot-blocks metas joined by `|`), and a page whose own metas
 # read the same takes the new stamp (quiet()) without fetching the page, since nothing in it would be swapped.
 # In place, not a reload (the board "flickers" every few minutes, since every board write
 # republishes it): the script fetches the page itself (same URL, uncached; a redirect or a non-OK answer reads as unreachable,
-# as the stamp does), parses it, and swaps only the top-level blocks (the stat tiles, Need your call (agents), Machines, Anchor hub,
-# the index, the four item sections, by id) whose fingerprint in the stackshot-blocks meta changed. Kept across a swap: the scroll
-# position, each fold's open state, the live audit line (its own script keeps it current), the focused link; a block with a
-# popover open in it is left for the next tick. A block that holds the viewer's focus, selection, typed answer or an open side-panel menu
-# (busy(block)) is never swapped under them: the other changed blocks swap anyway, and the banner shows only when a held block itself changed. The page's own script and style are fingerprinted too (the stackshot-shell
+# as the stamp does), parses it, and draws only in the top-level blocks (the stat tiles, Need your call (agents), Machines, Anchor hub,
+# the index, the four item sections, by id) whose fingerprint in the stackshot-blocks meta changed, and inside them row by row (rows.js):
+# an unchanged row keeps its node. Kept across a redraw: the scroll position, each fold's open state, the live audit line (its own script
+# keeps it current), the focused link. A row that holds the viewer's focus, selection, typed answer or an open popover or menu is never
+# replaced under them: every other changed row is drawn anyway, the banner shows only when a held row itself changed, and the row is drawn
+# from the copy already read when they leave it. The page's own script and style are fingerprinted too (the stackshot-shell
 # meta, Board.html): a render whose shell differs (a deploy that changed the page's JS, CSS or frame), a block set that
 # differs, or anything that throws falls back to the full reload (scroll position kept, the folds back to their defaults). A fetch that
 # still lands on the older copy (a cache in the way) does not loop: that stamp then only gets the banner; so does a fallback

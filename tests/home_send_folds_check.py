@@ -151,6 +151,18 @@ try:
         landing("Send note", lambda: pg.click("li#task-a-2 form.hstep button[value=note]"), "li#task-a-2")
         pg.click("li#task-a-3 form[data-cards] .acard"); pg.wait_for_timeout(100)
         landing("answer", lambda: pg.click("li#task-a-3 form[data-cards] button[name=act]"), "li#task-a-3")
+        # a half-written note on one row: a change to another row of the same list is drawn at once, the typed row is left as it is, and no notice shows
+        typed = pg.context.new_page(); typed.goto(BASE + "/"); typed.wait_for_selector("li#task-a-4 form.hanswer:not([hidden]) textarea", state="attached", timeout=8000); typed.wait_for_timeout(300)
+        typed.evaluate("() => { document.querySelectorAll('details.fold').forEach(d => { d.open = true }) }"); typed.wait_for_timeout(300)
+        typed.fill("li#task-a-4 form.hanswer textarea", "half a note")
+        typed.evaluate("() => { window.__row = document.getElementById('task-a-4') }")
+        f5 = T / "store/a/5.json"; r5 = json.loads(f5.read_text()); r5["subject"] = "[work] item a5 redrawn"; f5.write_text(json.dumps(r5))
+        time.sleep(1.2); _board_home._board_home_drop()
+        came = True
+        try: typed.wait_for_function("() => document.getElementById('task-a-5').textContent.includes('a5 redrawn')", timeout=12000)
+        except Exception: came = False
+        got = typed.evaluate("() => [document.getElementById('task-a-4') === window.__row, document.querySelector('#task-a-4 form.hanswer textarea').value, document.getElementById('task-a-4').contains(document.activeElement), document.getElementById('conn').hidden]")
+        check("typing: another row of the same list is drawn at once; the typed row keeps its node, text and focus, with no notice", came and got == [True, "half a note", True, True], (came, got))
         ctx.close(); br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)

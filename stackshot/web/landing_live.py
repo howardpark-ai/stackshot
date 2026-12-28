@@ -3,9 +3,9 @@
 The page is drawn per request from the boards the person is on, so there is no render stamp of its own to poll. The page carries a fingerprint of what it shows (`fingerprint`: the count cards, the
 chips and the body, with the per-render age texts taken out as the board home's block fingerprints do, `ui/render_parts.py _blk_fp`); the script fetches the page's own address (uncached, with the
 person's own sign-in, so the answer is what a reload would show: only boards they are on, and the same 404 for any other) when its event stream
-(`?live=1`, web/live.py) says the fingerprint is no longer its own. A different one swaps the changed parts in place (the stream's look is shared and can be older than the page, so a value the fetched page did not show is asked again on the next two events, pings included); while the guard of the
-board home (`ui/render_js.py _BUSY_JS`: a popover open, a field focused, text selected, an answer form holding a picked card or a typed note) holds, or a fold is open in a part, it shows the home's
-"newer board" banner instead. Signed out (a 401) shows the home's "signed out" banner and stops listening; any other failure shows its "can't reach" banner while the stream reconnects. A page whose shape
+(`?live=1`, web/live.py) says the fingerprint is no longer its own. A different one draws the changed rows in place (ui/static/rows.js) (the stream's look is shared and can be older than the page, so a value the fetched page did not show is asked again on the next two events, pings included); a row the board home's guard holds
+(`ui/render_js.py _BUSY_JS`: a popover open, a field focused, text selected, an answer form holding a picked card or a typed note) is left as it is, and only when that row itself changed it shows the home's
+"newer board" notice until the row is released. Signed out (a 401) shows the home's "signed out" banner and stops listening; any other failure shows its "can't reach" banner while the stream reconnects. A page whose shape
 differs (a board added or taken off) reloads once, then shows the banner if the reload lands on the same fingerprint. Once an answer form has been submitted on the page, every fetch asks past the server's read cache (another board may have recorded
 it)."""
 from __future__ import annotations

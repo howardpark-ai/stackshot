@@ -1,5 +1,5 @@
 (function(){var M=document.querySelector('meta[name="stackshot-rendered"]'),R=M?+M.content:0,B=document.getElementById('conn');if(!B)return;
-var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,tried=0,inflight=null;
+var SH=document.querySelector('meta[name="stackshot-shell"]'),BM=document.querySelector('meta[name="stackshot-blocks"]'),V=bl(document),KY='stackshot.reload.y',KF='stackshot.reload.for',down=false,newer=false,out=false,told=false,tried=0,inflight=null,last=null,again=0;
 function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
 var y=ss(KY);if(y!==null){ss(KY,null);window.addEventListener('load',function(){window.scrollTo(0,+y)})}
 @BUSY@
@@ -15,25 +15,24 @@ var oa=o.querySelector('#audit'),na=x.querySelector('#audit');if(oa&&na)na.paren
 if(a&&a!==document.body&&o.contains(a)&&!(oa&&oa.contains(a)))k=key(a);
 var F=window.stackshotBack||function(e){e.focus({preventScroll:true})};      // a "?" gets the focus back without opening (ui/explain.py)
 o.parentNode.replaceChild(x,o);if(oa&&a&&oa.contains(a)&&document.activeElement!==a)try{F(a)}catch(e){}
-if(k){var b=[].slice.call(x.querySelectorAll(a.tagName)).filter(function(e){return key(e)===k})[0];if(b)try{F(b)}catch(e){}}}
+if(k){var b=[].slice.call(x.querySelectorAll(a.tagName)).filter(function(e){return key(e)===k})[0];if(b)try{F(b)}catch(e){}}
+return x}
 function apply(t){var D=new DOMParser().parseFromString(t,'text/html'),m=D.querySelector('meta[name="stackshot-rendered"]'),S=m?+m.content:0,
 sh=D.querySelector('meta[name="stackshot-shell"]');if(!S)throw 0;if(S<=R)return 'old';
 if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}
 var W=bl(D),K=Object.keys(W);if(!K.length||K.join(' ')!==Object.keys(V).join(' ')){if(busy())return 'busy';throw 0}
 var P=K.map(function(k){var o=document.getElementById(k),n=D.getElementById(k);if(!o||!n){if(busy())return 0;throw 0}return[k,o,n]});
 if(P.indexOf(0)>=0)return 'busy';
-var y=window.scrollY,later=false,did=false,stuck=false;
-P.forEach(function(p){var k=p[0],o=p[1];if(V[k]===W[k])return;
-if(busy(o)){stuck=true;return}
-if(o.querySelector('details:not(.fold)[open]')){later=true;return}swap(o,p[2]);V[k]=W[k];did=true});
-if(!later&&!stuck){if(BM)BM.content=D.querySelector('meta[name="stackshot-blocks"]').content;var g=document.getElementById('rendered'),ng=D.getElementById('rendered'),c=B.querySelector('.c-down'),nc=D.querySelector('#conn .c-down');
+var y=window.scrollY,did=false,stuck=false;
+P.forEach(function(p){var k=p[0];if(V[k]===W[k])return;var r=ssRows(p[1],p[2],busy,swap);did=did||r.did;if(r.held){stuck=true;V[k]=null}else V[k]=W[k]});
+if(!stuck){if(BM)BM.content=D.querySelector('meta[name="stackshot-blocks"]').content;var g=document.getElementById('rendered'),ng=D.getElementById('rendered'),c=B.querySelector('.c-down'),nc=D.querySelector('#conn .c-down');
 if(g&&ng)g.innerHTML=ng.innerHTML;if(c&&nc)c.textContent=nc.textContent;R=S;M.content=String(S)}
 if(window.scrollY!==y)window.scrollTo(0,y);
-if(did)document.dispatchEvent(new Event('stackshot:swapped'));return stuck?'busy':later?'later':'done'}
+if(did)document.dispatchEvent(new Event('stackshot:swapped'));return stuck?'busy':'done'}
 function update(ts){if(inflight)return inflight;
 inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}})
 .then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.text()})
-.then(function(t){var k;try{k=apply(t)}catch(e){k='fail'}
+.then(function(t){var k;last=t;try{k=apply(t)}catch(e){k='fail'}
 if(k==='fail')fallback(ts);else if(k==='old'){tried=ts;newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
 .then(function(){inflight=null},function(e){inflight=null;throw e});return inflight}
 function same(v){return typeof v==='string'&&!!SH&&!!BM&&v===SH.content+'|'+BM.content}
@@ -46,5 +45,8 @@ if(tried===ts){newer=true;return}return update(ts)}
 function heard(d){down=false;if(d.audit||d.rcv)document.dispatchEvent(new CustomEvent('stackshot:live',{detail:d}));if(typeof d.ts!=='number'){draw();return}
 Promise.resolve(seen(d.ts,d.v)).catch(function(){if(!out)down=true}).then(draw)}
 function lost(){down=true;draw();fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;down=false;w.stop();draw()}}).catch(function(){})}
+// a held row is drawn as soon as the person leaves it: the copy already read is applied again, nothing is asked anew
+function release(){clearTimeout(again);again=setTimeout(function(){if(!newer||!last)return;try{if(apply(last)==='done'){newer=false;ss(KF,null);draw()}}catch(e){}},200)}
+['focusout','input','change','toggle','click','selectionchange'].forEach(function(n){document.addEventListener(n,release,true)});
 var w=ssWatch('@ROOT@/render-stamp?live=1',heard,lost);
 window.addEventListener('offline',function(){down=true;draw()})})();

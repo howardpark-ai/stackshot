@@ -266,6 +266,46 @@ OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id
 grounds = {}
 
 
+def live_case(br):
+    """A change elsewhere is drawn row by row while a note is half written: the other rows change at once, the typed row keeps its node, text and focus, and the notice shows only while the typed row itself has changed."""
+    import re
+    url = URL + "?board=main"
+    cur = {"html": page_one, "v": 0}
+    ctx = br.new_context(viewport={"width": 1280, "height": 600}); pg = ctx.new_page()
+    pg.add_init_script("window.EventSource = function () { window.__es = this; this.addEventListener = function () {}; this.close = function () {} }")
+    pg.route(lambda u: u == url, lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=cur["html"]))
+    pg.goto(url); pg.wait_for_selector("#boards li[id] form.hanswer:not([hidden]) textarea", timeout=8000); pg.wait_for_timeout(300)
+    typed = pg.evaluate("() => document.querySelector('#boards li[id] form.hanswer:not([hidden]) textarea').closest('li[id]').id")
+    other = pg.evaluate("(t) => [...document.querySelectorAll('#boards li[id]')].find(l => l.id !== t && l.querySelector('.hgoal')).id", typed)
+
+    def change(rid, word):
+        """The server's next copy of the page: row `rid` with `word` in its title, under a new fingerprint."""
+        h = cur["html"]; at = h.index(f'id="{rid}"'); g = h.index(">", h.index('class="hgoal', at)) + 1
+        cur["v"] += 1
+        h = h[:g] + word + " " + h[g:]
+        cur["html"] = re.sub(r'(<meta name="stackshot-landing" content=")[^"]*', rf"\g<1>live{cur['v']}", h)
+        pg.evaluate("(v) => window.__es.onmessage({data: JSON.stringify({v})})", f"live{cur['v']}")
+        pg.wait_for_timeout(700)
+
+    field = f"[id='{typed}'] form.hanswer textarea"
+    pg.fill(field, "half a note"); pg.focus(field)
+    pg.evaluate("(t) => { window.__row = document.getElementById(t); window.__same = [...document.querySelectorAll('#boards li[id]')]; window.scrollTo(0, 120) }", typed)
+    y = pg.evaluate("window.scrollY")
+    change(other, "REDRAWN")
+    got = pg.evaluate("""([t, o]) => ({other: document.getElementById(o).textContent.includes('REDRAWN'), notice: !document.getElementById('conn').hidden, row: document.getElementById(t) === window.__row,
+        text: document.getElementById(t).querySelector('form.hanswer textarea').value, focus: document.getElementById(t).contains(document.activeElement), y: window.scrollY,
+        kept: window.__same.filter(l => l.id !== o).every(l => l.isConnected)})""", [typed, other])
+    check("live: a changed row is drawn at once while a note is half written elsewhere, with no notice", got["other"] and not got["notice"], got)
+    check("live: the typed row keeps its node, text and focus, the scroll stays, and unchanged rows are not redrawn", got["row"] and got["text"] == "half a note" and got["focus"] and got["y"] == y and got["kept"], (got, y))
+    change(typed, "MINE")
+    got = pg.evaluate("(t) => [!document.getElementById('conn').hidden, document.getElementById(t).textContent.includes('MINE'), document.getElementById(t).querySelector('form.hanswer textarea').value]", typed)
+    check("live: a change to the typed row itself waits, with the notice, and the text stays", got == [True, False, "half a note"], got)
+    pg.fill(field, ""); pg.evaluate("document.activeElement.blur()"); pg.wait_for_timeout(700)
+    got = pg.evaluate("(t) => [!document.getElementById('conn').hidden, document.getElementById(t).textContent.includes('MINE')]", typed)
+    check("live: leaving the row draws it and takes the notice away, with no reload", got == [False, True], got)
+    ctx.close()
+
+
 def finish():
     """a shard's end: its counts and the grounds it saw, on the last line, for the run that started it"""
     print("\nRESULT " + json.dumps({"ran": len(ran), "failed": len(fails), "grounds": {k: sorted(v) for k, v in grounds.items()}}), flush=True); os._exit(1 if fails else 0)
@@ -276,6 +316,8 @@ with sync_playwright() as p:
     try: br = p.chromium.launch()
     except Exception as e:
         print(f"no browser: {str(e).splitlines()[0][:200]}\n  install it once: uvx playwright@1.63.0 install chromium"); sys.exit(1)
+    if SHARD == "page-light-1280":
+        live_case(br)
     if SHARD != "canvas":
         part, scheme, width = SHARD.split("-"); width = int(width); phone = width == 390
         tag = f"{width} px, {scheme}"

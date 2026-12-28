@@ -138,8 +138,8 @@ def row_scripts(after_cards: str = "") -> str:
 # The in-place update's fingerprints: the stackshot-blocks meta lists each top-level block of the board by its id with
 # a hash of its HTML, what changes on every render without changing the board taken out: the age text of a time stamp (the
 # page script redraws it from data-ts), the "waiting …" span's text (from data-wait) and the audit line (its own script keeps
-# it current, and a swap keeps the live one). Two renders of the same board give a block the same hash; _LIVE_JS swaps only
-# a block whose hash changed. The blocks' own markup carries nothing extra.
+# it current, and a swap keeps the live one). Two renders of the same board give a block the same hash; _LIVE_JS draws only
+# in a block whose hash changed (its changed rows: static/rows.js). The blocks' own markup carries nothing extra.
 _VOLATILE = ((re.compile(r'(<span class="tip[^"]*" data-ts="\d+"[^>]*>)[^<]*(</span>)'), r"\1\2"),
              (re.compile(r'(<span class="[^"]*\bir-(?:age|pill)\b[^"]*" data-at="\d+") data-b="\w+"([^>]*>)[^<]*(</span>)'), r"\1\2\3"),      # the last activity's age, pill and band (the page script redraws them from data-at)
              (re.compile(r'(data-wait="\d+"[^>]*>)[^<]*'), r"\1"),
