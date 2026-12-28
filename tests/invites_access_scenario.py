@@ -261,7 +261,8 @@ def part_door():
             async with D.client(proxy("token-bob"), "legacy") as c:
                 return sorted(t.name for t in await c.list_tools())
         tools = asyncio.run(tool_names())
-        check("the tool list a member gets through the door has the read tools, the write tools and invite", READ_TOOLS | {n for n, _a in WRITES} <= set(tools), tools)
+        check("the tool list a member gets through the door has the read tools, the write tools and invite", READ_TOOLS | {n for n, _a in WRITES if n != "bump_versions"} <= set(tools), tools)
+        check("and not the version bump, which is withheld from a member who is no admin", "bump_versions" not in tools, tools)
 
         async def not_let_in(c, L, says):
             got = await answers(c)
@@ -272,7 +273,9 @@ def part_door():
             before = held(T)
             for tool, args in [(n, {}) for n in tools] + list(WRITES):
                 e = await outcome(c.call_tool(tool, args))
-                check(f"{L}: a call of {tool} with {sorted(args)} is refused", isinstance(e, ToolError) and says in str(e) and RULE not in str(e), repr(e)[:300])
+                # a session that listed while registered never had the version bump (withheld from a member who is no admin): it stays unknown to it
+                unlisted = tool == "bump_versions" and "not offered to this connection" in str(e)
+                check(f"{L}: a call of {tool} with {sorted(args)} is refused", isinstance(e, ToolError) and (says in str(e) or unlisted) and RULE not in str(e), repr(e)[:300])
             check(f"{L}: nothing in the store or the brain changed", not changed(T, before), changed(T, before))
 
         def refused(label, token, mode, says):

@@ -191,7 +191,7 @@ class Door:
         except _config.FileError as e:
             log.error("members: %s", e)
             return True
-        return member not in ([m for m, r in records.items() if r.admin] or list(records)[:1])
+        return member in records and member not in ([m for m, r in records.items() if r.admin] or list(records)[:1])      # an identity the file does not list is refused as no member
 
     def withheld(self, user: str | None) -> frozenset[str]:
         """The tool names `user` is not offered: their `[frontdoor.members]` table's, and, for a member who is no admin, `member_withheld_tools`."""

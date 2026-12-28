@@ -188,7 +188,13 @@ def default_part(door):
     agent = lambda member="": ident.agent("own", "bot", "1", member)
     check("default: an agent marked as an ordinary member's own is held like them", ident.agent_of(agent("sam")) and "put_skill" in door.withheld(agent("sam")))
     check("default: an unmarked agent, and an admin's own, are not touched", ident.agent_of(agent()) and door.withheld(agent()) == door.withheld(agent("alex")) == frozenset())
-    check("default: a member added later is held with nothing written for them", "put_skill" in door.withheld("new.member@example.test"))
+    check("default: a caller the members file does not list is left to the membership refusal", door.withheld("new.member@example.test") == frozenset())
+    before = members_path.read_text()
+    try:
+        members_path.write_text(json.dumps({**json.loads(before), "new.member@example.test": ["own"]}))
+        check("default: a member added later is held with nothing written for them", "put_skill" in door.withheld("new.member@example.test"))
+    finally:
+        members_path.write_text(before)
     off = fdapp.build(fc.parse(cfg(member_withheld_tools=[]))[0])[1]
     check("default: member_withheld_tools = [] turns it back", off.withheld("sam") == frozenset())
     s, notes = fc.parse(cfg(member_withheld_tools="put_skill"))
