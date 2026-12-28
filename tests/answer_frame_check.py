@@ -17,7 +17,8 @@ origins (two more ports): one the signed-in person's own setting lists, one it d
     buttons off, so none can be pressed before the script runs; one begun on a ready button and let go after the frame changed under it sends nothing;
   - a frame that loads late or changes width under the finger holds its buttons off for half a second again, and so does every redraw of the buttons (after a send that failed, after signing in again), buttons uncovered, and a frame hidden and shown again;
   - a press on buttons the parent page covers or fades sends nothing and says so (a browser that tracks visibility, as Chromium does; elsewhere the listed parent is trusted);
-  - of several frames on one page, a press answers only its own item;
+  - of several frames on one page, a press answers only its own item, also the first press in the one that shows less of itself;
+  - a change of height inside the frame that moves the buttons holds them off for half a second again;
   - with [sala_app] origins set, an admin who has a list of their own also gets the frame, its messages and one press from the app's origin; another member does not, nor does a person with no list;
   - a Korean frame reads the item's question and options in their stored translation, open and answered, and a tap on one records the stored label;
 
@@ -740,6 +741,36 @@ def run(br):
     pat.clear_cookies(); reread(pg, 28); wait_state(pg, "signed_out")
     inner(pg).evaluate(again); pat.add_cookies([cookie(PAT)]); reread(pg, 28); wait_state(pg, "open"); pg.wait_for_timeout(1500)
     check("a press the moment the buttons are drawn again in place sends nothing", inner(pg).evaluate("() => window.early === true && window.wasOff === true") and len(posts) == 1 and answers(28) == [], (posts, answers(28)))
+    done(pg)
+
+    # a change of height inside the frame that moves the buttons holds them off again, so a finger aimed at one button cannot send the one that moved under it
+    moves = (("a block grown above the buttons", "(d) => { const b = document.createElement('div'); b.style.height = d + 'px'; const f = document.querySelector('form.hanswer'); f.parentNode.insertBefore(b, f) }"),
+             ("the buttons moved with the frame's height unchanged", "(d) => { const f = document.querySelector('form.hanswer'); f.style.position = 'relative'; f.style.top = d + 'px' }"))
+    for n, (what, move) in enumerate(moves):
+        item(50 + n, ask=PATS)
+        pg = parent(pat, ("f", f"/items/a{50 + n}/answer-frame")); wait_state(pg, "open"); pg.wait_for_timeout(800)
+        aim, above = mid_of(box_of("Ship")), mid_of(box_of("Wait"))
+        inner(pg).evaluate(move, aim[1] - above[1]); pg.wait_for_timeout(100)
+        under = box_of("Wait")
+        pg.mouse.click(*aim); pg.wait_for_timeout(1500)
+        check(f"{what}: a press at once, where another button now stands, sends nothing", under["y"] < aim[1] < under["y"] + under["height"] and answers(50 + n) == [] and msgs(pg)[-1]["state"] == "open", (aim, under, answers(50 + n)))
+        inner(pg).tap(button); wait_state(pg, "answered")
+        check("...half a second on a press answers", [x.get("choice") for x in answers(50 + n)] == ["Ship"], answers(50 + n))
+        done(pg)
+
+    # the first press inside a frame that shows less of itself than another on screen: the parent is told which frame while the finger is down, nothing moves, and the press answers
+    item(52, ask=PATS); item(53, ask=PATS)
+    pg = parent(pat, ("f", "/items/a52/answer-frame"), ("g", "/items/a53/answer-frame")); wait_state(pg, "open"); wait_state(pg, "open", "g"); pg.wait_for_timeout(800)
+    low = inner(pg, "g").query_selector("form.hanswer button[name=choice]:has-text('Wait')").bounding_box()
+    pg.set_viewport_size({"width": 390, "height": int(low["y"] + low["height"] + 4)}); pg.wait_for_timeout(800)
+    shown = pg.evaluate("() => ['f', 'g'].map(i => { const r = document.getElementById(i).getBoundingClientRect(); return (Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / r.height })")
+    place = lambda: (inner(pg, "g").query_selector("form.hanswer button[name=choice]:has-text('Wait')").bounding_box(), pg.evaluate("scrollY"))
+    before, told = place(), len(pg.evaluate("window.pressed"))
+    pg.mouse.move(*mid_of(before[0])); pg.mouse.down(); pg.wait_for_timeout(700)
+    during, heard = place(), pg.evaluate("window.pressed")[told:]
+    pg.mouse.up(); wait_state(pg, "answered", "g")
+    check("a first press in the frame that shows less: told of it by that frame, neither the button nor the page moves, and it answers",
+          shown[1] < shown[0] and [x["frame"] for x in heard] == ["g"] and during == before and [x.get("choice") for x in answers(53)] == ["Wait"] and answers(52) == [], (shown, before, during, heard, answers(53)))
     done(pg)
 
     pg = parent(pat, ("f", "/items/a24/answer-frame")); wait_state(pg, "open"); fits("one press, long unbroken words", pg); done(pg)

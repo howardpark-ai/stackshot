@@ -1610,6 +1610,18 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
               and all(w in "".join(pa0.scripts) for w in ("r.redirected", "r.status===401", "function out()", "return out()")), (lines, [w for w in ("r.redirected", "function out()") if w not in "".join(pa0.scripts)]))
         check("the scripts of the page are the same whatever the item", parsed(r.text).scripts == parsed(r11.text).scripts)
 
+        # ---- 8b. the reading of a send: only words by which a message or a post goes out
+        said = lambda **m: ui_frame.speaks_of_sending(m)
+        plain = [{"ask": "Decide: whether to keep the flag · Recommend: keep · Stakes: your answer unblocks the build · By: no date"}, {"ask": "the answer decides which region the database runs in"},
+                 {"next": "member-a: answer the ask on the item"}, {"step": "answer on the item"}, {"next": "member-a: answer the question on the board"},
+                 {"ask": "whether to cut the response time in half"}, {"ask": "whether to run a post-merge check"}, {"ask": "whether to move it into a shared library"}, {"ask": "whether to reword the error message"}]
+        check("words about the answer itself, or a noun that sends nothing, are no send", [m for m in plain if said(**m)] == [], [m for m in plain if said(**m)])
+        out_ = [{"ask": t} for t in ("answer Kim", "answer the customer's question", "answer the question Kim asked", "answer the ask from Acme", "answer Kim on the board", "give Kim your answer",
+                                     "your answer goes to Kim", "Kim is waiting for your answer", "your answer unblocks the build, then answer Acme", "answer on the item, then send Kim the quote",
+                                     "we shared files with Acme", "share the library with Acme", "give Acme a response", "post the release notes", "message Kim the error message")]
+        out_ += [{"next": "member-a: answer Kim"}, {"step": "answer the thread"}]
+        check("each send or post stays a send", [m for m in out_ if not said(**m)] == [], [m for m in out_ if not said(**m)])
+
         # ---- 9. the script's fixed ends (their behaviour is the browser check's)
         sc = ui_frame._SCRIPT
         check("the status message to the parent carries exactly these fields", "var m={source:'stackshot',kind:'answer-frame',v:1,item:item,height:Math.ceil(document.body.getBoundingClientRect().height),state:state,typing:typing}" in sc)
