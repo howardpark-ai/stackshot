@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from stackshot.core.text import one_line
 
 MAX_BULLETS = 5
 _BULLET = re.compile(r"^[ \t]*(?:[-*\u2022]|\d{1,3}[.)])[ \t]+(\S.*)$")
@@ -49,7 +50,7 @@ _TRAIL = re.compile(r"(?:\s*\([^()]*\))*[\s.!。'\"”’)]*$")      # what may 
 
 
 def _norm(text: Any) -> str:
-    return " ".join(str(text or "").lower().split())
+    return one_line(str(text or "").lower())
 
 
 def _path(text: str) -> bool:
