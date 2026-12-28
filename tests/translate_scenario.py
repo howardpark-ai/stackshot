@@ -34,15 +34,12 @@ import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threadi
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="translate-"); T = pathlib.Path(tmp)
 
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, timezone=None, rules=False)
 for d in ("store/a", "state", "secrets"): (T / d).mkdir(parents=True)
 
 from stackshot.core import config as cfg                     # noqa: E402
