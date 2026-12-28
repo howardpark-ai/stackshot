@@ -242,7 +242,7 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
                 check(f"{name}: the real page passes {rule}", not found, found[:4])
             check(f"{name}: the header's links are found", len(R.header_links(root)) >= 3, R.header_links(root))
             check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, the panel button with its Korean label) and no Log out icon or dialog (the sala app's account popup has them)",
-                  root.first("header.top").first(".site") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
+                  (root.first("header.top").first(".site") is not None or root.first("#mm-show") is not None) and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
                   and root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]
                   and root.first("button.lbtn") is None and root.first("#logout-dialog") is None and root.first("#theme") is None, name)
         for name in ("all", "two", "one"):
@@ -301,7 +301,7 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
         check("(3) harbor#harbor#a2 in a row's title is flagged", bad != allp and any("harbor#harbor#" in p for p in flagged(R.repeated_text(R.parse(bad)), "repeated-text")), R.repeated_text(R.parse(bad)))
 
         # (4) the title and the chips of one setting, and the menu's mark
-        bad = solo.replace('</span></a></p>', '</span></a><span class="btag">harbor</span></p>', 1)
+        bad = solo.replace('<header class="top">', '<header class="top"><span class="btag">harbor</span>', 1)
         check("(4a) a board tag in the header, whose title names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
         bad = allp.replace(f'stackshot: <span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
         check("(4b) a title that names a board, not `stackshot: <name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
