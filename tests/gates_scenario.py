@@ -86,6 +86,7 @@ def part_gates():
     from stackshot.web import server
     from stackshot.web import publish as _web_publish
     from stackshot.service import handoff as handoff_svc
+    from stackshot.service.wait_call import WaitCall
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
     if not MAIN: from stackshot.service import gates, telling, writes
@@ -201,9 +202,9 @@ def part_gates():
         ("until_in: until=none drops the date", lambda: G.until_in("a1", "open", "none", "", "", False, ""), ('ok', ('none', '', True, [], ''))),
         ("ask_pre: an item that is no item gives {}", lambda: G.ask_pre("a99999"), ('ok', {})),
         ("ask_pre: an item gives what the ask looks back at and every text it holds", lambda: {k: (v if k != "look" else type(v).__name__) for k, v in G.ask_pre("a4").items()}, ('ok', {'gid': 'a4', 'ask': '', 'rec': {}, 'look': 'float', 'meta': {'draft': None, 'draft_head': None, 'options': None, 'links': None}, 'old': '[home] item 4\n- A thing\nmarsh-builder: do it'})),
-        ("gate_self_wait: a wake on an item the sender moves, with no blocker named, is refused", lambda: G.gate_self_wait("a1", BACK, wake=FUT), ('refused', 'Refused: a wait on your own item needs its reason: this write sets an until date <D+3>, and a wait that names no blocker is how ready work sits idle until its date. Pass wait_reason=<what the step waits on that is not available now, at least 15 characters> with the same call (a reply, a build or test still running, a window the work needs, a resource that is down). If nothing blocks the step, do it now and write the next step instead of waiting. To wait, send the same call again: until="<D+3>", wait_reason="<what the step waits on that is not available now>". A wait that stands on a date outside the work is a park instead: until="YYYY-MM-DD", wait_kind="time" and wait_basis="<what happens> YYYY-MM-DD" (a park of the wait cap\'s days or less needs his recorded words: within them a wait_reason on a bare until is the way).')),
-        ("gate_self_wait: the guard off passes the write", lambda: _with(_cfg, "wait_guard_on", lambda: False, lambda: G.gate_self_wait("a1", BACK, wake=FUT)), ('ok', None)),
-        ("gate_self_wait: a sender that is the owner passes", lambda: G.gate_self_wait("a1", OWNER, wake=FUT), ('ok', None)),
+        ("gate_self_wait: a wake on an item the sender moves, with no blocker named, is refused", lambda: G.gate_self_wait("a1", WaitCall(BACK, wake=FUT)), ('refused', 'Refused: a wait on your own item needs its reason: this write sets an until date <D+3>, and a wait that names no blocker is how ready work sits idle until its date. Pass wait_reason=<what the step waits on that is not available now, at least 15 characters> with the same call (a reply, a build or test still running, a window the work needs, a resource that is down). If nothing blocks the step, do it now and write the next step instead of waiting. To wait, send the same call again: until="<D+3>", wait_reason="<what the step waits on that is not available now>". A wait that stands on a date outside the work is a park instead: until="YYYY-MM-DD", wait_kind="time" and wait_basis="<what happens> YYYY-MM-DD" (a park of the wait cap\'s days or less needs his recorded words: within them a wait_reason on a bare until is the way).')),
+        ("gate_self_wait: the guard off passes the write", lambda: _with(_cfg, "wait_guard_on", lambda: False, lambda: G.gate_self_wait("a1", WaitCall(BACK, wake=FUT))), ('ok', None)),
+        ("gate_self_wait: a sender that is the owner passes", lambda: G.gate_self_wait("a1", WaitCall(OWNER, wake=FUT)), ('ok', None)),
         ("gate_self_wait: a wake the item's mover sets, on a guard that says no, is refused", lambda: _self_wait_case(), ('ok', (('refused', 'Refused: the step can be done now'), [{'subject': '[home] item 1', 'waits': ['an until date <D+3>'], 'step': 'marsh-builder: do it', 'reason': 'x', 'now': '<now>', 'call': 'until="<D+3>"'}]))),
         ("gate_self_wait: …and the owner of the write reads the stored item, not the call", lambda: _self_wait_case(creating=True), ('ok', (('ok', None), []))),
         # ---- needs, observers, contact
@@ -354,8 +355,8 @@ def part_gates():
         seen = []
         def gate(**kw): seen.append(scrub(kw)); return "the step can be done now"
         with patched(_cfg, wait_guard_on=lambda: True), patched(_selfwait, gate=gate):
-            if creating: out = outcome(lambda: G.gate_self_wait("", BACK, mover=BACK, wake=FUT, wait_reason="x", creating={"subject": "[home] a new item", "project": PROJECT}))
-            else: out = outcome(lambda: G.gate_self_wait("a1", BACK, wake=FUT, wait_reason="x"))
+            if creating: out = outcome(lambda: G.gate_self_wait("", WaitCall(BACK, mover=BACK, wake=FUT, wait_reason="x"), creating={"subject": "[home] a new item", "project": PROJECT}))
+            else: out = outcome(lambda: G.gate_self_wait("a1", WaitCall(BACK, wake=FUT, wait_reason="x")))
         return out, [{k: (v if k != "now" else "<now>") for k, v in s.items()} for s in seen]
     def _seen_step():
         seen = []

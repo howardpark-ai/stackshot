@@ -14,6 +14,7 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, elsewhere_address_note as _elsewhere_address_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
 from stackshot.service.update_args import UpdateArgs
+from stackshot.service.wait_call import WaitCall
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import park_step as _park_step
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
@@ -269,15 +270,14 @@ def _prepare(call: UpdateArgs, until: str) -> Prepared:
                                          and str(status or "").strip().lower() not in ("completed", "closed", "done"), skip=_stored_browser)      # before the self-wait check asks a model: the service's own check (service/update.py) is the one every other route reaches
     if _why_browser:
         raise ToolError(_why_browser)
-    _gates.gate_self_wait(_norm_id(item_id, bare=True), sender, next_text=call.next, wake=wake, mover=mover, needs=call.needs, after=call.after or "", wait_kind=_wlw.judged_as(waits) if list_in else wait_kind, hold=hold, wait_basis=call.wait_basis, state="your-step" if call.step.strip() else "blocked" if call.supplies.strip() else "",
-                          status=status, wait_reason=call.wait_reason, clear_next=call.clear_next, clear_wake=call.clear_wake, clear_needs=call.clear_needs, clear_after=call.clear_after, clear_wait=call.clear_wait, clear_hold=call.clear_hold)   # before the item lock: it may ask a model
+    waiting = WaitCall(sender, next_text=call.next, wake=wake, ask_by=ask_by, hold=hold, wait_kind="list" if list_in else wait_kind, mover=mover, needs=call.needs, after=call.after or "", waits=waits,
+                       wait_basis=call.wait_basis, wait_event=call.wait_event, wait_reason=call.wait_reason, said=call.said, state="your-step" if call.step.strip() else "blocked" if call.supplies.strip() else "",
+                       status=status, done=call.done, clear_next=call.clear_next, clear_wake=call.clear_wake, clear_needs=call.clear_needs, clear_after=call.clear_after, clear_wait=call.clear_wait, clear_hold=call.clear_hold)
+    _gates.gate_self_wait(_norm_id(item_id, bare=True), dataclasses.replace(waiting, wait_kind=_wlw.judged_as(waits)) if list_in else waiting)      # before the item lock: it may ask a model
     gid_ = _norm_id(item_id, bare=True)
     live_ = (lambda g_, who_: _busy_live(g_, who_)) if _busy_live is not None else None
-    _gates.gate_busy_hold(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=call.needs, after=call.after or "",
-                          mover=mover, next_text=call.next, status=status, done=call.done, clear_hold=call.clear_hold, clear_wake=call.clear_wake, clear_wait=call.clear_wait, clear_needs=call.clear_needs, clear_after=call.clear_after,
-                          clear_next=call.clear_next, live=live_, read_at=_busy_read)      # before the item lock: an item its mover is moving is not paused
-    park_ = _gates.park_to_step(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=call.needs, after=call.after or "", mover=mover, next_text=call.next, status=status,
-                               done=call.done, clear_hold=call.clear_hold, clear_wake=call.clear_wake, clear_wait=call.clear_wait, clear_needs=call.clear_needs, clear_after=call.clear_after, clear_next=call.clear_next, waits=waits, wait_basis=call.wait_basis, wait_event=call.wait_event, said=call.said, reason=call.wait_reason)      # before the item lock: a park never sits on a step its mover could start
+    _gates.gate_busy_hold(gid_, waiting, live=live_, read_at=_busy_read)      # before the item lock: an item its mover is moving is not paused
+    park_ = _gates.park_to_step(gid_, waiting)      # before the item lock: a park never sits on a step its mover could start
     park_note = ""
     next_, wait_event, wait_basis = call.next, call.wait_event, call.wait_basis
     if park_ is not None:

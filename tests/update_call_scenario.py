@@ -162,6 +162,63 @@ check("4 an update that goes through and one that is refused each leave one line
 check("4 …naming the caller, and on a refusal the item and why; no other argument is kept", len(new) == 2 and all(x.get("sender") == MAIN for x in new) and new[1].get("why", "").startswith("Refused") and new[1].get("item")
       and "private line" not in json.dumps(new), new)
 
+# ---------------------------------------------------------------- 5. what the three checks before the item lock are handed about the call: each name its own value
+from stackshot.web.tools import create as _wt_create
+from stackshot.service.create_args import CreateArgs
+from stackshot.service.update_args import UpdateArgs
+G = _wt_update._gates
+NOT_SENT = {"next_text": "", "wake": "", "mover": "", "needs": "", "after": "", "wait_kind": "", "hold": False, "status": "", "clear_next": False, "clear_wake": False, "clear_needs": False, "clear_after": False,
+            "clear_wait": False, "clear_hold": False}
+READS = {"gate_self_wait": {**NOT_SENT, "wait_basis": "", "state": "", "wait_reason": ""},                      # what each check reads of a call, and what it reads when the call sends nothing
+         "gate_busy_hold": {**NOT_SENT, "ask_by": "", "done": None},
+         "park_to_step": {**NOT_SENT, "ask_by": "", "done": None, "waits": None, "wait_basis": "", "wait_event": "", "said": None, "reason": ""}}
+RENAMED = {"next_text": "next", "reason": "wait_reason"}      # a check's own name for a field of the call
+def handed_checks(fn):
+    """gate name → the item it was handed, the sender and every value it reads about the call, however the call is passed; `park_to_step`, `gate_self_wait` and `gate_busy_hold` themselves do not run."""
+    got = {}
+    def noting(name):
+        def seen(gid, sent, **kw):
+            if dataclasses.is_dataclass(sent):
+                own = {f.name: getattr(sent, f.name) for f in dataclasses.fields(sent)}
+                sender, said_ = own["sender"], {n: own[RENAMED[n] if n in RENAMED and RENAMED[n] in own else n] for n in READS[name]}
+            else:
+                sender, said_ = sent, {**READS[name], **{n: kw.pop(n) for n in list(kw) if n in READS[name]}}
+            got[name] = {"gid": gid, "sender": sender, **said_, **{n: kw[n] for n in ("creating",) if n in kw}}
+        return seen
+    stubs = {n: noting(n) for n in READS}
+    stubs.update(until_in=lambda item_id, status, until, wake, ask_by, hold, kind: (wake, ask_by, "", "", ""), fix_front_mover=lambda f, v, *a, **k: (v, "", []), busy_note_answer=lambda *a, **k: "")
+    real = {n: getattr(G, n) for n in stubs}
+    web_browser = (_wt_update._browser_wait.refusal, _wt_update._wait_fixes._wait_alias_gate)
+    for n, f in stubs.items(): setattr(G, n, f)
+    _wt_update._browser_wait.refusal = lambda *a, **k: ""; _wt_update._wait_fixes._wait_alias_gate = lambda used: ""
+    try: fn()
+    finally:
+        for n, f in real.items(): setattr(G, n, f)
+        _wt_update._browser_wait.refusal, _wt_update._wait_fixes._wait_alias_gate = web_browser
+    return got
+
+g5 = put(5)
+SENT = {"next": f"{MAIN}: carry on", "needs": ["external"], "after": ["a1"], "wait_kind": "time", "hold": True, "wake": "2027-03-01", "ask_by": "2027-03-02", "wait_basis": "the basis", "wait_event": "the event",
+        "wait_reason": "the reason", "status": "in_progress", "done": [1], "said": [{"quote": "q"}], "mover": "home-other", "clear_next": True, "clear_wake": True, "clear_needs": True, "clear_after": True,
+        "clear_wait": True, "clear_hold": True}
+def want(name, sent, gid=g5, sender=MAIN, **over):
+    return {"gid": gid, "sender": sender, **{n: sent.get(RENAMED.get(n, n), d) for n, d in READS[name].items()}, **over}
+for label, more, state in (("a step of his", {"step": "Paste it", "supplies": "a key"}, "your-step"), ("something to supply", {"supplies": "a key"}, "blocked"), ("neither", {}, "")):
+    got = handed_checks(lambda: _wt_update._prepare(UpdateArgs(g5, sender=MAIN, fixes=[], **SENT, **more), ""))
+    exp = {"gate_self_wait": want("gate_self_wait", SENT, state=state), "gate_busy_hold": want("gate_busy_hold", SENT), "park_to_step": want("park_to_step", SENT)}
+    check(f"5 an update with {label}: the three checks are handed the item, the sender and each value under its own name", got == exp and list(got) == list(exp), {n: (got.get(n), exp[n]) for n in exp if got.get(n) != exp[n]})
+LINES = [{"kind": "item", "on": "a1"}, {"kind": "time", "on": "2027-03-01"}]
+listed = {**{n: v for n, v in SENT.items() if n not in ("hold", "wake", "ask_by")}, "waits": LINES, "after": ""}
+got = handed_checks(lambda: _wt_update._prepare(UpdateArgs(g5, sender=MAIN, fixes=[], **listed), ""))
+check("5 a list of waits: the self-wait check reads it as the list's blockers, the other two as a list", [got.get(n, {}).get("wait_kind") for n in READS] == [_wt_update._wlw.judged_as(LINES), "list", "list"]
+      and got.get("park_to_step", {}).get("waits") == LINES, got)
+got = handed_checks(lambda: _wt_update._prepare(UpdateArgs(g5, sender=MAIN, fixes=[]), ""))
+check("5 a call that sends nothing: each check reads nothing", got == {n: want(n, {}) for n in READS}, got)
+made = {"next": f"{MAIN}: carry on", "mover": MAIN, "needs": ["external"], "after": ["a1"], "wait_kind": "time", "wait_reason": "the reason", "subject": "Pin the checks"}
+got = handed_checks(lambda: _wt_create._prepare(CreateArgs(description="- Goal: it is done", project="projects/example", owner="", **made), MAIN))
+exp = {"gate_self_wait": want("gate_self_wait", made, gid="", creating={"subject": made["subject"], "project": "projects/example"})}
+check("5 a create: the self-wait check is handed the sender and what the create says of the wait", got == exp, (got, exp))
+
 if fails:
     print(f"update_call: {len(fails)} of {len(ran)} failed"); sys.exit(1)
 print(f"update_call: all {len(ran)} passed")

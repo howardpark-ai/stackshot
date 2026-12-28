@@ -254,15 +254,17 @@ def _left(env) -> None:
     H = env.owner
 
     def self_wait(**kw):
+        from stackshot.service.wait_call import WaitCall
         gid, _it = new_item(env, mover="home-front")
-        g.gate_self_wait(gid, "home-front", **kw)
+        g.gate_self_wait(gid, WaitCall("home-front", **kw))
 
     case("gates/self-wait-until", lambda: self_wait(wake=env.day(3)), near=True)
     case("gates/self-wait-dated-step", lambda: self_wait(next_text=f"home-front: look again on {env.day(3)}"), near=True)
 
     def busy(running):
+        from stackshot.service.wait_call import WaitCall
         gid, _it = new_item(env, mover="home-front")
-        g.gate_busy_hold(gid, "home-front", hold=True, live=lambda _gid, _name: running, read_at=lambda: None)
+        g.gate_busy_hold(gid, WaitCall("home-front", hold=True), live=lambda _gid, _name: running, read_at=lambda: None)
 
     case("gates/busy-hold", lambda: busy("a subagent of home-front is running"))
     case("gates/busy-release", lambda: busy("a release of PR #7 is running"))

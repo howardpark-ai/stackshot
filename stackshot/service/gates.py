@@ -88,6 +88,7 @@ from stackshot.service import wakes as _wakes
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
 from stackshot.service.store import _load, _path
+from stackshot.service.wait_call import WaitCall
 from stackshot.waits import builderless as _bl
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import handoff as _ho
@@ -1614,12 +1615,13 @@ def basis_held(item: dict[str, Any], *, hold: bool = False, verifying: bool = Fa
     return hk.model_guards_on() and bool(hold or _holders._is_held(item) or reads_time_wait(item) or verifying)
 
 
-def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = "", mover: str = "", needs: Any = "", after: Any = "", wait_kind: str = "", hold: bool = False,
-                    wait_basis: str = "", state: str = "", status: str = "", wait_reason: str = "", clear_next: bool = False, clear_wake: bool = False, clear_needs: bool = False,
-                    clear_after: bool = False, clear_wait: bool = False, clear_hold: bool = False, creating: dict[str, Any] | None = None) -> None:
+def gate_self_wait(gid: str, sent: WaitCall, *, creating: dict[str, Any] | None = None) -> None:
     """Refuse (ToolError) a wait the sender sets on an item it moves when it names no blocker, or when the model says the step can be done now (see the block above).
-    `gid` = the stored item ("" when `creating` is given: the item a create makes, as `{subject, project}`); the other arguments are the call's own. A failure of the check itself passes the write."""
+    `gid` = the stored item ("" when `creating` is given: the item a create makes, as `{subject, project}`); `sent` is the call. A failure of the check itself passes the write."""
     hk = _hooks()
+    sender, next_text, wake, mover, needs, after = sent.sender, sent.next_text, sent.wake, sent.mover, sent.needs, sent.after
+    wait_kind, hold, wait_basis, state, status, wait_reason = sent.wait_kind, sent.hold, sent.wait_basis, sent.state, sent.status, sent.wait_reason
+    clear_next, clear_wake, clear_needs, clear_after, clear_wait, clear_hold = sent.clear_next, sent.clear_wake, sent.clear_needs, sent.clear_after, sent.clear_wait, sent.clear_hold
     try:
         if not _cfg.wait_guard_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
             return
@@ -1746,15 +1748,16 @@ def _busy_mover(gid: str, *, mover: str = "", next_text: str = "", clear_needs: 
     return item, mod, who
 
 
-def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "", ask_by: str = "", wait_kind: str = "", needs: Any = "", after: Any = "", mover: str = "",
-                   next_text: str = "", status: str = "", done: Any = None, clear_hold: bool = False, clear_wake: bool = False, clear_wait: bool = False, clear_needs: bool = False,
-                   clear_after: bool = False, clear_next: bool = False, live: Callable[[str, str], str] | None = None, read_at: Callable[[], float | None] | None = None) -> None:
+def gate_busy_hold(gid: str, sent: WaitCall, *, live: Callable[[str, str], str] | None = None, read_at: Callable[[], float | None] | None = None) -> None:
     """Refuse (ToolError) a hold the item's mover sets on an item it is moving at this moment: an item an agent is working on is kept in hand, never paused. An item already on hold counts (its mover is the one who
     picks it up). `read_at()` is when the snapshot behind a subagent's refusal was read (epoch seconds, None when unknown): the refusal then says so and that the list is read about every 5 minutes. `live(item, mover)` is the server's proof (audit/busy_hold.py): the words for what of the mover's own is running on the item (`your subagent "<description>"`, or `a release of PR #<n> tied to this item is running (<what was read>)`
     for a release of a pull request tied to the item that is running, which gets its own refusal text), "" when nothing is or nothing can be told; None passes every write. A write that parks is a hold, or a date alone (a wake or an until: the write turns it into a hold), with no named blocker: neither in this write (a wait_kind other than time,
     an after link, a needs, a relay's ask_by) nor already stored on the item (an anchor, relay, item or event wait, an open `after`, a `needs` that names someone outside: any wait the model reads as other than a
     plain wait on a time), and no clear_* of the park. Never refused: the guard off (`[model] busy_hold_guard`), an owner's write, a write by anyone but the item's mover, a closed item or a write that closes it or
     ticks a step (done=), a hand-off to another session, and anything that cannot be read: a failure of the check itself passes the write, as `gate_self_wait` does. `gid` = the stored item."""
+    sender, hold, wake, ask_by, wait_kind, needs = sent.sender, sent.hold, sent.wake, sent.ask_by, sent.wait_kind, sent.needs
+    after, mover, next_text, status, done = sent.after, sent.mover, sent.next_text, sent.status, sent.done
+    clear_next, clear_wake, clear_needs, clear_after, clear_wait, clear_hold = sent.clear_next, sent.clear_wake, sent.clear_needs, sent.clear_after, sent.clear_wait, sent.clear_hold
     try:
         hk = _hooks()
         if live is None or not _cfg.model_busy_hold_guard() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
@@ -1780,9 +1783,7 @@ def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "",
         raise ToolError(BUSY_HOLD_REFUSAL.format(live=what) + _busy_read_note(read_at))
 
 
-def park_to_step(gid: str, sender: str, *, hold: bool = False, wake: str = "", ask_by: str = "", wait_kind: str = "", needs: Any = "", after: Any = "", mover: str = "",
-                        next_text: str = "", status: str = "", done: Any = None, clear_hold: bool = False, clear_wake: bool = False, clear_wait: bool = False, clear_needs: bool = False,
-                        clear_after: bool = False, clear_next: bool = False, waits: Any = None, wait_basis: str = "", wait_event: str = "", said: Any = None, reason: str = "") -> dict[str, Any] | None:
+def park_to_step(gid: str, sent: WaitCall) -> dict[str, Any] | None:
     """Never a refusal: a time or relay park that a session sets on an item it moves while it still holds an open step it could start now is turned into a wait of one step. The call's wait is dropped, a step of
     its own is added ("<you>: check back on <day> (<why>)", which the model reads as a step that waits, waits/park_step.py) and the item stays alive on the build steps.
     -> None when the call is no such park, else {"next": the open steps with the new one, "line": the timeline sentence the server writes, "note": the one-line reply, "day": the date}. A park is a date (a wake
@@ -1790,6 +1791,10 @@ def park_to_step(gid: str, sender: str, *, hold: bool = False, wake: str = "", a
     with the server's line), no needs or after, no clear_* of the park and no other kind (event, anchor, item, list). Left alone: the guard off (`[model] guards`), an owner's write, a write by anyone but the
     item's mover, a closed item or a write that closes it or ticks a step (done=), an item on his decision, a park the item already stores on the same date, and an item whose open steps of the mover's are all
     waits (a step with a proof, a condition on an event, a day of its own, words that read as a wait) or all another's or the owner's. A failure of the check itself passes the write unchanged."""
+    sender, hold, wake, ask_by, wait_kind, needs = sent.sender, sent.hold, sent.wake, sent.ask_by, sent.wait_kind, sent.needs
+    after, mover, next_text, status, done = sent.after, sent.mover, sent.next_text, sent.status, sent.done
+    clear_next, clear_wake, clear_needs, clear_after, clear_wait, clear_hold = sent.clear_next, sent.clear_wake, sent.clear_needs, sent.clear_after, sent.clear_wait, sent.clear_hold
+    waits, wait_basis, wait_event, said, reason = sent.waits, sent.wait_basis, sent.wait_event, sent.said, sent.wait_reason
     try:
         hk = _hooks()
         if not hk.model_guards_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
