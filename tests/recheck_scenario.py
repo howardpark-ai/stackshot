@@ -15,6 +15,10 @@ import json, logging, os, pathlib, subprocess, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
+# Passes below run hours past now, and waiting lines are judged by KST day: start the clock at midday KST.
+_real_time = time.time
+_shift = 12 * 3600 - (_real_time() + 9 * 3600) % 86400
+time.time = lambda: _real_time() + _shift
 tmp = _scratch.mkdtemp(prefix="recheck-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 _env.write(tmp, toml, transcripts=("transcripts",), person=True, require_marks=False, timezone=None)
