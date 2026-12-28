@@ -89,8 +89,6 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
-from stackshot.service import event_activity as _event_activity
-from stackshot.service import sent_match as _sent_match
 from stackshot.audit import audit_checks as _ac
 
 _HOST: Any = None       # the server module, set by `install_early`: the first owner of the passes' `S` (`pass_host` below)
@@ -275,30 +273,17 @@ def install_late() -> None:
         publish_every=_late_in(_pubmod, "_publish_every"),
     ))
 
-    # What the wake passes, the watchers and the event waits still reach on this module (service/wakes.py, service/watching.py and service/event_waits.py): the item model's readers that other areas share, the
-    # proof and release readers, the renderer's answers, the publish and the time zone. A hook leaves this table when the area that holds it moves under service/.
+    # What the wake passes, the watchers and the event waits reach above the service layer (service/wakes.py, service/watching.py and service/event_waits.py call what sits lower themselves): the renderer's answers, the publish, the
+    # session ids and the time zone; and the item's mover model, whose module they cannot import yet.
     _wake_hooks.install(_wake_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        event_activity_tick=_late_in(_event_activity, "_event_activity_tick"),
-        follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
-        hold_flag=_late_in(_holders, "_hold_flag"),
-        is_held=_late_in(_holders, "_is_held"),
         item_mover_model=_late_in(_client_reads, "_item_mover_model"),
-        load_or_none=_late_in(_item_read, "_load_or_none"),
-        merge_progress_tick=_late_in(_merge_progress, "_merge_progress_tick"),
-        merge_tied=_late_in(_merge_progress, "_merge_tied"),
-        model_of=_late_in(_item_read, "_model_of"),
-        old_wait_off=_late_in(_item_read, "_old_wait_off"),
-        own_repo=_late_in(_rlive, "_own_repo"),
         publish=_late_in(_pubmod, "_publish"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
         rmod_options_of=lambda *a, **k: _rmod.options_of(*a, **k),
         rmod_parse_ask=lambda *a, **k: _rmod.parse_ask(*a, **k),
         rmod_whose=lambda: _rmod.WHOSE,
-        sent_mail_tick=_late_in(_sent_match, "sent_mail_tick"),
         session_id=_late_in(_pdebts, "_session_id"),
-        state_end=_late_in(_holders, "_state_end"),
         zone=lambda: _wttext.ZONE,
     ))
 
