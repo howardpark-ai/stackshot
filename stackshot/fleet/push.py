@@ -526,7 +526,8 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
     os.remove(qf); print(f"flushed {len(items)} → {name}"); return 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__); return 2
     if argv[0] == "--list":
@@ -549,4 +550,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

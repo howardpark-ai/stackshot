@@ -1,30 +1,8 @@
 """draft.py — the draft of an item: the verbatim text the owner pastes elsewhere (an item whose step is to post a text carries the text on its page to copy;
 such a message once lived only in a session's chat).
 
-An item can carry `metadata.draft`: the text exactly as it is to be posted, sent or pasted, many lines, any language, stored and shown as written (no bullet form, no line
-cap; one size cap, MAX). The item page draws it inside the step of the Your step block that uses it, under a "Message to paste" label ("Email text to paste" for an email) with Copy beside it and the text in the page's body font, and the home row
-does the same, collapsed behind that label with the same Copy; get shows it as a `draft:` block. A close drops it, and so does his Done or Send note when that leaves no step of his open.
-
-THE STEP IT SERVES. A draft is offered for copying only while a step of his that it could serve is open. The server stores no link from a draft to one step (one text per item; the write guard ties it
-to `step`, the page places it by the words of the steps), so among several open ones it never guesses. It is RETIRED by the write that leaves nothing of his open (his_open: the open `<member>:` lines
-of the checklist, the step of a your-step item, the question of a decision): all dropped or ticked with nothing of his in their place, or all ticked even when the write adds another. A step reworded
-or replaced in that write keeps the draft, and so do any step of his still open, a draft the write itself sets, and a draft stored before any step of his. Retiring destroys nothing: the text stays in
-metadata.draft. Every step of his that closes while the draft is offered is recorded under it, since any of them may be the one it serves; once it is retired, one of those open again shows it again, as
-a new draft does. Another step does not.
-
-AN ANSWERED TEXT. Once he has answered a decision the draft was offered under (to_send), the session may still have to send it: get keeps printing it when it is retired, and neither a Done nor a note of
-his drops it, whatever is added, said or closed afterwards, until a new draft, a clear or the close. No page shows a retired one. A write that asks or rewords a decision whose option offers such a text
-while the draft stays retired is refused unless it passes draft= (offer_problem), and so is a new question after his answer on a text whatever its options say. A decision that stands open shows the item's current draft on its card
-whatever the record says (retired is not true beside one unless he already answered on that text; _closed is the record's own reading, which the guards and the record's upkeep use).
-
-THE RECORD: metadata.draft_closed (CLOSED) is the keys of the steps of his closed under the draft (True: set by the write being made), metadata.draft_retired (RETIRED) is True while it is retired,
-metadata.draft_answered (ANSWERED) is True once he has answered a decision on it.
-A draft with no CLOSED was stored before the record and is read from the item as it stands: retired when nothing waits on him and his checklist holds a closed step. A text written after all his steps
-had closed, for a step not yet made, reads the same there and cannot be told apart, so it is not offered either (kept; draft= shows it). Every other draft with no record is shown.
-
-The write guards judge the draft as the save will leave it (writes.settled), so one write is judged as the same change in two. `problem`: an item that a write leaves in state your-step with the owner as the mover, whose step names text to post, send or paste (a word of STEMS, or one of [keywords.draft]), is
-refused unless it carries a draft or its step or description links the document that holds the text. Pure functions of an item and a text: no server import, so the server, the
-renderer and the guard share one copy."""
+The module note is in docs/model-modules.md. Warnings: the server never guesses which open step a draft serves. Retiring a draft destroys nothing: the text stays in `metadata.draft`.
+"""
 from __future__ import annotations
 
 import re
