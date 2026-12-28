@@ -7,7 +7,7 @@ half, `watch_mark` and `watch_anchor_notice` the half an arrival (a line of a li
 because the anchor wait and the anchor release both read them; `event_spec` is the event phrase as a wait stores it, which `watch_fire` matches an event against and the event waits read.
 
 A pause setting holds them and the wake pass until it is lifted. Imports point down only:
-this module imports the domain, core and the services beside it, never web/ and never audit/. What it still reaches in server.py comes through `Hooks` in service/wake_hooks.py."""
+this module imports the domain, core and the services beside it, never web/ and never audit/. What it reaches in web/ comes through `Hooks` in service/wake_hooks.py."""
 from __future__ import annotations
 
 import datetime as dt
@@ -37,6 +37,10 @@ from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
 from stackshot.service.store import _load, _load_open
 from stackshot.service.wake_hooks import hooks as _hooks
+from stackshot.service import item_read as _item_read
+from stackshot.service import mover_steps as _mover_steps
+from stackshot.service import released_live as _live
+from stackshot.model import holders as _holders
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import wait_list as _wl
@@ -178,7 +182,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         it = _load(gid)
         if not _watch.watches(it):
             return False
-        if recheck and _watch.due(it, now, _hooks().after_open(meta_of(it))) != cause:
+        if recheck and _watch.due(it, now, _item_read._after_open(meta_of(it))) != cause:
             return False
         if ev is not None and cause == "event":          # the event is matched again against the wait as it stands under the lock: an update that landed since the caller read the item is respected
             try:
@@ -190,7 +194,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
                 return False
         meta = dict(meta_of(it))
         kind = _watch.stored_kind(meta)
-        mod = _hooks().model_of({**it, "gid": gid})
+        mod = _item_read._model_of({**it, "gid": gid})
         if mod.state != _model.WAITING or mod.wait is None:
             raise _WatchStuck(f"{gid} reads as {mod.state}, not as a wait")
         post = mod.wait.mover or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or ""), admit=True, stamp=True)      # a fallback is never a front agent when the project has a builder
@@ -212,7 +216,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         elif cause == "backstop" and kind == "anchor":
             what = _watch.what_anchor_silent(url, date)
         elif cause == "backstop":
-            what = _watch.what_item_backstop(date, [_gh.shown(g) for g in _hooks().after_open(meta)])
+            what = _watch.what_item_backstop(date, [_gh.shown(g) for g in _item_read._after_open(meta)])
         else:
             what = f"its ask-by day {_watch.relay_day(meta)} came"
         relay = cause == "relay" and kind != _wl.LIST
@@ -267,7 +271,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
             _watch.turn_alive(meta, post, what, now)
             mover = post
         if not noted:
-            _hooks().state_end(meta)                                # a stored state of the old wait is over with it: the item reads from its fields
+            _holders._state_end(meta)                                # a stored state of the old wait is over with it: the item reads from its fields
         if "confirmed" not in it:                       # as the wake pass: `confirmed` stays, so the item reads stale until its mover refreshes it
             it["confirmed"] = _hooks().rmod_confirmed_at(it)
         it["metadata"] = meta
@@ -342,7 +346,7 @@ def watch_pass(now: float | None = None, wout: dict[str, list[tuple[str, dict[st
                     moved.append(gid)
                     WATCH_BACKOFF.pop(gid, None)
                 continue
-            cause = _watch.due(it, now, _hooks().after_open(meta))
+            cause = _watch.due(it, now, _item_read._after_open(meta))
             if cause and watch_fire(gid, cause, now, out, recheck=True):
                 moved.append(gid)
                 WATCH_BACKOFF.pop(gid, None)
@@ -371,7 +375,7 @@ def watch_item_closed(g: str, it: dict[str, Any], closed: str, outcome: str, rep
             meta["after"] = [rep if x == closed else x for x in after]
             it["metadata"] = meta; it["updated"] = time.time()
             _writes.save(g, it, note=f"{_gh.ref(closed)} was superseded, followed to {_gh.ref(rep)}")
-        left = _hooks().after_open(meta)
+        left = _item_read._after_open(meta)
         if left:
             print(f"after: {g} (watched) still waits on {', '.join(left)} ({closed} closed as {outcome})", file=sys.stderr, flush=True)
             return False
@@ -482,16 +486,16 @@ def _watch_list_clock(gid: str, now: float, out: dict[str, list[tuple[str, dict[
         notes: list[str] = []
         for i in _wl.lines_by_kind(meta, "item"):
             after = _wl.lines(meta)[i]["after"]
-            if after not in _hooks().after_open({"after": [after]}):        # closed, or no file: closed as the wait treats it
-                c = meta_of(_hooks().load_or_none(after) or {})
+            if after not in _item_read._after_open({"after": [after]}):        # closed, or no file: closed as the wait treats it
+                c = meta_of(_item_read._load_or_none(after) or {})
                 outcome = str(c.get("outcome") or "done")
-                rp = _hooks().follow_superseded(str(c.get("superseded_by") or "")) if outcome == "superseded" and c.get("superseded_by") else ""
-                m_, n_ = _wl_item_closed(meta, after, outcome, rp if rp and is_open(_hooks().load_or_none(rp) or {}) else "", "", gid, str(c.get("superseded_by") or ""))
+                rp = _mover_steps._follow_superseded(str(c.get("superseded_by") or "")) if outcome == "superseded" and c.get("superseded_by") else ""
+                m_, n_ = _wl_item_closed(meta, after, outcome, rp if rp and is_open(_item_read._load_or_none(rp) or {}) else "", "", gid, str(c.get("superseded_by") or ""))
                 marks += m_
                 notes += n_
         _wl_mark_save(gid, it, meta, marks, now, notes)
         it = _load(gid)
-        cause = _watch.due(it, now, _hooks().after_open(meta_of(it)))
+        cause = _watch.due(it, now, _item_read._after_open(meta_of(it)))
         if not cause:
             return False
         try:
@@ -673,4 +677,4 @@ def watch_stamp(gid: str) -> None:
 
 def event_spec(phrase: Any) -> "_ew.Spec":
     """A stored or passed event phrase → its Spec with the pull request's repository filled in and run through [github.moved]; EventWaitError when it is no event."""
-    return _ew.resolved(_ew.parse(phrase), _hooks().own_repo(), _cfg.canon_repo)
+    return _ew.resolved(_ew.parse(phrase), _live._own_repo(), _cfg.canon_repo)

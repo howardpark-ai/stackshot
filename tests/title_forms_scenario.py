@@ -54,7 +54,6 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from stackshot.core import config as _cfg
     from stackshot.core import call_log as CL
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import field_gates as _fg
     from stackshot.model import title_label as TL
@@ -64,7 +63,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; WORK, HOME = "projects/dsl", "projects/hmp"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -362,7 +361,7 @@ def part_title_short():
     _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, update as _wt_update
     from stackshot.service import store as _service_store
     from stackshot.core import config as _cfg, call_log as CL
@@ -371,7 +370,7 @@ def part_title_short():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     MAIN = "falcon-main"; STK = "projects/example"; NOW = time.time()
     LIM = int(_cfg.CFG["subject"]["max_length"]); assert LIM == 80, LIM
     ELL = chr(0x2026)

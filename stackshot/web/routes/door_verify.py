@@ -111,7 +111,7 @@ def make(mcp: Any):
             return _json(503, {"error": "unavailable"})
         claims = getattr(at, "claims", None) or {}
         if at is not None and claims.get("via") == _ident.KEY_VIA:      # an agent key of this board's store (`agent_keys.sign_in` made the answer and wrote the log line): no address, no registration to check
-            marked = {"member": str(claims["member"])} if claims.get("member") else {}
+            marked = {key: claims[key] for key in ("member", "vm_held") if claims.get(key)}
             return _json(200, {"agent": str(claims.get("agent") or ""), "board": str(claims.get("board") or ""), "sid": str(claims.get("sid") or ""), "via": _ident.KEY_VIA, **marked})
         email = str(claims.get("email") or "").strip().lower()
         if at is None or not email:

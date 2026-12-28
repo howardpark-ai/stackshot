@@ -17,6 +17,7 @@ read as before that save, so a nudge on an old item does not become its first ac
 from __future__ import annotations
 
 from typing import Any, Iterable
+from stackshot.core.text import one_line
 
 FIELD = "activity"
 
@@ -35,7 +36,7 @@ KINDS = COUNTS | {CONFIRM, AUDIT, MIGRATION, BOOKKEEPING}
 
 
 def _norm(name: object) -> str:
-    return " ".join(str(name or "").split()).casefold()
+    return one_line(name).casefold()
 
 
 def audit_writer(writer: str | Iterable[str], audit_names: Iterable[str]) -> bool:

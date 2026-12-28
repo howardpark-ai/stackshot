@@ -1,20 +1,8 @@
 """registry_snapshot.py: the last good copy of the board registry, kept so a registry that goes missing or unreadable does not take sign-in down, and what the log says when it is not the source.
 
-    serving()                this process serves: only such a process writes snapshots (a tool that only reads the registry never writes into the state directory); is_serving() asks
-    keep(kind, path, text)   remember `text` as the last good content of the registry at `path`; never raises
-    last_good(kind, path)    (text, age in seconds) of the snapshot, or None when there is none, it is unreadable or it is older than the maximum age
-    max_age()                the maximum age in seconds (`[registry_snapshot] max_age_seconds`, default three days; 0 turns the snapshots off)
-    database_answered(kind, path, text)       the registry database answered: keep its content as the copy
-    stand_in(kind, path, state, parse, quiet) the database did not: its copy, or None when the read is refused; either is logged when it starts
-    say_once(level, message) log `message` the first time only
+See docs/core-modules.md, "registry_snapshot.py": each function and the snapshot file.
 
-There are two sources of a copy, never mixed: with a `[registry_database]` table the copy of the database (kinds "members-db", "addresses-db"), without one the copy of the files
-(kinds "members", "addresses").
-A snapshot is one JSON file `{"saved_at": <epoch seconds>, "text": <the content>}` under `<paths.state>/registry-last-good/`, named by the kind and a hash of the registry file's real path (two
-registries on one machine never share one), written mode 0600 as one atomic rename. It holds the same addresses the registry holds, so it is as private as the registry files are, or more.
-`saved_at` is the time of the last good read, so the age says how long the source has been unusable. In a process that serves (`serving()`), a good read rewrites the snapshot when the content changed and re-stamps it at most
-once a minute otherwise. The tolerant readers (`frontdoor_files.read_member_records` and `read_members`, `board_addresses.stored`) fall back to `last_good`; the writers' reader
-(`board_addresses.read_strict`) never does. No snapshot is ever written or read when the state directory is not configured or `max_age_seconds` is 0.
+A snapshot holds the registry's addresses, so it is as private as the registry. Writers never read one.
 """
 from __future__ import annotations
 

@@ -1,26 +1,8 @@
 """readonly.py: the read-only mode of a warm standby copy.
 
-A second stackshot runs warm on another machine. Its board store is a copy of the live one, copied again every few minutes, so it
-must never change anything of its own: a write there would fork the board. This module is the one place that knows whether this
-process is that copy, and what a copy may not do:
+See docs/core-modules.md, "readonly.py": the other two modules and why the switch is an environment variable.
 
-  is_read_only()      the one answer, read from the environment once at start (below)
-  REFUSAL             the one sentence every refusal carries
-  ReadOnlyError       raised by guard() and by the backstop; a PermissionError, so code that tolerates an unwritable disk tolerates it too
-  guard(what)         called at the top of a write: raises ReadOnlyError on the standby, does nothing on the live instance
-
-The rest of what a copy does lives in two modules of its own, so an edit to one picks only the suites that read it. Both import
-this one and this one imports neither, so a caller names the module that holds what it calls:
-
-  readonly_backstop.py   install_backstop(): an audit hook that refuses any file write under the instance's own directories
-                         (store, repo, brain, state ...) and every git command that writes
-  readonly_standby.py    data_age(), healthz_line(), healthz_json(), banner(), with_banner(), standby_hook_server(): how old the
-                         copy is, what /healthz and every page say on it, and anchor-hub's 503 port
-
-Why an environment variable and not a key in stackshot.toml: the store and the config are copies of the live box's, so a key there
-would travel with the copy and promote or demote the wrong machine. The switch must belong to the standby machine itself, so it is
-set where only that machine's own files reach (a systemd drop-in: `[Service]` / `Environment=STACKSHOT_READ_ONLY=1`). Promotion is
-removing the drop-in and restarting. docs/read-only-standby.md has the whole procedure.
+A write on a standby copy would fork the board: call `guard(what)` at the top of a write.
 """
 from __future__ import annotations
 

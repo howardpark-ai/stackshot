@@ -232,6 +232,19 @@ def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple
     return tuple(out)
 
 
+def rights_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[Any, ...]:
+    """What the members say of the member who signs in as `address` that decides what may be shown to them (() for none): the key, the boards, the addresses and the admin mark. web/kept_rows.py serves a copy only while this is as it was."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file:
+        return ()
+    records = _read_members(s.members_file)
+    who = _files.member_of_address(records, address)
+    if not who:
+        return ()
+    r = records[who]
+    return who, r.boards, r.emails, r.admin, r.unhosted
+
+
 def member_key_of(address: str, cfg: dict[str, Any] | None = None) -> str:
     """The member's key in the members file for the sign-in address `address` ("" for none): the identity the front door signs for that member's calls."""
     s = _door.settings(cfg)
