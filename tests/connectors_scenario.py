@@ -214,6 +214,34 @@ for label, code in (("a stray ) in an object", "codemode.stackshot_get({a: 1 ) (
                     ("an escape past the last code point", 'codemode.stackshot_get({a: "\\u{FFFFFF}"})')):
     r = timed("async () => " + code)
     check(f"ends: {label}", "raised" not in r.why and names(r) == ["stackshot.get"], r)
+GET = "await codemode.stackshot_get({id: 's1'});"
+for label, head in (("of as a variable", "const of = 8; const a = of / 2;"), ("yield as a variable", "const yield = 8; const a = yield / 2;"),
+                    ("a private member named as a keyword", "const a = this.#return / 2;")):
+    r = timed("async () => { %s %s const b = a / 2; }" % (head, GET))
+    check(f"division: {label}", r.ok and names(r) == ["stackshot.get"], r)
+for label, head in (("after for-of", "for (const x of /'/.source) {}"), ("after for-await-of", "for await (const [x] of /'/.source) {}"),
+                    ("after a for-await head", "for await (const x of y) /'/.test(x);"), ("after yield in a generator", "function* g() { yield /'/; }")):
+    r = timed("async () => { %s %s }" % (head, GET))
+    check(f"regex: {label}", r.ok and names(r) == ["stackshot.get"], r)
+for label, code in (("repeated openers of a regex that never closes", "=/[" * 20000),
+                    ("an escape that ends the line inside a regex", "x = /\\\n" * 20000),
+                    ("deeply nested template literals", "`${" * 5000 + "}`" * 5000),
+                    ("deeply nested templates left open", "`${" * 5000)):
+    r = timed("async () => { %s\n }" % code)
+    check(f"ends: {label}", "raised" not in r.why and not r.calls, r)
+for label, code in (("deeply nested arrays", "codemode.stackshot_get({a: " + "[" * 5000 + "]" * 5000 + "})"),
+                    ("deeply nested objects", "codemode.stackshot_get(" + "{a: " * 5000 + "1" + "}" * 5000 + ")")):
+    r = timed("async () => " + code)
+    check(f"ends: {label}", r.why.endswith("nested too deep") and names(r) == ["stackshot.get"], r)
+    check(f"ends: {label}, as JSON", "raised" not in r.why and json.dumps(r.to_json()), r.why)
+r = timed("async () => codemode.stackshot_get({a: %s})" % ("1" * 5000))
+check("ends: a number too long to convert", r.ok and names(r) == ["stackshot.get"] and r.calls[0].args["a"] is c.DYNAMIC, r)
+for label, code, count in (("calls left open", "codemode.stackshot_get(" * 5000, 0), ("calls inside calls", "codemode.stackshot_get(" * 5000 + ")" * 5000, 5000)):
+    r = timed("async () => " + code)
+    check(f"ends: {label}", "raised" not in r.why and len(r.calls) == count, r.why)
+with open(os.path.join(STACK, "docs", "configuration-integrations.md"), encoding="utf-8") as f: DOC = " ".join(f.read().split())
+for case in ("a call inside a template", "`codemode` inside a regex literal", "nested too deep"):
+    check(f"docs name the unreadable case: {case}", case in DOC)
 
 # ---- 7. matches, own, plain
 r = ex('async () => { await codemode.gbrain_put_page({slug: "projects/alpha", content: "x"}); await codemode.gacme_send_gmail_message({to: "a"}); await codemode.stackshot_brief({}); }')
