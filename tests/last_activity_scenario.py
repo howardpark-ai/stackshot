@@ -85,7 +85,6 @@ from stackshot.waits import watchers as _watch
 from stackshot.waits import stall as _stall
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import fleet_events as fleetev
 from stackshot.service import migrations as migsvc
 from stackshot.service import stamp as stamp_svc
@@ -100,14 +99,13 @@ from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.model import last_activity as LA, progress as PG, activity as ACT
 from stackshot.anchors import event_log as EL, merge_log as ML
 from stackshot.anchors.anchorhub import core as HUB
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_owing_note()
+_env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the clocks are stamped from the server's own clock, which a scenario with a fake `now` must be able to set."""
     t = None
