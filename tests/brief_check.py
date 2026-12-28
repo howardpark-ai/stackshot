@@ -3,6 +3,7 @@ shows. It starts the server in-process over HTTPS on localhost with a temporary 
 board's cookie then checks that:
 
   - on a wide screen a row opens in a panel on the right (address ?item=<key>), the lists stay beside it, Escape and Back close it, the list keeps its scroll, j and k step;
+  - the box of an item with nothing to ask says the step under way and since when, and the full page redraws it without a reload;
   - a pick and a note are one draft with the row's, survive closing, the live refresh and a changed item; a send records one answer and moves on; a send that fails records nothing;
   - at 390 and 360 px it is a bottom sheet that fits, closes by a drag, the dimmed page and Back, and keeps the answer box in view;
   - the "?" shows its words on hover, focus and tap; the full screen page fits and carries the draft there;
@@ -1786,8 +1787,42 @@ def boxgap(br, errors):
         ctx.close()
 
 
+def nowbox(br, errors):
+    """The box of an item with nothing to ask says what is being done and since when, never a label over nothing, and the full page redraws it without a reload."""
+    steps = lambda words: [{"text": "home-here: write the export test", "status": "open", "tag": {"text": words, "state": "in progress", "ts": time.time() - 600}}]
+    plan = "home-here: write the export test\nhome-here: open the pull request"
+    busy = fresh(ask=None, opts=None, subject="the export work", next=plan, steps=steps("writing the export test"))
+    idle = fresh(ask=None, opts=None, subject="work with no step", next="")
+    replied = fresh(ask=None, opts=None, subject="work with a reply", next="", brief="Answer: the export keeps its column order")
+    asking = fresh(subject="a decision with work after it", next="home-here: ship the export after the answer")
+    ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    home(pg, clean=True); open_(pg, busy)
+    box, after = pg.inner_text("#brief .nbox"), pg.inner_text("#brief .tl")
+    check("Now box: the step under way and since when", "writing the export test" in box and "since" in box.lower(), box)
+    check("Now box: Next is the step after the one under way", "open the pull request" in after and "write the export test" not in after, after)
+    pg.click("#brief [data-bact=full]"); pg.wait_for_url(BOARD + f"/items/a{busy}/brief"); pg.wait_for_selector("#brief-page article .nbox")
+    pg.evaluate("() => { window.sameDocument = true }")
+    rewrite(busy, steps=steps("running the export test"))
+    moved = soon(pg, "() => document.querySelector('#brief-page .nbox').innerText.includes('running the export test')")
+    check("Now box: the full page shows the new step without a reload", moved and pg.evaluate("() => window.sameDocument === true"), pg.inner_text("#brief-page .nbox"))
+    pg.goto(BOARD + f"/items/a{idle}/brief"); pg.wait_for_selector("#brief-page article .nbox")
+    box = pg.inner_text("#brief-page .nbox")
+    check("Now box: with no step written it says so", "No step is written yet." in box, box)
+    pg.goto(BOARD + f"/items/a{replied}/brief"); pg.wait_for_selector("#brief-page article .nbox")
+    box = pg.inner_text("#brief-page .nbox")
+    check("Now box: a reply with no step is drawn once", box.count("the export keeps its column order") == 1, box)
+    pg.goto(BOARD + f"/items/a{asking}/brief"); pg.wait_for_selector("#brief-page article .nbox")
+    after = pg.inner_text("#brief-page .tl .nx")
+    check("Now box: on an item that asks, Next keeps the first step", "ship the export after the answer" in after, after)
+    ctx.close()
+    for n in (busy, idle, replied, asking): (T / f"store/a/{n}.json").unlink()      # the later scenarios count the lists without them
+    git("add", "-A"); git("commit", "-q", "-m", "now box fixtures gone"); board_home._board_home_drop()
+
+
 def pages(br, errors):
     boxgap(br, errors)
+    nowbox(br, errors)
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors); commentimage(br, errors); sentview(br, errors); korean(br, errors); noscript(br)
