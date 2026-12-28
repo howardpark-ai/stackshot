@@ -603,7 +603,7 @@ def secrets(*parts: str) -> Path:
 def page_dirs() -> list[str]:
     """[pages] dirs: the sub-directories of the pages checkout (paths.brain) that hold project pages, in order; a bare slug
     names a page in the FIRST one. Default ["projects"]; an instance with more lists them (the example file)."""
-    v = get("pages", "dirs")
+    v = PAGES_DIRS.raw()
     if isinstance(v, str):
         v = [v]
     out = [str(d).strip().strip("/") for d in (v or []) if str(d).strip().strip("/")]
@@ -626,24 +626,24 @@ def gbrain_bin() -> str:
 def pages_mirror() -> tuple[str, str, str]:
     """[pages] mirror_source, mirror_checkout, mirror_branch (stackshot/projects/pages_mirror.py): the folder whose files are mirrored, the git checkout they are copied into (its push remote already set),
     and the branch that is pushed. A path may start with ~. The source or the checkout empty (the default) = the mirror is off; the branch is "main" unless set."""
-    def one(key: str) -> str:
-        v = get("pages", key)
+    def one(setting: Setting[Any]) -> str:
+        v = setting.raw()
         return os.path.expanduser(v.strip()) if isinstance(v, str) else ""
-    branch = get("pages", "mirror_branch")
-    return one("mirror_source"), one("mirror_checkout"), branch.strip() if isinstance(branch, str) and branch.strip() else "main"
+    branch = PAGES_MIRROR_BRANCH.raw()
+    return one(PAGES_MIRROR_SOURCE), one(PAGES_MIRROR_CHECKOUT), branch.strip() if isinstance(branch, str) and branch.strip() else "main"
 
 
 def copy_project_lines() -> bool:
     """[pages] copy_project_lines: whether stackshot copies a project's record (name, status, agents) onto its page's `display-name:`, `status:` and `agents:`
     lines after a project verb. True unless the key is the boolean false: the one switch that retires the copy on every brain (a shared brain's pages never get
     it, whatever this says: brains.shared_refusal). It stops the copied lines only: a new project's page is still made (`make_page`) on a brain that is not marked shared."""
-    return get("pages", "copy_project_lines") is not False
+    return PAGES_COPY_PROJECT_LINES.value()
 
 
 def page_flavor() -> str:
     """[pages] flavor: how a session is told to update its page. "gbrain" = through gbrain's tools (add_timeline_entry,
     get_page/edit_page/put_page); "plain" (default) = edit the markdown file in the pages checkout, commit and push."""
-    v = str(get("pages", "flavor") or "plain").strip().lower()
+    v = str(PAGES_FLAVOR.raw() or "plain").strip().lower()
     return v if v in ("plain", "gbrain") else "plain"
 
 
@@ -1206,6 +1206,36 @@ VM_GITHUB_MACHINE = Setting("vm_github", "machine", "", lambda v, _: str(v or ""
 VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
 VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
 VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
+
+
+def _not_false(v: Any, _: bool) -> bool:     # only the boolean false turns it off
+    return v is not False
+
+
+# [released], [front], [web] and [pages]. A key read with _as_is is judged by the code that reads it.
+RELEASED_REPOS: Setting[Any] = Setting("released", "repos", None, _as_is)
+RELEASED_LAST_GOOD: Setting[Any] = Setting("released", "last_good", "", _as_is)
+FRONT_AGENT: Setting[Any] = Setting("front", "agent", "", _as_is)
+FRONT_RESULT_TURN_AGENTS: Setting[Any] = Setting("front", "result_turn_agents", [], _as_is)
+FRONT_RESULT_TURN_HOURS: Setting[Any] = Setting("front", "result_turn_hours", 24, _as_is)
+FRONT_RESULT_TURN_CAP: Setting[Any] = Setting("front", "result_turn_cap_per_hour", 6, _as_is)
+FRONT_TURN_SENDERS: Setting[Any] = Setting("front", "turn_senders", [], _as_is)
+FRONT_TURN_SENDER_CAP: Setting[Any] = Setting("front", "turn_sender_cap_per_hour", 6, _as_is)
+FRONT_TO_BACKGROUND_SENDERS: Setting[Any] = Setting("front", "to_background_senders", [], _as_is)
+FRONT_REQUEST_STAND_IN_PAGE: Setting[Any] = Setting("front", "request_stand_in_page", "", _as_is)
+FRONT_REQUEST_ITEM_SENDERS: Setting[Any] = Setting("front", "request_item_senders", [], _as_is)
+WEB_PATH_PREFIX: Setting[Any] = Setting("web", "path_prefix", "", _as_is)
+WEB_LEGACY_REDIRECTS = Setting("web", "legacy_redirects", True, _switch)
+WEB_CLIENT_API_UNDER_NAME = Setting("web", "client_api_under_name", False, _true)
+PAGES_DIRS: Setting[Any] = Setting("pages", "dirs", ["projects"], _as_is)
+PAGES_FLAVOR: Setting[Any] = Setting("pages", "flavor", "plain", _as_is)
+PAGES_TEMPLATE_PAGE: Setting[Any] = Setting("pages", "template_page", "", _as_is)
+PAGES_RULES_LINE: Setting[Any] = Setting("pages", "rules_line", "", _as_is)
+PAGES_TIMELINE_SOURCE: Setting[Any] = Setting("pages", "timeline_source", "stackshot", _as_is)
+PAGES_COPY_PROJECT_LINES = Setting("pages", "copy_project_lines", True, _not_false)
+PAGES_MIRROR_SOURCE: Setting[Any] = Setting("pages", "mirror_source", "", _as_is)
+PAGES_MIRROR_CHECKOUT: Setting[Any] = Setting("pages", "mirror_checkout", "", _as_is)
+PAGES_MIRROR_BRANCH: Setting[Any] = Setting("pages", "mirror_branch", "main", _as_is)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
@@ -1222,12 +1252,16 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
                                       HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
                                       HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
-                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ)
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ,
+                                      RELEASED_REPOS, RELEASED_LAST_GOOD, FRONT_AGENT, FRONT_RESULT_TURN_AGENTS,
+                                      FRONT_RESULT_TURN_HOURS, FRONT_RESULT_TURN_CAP, FRONT_TURN_SENDERS, FRONT_TURN_SENDER_CAP, FRONT_TO_BACKGROUND_SENDERS, FRONT_REQUEST_STAND_IN_PAGE,
+                                      FRONT_REQUEST_ITEM_SENDERS, WEB_PATH_PREFIX, WEB_LEGACY_REDIRECTS, WEB_CLIENT_API_UNDER_NAME, PAGES_DIRS, PAGES_FLAVOR, PAGES_TEMPLATE_PAGE,
+                                      PAGES_RULES_LINE, PAGES_TIMELINE_SOURCE, PAGES_COPY_PROJECT_LINES, PAGES_MIRROR_SOURCE, PAGES_MIRROR_CHECKOUT, PAGES_MIRROR_BRANCH)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
                 ("waiting", "default_days"), ("waiting", "agent_hours"),
-                ("ui", "answer_frame_origins"))      # or left unsaid, as before the table was declared
+                ("ui", "answer_frame_origins"), ("front", "back"), ("front", "idle_peers_to_background"))      # or left unsaid, as before the table was declared
 
 
 def runner_process_is_default() -> bool:
@@ -1431,7 +1465,7 @@ def path_prefix(cfg: dict[str, Any] | None = None) -> str:
     from stackshot.core import behind_door_members as _bd
     v = _bd.own_address(cfg)
     if not v:
-        v = get("web", "path_prefix", default=None, cfg=cfg)
+        v = WEB_PATH_PREFIX.raw(cfg)
     name = v.strip().strip("/") if isinstance(v, str) else ""
     if not name:
         return ""
@@ -1442,19 +1476,18 @@ def path_prefix(cfg: dict[str, Any] | None = None) -> str:
 def web_legacy_redirects() -> bool:
     """[web] legacy_redirects (default true): with a path prefix on, an old root page address (`/items/N`, `/closed` ...) answers a 302 to the same address under the prefix (web/legacy_redirect.py); false = the old
     address is a 404. Without a prefix it is not read. Read live, so turning the old addresses off is one value and a reload, not a release."""
-    v = get("web", "legacy_redirects")
-    return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+    return WEB_LEGACY_REDIRECTS.value()
 
 
 def web_client_api_under_name() -> bool:
     """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
     BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
-    return get("web", "client_api_under_name") is True
+    return WEB_CLIENT_API_UNDER_NAME.value()
 
 
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address, and a value that is a second name beside the board's stored one."""
-    v = get("web", "path_prefix", default=None, cfg=cfg)
+    v = WEB_PATH_PREFIX.raw(cfg)
     if v is None or v == "":
         return []
     from stackshot.core import behind_door_members as _bd
@@ -1791,7 +1824,7 @@ def released_repos() -> "dict[str, Path | RemoteCheckout]":
     machine (`"owner/repo" = { checkout = "/abs/path" }`; ~ expanded, absolute), or a RemoteCheckout for one on another machine (`{ checkout = "/abs/path", ssh = "host" }`). A pull request of such a
     repository is live when its merge commit is an ancestor of that checkout's HEAD. Absent (no defaults are merged) = none: only this repository's pull requests are released. An entry whose key is not
     owner/repo or whose value is neither of those forms (one with any other key included) is ignored, and so is a table that is not a table (released_notes says so). Read at each call: a reload applies it."""
-    t = get("released", "repos")
+    t = RELEASED_REPOS.raw()
     out: "dict[str, Path | RemoteCheckout]" = {}
     for k, v in (t.items() if isinstance(t, dict) else ()):
         co = _released_checkout(v)
@@ -1803,7 +1836,7 @@ def released_repos() -> "dict[str, Path | RemoteCheckout]":
 
 def released_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Lines for the entries of [released.repos] that are ignored (see released_repos): said at the start and on a reload, since an ignored entry leaves its repository refused without a word."""
-    t = get("released", "repos", cfg=cfg)
+    t = RELEASED_REPOS.raw(cfg)
     if t is None:
         return []
     if not isinstance(t, dict):

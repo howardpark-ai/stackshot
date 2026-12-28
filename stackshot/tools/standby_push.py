@@ -31,6 +31,7 @@ except ModuleNotFoundError:      # Windows: no flock, and the server does not ru
 
 from stackshot.tools.standby_copy import _seconds
 from stackshot.core import atomic as _atomic
+from stackshot.core import statefile as _statefile
 
 STATE_FILE = "standby-push.json"
 LOCK_FILE = "standby-push.lock"
@@ -100,11 +101,10 @@ def write_state(directory: str, ok: bool, started: float, seconds: float, error:
     final = os.path.join(directory, STATE_FILE)
     last_ok = 0
     try:
-        with open(final, encoding="utf-8") as f:
-            old = json.load(f)
-        if isinstance(old, dict) and isinstance(old.get("last_ok_at"), (int, float)) and not isinstance(old.get("last_ok_at"), bool):
+        old = _statefile.read_object(Path(final))
+        if old is not None and isinstance(old.get("last_ok_at"), (int, float)) and not isinstance(old.get("last_ok_at"), bool):
             last_ok = int(old["last_ok_at"])
-    except (OSError, ValueError):
+    except ValueError:      # int() of a NaN
         pass
     at = int(started + seconds)
     doc = {"at": at, "ok": ok, "seconds": round(seconds, 3), "error": error, "last_ok_at": at if ok else last_ok}

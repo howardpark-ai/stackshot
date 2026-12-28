@@ -1072,6 +1072,10 @@ try:
     rc, KEPT, err = tool(["issue", "home-front"])
     check("member: a key issued again with no --member keeps the mark, and the tool says so", rc == 0 and (ks.entry_for_key(KEPT) or {}).get("member") == "pat" and "keeps" in err and "revoke" in err, (rc, err))
     check("member: the key issued again is the member's agent still", signed_identity(KEPT).endswith(":pat"))
+    asked = []
+    marks = [(ak.sign_in(KEPT, **kw) or types.SimpleNamespace(member=None)).member for kw in
+             ({}, {"owns": lambda m, a: not asked.append((m, a))}, {"owns": lambda m, a: False})]
+    check("member: a sign-in is marked only when the caller's `owns` says the agent is that member's", marks == ["", "pat", ""] and asked == [("pat", "home-front")], (marks, asked))
     odd = ks.issue("home-front", member="p" + chr(0x00e9) + "t", mark=ks.ORDINARY)      # vm/keys.py records a member as the members file writes it, whatever the letters
     signed = ak.sign_in(odd)
     check("member: a member no identity can carry is kept on the key and marks no identity", bool((ks.entry_for_key(odd) or {}).get("member")) and signed is not None and signed.member == "", (ks.entry_for_key(odd), signed))
@@ -1172,6 +1176,20 @@ for n in WRITERS:
         check(f"{n}: the keys listed under {u} are the ones its parser reads", listed == KEYS.get(u), (sorted(listed), sorted(KEYS.get(u) or ())))
 check("section 13 names a writer in every way the table knows", {(t, a) for t, a, _, _ in naming("x")} == {(t, a) for t in _acc.ARGS for a in _acc.writer_args(t)}, {(t, a) for t in _acc.ARGS for a in _acc.writer_args(t)} ^ {(t, a) for t, a, _, _ in naming("x")})
 check("a tool that is not listed is held to its sender", _acc.writer_args("new_tool") == ("sender",))
+
+# member_scope imports agent_keys, so agent_keys imports it in no form, at the top or at a call
+import ast
+def imported(source):
+    out = set()
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, ast.Import): out |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            base = ".".join(["stackshot", "service"][:3 - n.level] + ([n.module] if n.module else [])) if n.level else n.module
+            out |= {base} | {f"{base}.{a.name}" for a in n.names}
+    return out
+import_forms = ("from stackshot.service import member_scope", "import stackshot.service.member_scope", "def f():\n    from . import member_scope", "from .member_scope import owns_agent", "from ..service import member_scope")
+check("the walk finds every form of the import", all("stackshot.service.member_scope" in imported(f) for f in import_forms), [sorted(imported(f)) for f in import_forms])
+check("agent_keys does not import member_scope", "stackshot.service.member_scope" not in imported(pathlib.Path(ak.__file__).read_text(encoding="utf-8")))
 
 print(("ok" if not fails else "FAILED") + f": agent key sign-in scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

@@ -8,6 +8,7 @@ The reference is read from what is stored, never from a drawn page, so the reade
   * whether `needs` holds a decision;
   * the ask line, and each stored option's label, line and recommended mark, in the stored order (three or more options are lettered by it), with whitespace collapsed;
   * the stored draft, character for character (the page shows it under the ask with its line breaks and spaces as written, and an option may send it);
+  * the draft's head (metadata.draft_head: from, to, cc, subject, attachments), when the item has any: who the draft goes to is part of what was read;
   * the reference links (metadata.links: label and url, in the stored order), when the item has any;
   * the consent record (metadata.consent: source, condition, item, member, state, may_cross), when the item has one;
   * the mockup link the page draws beside the question, wherever the item names it (the caller reads it: which link counts is the page's rule, ui/render_parts.py `question_ref`).
@@ -23,6 +24,7 @@ import json
 from typing import Any
 
 from stackshot.model import consent as _consent
+from stackshot.model import draft_head as _draft_head
 from stackshot.model import ref_links as _ref_links
 from stackshot.core.text import one_line as _words
 
@@ -39,6 +41,8 @@ def ref_of(meta: dict[str, Any], mockup: str) -> str:
              [[_words(o.get("label")), _words(o.get("line")), o.get("recommended") is True] if isinstance(o, dict) else _words(o) for o in options],
              draft if isinstance(draft, str) else "",      # as stored, never collapsed: a line break or a space is part of the text he sends
              mockup]
+    if head := _draft_head.of(meta):      # appended only when there is one, as the links are
+        asked.append(["head", sorted(head.items())])
     links = _ref_links.of(meta)
     if links:      # appended only when there are some: an item without links keeps the reference it had before the field existed (an open form is not made stale by the upgrade)
         asked.append([[x["label"], x["url"]] for x in links])

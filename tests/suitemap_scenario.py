@@ -1889,7 +1889,7 @@ measure_step = next(st for st in mj["steps"] if st.get("name") == "run this shar
 suites_steps = [st.get("name") for st in uj["steps"]]
 prj = y["jobs"]["proof"]
 check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix the plan hands on (0..{sm.SHARDS - 1} for a whole run) with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
-      pj["needs"] == ["proof", "changes"] and mj["needs"] == ["proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
+      pj["needs"] == ["route", "proof", "changes"] and mj["needs"] == ["route", "proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
       and mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and json.loads(next(l for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines() if l.startswith("matrix=")).split("=", 1)[1]) == {"shard": list(range(sm.SHARDS))} and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
 # one plan: made once, in the shards job, from the map, handed on as six outputs; every shard of the matrix runs the list it is given and plans nothing
 check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan --of {sm.SHARDS}` with the cached map, and its {sm.SHARDS} lists are the job's outputs",
@@ -1913,7 +1913,7 @@ check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n>
       and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 2
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
 check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
-      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
+      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "route", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
       and suites_steps.index("the shards' reports") < suites_steps.index("check that every suite ran") < suites_steps.index("run every suite, measured"), (uj.get("needs"), suites_steps))
 reports_step = next(st for st in uj["steps"] if st.get("name") == "the shards' reports")
 check_step = next(st for st in uj["steps"] if st.get("name") == "check that every suite ran")
@@ -1946,7 +1946,7 @@ import tomllib
 push_on = y[True]["push"]["branches"]   # YAML 1.1 reads the key `on` as True
 mq = tomllib.load(open(os.path.join(SCR, "..", ".github", "mergequeue.toml"), "rb"))
 def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=False):
-    """the value of an `if:` expression of tests.yml for an event, a ref and the proof job's verdict: the subset of the expression language the file uses (== and != on github.event_name and github.ref, startsWith(github.ref, …), &&, ||, parentheses, always(), !cancelled(), `hashFiles(…) != ''`, taken as true: the map exists, `needs.proof.outputs.proven == 'true'` read as `proven`, `needs.shards.result == 'success'` as `shards_ok`, `needs.shards.outputs.large (==|!=) 'true'` as `large` (the plan job's verdict on a pull request's selection), `runner.environment == 'github-hosted'` as true, and a step's outcome or output named in a comparison taken as the success path)"""
+    """the value of an `if:` expression of tests.yml for an event, a ref and the proof job's verdict: the subset of the expression language the file uses (== and != on github.event_name and github.ref, startsWith(github.ref, …), &&, ||, parentheses, always(), !cancelled(), `hashFiles(…) != ''`, taken as true: the map exists, `needs.proof.outputs.proven == 'true'` read as `proven`, `needs.shards.result == 'success'` as `shards_ok`, `needs.changes.result == 'success'` as true, `needs.shards.outputs.large (==|!=) 'true'` as `large` (the plan job's verdict on a pull request's selection), `runner.environment == 'github-hosted'` as true, and a step's outcome or output named in a comparison taken as the success path)"""
     e = " ".join(str(expr).split("#")[0].replace("${{", " ").replace("}}", " ").split())
     e = e.replace("!cancelled()", "True").replace("always()", "True")
     e = re.sub(r"hashFiles\([^)]*\) != ''", "True", e)
@@ -1958,6 +1958,7 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=Fal
     e = re.sub(r"needs\.proof\.outputs\.proven (==|!=) 'true'", lambda m: repr(bool(proven) == (m.group(1) == "==")), e)
     e = re.sub(r"needs\.changes\.outputs\.fast (==|!=) 'true'", lambda m: repr(m.group(1) == "!="), e)   # every event below is judged as the full path: `fast` is not true (the fast lane has its own suite, tests/fast_lane_scenario.py)
     e = re.sub(r"needs\.shards\.result == 'success'", repr(bool(shards_ok)), e)
+    e = re.sub(r"needs\.changes\.result == 'success'", "True", e)
     e = re.sub(r"needs\.shards\.outputs\.large (==|!=) 'true'", lambda m: repr(bool(large) == (m.group(1) == "==")), e)
     e = re.sub(r"runner\.environment (==|!=) 'github-hosted'", lambda m: repr(m.group(1) == "=="), e)   # the runner the file's jobs are judged on is a hosted one
     e = re.sub(r"steps\.\w+\.outcome == 'success'", "True", e)
@@ -2022,6 +2023,7 @@ check("…the two settings of `suites` expect different runs for a queue branch 
 def pool(expr, event, ref, hosted_var, hosted_input, heavy_var=None, light_var=None, fork=False, queue_var=None):
     """the labels a `runs-on:` expression gives: GitHub's && and || return an operand like Python's and/or, so the file's `A && 'x' || B && C && 'y' || 'z'` shape is evaluated as it stands, then fromJSON"""
     e = " ".join(str(expr).replace("${{", " ").replace("}}", " ").split())
+    e = e.replace("needs.route.outputs.self_hosted != 'true'", "False")   # a run that is not a VM builder's (tests/vm_runner_scenario.py judges the ones that are)
     e = re.sub(r"vars\.CI_HOSTED == 'true'", repr(hosted_var), e)
     e = re.sub(r"vars\.HEAVY_RUNNER", repr(heavy_var), e)   # the repository variable: None (unset) or its JSON text
     e = re.sub(r"vars\.LIGHT_RUNNER", repr(light_var), e)   # likewise
@@ -2123,7 +2125,7 @@ conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
       and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request", "a ready pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
-pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check", "start-set", "client-probe")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
+pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check", "start-set", "client-probe", "route")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py; `route` picks the runner for every event, judged in tests/vm_runner_scenario.py
 check("merge_group: every job that reads the pull request is skipped for a merge-queue entry (its `if:` evaluated for the event: skipped counts as passing), as for a queue/** push",
       pr_jobs and all(holds(y["jobs"][n].get("if", "True"), *EVENTS[MG]) is False for n in pr_jobs), {n: y["jobs"][n].get("if") for n in pr_jobs})
 # the whole of the run, not only the steps named above: every step of `suites` (by position and name: the unnamed ones too) and every other job, evaluated for the event
@@ -2943,7 +2945,7 @@ ANNUSE_ALLOW = {
     ("stackshot/web/app.py", "wraps"): (1, "functools.wraps once: the standby wrapper of custom_route, a decorator's wrapper"),
     ("stackshot/model/faults.py", "wraps"): (1, "functools.wraps once: `collected`, the decorator of update_unlocked and create_item, keeps the signature of the write it wraps visible; nothing evaluates an annotation, and the writes are called by name, never reached through a variable"),
     ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and the create write that rewrites their text arguments; nothing evaluates an annotation, and the writes are called by name"),
-    ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item be called by its object or flat and keeps its signature visible; nothing evaluates an annotation, and the write is called by name"),
+    ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item and complete_item be called by their object or flat and keeps their signature visible; nothing evaluates an annotation, and the writes are called by name"),
     ("stackshot/core/timing.py", "wraps"): (2, "functools.wraps twice: the two wrappers of `timed` (plain and async); nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
     ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (2, "hasattr(endpoint, '__wrapped__') twice: whether a route is wrapped, nothing is evaluated"),
 }

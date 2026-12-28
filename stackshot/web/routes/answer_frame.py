@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
-from stackshot.core import store as _store
+from stackshot.core import config as _cfg, members as _members, sala_app_config as _sala_app, store as _store
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web import i18n as _i18n
 from stackshot.web.answers import _answer_token
@@ -63,8 +63,18 @@ def _log(raw: str, state: str, request: Request) -> None:
         pass
 
 
+def frame_parents(email: str) -> list[str]:
+    """The origins that may hold this person's frame: their own list, and for an admin who has one, the app's (`[sala_app] origins`): the app shows its pages from those, and an admin's sala app
+    session is what the board takes a write from there with (web/app_origin.py). With no list of their own there is no frame, so the app's origins add nothing."""
+    own = _uiprefs.frame_origins_of(email)
+    app = _sala_app.settings()
+    if not own or not app.enabled or not _members.is_admin_email(email):
+        return own
+    return list(dict.fromkeys(own + [o for o in map(_cfg.frame_origin, app.origins) if o]))
+
+
 def _headers(origins: list[str]) -> dict[str, str]:
-    """The frame page's headers. `origins` are validated ones (core/config.py frame_origin, from the viewer's own setting): nothing else is ever written into the header. The answer depends on who asks, so it varies by cookie."""
+    """The frame page's headers. `origins` are validated ones (core/config.py frame_origin, from frame_parents): nothing else is ever written into the header. The answer depends on who asks, so it varies by cookie."""
     return {"Content-Security-Policy": "frame-ancestors 'self' " + " ".join(origins), "Cache-Control": "no-store", "Vary": "Cookie", "X-Content-Type-Options": "nosniff"}
 
 
@@ -95,14 +105,14 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
             return frame.page(frame.closed_body(home), state="closed", href=home, **common), 404, "closed"
         with item_words.drawing(r):      # the item's words in the frame's language, as its page draws them
             state, what = frame.state_of(board, r, _answer_token(email, gid), was, _since(since), member=_viewer())
-            body = frame.item_body(board, r, state, what)
+            body = frame.item_body(board, r, state, what, member=_viewer())
         return frame.page(body, state=state, href=render.id_href(gid), ref=render.question_ref(r) if state == "open" else "", channel=gid, **common), 200, state
 
 
 async def answer_frame(request: Request):
     raw = str(request.path_params.get("key") or "")
     email = _signin._ui_email(request)
-    origins = _uiprefs.frame_origins_of(email)      # the viewer's own list only, read on every request
+    origins = frame_parents(email)      # read on every request
     if not origins:      # not set up: no such page. The catch-all answers, with its own sign-in and 404, as it did before the route was there
         _log(raw, "not_set_up" if email else "signed_out", request)
         request.scope["path_params"] = {"name": f"items/{raw}/answer-frame"}

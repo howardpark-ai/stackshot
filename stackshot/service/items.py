@@ -8,8 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import store as _store
-from stackshot.model import item_project as _ip
-from stackshot.service.store import _legacy_needs
+from stackshot.service.store import _as_current
 from stackshot.model.item import is_open
 
 
@@ -35,8 +34,7 @@ def loaded_rows(open_only: bool = False) -> list[tuple[str, Path, dict[str, Any]
     """`readable_rows` with each item as service/store.py `_load` gives it: an old stored form read as the current one, metadata.project as the page the item's project id points at now."""
     out = readable_rows(open_only=open_only)
     for _gid, _path, it in out:
-        _legacy_needs(it)
-        _ip.read_through(it)
+        _as_current(it)
     return out
 
 
