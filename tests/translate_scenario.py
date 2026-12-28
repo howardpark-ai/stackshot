@@ -27,7 +27,7 @@
   27  the model is told what a string is (a title, a button, an option's line, a step): a title is never stored as a statement, a label is kept whatever its ending
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
   31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
-  32  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
+  33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -1551,7 +1551,7 @@ for role in ("status", "goal"):
         out = KO + " " + ending
         check(f"unasked: an honorific statement is taken for a {role}", not refusal("The owner is away from the desk", out, role), refusal("The owner is away from the desk", out, role))
 
-# ---------------------------------------------------------------- 32  an option's Korean keeps its session names: each stands with its particle, or it is asked once more, and then the English stays
+# ---------------------------------------------------------------- 33  an option's Korean keeps its session names: each stands with its particle, or it is asked once more, and then the English stays
 M, K, B2 = "acme-dev-mira", "acme-dev-kestrel-2", "acme-dev-pencil"
 W = "\uC791\uC5C5"                          # a Korean noun
 NEUN, EUN, GA, I = "\uB294", "\uC740", "\uAC00", "\uC774"
@@ -1562,11 +1562,20 @@ def marks_of(user):
     return MARK.findall(sent_lines(user)[0][1])
 
 
-def answers(*made):
+def answering(*made):
     """A fake model that answers call n with the n-th of `made` (the last one again after it), given the line's first mark."""
     fake = Fake()
-    fake.answer = lambda user: "1| " + made[min(len(fake.calls), len(made)) - 1](marks_of(user)[0] if marks_of(user) else "")
+
+    def answer(user, fake=fake):
+        marks = marks_of(user)
+        return "1| " + made[min(len(fake.calls), len(made)) - 1](marks[0] if marks else "")
+    fake.answer = answer
     return fake
+
+
+def said(before, after):
+    """An answer for `answering`: the line's mark between the words `before` and `after`."""
+    return lambda mark: before + mark + after
 
 
 def asked(line, fake, names=(M, K)):
@@ -1578,8 +1587,7 @@ def asked(line, fake, names=(M, K)):
     return cache_of("a32").get("strings", {}).get(tr.key(line)), len(fake.calls), log.getvalue()
 
 
-BARE = lambda m: m + " " + W + DO                       # the name glued before the next noun
-DANGLING = lambda m: W + DO + " " + m                    # the sentence ends on the name
+BARE, DANGLING = "bare", "dangling"          # the name glued before the next noun; the sentence ending on the name
 CASES = (
     ("a release it waits for", f"{M} installs it once the two follow-up fixes are released", BARE),
     ("left uninstalled", f"{M} leaves it uninstalled and scheduled jobs keep running as today", BARE),
@@ -1591,26 +1599,25 @@ CASES = (
 )
 for name, line, shape in CASES:
     kept = "".join(f" {x}" for x in ("acme7", "Dana") if x in line)       # what every answer must hold, whatever else it gets wrong
-    bad = lambda m: shape(m + kept) if shape is DANGLING else shape(m).replace(W, W + kept, 1)
-    got, calls, log = asked(line, answers(bad))
+    bad = said(W + kept + DO + " ", "") if shape is DANGLING else said("", " " + W + kept + DO)
+    got, calls, log = asked(line, answering(bad))
     check(f"option names, {name}: two bad answers leave the English, after one more call", got == line and calls == 2 and "stays in English" in log and W not in log, (got, calls, log))
-    good_ko = lambda m: m + GA + kept + DO
-    got, calls, log = asked(line, answers(bad, good_ko))
+    got, calls, log = asked(line, answering(bad, said("", GA + kept + DO)))
     check(f"option names, {name}: a good second answer is stored", got is not None and line.split()[0] + GA in got and calls == 2 and "stays in English" not in log, (got, calls, log))
 line = "Dana adds it in Acme's chat app, signs in as acme7 and types only the test requests"
-got, calls, _ = asked(line, answers(lambda m: "Dana" + NEUN + " Acme acme7" + DO), names=())
+got, calls, _ = asked(line, answering(lambda _: "Dana" + NEUN + " Acme acme7" + DO), names=())
 check("option names: a line with no session name is stored at once", got == "Dana" + NEUN + " Acme acme7" + DO and calls == 1, (got, calls))
 
 for name, written, fitted in ((M, EUN, NEUN), (K, EUN, NEUN), (M, I, GA), (B2, NEUN, EUN), (M, "\uC774(\uAC00)", GA)):
-    got, calls, _ = asked(f"{name} stops the job", answers(lambda m: m + written + DO), names=(name,))
+    got, calls, _ = asked(f"{name} stops the job", answering(said("", written + DO)), names=(name,))
     check(f"option names: the particle after {name} takes the form its sound asks for ({written!r})", got == name + fitted + DO and calls == 1, (got, calls))
 
 # how a name's end is said decides the particle: a name ending in a stop after a consonant, or in a silent e, and one ending in a short vowel and a stop
 for name, written, fitted in (("acme-lab-night-shift", I, GA), ("acme-web-help-desk", EUN, NEUN), ("acme-ops-jump", I, GA), ("acme-data-pipeline", GA, I), ("acme-admin-console", NEUN, EUN),
                               ("acme-chat-bot", NEUN, EUN), ("acme-mobile-app", GA, I), ("acme-test-deck", NEUN, EUN), ("acme-night-watch", I, GA), ("acme-all-logs", EUN, NEUN)):
-    for line, made in ((f"{name} stops the job", lambda m: m + written + DO), (f"The job is written by {name}, not by Dana", lambda m: W + " Dana " + m + written + DO)):
-        got, calls, _ = asked(line, answers(made), names=(name,))
-        check(f"option names: the particle after {name}, {'first' if line.startswith(name) else 'mid-line'}, fits how the name ends", got is not None and name + fitted + " " in got and calls == 1, (got, calls))
+    for place, line, before in (("first", f"{name} stops the job", ""), ("mid-line", f"The job is written by {name}, not by Dana", W + " Dana ")):
+        got, calls, _ = asked(line, answering(said(before, written + DO)), names=(name,))
+        check(f"option names: the particle after {name}, {place}, fits how the name ends", got is not None and name + fitted + " " in got and calls == 1, (got, calls))
 
 SRC = f"{M} closes acme/widgets#12 and opens 2 smaller items for {K}"
 FINE = f"{M}{NEUN} acme/widgets#12{I} 2 {W}, {K}{GA} {W}"
@@ -1621,7 +1628,7 @@ for name, out in (("empty", "  "), ("cut off", FINE + ","), ("a name twice", FIN
 check("option check: a list of names, with the particle after the last", tr.option_fault(f"{M}, {K} split it", f"{M}, {K}{GA} {W}") == "")
 check("option check: a joining phrase is no session name", tr.option_fault("Run the end-to-end test", "end " + W) == "")
 
-first = answers(BARE)
+first = answering(said("", " " + W + DO))
 reset()
 with contextlib.redirect_stderr(io.StringIO()):
     stopped = ""
