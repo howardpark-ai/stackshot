@@ -942,9 +942,9 @@ def _dump(name, s):
     with open(stem + ".trace", "w") as f: f.write("".join(_norm(l, s["dir"]) + "\n" for l in [*s["trace"], *(["warm unit:"] + s["trace_warm"] if s["trace_warm"] else [])]))
 
 def _warm_gone(d):
-    """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone and the command's process has ended, so what a scenario reads is the end state, never a moment before it"""
+    """the index build's unit logs how the command ended and only then removes its checkout (an EXIT trap): the checkout is gone, the command's process has ended and the unit let go of its lock (it prunes after the removal), so what a scenario reads is the end state, never a moment before it"""
     pid = (d / "warm.pid").read_text().strip() if (d / "warm.pid").exists() else ""
-    return not any(x.is_dir() for x in (d / "releases").glob("suitemap-warm.*")) and not (pid and os.path.exists(f"/proc/{pid}"))
+    return not any(x.is_dir() for x in (d / "releases").glob("suitemap-warm.*")) and file_free(d / "releases/suitemap-warm.lock") and not (pid and os.path.exists(f"/proc/{pid}"))
 
 def warm_finish(s, secs=30):
     """a scenario with RT_WARMMODE=hang: let the command end (warm.release), wait for the unit's log to say how and for its checkout and the command to be gone, and read the build's files again: (the unit's log, the command's lines, the scratch folders left)"""
