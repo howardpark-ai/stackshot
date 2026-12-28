@@ -470,6 +470,7 @@ check("waiting: a call is made only as large as the cap has room for", MODEL.cal
 asked(); sent(); new_rows()
 
 reset()
+switch()
 item(88); page("\n".join(f"- waiting {n} for {shown(88)}" for n in range(3))); close(88)
 MODEL.answer = lambda lines: json.dumps([{"n": 1, "verdict": "right", "reason": "r"}, {"n": 2, "verdict": "maybe"}]) if len(lines) > 1 else None
 later()
