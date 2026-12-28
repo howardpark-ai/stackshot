@@ -165,7 +165,7 @@ for module, want in (("audit_ticks", 10), ("runner", 1), ("pane_recovery", 1)): 
 
 # ---- retired wordings are in no string of the code that said them
 def says(paths, phrases): return sorted((p, w) for p in paths for w in phrases for s in strings(parse(p)) if w in s)
-got = says([f"stackshot/{m}.py" for m in ("projects/pages", "web/page_debts", "service/update", "service/update_close", "service/update_hooks", "service/create")],
+got = says([f"stackshot/{m}.py" for m in ("projects/pages", "web/page_debts", "service/update", "service/update_close", "service/update_hooks", "service/update_tell", "service/create")],
            ("retry then", "not a broken mirror", "follows GitHub about every 5 minutes", "then retry this write", "you owe a project-page update", "refuses your next board write"))
 check("no write path says the retry-later sentence about the copy's lag, or that a page debt refuses a write", not got, got)
 
