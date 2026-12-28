@@ -333,6 +333,8 @@ A VM-held key may:
 - send a `message`, as itself;
 - `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there.
 
+Who a message may go to is the member rules' to say, not the mark's: an agent recorded as a member's (both keys of a VM set up by `vm/keys.py` are) messages that member's own agents only, such as its cos back, and gets their reply. An agent recorded with no member messages any agent of its board.
+
 Everything else is refused: ticking, dropping or rewording a member's step; answering, clearing or closing a decision or its ask; `said` on every tool; any change to an item another agent moves; `confirm`, `route`, `invite`, `bump_versions`, canvas writes and adding or removing anchors. So is any tool or argument added later, until `stackshot/service/vm_held.py` lists it. A refusal says what to do instead and writes one `agent_key_refused` line, reason `vm-held`, with the agent, the tool and which limit. A VM-held key reaches no personal brain, to read or to write; its member's limits at the front door still hold it.
 
 A key issued before the mark existed carries none and works as an ordinary one. What tells it apart is the file `agent-keys-marks-since` beside the store, written once by the first code that reads the store: an unmarked key counts only when it was issued before that time. A newer key with no mark, a mark that is no known word, a time that cannot be read and a store that cannot be read are all refused. So a restore or a rewrite that drops a mark does not turn a key into an old one. Copy the two files together. A release from before the mark ignores it, so going back to one lifts the limit.
