@@ -63,10 +63,10 @@ def wire(role):
     """The modules, with the board's people and kind; the notifications that would leave the process are stubbed."""
     from stackshot.core import config as _cfg
     from stackshot.service import telling
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None

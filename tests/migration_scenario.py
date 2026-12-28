@@ -140,7 +140,6 @@ from stackshot.core import config as _cfg
 from stackshot.waits import waiting as _wt
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import wakes as wakes_svc, watching as watching_svc
@@ -148,7 +147,7 @@ from stackshot.web.ui import render as ui_render
 from stackshot.tools import migrate_model as MM
 OLIVER = model.item_person().name
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 SENT: list[tuple[str, str, str, str]] = []
 FAIL_PUSH = [False]
 def _tell(gid, owner, note, tag="wake", result=None):
