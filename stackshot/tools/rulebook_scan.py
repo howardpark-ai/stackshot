@@ -734,7 +734,8 @@ def report(res: dict[str, Any], dry: bool) -> str:
     return "\n".join(out)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -765,4 +766,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

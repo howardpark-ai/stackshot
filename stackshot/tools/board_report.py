@@ -272,7 +272,7 @@ def line(rep: dict[str, Any]) -> str:
     return f"Board checks: {rep['items']} item(s) · {per}"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="The open items that are parked for no concrete reason or carry the wrong state (read only).")
     ap.add_argument("--line", action="store_true", help="the one line of counts the audit carries")
     ap.add_argument("--json", action="store_true", help="the report as JSON")
@@ -297,4 +297,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
