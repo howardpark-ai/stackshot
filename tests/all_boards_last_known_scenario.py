@@ -305,6 +305,60 @@ had = of("bo")
 _si._ui_set_session(Response(), WHO, request=Held())
 check("another person signing in over a session deletes the first one's saved rows", had and of("bo") == [] and of("ada") != [], [f.name for f in kept_files()])
 
+# a tab left open: its stream still holds the signed cookie of the session that was ended
+from starlette.requests import Request
+from stackshot.web import live as _push
+from stackshot.web.routes import board_pages as _bp
+
+
+async def no_panel(request):
+    return "", {}
+
+
+def request_of(who, issued):
+    value = _si._ui_sign(json.dumps({"email": who, "exp": time.time() + 3600, "iat": issued}))
+    return Request({"type": "http", "method": "GET", "path": "/", "query_string": b"", "headers": [(b"cookie", f"{_si._UI_COOKIE}={value}".encode())]})
+
+
+def look(request):
+    """One look of the home page's live stream, as `request` holds it: whether it was let through."""
+    got, keep = [], (_push.stream, _bp.panel_state)
+    _push.stream, _bp.panel_state = got.append, no_panel
+    _push._CACHE.clear()
+    _ab._cache.clear()
+    MODE[0] = "ok"
+    try:
+        _mb._stream(request, closed=False)
+        return asyncio.run(got[0]()) is not None
+    finally:
+        _push.stream, _bp.panel_state = keep
+
+
+def open_page(request):
+    keep = _si._ui_opened_as_page
+    _si._ui_opened_as_page = lambda r: True
+    try:
+        asyncio.run(_si.ui_logout(request))
+    finally:
+        _si._ui_opened_as_page = keep
+
+
+members(); restart()
+tab, elsewhere = request_of(BO, 1000.0), request_of(BO, 2000.0)
+check("an open tab's look keeps the rows", look(tab) and of("bo") != [])
+open_page(tab)
+check("after sign-out, the open tab's next look writes no row back", look(tab) and of("bo") == [] and not any(k[0] == BO for k in _ab._last), [f.name for f in of("bo")])
+asyncio.run(_ab.read_all(BO, session=1000.0, closed_rows=True, cards=False))
+check("... nor does its Closed page", of("bo") == [], [f.name for f in of("bo")])
+check("a later sign-in keeps rows again", look(request_of(BO, 3000.0)) and of("bo") != [])
+_ab.forget(BO)
+check("... and so does the same person's session in another browser", look(elsewhere) and of("bo") != [])
+members(); restart()
+tab = request_of(BO, 1000.0)
+look(tab)
+_si._ui_set_session(Response(), WHO, request=tab)
+check("after another person signed in over the session, its open tab writes no row back", look(tab) and of("bo") == [], [f.name for f in of("bo")])
+
 # removal, with no read by the person removed
 for label, left in (("from one board", ("main",)), ("from every board", ())):
     members(); restart(); read("ok"); read("ok", BO)

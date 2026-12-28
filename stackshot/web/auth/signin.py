@@ -411,8 +411,13 @@ def forget_kept_rows(request: Request) -> str:
     who = _ui_signed_address(request) or str(_ui_session(request).get("email") or "")
     if who:
         from stackshot.web import all_boards as _all_boards
-        _all_boards.forget(who)
+        _all_boards.forget(who, _ui_session_of(request))
     return who
+
+
+def _ui_session_of(request: Request) -> float:
+    """Which sign-in the request's cookie is: when it was made (a renewal keeps it, a new sign-in has its own)."""
+    return _ui_signed_once(request).get("iat") or 0
 
 
 def _ui_signed_once(request: Request) -> dict[str, Any]:
@@ -431,7 +436,7 @@ def _ui_tell_signed_out(request: Request) -> None:
     """The sign-in in this request's signed cookie has ended: the rows kept for a late board under its address are deleted (web/kept_rows.py), and `SIGNED_OUT` is told whose it was."""
     if d := _ui_signed_once(request):
         from stackshot.web import all_boards as _all_boards
-        _all_boards.forget(str(d["email"]))
+        _all_boards.forget(str(d["email"]), _ui_session_of(request))
         for told in SIGNED_OUT:
             told(d)
 

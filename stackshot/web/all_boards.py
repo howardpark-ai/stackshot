@@ -68,6 +68,7 @@ class Read:
 _last: dict[tuple[str, str, int, str, tuple[bool, bool]], tuple[int, float, dict[str, Any], str]] = {}      # (address, board, page, language, the rows as in _cache): of the newest good read, its start number, when it came, its data and the rights it was read under
 _refused: dict[tuple[str, str], int] = {}      # (address, board): the start number of the newest read the board refused; a read started before it keeps nothing
 _forgotten: dict[str, int] = {}      # address: the number drawn when it was last forgotten (sign-out): a read begun before keeps nothing
+_over: dict[tuple[str, float], None] = {}      # (address, when it signed in) of each session that was ended: a read such a session asks for keeps nothing, whenever it begins (a stream left open in another tab still holds the cookie)
 _starts = itertools.count(1)      # the order the reads began in: a slow read may end after one started later, and must not replace it
 _inflight: dict[tuple, "asyncio.Task[Read]"] = {}      # (event loop, address, _cache's key, _gen): the read of another board under way, shared by all who ask for it; also holds it to its end
 _gen = 0      # moved by drop()
@@ -88,12 +89,17 @@ def clear() -> None:
     _last.clear()
     _refused.clear()
     _forgotten.clear()
+    _over.clear()
     _counts.clear()
     _kept_rows.clear()
 
 
-def forget(address: str) -> None:
-    """Delete what is kept of the rows for `address`, in memory and on disk: its session here has ended."""
+def forget(address: str, session: float | None = None) -> None:
+    """Delete what is kept of the rows for `address`, in memory and on disk: its session here has ended. `session`: when the session that ended signed in (`read_all`'s); nothing it asks for later is kept."""
+    if session is not None:
+        _over[address, session] = None
+        while len(_over) > CACHE_MAX:
+            _over.pop(next(iter(_over)))
     _forgotten[address] = next(_starts)
     while len(_forgotten) > CACHE_MAX:
         _forgotten.pop(next(iter(_forgotten)))
@@ -134,13 +140,13 @@ def _last_known(member: str, key: tuple[str, str, int, str, tuple[bool, bool]]) 
     return kept[0], {**kept[1], "prefix": "", "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED, _rows.LANDED)}}, False
 
 
-def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int, may: str) -> Read:
+def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int, may: str, session: float | None) -> Read:
     """`got`, of the read that began as number `start`, as the page draws it: a good read is remembered unless a later-begun one already is, an unreachable board carries the last known data (`_last_known`), a board that will not be read loses it."""
     key = (address, got.id, page, lang, rows)
     if got.ok:
         if start < _refused.get(key[:2], 0) or (key in _last and start < _last[key][0]):
             return got
-        if start < _forgotten.get(address, 0):      # signed out since this read began: nothing is kept of it
+        if start < _forgotten.get(address, 0) or (address, session) in _over:      # signed out since this read began, or asked by a session that was ended: nothing is kept of it
             return got
         _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
         _last[key] = (start, time.time(), got.data, may)
@@ -216,8 +222,8 @@ def _slow(bid: str, lang: str | None, t0: float) -> None:
 
 
 @_timing.timed("boards")
-async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False, closed_rows: bool = True, cards: bool = True, soft: bool = False) -> list[Read]:
-    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: every board is asked for no row of the Closed page (home_rows.read), which the home page does not show. `cards` False: every board is asked for no row of the four home lists, which the Closed page does not show. `soft`: see the module; never with `fresh`."""
+async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1, fresh: bool = False, closed_rows: bool = True, cards: bool = True, soft: bool = False, session: float | None = None) -> list[Read]:
+    """The reads of every board the members file lists for `address`, in the file's order (see the module). `only` (board ids) narrows it to the page's scope: a board of the person's that is not in it is not asked. `page` is the page of each board's Last 14 days rows (home_rows.CLOSED_ROWS to a page). `fresh` asks every board, whatever is kept. `closed_rows` False: every board is asked for no row of the Closed page (home_rows.read), which the home page does not show. `cards` False: every board is asked for no row of the four home lists, which the Closed page does not show. `soft`: see the module; never with `fresh`. `session`: when the asking browser session signed in (`forget`)."""
     listed = _members.board_ids_of(address)
     member = _members.member_key_of(address)
     if member and listed is not None:
@@ -239,7 +245,7 @@ async def read_all(address: str, only: frozenset[str] | None = None, page: int =
         async def asked() -> Read:
             start = next(_starts)
             may = _kept_rows.rights(address)      # as they were before the read: a change made while it runs drops what it kept
-            got = _with_last(address, member, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start, may)
+            got = _with_last(address, member, await _one(bid, name, address, member, own, page, lang, not closed_rows, cards), page, lang, rows, start, may, session)
             if gen != _gen or (key in _cache and start < _cache[key][2]):
                 return got
             _cache[key] = (time.monotonic(), got, start)
