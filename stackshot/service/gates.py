@@ -87,6 +87,7 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
 from stackshot.service import mover_steps as _mover_steps
+from stackshot.service import other_board as _other_board
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
@@ -1906,6 +1907,14 @@ def _refuse_foreign(before: dict[str, Any] | None, after: dict[str, Any]) -> Non
         raise ToolError("Refused: an item of this board names only this board's own sessions (the sessions listing shows them), members and outside parties.")
 
 
+def _elsewhere(who: str) -> str:
+    board = _other_board.works_on(who)
+    return _other_board.works_there(who, board) if board else ""
+
+
+_mg.elsewhere = _elsewhere
+
+
 def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any], writer: str) -> None:
     """The send-time guard (design section 3): a hand-off made by a write (needs, mover or then set to a session) is refused when that session has no live pane, with the
     project's background agent named: the message tool's rule since an earlier change. A failure of the check itself lets the write through."""
@@ -1925,12 +1934,15 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         why = _handoff.handoff_pane(to)
         if not why:
             return
+        board = _other_board.works_on(to)
         project = str((meta_of(after)).get("project") or "")
         live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_pane(n)]
     except Exception as e:  # noqa: BLE001
         print(f"handoff: {gid} send-time check failed, writing as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return
-    raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {_session_label(to)}: {why}, so the hand-off would never be read. "
+    label = _session_label(to)
+    said = f"{label} {_other_board.works_there(label, board)}. On this board: " if board else f"{why}, so the hand-off would never be read. "
+    raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {label}: {said}"
                     + (f"The project's background agent {live[0]} has a pane: hand it to {live[0]} (needs=[\"{live[0]}\"]) and it takes it from there." if live
                        else f"The project has no background agent with a pane either: hand it to a session that has one, or put the call to {_model.item_name(after.get('metadata'))} (needs=decision with its ask)."))
 
