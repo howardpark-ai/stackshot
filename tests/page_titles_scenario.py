@@ -9,7 +9,7 @@ ko.json in place, in Korean, and again as a shell's fragment, whose data-title i
 import os, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import html, json, logging, pathlib, re, subprocess, time
+import base64, html, json, logging, pathlib, re, subprocess, time
 import _scratch, _instance
 
 tmp = _scratch.mkdtemp(prefix="page-titles-"); T = pathlib.Path(tmp)
@@ -151,7 +151,14 @@ def is_page(r):
     return r.headers.get("content-type", "").startswith("text/html")
 
 
-def judge(where, text):
+def icon_allowed(policy, href):
+    """Whether a page sent with this Content-Security-Policy may load the icon its link names (a file of the site's, served over https, or one inside the page)."""
+    rules = {w[0]: w[1:] for w in (part.split() for part in policy.split(";")) if w}
+    sources = rules.get("img-src", rules.get("default-src"))
+    return sources is None or bool(({"data:"} if href.startswith("data:") else {"'self'", "https:", "*"}) & set(sources))
+
+
+def judge(where, text, policy=""):
     """The page's title, after the checks every page of the site passes."""
     head = text.split("<body", 1)[0]
     titles = TITLE.findall(head)
@@ -160,7 +167,11 @@ def judge(where, text):
     check(f"{where}: the title is `<page> - stackshot` or `<page> - <board> - stackshot`",
           bool(FORM.fullmatch(title)) and "stackshot:" not in title and "· stackshot" not in title and not any(n in title for n in NAMES), title)
     icons = ICON.findall(head)
-    check(f"{where}: the stackshot icon", len(icons) == 1 and re.sub(r"\?.*", "", icons[0]).endswith("/favicon.svg"), icons)
+    inline = "data:image/svg+xml;base64," + base64.b64encode((pathlib.Path(STACK) / "icons" / "favicon.svg").read_bytes()).decode()
+    check(f"{where}: the stackshot icon", len(icons) == 1 and (icons[0] == inline or re.sub(r"\?.*", "", icons[0]).endswith("/favicon.svg")), icons)
+    check(f"{where}: the page's policy lets the browser load the icon", icon_allowed(policy, icons[0] if icons else ""), policy)
+    shown = re.findall(r'<(?:h1|p) class="site[^"]*">(.*?)</(?:h1|p)>', text, re.S)
+    check(f"{where}: the header's title names no `stackshot: <x>`", not any("stackshot:" in html.unescape(re.sub(r"<[^>]*>", "", s)) for s in shown), shown)
     check(f"{where}: no `stackshot: <person>` anywhere", not any(re.search(rf"stackshot: (<[^>]*>)?{n}", text) for n in (*NAMES, "Account")), title)
     return title
 
@@ -190,7 +201,7 @@ def walk(c, lang):
                 full = None
                 if is_page(r):
                     pages += 1
-                    full = seen[(route.path, who, path)] = judge(where, r.text)
+                    full = seen[(route.path, who, path)] = judge(where, r.text, r.headers.get("content-security-policy", ""))
                 frag = c.request(method, path, headers={**BROWSER, "X-Sala-Shell": "1"}, follow_redirects=False)      # the brief is a whole page for a shell alone
                 if is_page(frag) and "data-ss-fragment" in frag.text[:200]:
                     pages += 1
@@ -211,7 +222,20 @@ def drawn(c, lang):
              "the app's sign-in landing page": _passthrough._done_page().body.decode(),
              "the page that connects an account": _apps._page("Connect this account?", "<p></p>", 200).body.decode(),
              "the setup page": _join.page("https://board.example.invalid/mcp")}
-    return {name: judge(f"[{lang}] {name}", text) for name, text in pages.items()}
+    policies = {"the app's sign-in landing page": _passthrough._done_page().headers.get("content-security-policy", ""),
+                "the page that connects an account": _apps._page("x", "", 200).headers.get("content-security-policy", "")}
+    return {name: judge(f"[{lang}] {name}", text, policies.get(name, "")) for name, text in pages.items()}
+
+
+def allow_page(c, lang):
+    """The sign-in library's Allow page, which only a registered client's authorization request reaches."""
+    c.cookies.clear()
+    back = "https://claude.ai/api/mcp/auth_callback"
+    client = c.post("/register", json={"redirect_uris": [back], "client_name": "A third client", "token_endpoint_auth_method": "none"}).json()
+    r = c.get("/authorize", params={"client_id": client.get("client_id"), "redirect_uri": back, "response_type": "code", "code_challenge": "a" * 43, "code_challenge_method": "S256", "state": "s"}, follow_redirects=False)
+    r = c.get(r.headers.get("location", "/consent"), headers=BROWSER, follow_redirects=False)
+    check(f"[{lang}] the Allow page is drawn", r.status_code == 200 and "<form" in r.text and is_page(r), (r.status_code, r.text[:200]))
+    judge(f"[{lang}] the Allow page", r.text, r.headers.get("content-security-policy", ""))
 
 
 def expect(seen, extra, lang):
@@ -248,6 +272,7 @@ with TestClient(app, base_url=BASE, raise_server_exceptions=False) as c:
             (T / "locale/ko.json").write_text(json.dumps(words), encoding="utf-8")
             _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
             COOKIE.update({e: _signin._ui_sign(json.dumps({"email": e, "exp": time.time() + 3600, "iat": time.time() + 5})) for e in (ADA, DEE, ZED)})
+        allow_page(c, lang)      # before the walk, whose sign-out ends the sign-ins
         seen = walk(c, lang)
         with _i18n.use(lang):
             expect(seen, drawn(c, lang), lang)
@@ -255,7 +280,7 @@ with TestClient(app, base_url=BASE, raise_server_exceptions=False) as c:
     check("the icon the pages name is served", icon.status_code == 200 and "svg" in icon.headers.get("content-type", ""), icon.status_code)
 
 # every file that writes a whole page takes its title and icon from web/page_title.py, the pages no walk can reach among them
-for path in sorted((pathlib.Path(STACK) / "stackshot" / "web").rglob("*.py")):
+for path in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.py")):
     source = path.read_text(encoding="utf-8")
     rel = path.relative_to(STACK).as_posix()
     if rel == "stackshot/web/page_title.py":

@@ -236,7 +236,7 @@ def refusal_page(words: tuple[str, str], status: int = 404) -> Response:
     title, say, link = (html.escape(_i18n.t(k)) for k in (*words, "boards.unknown.link"))
     font_css = str(_cfg.get("instance", "font_css") or "")
     page = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_i18n.t(words[0]))}'
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_i18n.t(words[0]), inline=True)}'
             + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
             + f'<style>{R.Board._css(None)}</style></head>' + R._frame_open(pinned=False)
             + f'<header class="top"><div class="hbar"><p class="site"><a href="/"><img class="logo" src="{R.icon_href("favicon.svg")}" alt="" aria-hidden="true">stackshot</a></p></div></header>'

@@ -376,6 +376,11 @@ try:
     nested, note = SL.apply({"options": [{"label": bad, "n": 1}], "links": [{"url": bad}], "said": [{"words": bad}], "item_id": "x"}, "check")
     check("10 nested values are rewritten, a member's words are not, and the note names the fields",
           nested == {"options": [{"label": SHELL, "n": 1}], "links": [{"url": SHELL}], "said": [{"words": bad}], "item_id": "x"} and "links, options" in note and SHELL in note, (nested, note))
+    moved = f"{BOARD}/shell?arg=live-shell"      # the terminal page's address at the site's root; links of its address before still count
+    conf("sala-shell", shell_url=moved)
+    for wrong in (f"{BOARD}/sessions/terminal?arg=old-shell", f"{BOARD}/sessions/terminal?arg=live-shell", f"{BOARD}/shell?arg=old-shell"):
+        check(f"10 shell_url at /shell: {wrong} is rewritten", fix(f"open {wrong} now") == f"open {moved} now", fix(f"open {wrong} now"))
+    check("10 shell_url at /shell: it stands, and so does another session's terminal", all(fix(t) == t for t in (moved, f"{BOARD}/sessions/terminal?arg=home-agent")))
     conf("sala-shell", shell_url="/shell")
     check("10 a path for shell_url: written with the board's host", fix("https://pages.example.com/s/old-shell") == f"{BOARD}/shell", fix("https://pages.example.com/s/old-shell"))
     for mode, v in (("sala-shell", None), ("powershell", SHELL)):

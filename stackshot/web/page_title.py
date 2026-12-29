@@ -4,12 +4,13 @@ A page of no board is "<page> - stackshot"; a page of a board is "<page> - <boar
 own ("<board> - stackshot"). Every page that answers HTML puts `head()` (or, for a page a library drew, `restamp()`) in its <head>; tests/page_titles_scenario.py walks the route table and fails on any other."""
 from __future__ import annotations
 
+import base64
 import html
 import re
 
 from stackshot.core import behind_door_members as _bdm
 from stackshot.core import config as _cfg
-from stackshot.web.asset_urls import icon_href
+from stackshot.web.asset_urls import ICON_DIR, icon_href
 
 SITE = "stackshot"
 
@@ -29,9 +30,10 @@ def board_name() -> str:
     return "" if name == SITE else name
 
 
-def head(page: str = "", board: str = "") -> str:
-    """The <title> and the icon link of a page, escaped."""
-    return f'<title>{html.escape(title(page, board))}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">'
+def head(page: str = "", board: str = "", inline: bool = False) -> str:
+    """The <title> and the icon link of a page, escaped. `inline`: the icon travels inside the page, for a page that may be sent under a policy that loads no file (web/canvas_guard.py, which covers a refusal too)."""
+    href = "data:image/svg+xml;base64," + base64.b64encode((ICON_DIR / "favicon.svg").read_bytes()).decode("ascii") if inline else icon_href("favicon.svg")
+    return f'<title>{html.escape(title(page, board))}</title><link rel="icon" href="{href}" type="image/svg+xml">'
 
 
 def restamp(page: str) -> str:

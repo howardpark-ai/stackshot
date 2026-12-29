@@ -260,7 +260,7 @@ title = "Extra room"
         # ================================================================ every page has the one frame; what it holds of this board is for this board's members
         MARKERS = ('<header class="top">', 'class="site', 'class="hcards"', 'class="hcard', 'id="counts"', '<aside id="panel"', '<!--ps:', 'id="panel-colors"')
         mem = req("GET", "/", ADA).text
-        site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?(.*?)</a></(?:p|h1)>', reqo("GET", "/index.html", ADA).text)      # the board's own page names the instance; the landing page names its scope (`all`, which the chips say too)
+        site = re.search(r'<(?:p|h1) class="site"><a href="[^"]*">(?:<img[^>]*>)?stackshot</a><span class="btag">(.*?)</span></(?:p|h1)>', reqo("GET", "/index.html", ADA).text)      # the board's own page names the instance, in the title's tag; the landing page names its scope (`all`, which the chips say too)
         check("a member of this board sees every header and panel marker (so the next checks are not vacuous)", all(m in mem for m in MARKERS) and site is not None and site.group(1), [m for m in MARKERS if m not in mem])
         site_title = site.group(1) if site else "\0"
         counts = re.findall(r'<a class="hcard[^"]*"[^>]*><b>(\d+|' + chr(0x2013) + r')</b>', mem)      # the dash is all_boards_view.UNKNOWN: no board but this one answers here

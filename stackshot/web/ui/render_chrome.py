@@ -11,6 +11,7 @@ from stackshot.web import home as _home   # the home page's three lists on that 
 from stackshot.web import uiprefs as _up   # the signed-in person's panel order (uiprefs.py): the default order, normalize
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.core import members as _members
+from stackshot.core.behind_door_members import SITE_PREFIX
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.web.ui.render_js import _AUDIT_JS
 from stackshot.web.ui.render_text import esc
@@ -110,9 +111,11 @@ def _audit_js() -> str:
     return _AUDIT_JS.replace(PREFIX + "/audit/", _at("/audit/")) if PREFIX else _AUDIT_JS
 def _site_title(title: str, src: str, h1: bool = False, board: str = "", named: bool = False) -> str:
     """The site title, a link to the landing page. `board` (the landing page scoped to one board, web/routes/my_boards.py) adds that board's small tag after the link; `named` makes the board's name the
-    title itself and draws no tag (a person on several boards: the chips row marks the board too, so the name is shown once)."""
+    title itself and draws no tag (a person on several boards: the chips row marks the board too, so the name is shown once). A board's own `stackshot: <name>` is never drawn as a title: the title is `stackshot` and the name its tag."""
     tag = "h1" if h1 else "p"
     shown, mark = (board, "") if named and board else (title, board)
+    if shown.startswith(SITE_PREFIX):
+        shown, mark = "stackshot", mark or shown.removeprefix(SITE_PREFIX)
     return (f'<{tag} class="site"><a href="{_landing()}"><img class="logo" src="{src}" alt="" aria-hidden="true">{esc(shown)}</a>'
             + (f'<span class="btag">{esc(mark)}</span>' if mark else "") + f'</{tag}>')
 # The "rendered … ago" line, drawn once for every page with the header (page_header) and kept beside the site title: grey while the page is current, warn-coloured past the stale threshold
