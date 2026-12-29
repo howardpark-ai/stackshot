@@ -85,7 +85,7 @@ from stackshot.web.auth import render_cookie as _render_cookie, signin as _signi
 from stackshot.service import store as _svcstore, writes as _writes  # noqa: E402
 
 _env.no_publish()
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 with _writes.ITEM_LOCK:
     for n in (1, 2, 3):

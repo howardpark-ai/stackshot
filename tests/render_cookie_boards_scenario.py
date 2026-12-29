@@ -96,7 +96,7 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.core import config as _cfg
     _env.no_publish()
-    _signin._ui_client_id = lambda: "test-client"
+    _env.client_id()
     _env.sign_in("google")
     clock = [T0]
     _env.clock(lambda: clock[0], "signin")

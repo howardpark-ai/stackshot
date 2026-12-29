@@ -153,7 +153,7 @@ from stackshot.web import sala_owner as _sala, server
 from stackshot.web.auth import render_cookie as _render, signin as _signin
 from stackshot.web.routes import user_shell as _shell
 
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 _shell.RECHECK_SECONDS = 0.2
 from starlette.requests import Request

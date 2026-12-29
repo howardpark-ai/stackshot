@@ -22,6 +22,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core.text import one_line
 
 LIFE = 900.0            # seconds a vouch stays live after sala made it
 MAX = 200               # live vouches held at once
@@ -40,7 +41,7 @@ MIN_QUOTE = 8           # non-space characters of a quote a vouch may cover (a s
 
 def squeeze(text: Any) -> str:
     """The text on one line, whitespace runs as one space (the way a quote is compared with a message)."""
-    return " ".join(str(text or "").split())
+    return one_line(text)
 
 
 def put(agent: str, text: str, ts: float | None, now: float | None = None) -> dict[str, Any]:

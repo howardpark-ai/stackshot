@@ -26,10 +26,9 @@ def serve(port, how):
     import uvicorn
     from starlette.responses import PlainTextResponse
     from stackshot.web import sala_relay, server
-    from stackshot.web.auth import signin
     from stackshot.web.routes import sessions_proxy as sp
-    signin._ui_client_id = lambda: "test-client"
     import _env
+    _env.client_id()
     _env.sign_in("google")
     if how == "open":
         async def anyone(request, script=False, say=True):
