@@ -77,7 +77,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
 _ab.TIMEOUT_SECONDS = 60.0
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")      # the sign-in is asked for, as on a live host: it is what makes the server offer the shell
 _ui.PREFIX = "/main"
 with _writes.ITEM_LOCK:

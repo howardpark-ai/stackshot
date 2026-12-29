@@ -50,10 +50,10 @@ def main():
     _env.no_publish()
     S = invites.settings()
     assert S.on, invites.notes()
-    real_http, real_client_id = signin._ui_http, signin._ui_client_id
+    real_http = signin._ui_http
     google = [""]
     signin._ui_http = lambda *a, **k: (200, {"access_token": google[0]})
-    signin._ui_client_id = lambda: "board-client"
+    put_client_back = _env.client_id(lambda: "board-client")
     from stackshot.core import config as _cfg
     # on, for a machine no token below belongs to (off, the route is 404 to everyone): a good token is 403, a bad one 401, and GitHub is never asked
     _cfg.CFG["vm_github"] = {"machine": "box-vm", "app_dir": str(T / "no-app"), "write": ["acme/site"]}
@@ -268,7 +268,7 @@ def main():
     finally:
         web.close()
         stop(srv, th, sock)
-        signin._ui_http, signin._ui_client_id = real_http, real_client_id
+        signin._ui_http = real_http; put_client_back()
     print(f"member_access: {len(F.ran) - len(F.fails)}/{len(F.ran)} passed")
     return 1 if F.fails else 0
 

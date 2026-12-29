@@ -89,7 +89,7 @@ async def _verify(token):
 
 
 server.mcp.auth.verify_token = _verify
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _signin._ui_http = lambda *a, **k: (200, {"access_token": "google-token"})
 
 fails, ran = [], []
