@@ -12,7 +12,7 @@ Covers:
     the calls share the budget.
 
     tests/run-suite all_boards_holds_held        -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, time, urllib.error, urllib.parse, threading
+import contextlib, http.client, io, json, os, pathlib, sys, time, urllib.error, urllib.parse, threading
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -64,6 +64,14 @@ class _Resp:
     def __exit__(self, *a): return False
 
 
+CUT: dict[str, Exception] = {}       # board -> what reading the body of its 502 raises
+
+
+class _CutBody(io.BytesIO):
+    def __init__(self, why): super().__init__(); self.why = why
+    def read(self, *a): raise self.why
+
+
 def fake_urlopen(req, timeout=0):
     u = urllib.parse.urlsplit(req.full_url)
     hdr = {k.lower(): v for k, v in req.header_items()}
@@ -74,6 +82,7 @@ def fake_urlopen(req, timeout=0):
         time.sleep(min(SLOW[board], timeout or SLOW[board]))
         if SLOW[board] > (timeout or 1e9): raise urllib.error.URLError("timed out")
     if board in DOWN: raise urllib.error.URLError("connection refused")
+    if board in CUT: raise urllib.error.HTTPError(req.full_url, 502, "x", {}, _CutBody(CUT[board]))
     if board in REFUSES: raise urllib.error.HTTPError(req.full_url, 404, "x", {}, io.BytesIO(b"no such thing"))
     if GATE:
         try: GATE[0].wait()
@@ -108,6 +117,7 @@ for form in (("get", "holds"), ("holds",)):
     check(f"{' '.join(form)} --board all: the item parked only on the last board is listed", rc == 0 and "gamma#7" in out, (rc, out, err))
     check(f"{' '.join(form)} --board all: every board asked once, each with its own token", sorted((x["board"], x["auth"]) for x in c) == [(n, "Bearer " + TOK[n]) for n in ("alpha", "beta", "gamma")], c)
     check(f"{' '.join(form)} --board all: each board's report stands under a line naming the board", all(f"board {n}:" in out for n in URL), out)
+    check(f"{' '.join(form)} --board all: this machine's own board is listed first", out.startswith("board alpha:\n"), out)
 rc, out, err, c = run("get", "holds", "--board", "beta")
 check("get holds --board <name>: that board only", rc == 0 and [x["board"] for x in c] == ["beta"], (rc, out, c))
 
@@ -127,6 +137,19 @@ for what, *key in (("holds",), ("inbox-holds",), ("inbox-waiting", "site-builder
     rc, out, err, c = run("get", what, *key, "--board", "all")
     check(f"get {what} --board all asks the boards side by side", rc == 0 and len(c) == len(URL) and "asked one after another" not in out, (rc, out, err))
 GATE.clear()
+# ---- an error answer whose body is cut off or stalls: that board is unanswered, the others' answers stay
+for how, why in (("cut off", http.client.IncompleteRead(b"par", 10)), ("stalled", TimeoutError("timed out"))):
+    CUT["beta"] = why
+    for what, *key in (("holds",), ("inbox-holds",), ("inbox-waiting", "site-builder"), ("open-records", "site-builder")):
+        try: rc, out, err, c = run("get", what, *key, "--board", "all")
+        except Exception as e: rc, out, err, c = None, f"raised {type(e).__name__}", "", []
+        named = "no answer from beta ([502] " in out and type(why).__name__ in out
+        kept = what == "holds" and "board gamma:" in out or what != "holds" and '"unreachable": ["beta"]' in out
+        check(f"get {what} --board all: a 502 with a body {how} loses that board's answer only", rc == (1 if what == "open-records" else 0) and named and kept, (rc, out, err))
+    try: rc, out, err, c = run("get", "holds", "--board", "beta")
+    except Exception as e: rc, out, err, c = None, f"raised {type(e).__name__}", "", []
+    check(f"get holds, one board: a 502 with a body {how} is a failure line, not a crash", rc == 1 and out.startswith("[502] ") and type(why).__name__ in out, (rc, out, err))
+CUT.clear()
 rc, out, err, c = run("get", "state-files", "--board", "all")
 check("--board all on a call outside the list is still refused", rc == 1 and "is for:" in err and "get holds" in err, (rc, err))
 
