@@ -1658,5 +1658,46 @@ with contextlib.redirect_stderr(io.StringIO()):
         stopped = str(e)
 check("option retry: the second call is under the daily cap", len(first.calls) == 1 and stopped != "" and "a32" not in str(cache_of("a32")), (len(first.calls), stopped))
 
+# ---------------------------------------------------------------- 34  an open decision on the owner's move gets its Korean when other work has spent the day's cap
+LOG = T / "state" / spend.LOG_NAME
+ASKED = {"needs": ["decision"], "ask": "Decide: whether to ship the sample schema today · Recommend: Approve · Stakes: the demo waits · By: no date",
+         "options": [{"label": "Approve", "line": "Ship the sample schema now", "recommended": True}, {"label": "Decline", "line": "Wait another week for it", "recommended": False}]}
+spent_today = lambda: spend.spent(LOG, spend.DAILY)
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))                      # one call costs $0.01
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()                                     # sets the mark: what is written after it is the watcher's
+    spend.record(LOG, spend.DAILY, Decimal("0.75"))
+    for n in range(1, 31):
+        put(n, f"Please check the ordinary export number {n} today")
+    w.run_once()
+check("cap: ordinary text stops at the cap but for the part kept for open decisions", spent_today() == Decimal("0.80"), spent_today())
+asked = put(40, "Choose whether to ship the sample schema", **ASKED)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+check("cap: a decision on the owner's move then gets its Korean", not tr.held("a40", item_of(asked)) and not tr.missing_shown("a40", item_of(asked)), (tr.missing_shown("a40", item_of(asked)), spent_today()))
+check("cap: ... within the daily cap", Decimal("0.80") < spent_today() <= Decimal("1"), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+with contextlib.redirect_stderr(io.StringIO()):
+    tr.Watcher(make_model=lambda s: fake).run_once()
+    old = put(41, "Choose whether to keep the sample schema", **ASKED)
+    os.utime(old, (time.time() - 90_000, time.time() - 90_000))
+    spend.record(LOG, spend.DAILY, Decimal("0.80"))
+    tr.Watcher(make_model=lambda s: fake).run_once()
+check("cap: an open decision older than the watcher's mark is translated after a start", not tr.missing_shown("a41", item_of(old)), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+    spend.record(LOG, spend.DAILY, Decimal("1"))
+    full = put(42, "Choose whether to drop the sample schema", **ASKED)
+    w.run_once()
+check("cap: with the whole cap spent nothing is sent for a decision either", not fake.calls and tr.held("a42", item_of(full)), len(fake.calls))
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

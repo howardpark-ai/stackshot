@@ -248,9 +248,11 @@ A portal script is read, never run: `codemode.<entry>_<tool>(<args>)`, the entry
 the name. The args are read as a literal (object, array, string, number, true/false/null); any other value (a variable, a
 call, a template with ${…}) is `DYNAMIC`, a placeholder that is truthy and not a str. A script the reader cannot vouch for
 leaves `ok` false and says why: `codemode` used other than as `codemode.<name>(…)` (an alias, `codemode[…]`, a bare
-reference, a call inside a template), a spread or a computed key in the args, an argument that is not an object literal,
-`eval` / `Function`, or an entry the catalog does not know. The calls it did read are still returned, so a page hook can count
-them; a call to an unknown entry comes back with server `None`.
+reference, a call inside a template), `codemode` inside a regex literal, a spread or a computed key in the args, an argument
+that is not an object literal or is nested too deep (past 64 levels), `eval` / `Function`, or an entry the catalog does not
+know. Since a `/` can be taken for a regex by mistake, the script is also read with no regex literals: a call, or an
+argument, that only this second reading finds is returned as well and leaves `ok` false. The calls it did read are still
+returned, so a page hook can count them; a call to an unknown entry comes back with server `None`.
 
 ## Agent keys: `[agent_keys] mode`
 
