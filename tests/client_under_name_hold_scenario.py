@@ -316,6 +316,16 @@ with TestClient(app, raise_server_exceptions=False) as web:
     status, out = job(VM, "job-ok", VM, "fixture-b.service")
     check("own: the job's next run closes it", status == 200 and not alerts(VM) and alerts(OTHER), (status, out, alerts(VM), alerts(OTHER)))
 
+    # ---------------------------------------------------------------- the poll's `sleeping`: marks on the sessions the VM takes lines for alone
+    OFF, OFF_ID, NAP_ID = "home-sparrow-unlisted", uid(105), uid(104)
+    _clients.checkin(VM, [{"uuid": OFF_ID, "name": OFF}, {"uuid": NAP_ID, "name": HAND}])      # both on the VM's record; the list gives it HAND alone
+    for door, prefix in DOORS:
+        post(VM, "poll", {"sessions": [], "wait": 0}, prefix)
+        post(VM, "poll", {"sessions": [], "sleeping": {OFF_ID: SEEN, NAP_ID: SEEN}, "wait": 0}, prefix)
+        rows = _clients.load()["sessions"]
+        check(f"sleeping {door}: its own session is marked", rows[NAP_ID].get("sleeping") == SEEN and not rows[NAP_ID].get("gone"), rows[NAP_ID])
+        check(f"sleeping {door}: a gone session whose name is off its list stays gone and unmarked", "sleeping" not in rows[OFF_ID] and rows[OFF_ID].get("gone"), rows[OFF_ID])
+
     # ---------------------------------------------------------------- the reads: one allowed call each, this board alone, no person's address
     q = _path("g41"); q.parent.mkdir(parents=True, exist_ok=True)
     q.write_text(json.dumps({"id": "g41", "subject": f"fixture for {ADDR}", "status": "open", "description": f"- write to {ADDR}",
