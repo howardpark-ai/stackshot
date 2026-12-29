@@ -55,7 +55,7 @@ def pins(page: str, head_js: str, node: bool) -> list[str]:
     pin("handle: col-resize, 8 px, shown on hover and focus, colors from the page", "#brief-resize{position:absolute;" in page and "cursor:col-resize" in page and "width:8px" in page
         and "#brief-resize:hover::after,#brief-resize:focus-visible::after" in page and "background:var(--acc)" in page)
     pin("hidden (not inert) below the panel's breakpoint", "@media(max-width:799.98px){#brief-resize{display:none}" in page)
-    pin("the default width is the constant", ":root{--bw:min(560px,48vw)}" in page)
+    pin("the default width is the constant", ":root{--bw-def:min(560px,48vw)}" in page and "var(--bw,var(--bw-def))" in page)
     if node:
         pin("head script: bad values ignored, good values cut to the window", node_run(h) == "ok")
     return bad
