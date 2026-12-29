@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(STACK, "tools")); sys.path.insert(0, STACK); sys
 import _scratch
 import tool_text as tt
 
-READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions", "start"}
+READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions", "slack_post", "start"}
 DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "message", "route", "update"}
 OPEN_WORLD = {"bump_versions"}      # asks npm and GitHub releases for the latest versions
 fails = []; ran = []
