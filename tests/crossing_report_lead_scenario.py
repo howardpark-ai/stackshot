@@ -37,7 +37,7 @@ client.message = lambda to, text, sender, **kw: (sent.append((to, text, kw)), (2
 
 SEOUL = _cfg.tz()
 DAY, QUIET = dt.date(2026, 3, 2), dt.date(2026, 3, 4)
-access_log._now = lambda: dt.datetime.combine(DAY, dt.time(12), SEOUL).timestamp()
+_env.clock(lambda: dt.datetime.combine(DAY, dt.time(12), SEOUL).timestamp(), "access_log")
 access_log.event("cross_board_request", "ok", actor="visitor", board="main", tool="message", detail={"to": "mine", "from_board": "main"})
 access_log.event("agent_key_refused", "refused", actor="visitor", board="main", reason="other-board")
 

@@ -60,10 +60,9 @@ def mt(i): return rd(i)["metadata"]
 from stackshot.web import server  # noqa: F401  (wires the service's hooks)
 from stackshot.model import steps as S
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 _env.notices()
 kk = lambda t: hashlib.sha1(t.strip().encode("utf-8")).hexdigest()[:10]
 op = lambda t: {"text": t, "status": "open"}

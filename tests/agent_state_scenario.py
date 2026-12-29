@@ -53,16 +53,15 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 from stackshot.web import server, wiring
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import audit_ticks as audit_ticks_svc, agent_state as SVC, client_reads as client_reads_svc, messaging as _messaging, telling
+from stackshot.service import audit_ticks as audit_ticks_svc, agent_state as SVC, client_reads as client_reads_svc, messaging as _messaging
 from stackshot.audit import agent_state as AS, subagent_tie as TIE, hourly as HR
 from stackshot.audit import hourly_log as HL
 from stackshot.core import readonly as _ro
 from stackshot.fleet import client
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_owing_note()
+_env.no_push()
 sent = []                                                          # every message the server was asked to send: none is expected from this pass
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append((to, text)), "delivered to " + to)[1]
 _env.notices(lambda *a, **k: sent.append(("tell_woken", a)))
