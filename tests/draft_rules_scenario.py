@@ -609,7 +609,22 @@ get says it is retired, and the update that retired it says so in its reply.
     item(34)
     upd(34, step=POST, draft=TEXT)
     r = answer_svc._answer("a34", "", "the channel says forbidden", "note")
-    check("6 a note that leaves nothing of his open drops it", r == "stepreply" and not any(k in mt(34) for k in ("draft", "draft_closed", "draft_retired")), (r, mt(34)))
+    check("6 a note no session has judged yet leaves his step open and keeps the draft", r == "stepreply" and D.his_open(rd(34)) == {S.owner_key(f"Oliver: {POST}")} and mt(34).get("draft") == TEXT, (r, mt(34)))
+    offered("6 …and offers it with that step", 34)
+    n = next(i for i, s in enumerate(S.view(mt(34), keeper=OWNER), 1) if s["text"] == f"Oliver: {POST}")
+    out = upd(34, done=[n])
+    check("6 …the session's done on the step retires it, and the reply says so", not D.his_open(rd(34)) and RETIRED_REPLY in out, (out, mt(34)))
+    gone("6 …done after his note", 34)
+    item(35)
+    upd(35, step=POST, draft=TEXT)
+    answer_svc._answer("a35", "", "the channel says forbidden", "note")
+    out = upd(35, dropped=[n])
+    check("6 …the session's drop of the step retires it too", not D.his_open(rd(35)) and RETIRED_REPLY in out, (out, mt(35)))
+    gone("6 …dropped after his note", 35)
+    item(36)
+    upd(36, step=POST, draft=TEXT)
+    r = answer_svc._answer("a36", "", "I did it already", "note")
+    check("6 a note that says he did it leaves nothing of his open, so it drops the draft and its record", r == "stepreply" and not D.his_open(rd(36)) and not any(k in mt(36) for k in ("draft", "draft_closed", "draft_retired")), (r, mt(36)))
 
     # ================================================================ 7. stored before the record
     def old(i, steps, **meta):
