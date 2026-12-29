@@ -469,4 +469,40 @@ with TestClient(server.mcp.http_app()) as web:
     (marks / NAP_VM).unlink(); puller.once(str(registry), None, 0)
     check("a mark removed with no session behind it: gone from that poll, at the first check-in", "sleeping" not in vm()[NAP_VM] and vm()[NAP_VM].get("gone"), vm()[NAP_VM])
 
+# ---- 7. a session moved from the server's box to another machine: what the old one still says of it is not believed
+from stackshot.service import agent_state as _snap
+from stackshot.fleet import owners as _owners
+MV, MVN = uid(70), "work-moved"
+mv = {"uuid": MV, "name": MVN, "name_source": "user"}
+def old_marks(at=""):
+    (T / "links/a/sessions.json").write_text(json.dumps({MV: {"name": MVN, "url": "", "sleeping": at}} if at else {}))
+    os.utime(T / "links/a/sessions.json", ns=(time.time_ns() + links.n * 10**9,) * 2); links.n += 1
+def snapshot(pane="sleeping", why=""):
+    got = _snap.post(HOST, {"schema": 1, "written": time.time(), "agents": {MVN: {"state": "unknown" if why else "idle", "pane": pane, "why": why, "read": not why}}})
+    assert got[0] == 200, got
+row = lambda m: json.loads((cl.VIEW / cl.load()["machines"][m]["letter"] / "sessions.json").read_text()).get(MV)
+t7 = time.time()
+old_marks(); cl.checkin(HOST, [mv], now=t7)
+old_marks(iso(t7 - 30)); cl.checkin(HOST, [], now=t7)
+cl.checkin("host-n", [mv], now=t7 + 1)
+check("moved: with no ownership record, another machine's claim on a sleeper is still refused", row("host-n") is None and row(HOST).get("sleeping"), (row("host-n"), row(HOST)))
+_owners._save({MVN: {"machine": "host-n", "epoch": 1, "state": "owned", "at": 0}})
+check("moved: before the move, asleep on the server's box", fleetev.awake(MVN)[0] is False and row(HOST).get("sleeping"), (fleetev.awake(MVN), row(HOST)))
+cl.checkin("host-n", [mv], now=t7 + 1); cl.tick(now=t7 + 2)
+check("moved: reported by its new machine, the old box's mark on it is not read", "sleeping" not in row("host-n") and MV not in cl.sleeping_sessions(), (row("host-n"), cl.sleeping_sessions().get(MV)))
+check("…and it is awake", fleetev.awake(MVN) == (True, ""), fleetev.awake(MVN))
+snapshot()
+check("moved: the old box's agent-state saying its pane sleeps is not believed either", fleetev.awake(MVN) == (True, ""), fleetev.awake(MVN))
+snapshot(pane="", why="no live pane of this session on this box")
+check("…nor its saying it has no pane there", fleetev.awake(MVN) == (True, ""), fleetev.awake(MVN))
+snapshot(); cl.checkin("host-n", [], now=t7 + 3, sleeping={MV: iso(t7 + 3)})
+check("moved: asleep on the new machine, by that machine's word, it is asleep", fleetev.awake(MVN) == (False, f"its pane is asleep (since {iso(t7 + 3)})"), fleetev.awake(MVN))
+cl.checkin("host-n", [mv], now=t7 + 4)
+old_marks(); cl.tick(now=t7 + 5); old_marks(iso(t7 + 5)); cl.tick(now=t7 + 6)
+check("moved: a mark the old box makes only after the move is not read either", "sleeping" not in row("host-n"), row("host-n"))
+old_marks(); cl.checkin("host-n", [], now=t7 + 7); cl.checkin(HOST, [mv], now=t7 + 7); snapshot()
+check("moved back: the server box's agent-state speaks for it again", fleetev.awake(MVN) == (False, "its pane is asleep"), fleetev.awake(MVN))
+old_marks(iso(t7 + 8)); cl.checkin(HOST, [], now=t7 + 8)
+check("…and so does its mark", row(HOST).get("sleeping") == iso(t7 + 8) and fleetev.awake(MVN)[0] is False, (row(HOST), fleetev.awake(MVN)))
+
 print(("ok" if not fails else "FAILED") + f": sleeping scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
