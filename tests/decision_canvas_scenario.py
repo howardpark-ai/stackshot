@@ -225,6 +225,12 @@ for where, h in (("item page", page), ("brief", art)):
 rec_ = _canvas_store.read(601)
 conf = _ui_canvas.decision_for(rec_, (pathlib.Path(_canvas_store.root()) / "601" / f"{rec_['current']['sha256']}.html").read_text())
 check("6 answered: the canvas is read-only with the chosen option marked", bool(conf) and [(x["open"], x["chosen"]) for x in conf["items"].values()] == [(False, 0)], conf)
+# a decision that stored no options: the block is matched against the Yes / No the item's own form offers
+y = numbered(69, canvas=603, options=[])
+block_canvas(603, "Yes or no", y)
+page_603 = pathlib.Path(_canvas_store.root()) / "603" / f"{_canvas_store.read(603)['current']['sha256']}.html"
+conf = _ui_canvas.decision_for(_canvas_store.read(603), page_603.read_text().replace('"Approve">Approve', '"Yes">Yes').replace('"Decline">Decline', '"No">No'))
+check("6 no stored options: the block's picks are matched to Yes and No", bool(conf) and [(x["open"], x["labels"]) for x in conf["items"].values()] == [(True, ["Yes", "No"])], conf)
 block_canvas(602, "New strip", g)
 said(g, needs=["decision"], ask=ASK2, options=OPTS, mover="Oliver", then="team-back", next="team-back: build it", brief="Question: which footer\nRecommendation: short\nNext: build\nSearched: none found", happened="Asked about the footer")
 check("6 new ask: the stored canvas is marked as the earlier question's", rd(g)["metadata"].get("canvas") == 601 and rd(g)["metadata"].get("canvas_past") is True, rd(g)["metadata"])
