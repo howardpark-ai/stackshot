@@ -193,7 +193,7 @@ from stackshot.web import answers as _web_answers
 ASK = "Decide: send the draft to the vendor · Recommend: send · Stakes: a week of delay · By: no date"
 ASK2 = "Decide: send the new draft to the vendor · Recommend: send · Stakes: a week of delay · By: no date"
 OPTS = [{"label": "Send", "line": "The draft goes to the vendor.", "recommended": True}, {"label": "Hold", "line": "Nothing goes out.", "recommended": False}]
-FRESH = {"ask": ASK2, "options": OPTS, "draft": "Hello, new text."}
+FRESH = {"ask": ASK2, "options": OPTS, "draft": "Hello, new text.", "happened": "The draft was out of date"}
 def meta_at(i): return json.loads(stored(i))["metadata"]
 def ref_of(i): return _web_answers._question_ref(json.loads(stored(i)))
 def raise_decision(i):
@@ -217,10 +217,38 @@ check("own decision: one access line for the change", len(revision_lines()) == n
 new_ref = ref_of(20)
 before = stored(20); got = answered(20, old_ref); check("an answer for the old text is refused", "stale" in got.lower() and stored(20) == before, got)
 got = answered(20, ""); check("an answer that names no question is refused after a revision", "stale" in got.lower() and stored(20) == before, got)
-e = call("update", {"item_id": "a20", "sender": ME, **FRESH, "draft": "Hello, third text."}); check("own decision: the same ask with a new draft", e == "" and meta_at(20)["draft"] == "Hello, third text.", e)
+e = call("update", {"item_id": "a20", "sender": ME, **FRESH, "draft": "Hello, third text.", "happened": "The draft changed once more"}); check("own decision: the same ask with a new draft", e == "" and meta_at(20)["draft"] == "Hello, third text.", e)
 got = answered(20, new_ref); check("…and the answer to the draft before it is refused", "stale" in got.lower(), got)
 got = answered(20, ref_of(20)); check("the answer to the standing text counts", "stale" not in got.lower() and "decision" not in meta_at(20).get("needs", []), got)
 before = stored(20); e = call("update", {"item_id": "a20", "sender": ME, **FRESH}); check("an answered decision is not written again", "VM-held" in e and stored(20) == before, e)
+
+# no value the tool reads as a clear, or as anything outside the question, gets through; each rewrite says what happened and puts the question to the member anew
+raise_decision(30)
+e = call("update", {"item_id": "a30", "sender": ME, **FRESH, "draft_head": {"to": "vendor@example.org"}, "links": [{"label": "Offer", "url": "https://example.org/offer"}], "happened": "Named the recipient"})
+check("own decision: recipient and link are written with it", e == "" and meta_at(30).get("draft_head") and meta_at(30).get("links"), e)
+d = json.loads(stored(30)); d["metadata"].update(after=["a3"], observers=["pat"], tell_him=[ME]); (T / "store/a/30.json").write_text(json.dumps(d))
+def untouched(label, extra, want_line=True):
+    before = stored(30); n = len(refusals()); args = {"item_id": "a30", "sender": ME, **FRESH, "happened": f"Trying {label}", **extra}
+    e = call("update", {k: v for k, v in args.items() if v is not Ellipsis})
+    check(f"rewrite, {label}: refused", "Refused" in e if want_line else e != "", e)      # a value of the wrong type is refused by the schema, in its own words; check(f"rewrite, {label}: nothing is written", stored(30) == before, stored(30))
+    if want_line: check(f"rewrite, {label}: one log line", len(refusals()) == n + 1, len(refusals()) - n)
+    check(f"rewrite, {label}: an answer naming no question records nothing", "stale" in answered(30, "").lower() and stored(30) == before)
+for word in ("-", "clear", " NONE ", "  "):
+    for key in ("ask", "draft", "options", "draft_head", "links", "happened"):
+        untouched(f"{key}={word!r}", {key: word})
+for key, value in (("options", []), ("options", ""), ("draft_head", {}), ("links", []), ("happened", ...), ("happened", "")):
+    untouched(f"{key}={value!r}", {key: value})
+for key, value in (("draft_head", False), ("links", 0), ("tell_him", []), ("draft_head", "{}"), ("draft_head", {"to": None}), ("links", "[]"), ("options", "[]")):
+    untouched(f"{key}={value!r} (empty once read)", {key: value}, want_line=False)
+for key, value in (("after", []), ("after", ""), ("observers", []), ("observers", ""), ("canvas", 0), ("canvas", False), ("done", []), ("needs", []), ("said", []), ("work", {}), ("anchors", [])):
+    untouched(f"{key}={value!r}", {key: value})
+before_asked = meta_at(30).get("asked_at") or []; time.sleep(0.01); t0 = time.time()
+e = call("update", {"item_id": "a30", "sender": ME, **FRESH, "draft_head": {"to": "other@example.org"}, "happened": "The recipient changed", "after": None, "subject": "", "clear_due": False})
+asked = meta_at(30).get("asked_at") or []
+check("own decision: unsent defaults are no argument", e == "", e)
+check("own decision: a rewrite puts the question to the member anew, once", len(asked) == len(before_asked) + 1 and asked[-1] >= t0, (before_asked, asked))
+check("own decision: what happened is on the timeline", "The recipient changed" in json.dumps(meta_at(30)), meta_at(30))
+untouched("the same sentence again", {"happened": "The recipient changed"}, want_line=True)
 
 # another VM-held agent, and a decision another session raised on an item the agent moves
 raise_decision(21)

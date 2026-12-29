@@ -1,7 +1,7 @@
 """vm_held.py: what a key the issuing side marked VM-held may do (the key store's `mark_of`). A key held inside a VM counts as readable by anything in that VM, so it never acts for a member.
 
-It may read, create an item, send a message as itself (and post to Slack, where the server names it for that), and update or complete an item it moves while no member step or decision is open on it. One thing more: a decision it raised itself may be written again while it is
-open (`_revision`: ask, options, draft, draft_head and links only, always with a fresh ask). Who raised it is metadata.ask_rec `key`, which only `mark` writes, from the key of the call, never from a `sender`. Everything else is refused, and so is a tool or an argument that
+It may read, create an item, send a message as itself (and post to Slack, where the server names it for that), and update or complete an item it moves while no member step or decision is open on it. One thing more: a decision it raised itself may be written again with `update` while it is
+open (`_revision`: ask, options, draft, draft_head and links only, always with a fresh ask and a `happened` sentence, none of them emptied, and it is put to the member anew). Who raised it is metadata.ask_rec `key`, which only `mark` writes, from the key of the call, never from a `sender`. Everything else is refused, and so is a tool or an argument that
 `ALLOWED` does not name, so one added later is refused until it is listed here. These places call this module, each one the single way in:
   * web/middleware.py `_AgentKeys`, which every MCP tool call passes: `limit` (the tool and its arguments);
   * service/update.py `update_item`, under the item lock: `check_item` (whose item it is and what is open on it);
@@ -11,6 +11,8 @@ A refusal is one `agent_key_refused` line (the agent, the board, the tool and wh
 from __future__ import annotations
 
 import contextvars
+import dataclasses
+import time
 from dataclasses import dataclass
 from typing import Any, NoReturn
 
@@ -18,10 +20,14 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import members as _members
 from stackshot.model import ask_leaves as _askl
+from stackshot.model import ask_shape as _ask_shape
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
+from stackshot.model import timeline as _timeline
 from stackshot.model.item import is_open, meta_of
 from stackshot.service import agent_keys as _keys
+from stackshot.service import measure_stamps as _measures
+from stackshot.service.update_args import UpdateArgs
 from stackshot.waits import parked_step as _parked_step
 
 RULE = "vm-held"      # the `reason` of the access-log line
@@ -42,7 +48,8 @@ ALLOWED: dict[str, frozenset[str] | None] = {      # None: a tool that only read
 }
 _CANVAS_READS = ("read", "history", "list")
 _QUESTION = frozenset({"ask", "options", "draft", "draft_head", "links"})      # what of an open decision its raiser may write again
-_REVISION = _QUESTION | {"item_id", "sender", "agent"}      # …and every argument such a call may carry
+_REVISION = _QUESTION | {"happened", "item_id", "sender", "agent"}      # …and every argument such a call may carry
+_UNSENT = {f.name: f.default for f in dataclasses.fields(UpdateArgs) if f.default is not dataclasses.MISSING}      # what `update` reads as not passed; any other value, an empty one too, is acted on or may be
 
 _INSTEAD = ("It may read, create an item, send a message as itself, update or complete an item it moves while no member step or decision is open on it, and write again an open decision it raised. For anything else, ask a session outside the VM to do it, "
             "or leave it for the member to do on the board.")
@@ -85,7 +92,7 @@ def limit(agent: str, tool: str, args: Any) -> "contextvars.Token":
             _refuse(agent, tool, "argument", f"and cannot send {', '.join('`' + k + '`' for k in extra)} to {tool}. Leave that out. {_INSTEAD}")
         if tool == "canvas" and str(a.get("action") or "").strip().lower() not in _CANVAS_READS:
             _refuse(agent, tool, "argument", f"and can only read canvases ({', '.join(_CANVAS_READS)}). Ask a session outside the VM to write the page.")
-    return HELD.set(Call(agent, tool, {k: v for k, v in a.items() if _given(v)}))
+    return HELD.set(Call(agent, tool, dict(a)))
 
 
 def _member_open(item: dict[str, Any], mod: Any) -> bool:
@@ -110,13 +117,28 @@ def _revision(call: Call, shown: str, item: dict[str, Any], mod: Any) -> None:
             and all(_keys._same_agent(w, call.agent) for w in movers) and open_rows <= 1 and not meta.get("consent")):
         _refuse(call.agent, call.tool, "not-raiser", f"and {shown} has a member step or decision open that this key cannot write again: it rewrites only an open decision that it raised itself and still holds, "
                                                      "with no other member step beside it. Send a message (message tool) to a session outside the VM with what you have.")
-    if extra := sorted(set(call.args) - _REVISION):
+    sent = _sent(call.args)
+    if extra := sorted(sent - _REVISION):
         _refuse(call.agent, call.tool, "argument", f"and {shown} has a decision open: writing it again takes only {', '.join(sorted(_QUESTION))}. Leave out {', '.join('`' + k + '`' for k in extra)}.")
-    withdrawn = any(isinstance(v, str) and v.strip().lower() == "none" for k, v in call.args.items() if k in _QUESTION)
-    if withdrawn or "ask" not in call.args or (meta.get("options") and "options" not in call.args):
+    withdrawn = any(_empties(call.args[k]) for k in sent & _QUESTION)
+    if withdrawn or "ask" not in sent or (meta.get("options") and "options" not in sent):
         _refuse(call.agent, call.tool, "no-fresh-ask", f"and a change to the decision open on {shown} is a new question: send `ask` (and `options`, when it has them) in the same call as what changed. "
-                                                       "It cannot withdraw the question.")
+                                                       "It cannot withdraw the question or empty any part of it.")
+    if "happened" not in sent or _empties(call.args["happened"]):
+        _refuse(call.agent, call.tool, "no-happened", f"and a decision written again says what changed: send `happened` (one sentence) in the same call for {shown}.")
     call.revising = True
+
+
+def _sent(args: dict[str, Any]) -> set[str]:
+    """The arguments the call really passes: all but null and a value that is the parameter's own default."""
+    return {k for k, v in args.items() if not (v is None or (k in _UNSENT and type(v) is type(_UNSENT[k]) and v == _UNSENT[k]))}
+
+
+def _empties(v: Any) -> bool:
+    """Would the tool read this value of a question argument as clearing it, or as nothing?"""
+    if isinstance(v, str):
+        return not v.strip() or v.strip().lower() in _ask_shape._ASK_NONE
+    return not v
 
 
 def check_item(gid: str, shown: str, item: dict[str, Any], mod: Any) -> None:
@@ -127,7 +149,7 @@ def check_item(gid: str, shown: str, item: dict[str, Any], mod: Any) -> None:
         return
     call.gid = gid
     if _member_open(item, mod):
-        if call.tool == "update" and _QUESTION & set(call.args):
+        if call.tool == "update" and _QUESTION & _sent(call.args):
             _revision(call, shown, item, mod)
             return
         _refuse(call.agent, call.tool, "member-open", f"and {shown} has a member step or decision open, which only the member or a session outside the VM changes. Wait for the member's answer on the board, "
@@ -149,14 +171,25 @@ def check_save(gid: str, shown: str, before: dict[str, Any] | None, after: dict[
     call = HELD.get()
     if call is None or call.gid != gid or before is None:
         return
+    if call.revising:
+        _check_revised(call, shown, meta_of(before), meta_of(after))
     (had, said), (has, says) = _member_record(before), _member_record(after)
     if said != says or any(row not in has for row in had):
         _refuse(call.agent, call.tool, "member-record", f"and this write would change a member's step or words already recorded on {shown}. Leave those as they are: no done, dropped or reword on a member's step.")
 
 
+def _check_revised(call: Call, shown: str, before: dict[str, Any], after: dict[str, Any]) -> None:
+    """What the revising write saves, whatever form its arguments took: the decision still asked, no part of it emptied, and (on its first save) a new timeline entry."""
+    gone = [k for k in sorted(_QUESTION) if before.get(k) and not after.get(k)]
+    if gone or "decision" not in [str(n).lower() for n in _as_list(after.get("needs"))]:
+        _refuse(call.agent, call.tool, "emptied", f"and this write would empty part of the decision open on {shown}. Send the new value of what changed; a part cannot be removed.")
+    if not call.logged and _timeline.entries(after)[-1:] == _timeline.entries(before)[-1:]:
+        _refuse(call.agent, call.tool, "no-happened", f"and `happened` repeats the last sentence on {shown}: say what changed this time.")
+
+
 def mark(gid: str, before: dict[str, Any] | None, after: dict[str, Any]) -> None:
     """After the save has stamped the ask's record (metadata.ask_rec): when a VM-held call wrote the question, keep its key's agent there as `key` (a later change of it by any other writer drops that: model/ask_leaves.py `stamp`),
-    and on a question written again `revised`, so an answer that names no question is not taken for it (service/answer.py)."""
+    and on a question written again `revised`, so an answer that names no question is not taken for it (service/answer.py). That question is put to the member anew: `asked_at` gets this time, once."""
     call = HELD.get()
     meta = after.get("metadata")
     if call is None or not isinstance(meta, dict) or not (rec := _askl.rec_of(meta)):
@@ -166,6 +199,9 @@ def mark(gid: str, before: dict[str, Any] | None, after: dict[str, Any]) -> None
         rec.update(key=call.agent, revised=True)
         if not call.logged:
             call.logged = True
+            asked = meta.get(_measures.ASKED) or []
+            if len(asked) == len(((before or {}).get("metadata") or {}).get(_measures.ASKED) or []):      # the save's own stamp added none: the same words asked again
+                meta[_measures.ASKED] = [*asked, time.time()]
             _keys.log_allowed(RULE, call.agent, _keys.board(), call.tool, detail={"limit": "revise-decision"})
     elif (own or (call.tool == "create" and before is None)) and _askl.changed(meta, (before or {}).get("metadata")):
         rec["key"] = call.agent
