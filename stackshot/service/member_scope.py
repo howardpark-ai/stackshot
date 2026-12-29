@@ -12,9 +12,9 @@ an agent whose key records such a member (`agent_keys.member_of`, vm/keys.py), a
 its member's own alone (`_reach`), itself only when nothing else says which are theirs. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
 
-One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and the machine [vm_github] names on every call, to the
+One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and each machine [vm_github] names on every call, to the
 board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. A machine token held this way also opens only the client routes web/member_reach.py names (`VM_TOKEN_ROUTES`), polls, acks and has
-recorded only the session names `[vm_github] sessions` gives it (`_assigned`), and reads through service/vm_reads.py.
+recorded only the session names `[vm_github] sessions` gives that machine (`_assigned`), and reads through service/vm_reads.py.
 
 A service module: imports point down only."""
 from __future__ import annotations
@@ -148,13 +148,12 @@ _BOARD: Any = _Board()
 
 
 def _board_only(who: str) -> bool:
-    """Whether the machine token or key pass `who` is held to this board's own whoever it names: its call came in by the board's name, or it is the machine [vm_github] names on a board that serves its client API there."""
+    """Whether the machine token or key pass `who` is held to this board's own whoever it names: its call came in by the board's name, or it is a machine [vm_github] names on a board that serves its client API there."""
     if not who.startswith(MACHINE):
         return False
     if BY_NAME.get():
         return True
-    vm = str(_cfg.get("vm_github", "machine") or "").strip()
-    return bool(vm) and who.removeprefix(MACHINE) == vm and _cfg.web_client_api_under_name()
+    return who.removeprefix(MACHINE) in _cfg.VM_GITHUB_MACHINE.value() and _cfg.web_client_api_under_name()
 
 
 def board_held() -> bool:
@@ -163,10 +162,15 @@ def board_held() -> bool:
 
 
 def _assigned(name: str, machine: str) -> bool:
-    """Whether [vm_github] `sessions` gives the session name `name` to `machine`, the machine [vm_github] names: the only names a board-held token polls, acks or has recorded. The list is the board's own
-    file, so no token writes it; a machine that is not that one is assigned none."""
-    names = _cfg.VM_GITHUB_SESSIONS.value()
-    return bool(name) and machine == str(_cfg.get("vm_github", "machine", default="") or "") and isinstance(names, list) and name in names
+    """Whether [vm_github] `sessions` gives the session name `name` to `machine`, a machine [vm_github] names: the only names a board-held token polls, acks or has recorded. It is read from the board's own
+    file, so no token writes it; a machine that is not named is assigned none. `sessions` is a table of one list a machine, or one list while one machine is named: with several, a list cannot say
+    whose each name is, so it assigns none."""
+    named, names = _cfg.VM_GITHUB_MACHINE.value(), _cfg.VM_GITHUB_SESSIONS.value()
+    if isinstance(names, dict):
+        names = names.get(machine)
+    elif len(named) != 1:
+        return False
+    return bool(name) and machine in named and isinstance(names, list) and name in names
 
 
 def _runs_on(name: str, machine: str) -> bool:
