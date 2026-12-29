@@ -654,12 +654,22 @@ def _brief_judged(writer: str) -> bool:
 
 def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "", happened: bool = False) -> None:
     """A session's write (the create and update tools' own call) that newly puts a decision or a step to the owner carries its brief (brief_text.owed), a timeline sentence (`happened`: the call
-    passes one) and, for a decision, a Searched: line (brief_text.searched_lacks): refused with what to add and how, all named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
-    if not _writes.session_next() or not _brief_judged(writer) or not _brief_text.put_anew(item, was):
+    passes one) and a Searched: line (brief_text.searched_lacks): refused with what to add and how, all named in one refusal, nothing written. A new line of theirs beside what already stands on their move
+    (brief_text.line_anew) owes the Searched: line alone. The router's and the server's own writes are not judged, nor those _brief_judged leaves out.
+    A member who is no admin of the instance, writing through their own connector, owes the Searched: line on a decision alone (there a bare nothing-found line passes), never for a step or a next line: the earlier answers and orders are their own."""
+    if not _writes.session_next() or not _brief_judged(writer):
+        return
+    anew = _brief_text.put_anew(item, was)
+    if not anew and not _brief_text.line_anew(item, was):
         return
     if _cfg.get("board", "agents") is False and not _brief_text.decision_anew(item, was):
         return          # a step on a board with no agents is the member's own, filed by their app: no agent is putting it to them, so there is nothing to brief
-    lacks = _brief_text.searched_lacks(_brief_text.kept(item)) if _brief_text.decision_anew(item, was) else ""      # a decision's ask is new or changed and its brief names no search of his earlier ones
+    member = _scope.held_member(_scope.CALLER.get())      # who is calling, not the `sender` the write passes
+    lacks = "" if member and not _brief_text.decision_anew(item, was) else _brief_text.searched_lacks(_brief_text.kept(item), bare_ok=member)      # the brief names no search of his earlier answers and orders
+    if not anew:
+        if lacks:
+            raise ToolError(_brief_text.SEARCHED_REFUSAL.format(what="a step for him", lacks=lacks))
+        return
     searched = _brief_text.SEARCHED_ALSO.format(lacks=lacks) if lacks else ""
     also = _timeline.ALSO if not happened else ""
     if _brief_text.owed(item, was):
