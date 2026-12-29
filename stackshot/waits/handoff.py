@@ -33,8 +33,8 @@ page lists to a front agent of the item's own project (`Env.peer`) is clocked, b
 
 A hand-off to a background agent, or to a peer front agent (a session `Env.remind` resolves, fail closed) that is not taken within `handoff_minutes` of its delivery gets ONE reminder to that session first (`remind`: "start
 its subagent alongside the current work"): for such an agent the turn-end rule does not hurry the reminder, the clock alone does. Only when it is still not taken after another `handoff_minutes`
-does the ladder go on (again the clock alone). An anchor scoped to the item and added at or after the hand-off (`Env.anchored`) counts as taken, for every mover: a pull request in flight is a
-build started; an older anchor (an earlier pull request, one added before the hand-over) says nothing about this hand-off.
+does the ladder go on (again the clock alone). An anchor scoped to the item and added at or after the hand-off (`Env.anchored`) holds the clock, for every mover: a pull request in flight is a
+build started. It holds only while the item is not quiet (the anchor added, or the item's last activity, within `ANCHOR_QUIET`, an hour): a merged pull request on an item nobody then works on must not leave it untaken for good, since every other pass leaves an untaken hand-off to this one. An older anchor (an earlier pull request, one added before the hand-over) says nothing about this hand-off.
 
 This module is pure: it reads items and an Env (the clock, the config, the session checks the server answers) and says what to do (`plan`); the server does it and sends the
 messages, one per recipient however many items it fires (`batch`)."""
@@ -60,6 +60,7 @@ MINUTES = 10.0                 # [model] handoff_minutes
 IDLE_GRACE = 20.0              # seconds a recipient must have been idle, after the delivery, for its turn to count as ended with no write (a queued message starts the next turn at once)
 GONE_DAYS = 14.0               # a gone mover is looked for on items written within this many days; older ones are the migration's (step 4)
 COLD_STALE = 600.0             # seconds after which a cold call that never reported is read as failed
+ANCHOR_QUIET = 3600.0          # an anchor added since the hand-off holds its clock while the anchor's adding or the item's last activity is newer than this
 SERVER = "stackshot"           # the label of the server's own moves
 COLD = "cold-call"             # the label of the cold call's writes
 FLEET_ASKED = "the fleet's builder"      # who a recovery request is asked of unless the server names another (`recovery_by`)
@@ -343,7 +344,7 @@ class Env:
     background: Callable[[str], list[str]] = lambda project: []              # the project's builder alone (a list of one, or none)
     exempt: Callable[[dict[str, Any], str], bool] = lambda item, who: False  # a front agent: never clocked, except a peer's hand-off (`peer`)
     peer: Callable[[dict[str, Any], str], bool] = lambda item, who: False    # (item, mover) -> the hand-off is a listed session's to a front agent of a front-only project (`front_handed_by_peer`): clocked by the take minutes alone, reminded as a background agent is
-    anchored: Callable[[str, dict[str, Any]], bool] = lambda gid, item: False  # an anchor scoped to the item and added at or after the hand-off: a build in flight, counted as taken (the server reads the anchors once per pass)
+    anchored: Callable[[str, dict[str, Any]], bool] = lambda gid, item: False  # an anchor scoped to the item and added at or after the hand-off: a build in flight, holding the clock until the item has been quiet ANCHOR_QUIET (the server reads the anchors once per pass)
     remind: Callable[[dict[str, Any], str], str] = lambda item, who: ""      # (item, mover) -> the session id to remind when the mover is a live background agent, else "" (fail closed: nothing is pushed to anything else)
     is_front: Callable[[str, str], bool] = lambda who, project: False       # (session, project) -> a front agent of that project: an automatic return never goes to one
     label: Callable[[str], str] = str
