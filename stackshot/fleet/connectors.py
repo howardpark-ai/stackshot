@@ -224,37 +224,68 @@ _CALL = re.compile(r"\s*\.\s*([A-Za-z_$][\w$]*)\s*\(")
 _NUM = re.compile(r"-?(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)")
 _KW = re.compile(r"(?:true|false|null|undefined)(?![\w$])")
 _IDENT = re.compile(r"[A-Za-z_$][\w$]*")
+_BEFORE_REGEX = frozenset("return typeof instanceof in new delete void throw case do else await".split())  # `of`, `yield`: mask()
+_GENERATOR = re.compile(r"\bfunction\s*\*|[{},;]\s*(?:(?:static|async)\s+)*\*\s*[\w$\[]")
+_MAX_DEPTH = 64              # objects and arrays nested deeper than this in one call's args are not read
+_MAX_NUMBER = 1000           # nor is a number written longer than this (Python refuses to print a huge int)
+_CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")
 
 
 def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
-    """Every `codemode.<entry>_<tool>(<args>)` of a Code Mode script → ([Call], [what keeps it from being read with confidence])."""
+    """Every `codemode.<entry>_<tool>(<args>)` of a Code Mode script → ([Call], [what keeps it from being read with confidence]).
+
+    Whether a `/` opens a regex literal is told by the token before it, which can be wrong. So the script is read twice,
+    with and without regex literals: what only the second reading finds is returned as well, and is a problem."""
     entries = sorted(cat.get("servers") or {}, key=len, reverse=True)
-    masked, spans = mask(code)
+    regexes: list[tuple[int, int]] = []
+    masked, spans = mask(code, regexes)
+    plain_masked, plain_spans = mask(code, regex_literals=False)
     problems: list[str] = []
-    if re.search(r"(?<![\w$.])(?:eval|Function)\s*\(", masked) or re.search(r"\bnew\s+Function\b", masked):
-        problems.append("eval/Function")
-    if any(re.search(r"(?<![\w$])codemode(?![\w$])", code[a:b]) for a, b in spans):
-        problems.append("codemode inside a template literal")
+    for text, parts in ((masked, spans), (plain_masked, plain_spans)):
+        if re.search(r"(?<![\w$.])(?:eval|Function)\s*\(", text) or re.search(r"\bnew\s+Function\b", text):
+            problems.append("eval/Function")
+        if any(re.search(r"(?<![\w$])codemode(?![\w$])", code[a:b]) for a, b in parts):
+            problems.append("codemode inside a template literal")
+    if any(re.search(r"(?<![\w$])codemode(?![\w$])", code[a:b]) for a, b in regexes):
+        problems.append("codemode inside a regex literal")
     calls: list[Call] = []
+    read: dict[int, Call | None] = {}        # where the first reading met `codemode`, and the call it read there
+    for at, call, why in _codemode_uses(code, masked, entries):
+        read[at] = call
+        if call:
+            calls.append(call)
+        if why:
+            problems.append(why)
+    for at, call, why in _codemode_uses(code, plain_masked, entries):
+        first = read.get(at)
+        if at in read and (not call or (first and (not call.clean or call.args == first.args))):
+            continue
+        problems.append("codemode read differently without regex literals")
+        if call:
+            calls.append(call)
+        if why:
+            problems.append(why)
+    return calls, list(dict.fromkeys(problems))
+
+
+def _codemode_uses(code: str, masked: str, entries: list[str]):
+    """(index, the Call read there or None, what is wrong with it or "") of every `codemode` in one reading's masked text."""
+    pairs = closers(masked)
     for m in re.finditer(r"(?<![\w$.])codemode(?![\w$])", masked):
         mm = _CALL.match(masked, m.end())
         if not mm:
-            problems.append("codemode used other than as codemode.<name>(…)")
+            yield m.start(), None, "codemode used other than as codemode.<name>(…)"
             continue
         ident = mm.group(1)
         open_at = mm.end() - 1
-        close_at = close_of(masked, open_at)
+        close_at = pairs.get(open_at, -1)
         if close_at < 0:
-            problems.append(f"codemode.{ident}: unbalanced call")
+            yield m.start(), None, f"codemode.{ident}: unbalanced call"
             continue
-        args, clean, note = read_args(code[open_at + 1:close_at])
+        args, clean, note = read_args(code, masked, pairs, open_at + 1, close_at)
         server, tool = split_entry(ident, entries)
-        calls.append(Call(server, tool, args, "portal", known=server is not None, clean=clean, note=note))
-        if server is None:
-            problems.append(f"codemode.{ident}: unknown entry")
-        elif not clean:
-            problems.append(f"codemode.{ident}: {note}")
-    return calls, list(dict.fromkeys(problems))
+        why = f"codemode.{ident}: unknown entry" if server is None else "" if clean else f"codemode.{ident}: {note}"
+        yield m.start(), Call(server, tool, args, "portal", known=server is not None, clean=clean, note=note), why
 
 
 def split_entry(ident: str, entries: list[str]) -> tuple[str | None, str]:
@@ -264,17 +295,77 @@ def split_entry(ident: str, entries: list[str]) -> tuple[str | None, str]:
     return None, ident
 
 
-def mask(code: str) -> tuple[str, list[tuple[int, int]]]:
-    """The code with every string, template and comment blanked (same length, newlines kept), so a scan sees only
-    structure; and the spans of the templates' ${…} parts, which are blanked too."""
+def mask(code: str, regexes: list | None = None, regex_literals: bool = True) -> tuple[str, list[tuple[int, int]]]:
+    """The code with every string, template, regex literal and comment blanked (same length, newlines kept), so a scan
+    sees only structure (a regex's two slashes become quotes); and the spans of the templates' outermost ${…} parts,
+    which are blanked too. `regexes`, when given, gets the span of every regex literal. No recursion, and time grows
+    with the code's length alone. Without `regex_literals` a `/` never opens one, and a ${…} part has no comments:
+    read_script()'s second reading."""
     out = list(code)
     n = len(code)
     spans: list[tuple[int, int]] = []
+    heads: set[int] = set()                  # the ")" that closes an if/while/for/with head: a regex may follow it
+    parens: list[str] = []                   # per open "(" of the code being read: the head's keyword, or ""
+    generator = _GENERATOR.search(code) is not None
+    dead: set[tuple[int, bool]] = set()      # (index, in a class) from which no `/` closes a regex on that line
 
     def blank(a, b):
         for k in range(a, min(b, n)):
             if out[k] != "\n":
                 out[k] = " "
+
+    def back(k):
+        """The last index at or before k that holds code (comments are already blank), or -1."""
+        while k >= 0 and out[k].isspace():
+            k -= 1
+        return k
+
+    def word(k):
+        """(the word that ends at k, whether it is a member name after a dot or a `#`, the index before it)."""
+        j = k
+        while j >= 0 and (out[j].isalnum() or out[j] in "_$"):
+            j -= 1
+        dot = back(j)
+        return "".join(out[j + 1:k + 1]), dot >= 0 and out[dot] in ".#", dot
+
+    def regex_may_start(i):
+        """A `/` here opens a regex literal, not a division: told by what stands before it."""
+        k = back(i - 1)
+        if k < 0:
+            return True
+        p = out[k]
+        if p in "+-" and k and out[k - 1] == p:          # i++ / 2
+            return False
+        if p in "(,=:[!&|?{};+-*%<>~^/}":
+            return True
+        if p == ")":
+            return k in heads
+        w, member, before = word(k)
+        if member:
+            return False
+        if w == "of":                                    # a name, but for `for (x of /a/.source)`
+            return bool(parens) and parens[-1] == "for" and before >= 0 and (out[before].isalnum() or out[before] in "_$]}")
+        if w == "yield":                                 # a name outside a generator
+            return generator
+        return w in _BEFORE_REGEX
+
+    def regex_end(i):
+        """The index of the `/` that closes a regex opened at i, or -1 (none on this line: it was no regex)."""
+        j, in_class, seen = i + 1, False, []
+        while j < n and code[j] != "\n" and (j, in_class) not in dead:
+            seen.append((j, in_class))
+            c = code[j]
+            if c == "\\":
+                if code[j + 1:j + 2] == "\n":            # a regex literal never goes over a line
+                    break
+                j += 2
+                continue
+            if c == "/" and not in_class:
+                return j
+            in_class = c != "]" and (in_class or c == "[")
+            j += 1
+        dead.update(seen)
+        return -1
 
     def string_end(i, q):
         j = i + 1
@@ -282,45 +373,30 @@ def mask(code: str) -> tuple[str, list[tuple[int, int]]]:
             j += 2 if code[j] == "\\" else 1
         return j
 
-    def template_end(i):
-        """The index of the closing backtick of the template starting at i (or n), recording its ${…} spans."""
-        j = i + 1
-        while j < n:
-            c = code[j]
-            if c == "\\":
-                j += 2
-            elif c == "`":
-                return j
-            elif c == "$" and j + 1 < n and code[j + 1] == "{":
-                k, depth = j + 2, 1
-                while k < n and depth:
-                    ch = code[k]
-                    if ch in "'\"":
-                        k = string_end(k, ch) + 1
-                        continue
-                    if ch == "`":
-                        k = template_end(k) + 1
-                        continue
-                    if ch == "{":
-                        depth += 1
-                    elif ch == "}":
-                        depth -= 1
-                    k += 1
-                spans.append((j, k))
-                j = k
-            else:
-                j += 1
-        return n
-
-    i = 0
+    subs: list[tuple] = []                   # the open ${…}: where its `$` and its template start, the code around it
+    template = -1                            # where the template whose text is being read starts, or -1 in code
+    depth = i = 0
     while i < n:
         c = code[i]
         d = code[i + 1] if i + 1 < n else ""
-        if c == "/" and d == "/":
+        if template >= 0:
+            if c == "\\":
+                i += 2
+            elif c == "`":
+                if not subs:                 # an inner template goes with the outermost one, once
+                    blank(template + 1, i)
+                template = -1; i += 1
+            elif c == "$" and d == "{":
+                subs.append((i, template, depth, parens))
+                template, depth, parens = -1, 0, []
+                i += 2
+            else:
+                i += 1
+        elif c == "/" and d == "/" and (regex_literals or not subs):
             j = code.find("\n", i)
             j = n if j < 0 else j
             blank(i, j); i = j
-        elif c == "/" and d == "*":
+        elif c == "/" and d == "*" and (regex_literals or not subs):
             j = code.find("*/", i + 2)
             j = n if j < 0 else j + 2
             blank(i, j); i = j
@@ -328,30 +404,54 @@ def mask(code: str) -> tuple[str, list[tuple[int, int]]]:
             j = string_end(i, c)
             blank(i + 1, j); i = j + 1
         elif c == "`":
-            j = template_end(i)
+            template = i; i += 1
+        elif c == "/" and regex_literals and regex_may_start(i) and (j := regex_end(i)) > 0:
+            if regexes is not None:
+                regexes.append((i, j + 1))
+            out[i] = out[j] = '"'
             blank(i + 1, j); i = j + 1
         else:
+            if c == "(":
+                w, member, before = word(back(i - 1))
+                if w == "await" and word(before)[0] == "for":
+                    w = "for"
+                parens.append(w if w in ("if", "while", "for", "with") and not member else "")
+            elif c == ")" and parens and parens.pop():
+                heads.add(i)
+            elif subs and c == "{":
+                depth += 1
+            elif subs and c == "}":
+                if depth:
+                    depth -= 1
+                else:
+                    start, template, depth, parens = subs.pop()
+                    if not subs:
+                        spans.append((start, i + 1))
             i += 1
+    if subs:                                 # left open: blank to the end, from the outermost template
+        spans.append((subs[0][0], n))
+        template = subs[0][1]
+    if template >= 0:
+        blank(template + 1, n)
     return "".join(out), spans
 
 
-def close_of(masked: str, i: int) -> int:
-    """The index of the bracket closing the one at i, in masked text (strings blanked), or -1."""
-    depth = 0
-    for k in range(i, len(masked)):
-        ch = masked[k]
+def closers(masked: str) -> dict[int, int]:
+    """{index of an opening bracket: index of the one closing it} in masked text (strings blanked); an open one has none."""
+    stack: list[int] = []
+    pairs: dict[int, int] = {}
+    for k, ch in enumerate(masked):
         if ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-            if depth == 0:
-                return k
-    return -1
+            stack.append(k)
+        elif ch in ")]}" and stack:
+            pairs[stack.pop()] = k
+    return pairs
 
 
-def read_args(src: str) -> tuple[dict, bool, str]:
-    """(args, clean, note) of the text between a call's parentheses: a tool's input is its first argument, an object."""
-    p = _Lit(src)
+def read_args(code: str, masked: str, pairs: dict[int, int], start: int, end: int) -> tuple[dict, bool, str]:
+    """(args, clean, note) of code[start:end], the text between a call's parentheses: a tool's input is its first
+    argument, an object. `masked` and `pairs` are mask()'s and closers()'s of the whole code."""
+    p = _Lit(code, masked, pairs, start, end)
     p.ws()
     if p.at_end():
         return {}, True, ""
@@ -361,10 +461,12 @@ def read_args(src: str) -> tuple[dict, bool, str]:
 
 
 class _Lit:
-    """A reader of a JavaScript literal: objects, arrays, strings, numbers, keywords; anything else is DYNAMIC."""
+    """A reader of a JavaScript literal: objects, arrays, strings, numbers, keywords; anything else is DYNAMIC.
+    Values are read from the source `s`; where an expression or a template ends is read from its masked text `m`."""
 
-    def __init__(self, s: str):
-        self.s, self.i, self.n = s, 0, len(s)
+    def __init__(self, s: str, masked: str, pairs: dict[int, int], start: int, end: int):
+        self.s, self.m, self.pairs, self.i, self.n = s, masked, pairs, start, end
+        self.depth = 0
 
     def peek(self) -> str:
         return self.s[self.i] if self.i < self.n else ""
@@ -401,6 +503,8 @@ class _Lit:
             if c == ",":
                 self.i += 1
                 continue
+            if c in ")]":                             # nothing below would move past it
+                return out, False, "a stray bracket"
             if self.s.startswith("...", self.i):
                 clean = False; notes.append("a spread")
                 self.i += 3; self.skip_expr()
@@ -451,6 +555,8 @@ class _Lit:
             if c == ",":
                 self.i += 1
                 continue
+            if c in ")}":                             # nothing below would move past it
+                return out, False, "a stray bracket"
             if self.s.startswith("...", self.i):
                 clean = False; notes.append("a spread")
                 self.i += 3; self.skip_expr()
@@ -465,7 +571,7 @@ class _Lit:
         c = self.peek()
         if c in ("'", '"'):
             return self.string()
-        m = _IDENT.match(self.s, self.i) or _NUM.match(self.s, self.i)
+        m = _IDENT.match(self.s, self.i, self.n) or _NUM.match(self.s, self.i, self.n)
         if m:
             self.i = m.end()
             return m.group(0)
@@ -477,18 +583,21 @@ class _Lit:
         start = self.i
         c = self.peek()
         val, clean, note, lit = DYNAMIC, True, "", True
-        if c == "{":
-            val, clean, note = self.obj()
-        elif c == "[":
-            val, clean, note = self.arr()
+        if c in ("{", "["):
+            if self.depth >= _MAX_DEPTH:
+                self.skip_expr()
+                return DYNAMIC, False, "nested too deep"
+            self.depth += 1
+            val, clean, note = self.obj() if c == "{" else self.arr()
+            self.depth -= 1
         elif c in ("'", '"'):
             val = self.string()
         elif c == "`":
             txt, interp = self.template()
             val = DYNAMIC if interp else txt
-        elif (m := _NUM.match(self.s, self.i)):
+        elif (m := _NUM.match(self.s, self.i, self.n)):
             self.i = m.end(); val = _num(m.group(0))
-        elif (m := _KW.match(self.s, self.i)):
+        elif (m := _KW.match(self.s, self.i, self.n)):
             self.i = m.end(); val = {"true": True, "false": False}.get(m.group(0))
         else:
             lit = False
@@ -519,9 +628,8 @@ class _Lit:
                     out.append(simple[e]); self.i += 1
                 elif e == "x" and re.match(r"[0-9a-fA-F]{2}", self.s[self.i + 1:self.i + 3]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 3], 16))); self.i += 3
-                elif e == "u" and self.s[self.i + 1:self.i + 2] == "{":
-                    j = self.s.find("}", self.i)
-                    out.append(chr(int(self.s[self.i + 2:j], 16))); self.i = j + 1
+                elif e == "u" and (m := _CODE_POINT.match(self.s, self.i + 1)) and int(m.group(1), 16) <= sys.maxunicode:
+                    out.append(chr(int(m.group(1), 16))); self.i = m.end()
                 elif e == "u" and re.match(r"[0-9a-fA-F]{4}", self.s[self.i + 1:self.i + 5]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 5], 16))); self.i += 5
                 else:
@@ -532,49 +640,32 @@ class _Lit:
 
     def template(self) -> tuple[str, bool]:
         """→ (text, has ${…}); self.i past the closing backtick."""
-        self.i += 1
-        out, interp = [], False
-        while self.i < self.n:
-            c = self.s[self.i]
-            if c == "`":
-                self.i += 1
-                return "".join(out), interp
-            if c == "\\" and self.i + 1 < self.n:
-                out.append(self.s[self.i + 1]); self.i += 2
+        end = self.m.find("`", self.i + 1, self.n)    # what stands between is blank in the masked text
+        end = self.n if end < 0 else end
+        out, interp, k = [], False, self.i + 1
+        while k < end:
+            if self.s[k] == "\\" and k + 1 < end:
+                out.append(self.s[k + 1]); k += 2
                 continue
-            if c == "$" and self.s[self.i + 1:self.i + 2] == "{":
-                interp = True
-                self.i += 2
-                self.skip_expr()
-                if self.peek() == "}":
-                    self.i += 1
-                continue
-            out.append(c); self.i += 1
+            interp = interp or self.s.startswith("${", k)
+            out.append(self.s[k]); k += 1
+        self.i = min(end + 1, self.n)
         return "".join(out), interp
 
     def skip_expr(self):
-        """Past an expression: up to a `,` or a closing bracket at depth 0 (not consumed), strings and templates skipped."""
-        depth = 0
+        """Past an expression: up to a `,` or a closing bracket outside its own brackets (not consumed)."""
         while self.i < self.n:
-            c = self.s[self.i]
-            if c in ("'", '"'):
-                self.string(); continue
-            if c == "`":
-                self.template(); continue
-            if self.s.startswith("//", self.i) or self.s.startswith("/*", self.i):
-                self.ws(); continue
+            c = self.m[self.i]
             if c in "([{":
-                depth += 1
-            elif c in ")]}":
-                if depth == 0:
-                    return
-                depth -= 1
-            elif c == "," and depth == 0:
+                self.i = self.pairs.get(self.i, self.n)    # over the whole group; a bracket left open ends the read
+            elif c in ")]},":
                 return
             self.i += 1
 
 
 def _num(txt: str):
+    if len(txt) > _MAX_NUMBER:
+        return DYNAMIC
     t = txt.lower()
     if t.startswith(("0x", "-0x")):
         return int(txt, 16)

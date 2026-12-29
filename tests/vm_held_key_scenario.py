@@ -2,7 +2,7 @@
 
   1  refused   a member's step is not ticked, dropped or reworded; a decision and its ask are not answered, cleared or closed; no member words on any tool that takes them; another agent's item is not edited or completed;
                no tool or argument outside the list
-  2  allowed   its own items with nothing of a member's open are updated and completed, it creates an item and sends a message as itself
+  2  allowed   its own items with nothing of a member's open are updated and completed, it creates an item and sends a message as itself; a member's step that carries the member's note is judged by it (done), never reworded
   3  mark      the issuing side sets it, no call changes it, a key whose mark cannot be read is refused, and a rewritten or restored store keeps it; issuing without saying which kind is refused
   4  others    an ordinary key, and a key from before the marks, meet none of this
 
@@ -163,6 +163,19 @@ allowed("read an item another agent moves", "get", {"item_id": "a4"})
 allowed("complete its own item", "complete", {"item_id": "a3", **DONE})
 check("allowed: the completion is stored", json.loads(stored(3))["status"] == "completed", stored(3))
 e = call("update", {"item_id": "a4", "sender": THEM}); check("it still writes under no other name", "signed in as the agent" in e, e)
+
+# ---- 2a a member's step that carries the member's note: the agent that moves the item judges the note, and changes nothing else of the step
+NOTED = {"owner_step": f"{MEMBER}: look at the thing", "next": f"{MEMBER}: look at the thing\n{ME}: build it", "mover": ME}
+def noted(i, **rec): put(i, **NOTED, noted_step={"step": "look at the thing", "step_lines": None, "who": MEMBER, "armed": False, "line": True, "note": '"the thing answers"', "at": time.time() - 60, **rec})
+def first(i): return next((s for s in json.loads(stored(i))["metadata"].get("steps") or [] if "look at the thing" in s["text"]), {})
+noted(10)
+allowed("update an item whose member's step carries a note", "update", {"item_id": "a10", "description": GOAL + "\n- checked twice"})
+check("allowed: that update leaves the member's step open", first(10).get("status", "open") == "open" and "noted_step" in json.loads(stored(10))["metadata"], stored(10))
+e = call("update", {"item_id": "a10", "reword": {"1": f"{MEMBER}: something else is approved"}}); check("a noted step keeps its words", "own step" in e and "something else" not in stored(10), e or stored(10))
+allowed("mark the noted step done", "update", {"item_id": "a10", "done": [1]})
+check("allowed: the step shows the member's note, as the member's", (first(10).get("status"), first(10).get("by"), '"the thing answers"' in first(10).get("text", "")) == ("done", MEMBER, True), first(10))
+noted(11, armed=True, note="")
+refused("tick a member's step parked on their words", "update", {"item_id": "a11", "done": [1]}, [11])
 
 # ---- 2b an anchor is not added for a pull request an own step names
 def anchored(): return (T / "store/anchors.json").read_text(encoding="utf-8")

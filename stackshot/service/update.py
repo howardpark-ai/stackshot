@@ -100,6 +100,7 @@ from stackshot.service.update_waits import (_wait_is_bare, _wait_as_stored, _par
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
 from stackshot.waits import park_step as _park_step
+from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
@@ -926,7 +927,9 @@ def update_unlocked(call: UpdateArgs) -> str:
     if closing:                   # the end state is the record; nothing is left to do, ask or wait on (due stays as a record)
         if steps_old:             # a close marks the steps still open (a session's close has refused above while another session's is one), by the closer: done when the outcome is done, dropped otherwise; a mark passed with the close counts first
             try:
-                meta["steps"] = _steps.stored(_steps.mark_open(_steps.apply(steps_old, None, done_ix, drop_ix, steps_by, time.time()), outcome, steps_by, time.time()))
+                closed = _steps.mark_open(_steps.apply(steps_old, None, done_ix, drop_ix, steps_by, time.time()), outcome, steps_by, time.time())
+                _parked_step.judge(meta_of(item_was), meta, closed, range(len(closed)))
+                meta["steps"] = _steps.stored(closed)
             except _steps.StepError as e:
                 fc.add(f"Refused: {e}")
         for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "check", "watch_reason", "waiting", "wait_failed", "undelivered", "cap_ok", "wait_basis", "wait_reason", "model_flags", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
@@ -1052,6 +1055,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             else:
                 fc.add(f"Refused: {e}")
         if steps_new is not None:
+            _parked_step.judge(meta_of(item_was), meta, steps_new, {*done_ix, *drop_ix})
             if fin is not None:
                 _ledger.store(meta, fin, steps_old, steps_new, keeper_was)      # the marked steps' lines out by their numbers, and each open step's line where steps.view reads it as that step's
             else:
@@ -1129,8 +1133,9 @@ def update_unlocked(call: UpdateArgs) -> str:
                 before["needs"] = told_base
                 unnamed, naming_added, name_commit = naming_added, [], lambda: ""
         item_now = {**item, "metadata": meta}
-        if done_ix and steps_on and _model.stood_his(item_now, lambda i_: _item_read._after_open(meta_of(i_))):      # N4: while the item, as this write leaves it, waits on him, only his answer ticks his step (a call that also ends what asks him is no refusal: it withdraws the ask and the step goes with it)
-            _why = _hs.refuse_done(steps_old, done_ix, _hs.recorded(meta_of(item_was)), _holders._owner_want(meta), meta_of(item_was))
+        if done_ix and steps_on and _model.stood_his(item_now, lambda i_: _item_read._after_open(meta_of(i_))):      # N4: while the item, as this write leaves it, waits on him, only his answer ticks his step (a call that also ends what asks him is no refusal: it withdraws the ask and the step goes with it; a step that carries his note has his answer, and this call hands him the next one)
+            noted_ix = _parked_step.unjudged(meta_of(item_was))
+            _why = _hs.refuse_done(steps_old, [i for i in done_ix if i != noted_ix], _hs.recorded(meta_of(item_was)), _holders._owner_want(meta), meta_of(item_was))
             if _why:
                 fc.add(f"Refused: {_why}")
         if _writes.session_next() and steps_new is not None and any(x["status"] == _steps.OPEN for x in steps_old) and not any(x["status"] == _steps.OPEN for x in steps_new) \
