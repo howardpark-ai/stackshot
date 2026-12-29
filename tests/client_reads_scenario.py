@@ -121,21 +121,13 @@ query string, a Basic credential and a bare Authorization value are 401, as for 
 other read; the answer is no-store JSON, made in a worker thread; a read-only standby serves it; the same item as `your-move` lists it carries the same ask, title and updated time.
 
     tests/run-suite client_reads        -> exit 0 / 1"""
-    import contextlib, io, json, os, re, sys, pathlib, logging, time, threading
+    import contextlib, io, json, os, sys, pathlib, logging, time, threading
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="clientitemread-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml, n = re.subn(r'(?m)^session_links = ""', f'session_links = "{tmp}/links"', toml); assert n == 1
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root"]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root",), sessions="links")
     for d in ("store/a", "fleet/a", "links/a", "brain/projects", "state/canvas"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     SESS = {"alpha-main": "00000000-0000-4000-8000-000000000001", "alpha-builder": "00000000-0000-4000-8000-000000000002"}
