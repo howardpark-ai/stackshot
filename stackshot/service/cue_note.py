@@ -8,10 +8,10 @@ whose normalized text (case, spacing and edge punctuation folded) equals the lif
 that is not named stays as it was."""
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core.text import one_line
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
 from stackshot.service import items as _items
@@ -24,7 +24,7 @@ _WORD_MAX = 80
 
 def norm(text: Any) -> str:
     """A wait_event as compared: lower case, runs of space as one, punctuation at either edge off."""
-    return re.sub(r"\s+", " ", str(text or "")).strip(" \t.,;:!?\"'()[]").casefold()
+    return one_line(text).strip(" \t.,;:!?\"'()[]").casefold()
 
 
 def _waits(meta: dict[str, Any]) -> list[tuple[str, str]]:
