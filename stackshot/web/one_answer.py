@@ -2,12 +2,14 @@
 
 The MCP library's transport can answer a request and then answer it again with its own error: it answers a notification 202 before it hands the message on, and when the session ended in between (the
 client's DELETE, the session's server task gone) the hand-over fails. The server refuses the second answer with a RuntimeError. So once an answer is complete, what else the app sends for that request is
-dropped, and the closed stream that followed is not raised: the client has its answer and there is no one left to hand the message to. The library logs the failure itself.
+dropped, and the closed stream that followed is not raised: the client has its answer and there is no one left to hand the message to. A dropped answer is one line on stderr, with the method and the
+status of both answers; the library logs the failure behind it.
 
 Installed inside every other wrapper, so the request log records the answer the client got.
 """
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import anyio
@@ -24,12 +26,16 @@ class OneAnswer:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        answered = False
+        answered, status = False, 0
 
         async def send_once(message: dict[str, Any]) -> None:
-            nonlocal answered
+            nonlocal answered, status
             if answered:
+                if message.get("type") == "http.response.start":
+                    print(f"one_answer: a second answer ({message.get('status')}) to a {scope.get('method')} answered {status} was dropped", file=sys.stderr, flush=True)
                 return
+            if message.get("type") == "http.response.start":
+                status = message.get("status")
             answered = message.get("type") == "http.response.body" and not message.get("more_body")
             await send(message)
 

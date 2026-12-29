@@ -1,11 +1,11 @@
 """Scenario test for one request, one answer (web/one_answer.py) — the real server's HTTP app on a local uvicorn, a throwaway state directory; no live store, no network.
 
-A client ends its session (DELETE) while the answer to a notification of that session is still being written (the write waits, as uvicorn's does for a slow reader). The MCP transport answers the
+A client ends its session (DELETE) after the 202 to a notification of that session has started and before it is finished (the write waits, as uvicorn's does for a slow reader). The MCP transport answers the
 notification 202, then finds the session's stream closed and answers a second time, which uvicorn refuses with a RuntimeError. Covers: the client gets the one 202, the server logs no error from the
-application, and the request log's line for it says 202.
+application, the dropped answer is one line on stderr, and the request log's line for the request says 202.
 
     tests/run-suite one_answer        → exit 0 / 1"""
-import asyncio, json, logging, os, sys, pathlib
+import asyncio, contextlib, io, json, logging, os, sys, pathlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
 import _scratch, _instance, _env
@@ -32,9 +32,14 @@ async def main():
     going, ended = asyncio.Event(), asyncio.Event()
 
     async def slow_write(scope, receive, send):
-        """The app, its write of the 202 held until the session is ended."""
+        """The app, its write of the 202's body held until the session is ended."""
+        accepted = False
         async def held(message):
-            if message["type"] == "http.response.start" and message["status"] == 202:
+            nonlocal accepted
+            if message["type"] == "http.response.start":
+                accepted = message["status"] == 202
+            elif accepted and message["type"] == "http.response.body":
+                accepted = False
                 going.set()
                 await asyncio.wait_for(ended.wait(), 20)
             await send(message)
@@ -67,7 +72,11 @@ async def main():
         srv.should_exit = True
         await serving
 
-asyncio.run(main())
+said = io.StringIO()
+with contextlib.redirect_stderr(said):
+    asyncio.run(main())
+dropped = [x for x in said.getvalue().splitlines() if x.startswith("one_answer:")]
+check("the dropped answer is logged once", dropped == ["one_answer: a second answer (500) to a POST answered 202 was dropped"], dropped or said.getvalue()[-900:])
 check("no error from the application", not errors, errors)
 lines = [json.loads(x) for p in sorted(T.rglob("requests-*.jsonl")) for x in p.read_text().splitlines()]
 posts = [(x["status"], x.get("err")) for x in lines if x.get("method") == "POST"]
