@@ -782,6 +782,28 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     for p in ("/sessions/static/app.js", "/sessions/sw.js", "/sessions/manifest.webmanifest", "/sessions/terminal", "/sessions/api/jobs"):
         r, got = req("GET", p, ADA)
         check(f"on: {p} stays under /sessions/", r.status_code == 200 and len(got) == 1 and got[0]["path"] == p[len("/sessions"):], (r.status_code, got))
+    # the terminal page at /shell?arg= : the same answer as /sessions/terminal to everyone, the query kept; a bare /shell stays a person's own machine
+    r, got = req("GET", "/shell?arg=a%20b&x=1", ADA)
+    check("on: /shell?arg= is passed on as /shell with its query and the shell header", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/shell?arg=a%20b&x=1" and got[0]["headers"].get("x-forwarded-shell") == "1", (r.status_code, got))
+    r, got = req("GET", "/sessions/terminal?arg=demo", ADA, headers={"x-forwarded-shell": "0"})
+    check("on: the terminal's address of before is passed on with the shell header, never the browser's", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/terminal?arg=demo" and got[0]["headers"].get("x-forwarded-shell") == "1", (r.status_code, got))
+    r, got = req("GET", "/sessions/shell?arg=demo", ADA)
+    check("on: /sessions/shell?arg= is a 301 to /shell", r.status_code == 301 and r.headers["location"] == "/shell?arg=demo" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/sessions/shell", ADA)
+    check("on: /sessions/shell with no arg is passed on as it is", r.status_code == 200 and got and got[0]["path"] == "/shell", (r.status_code, got))
+    r, got = req("GET", "/shell", ADA)
+    check("on: a bare /shell is the person's own machine's page, nothing is sent to the manager", r.status_code == 404 and not got, (r.status_code, got))
+    for label, who, kw in (("a member who is no owner", BEA, {}), ("a member's browser", BEA, {"headers": DOC}), ("signed out, a script", None, {}), ("signed out, a browser", None, {"headers": DOC})):
+        old, got_old = req("GET", "/sessions/terminal?arg=demo", who, **kw)
+        new, got_new = req("GET", "/shell?arg=demo", who, **kw)
+        check(f"on: {label}: /shell is refused as /sessions/terminal is, nothing sent", old.status_code == new.status_code and old.status_code in (401, 403, 302) and not got_old and not got_new
+              and new.headers.get("location", "").replace("%2Fshell", "%2Fsessions%2Fterminal") == old.headers.get("location", ""), (old.status_code, new.status_code, old.headers.get("location"), new.headers.get("location")))
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": False}
+    r, got = req("GET", "/shell?arg=demo", ADA)
+    check("off: /shell?arg= is what a bare /shell is", r.status_code == 404 and not got, (r.status_code, got))
+    r, got = req("GET", "/sessions/terminal?arg=demo", ADA)
+    check("off: no shell header", got and "x-forwarded-shell" not in got[0]["headers"], got)
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
     r, got = req("GET", "/jobs", BEA)
     check("on: a member who is no owner gets no manager page", r.status_code == 403 and not got, (r.status_code, got))
     r, got = req("GET", "/board", BEA)
