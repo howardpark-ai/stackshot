@@ -250,7 +250,7 @@ def recipient() -> str:
     pages = _anc.registry()
     agents = {str(n) for e in pages.values() if isinstance(e, dict) and not e.get(_anc.LAID) for n in (e.get("agents") or {})}
     surface = _router.surface_names(pages)
-    named = (str(_cfg.get("audit", "builder") or "").strip(), _fields.get(_fields.BUILDER), _live.builder(_cfg.audit_project()))
+    named = (_cfg.AUDIT_BUILDER_SETTING.value(), _fields.get(_fields.BUILDER), _live.builder(_cfg.audit_project()))
     return next((n for n in named if n in agents and not _router.agent_gone(n, surface)), "")
 
 
