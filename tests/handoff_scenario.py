@@ -1726,12 +1726,22 @@ item(1901, mover="home-dead", handoff=rec("home-dead", delivered_at=None))
 for _ in range(2): handoff_svc.handoff_pushed("a1901", U["home-dead"], "failed", "not live")
 drain()
 check("19 a mover whose pane is gone is still left for the builder by the second failed push", ho(1901).get("to") == "team-back", (ho(1901), mt(1901)))
+_real_fallback = handoff_svc.handoff_fallback
+def _raising_fallback(*a, **k): raise RuntimeError("the fallback could not move the item")
+handoff_svc.handoff_fallback = _raising_fallback
+try:
+    item(1903, mover="home-dead", handoff=rec("home-dead", delivered_at=None))
+    for _ in range(2): handoff_svc.handoff_pushed("a1903", U["home-dead"], "failed", "not live")
+    drain()      # the second failure's fallback can run in the drain (the retry's push is queued there): the stub must still be in place
+finally:
+    handoff_svc.handoff_fallback = _real_fallback
+check("19 two failed pushes to a gone mover whose fallback raises: the record keeps its failed attempts and a start time, so it comes due again", int(ho(1903).get("attempts") or 0) >= 2 and isinstance(ho(1903).get("failed_at"), float) and ho(1903).get("to") == "home-dead", (ho(1903), mt(1903)))
 ladder_cfg(True); item(1902); failing("home-peer2"); hand(1902, "home-peer2"); drain(); failing()
 check("19 on the one ladder too: two failed pushes bring no cold call and no builder", not COLD_MSGS and mt(1902).get("mover") == "home-peer2" and ho(1902).get("to") == "home-peer2", (COLD_MSGS, mt(1902), entry(1902)))
 clear_pushes(); f_ = float(ho(1902).get("failed_at") or time.time())
 done = hot(f_ + 21 * MIN, 1902)
 check("19 ...when its time is up the mover is asked again first", done == ["a1902"] and len(notices("home-peer2", 1902)) == 1 and not COLD_MSGS and mt(1902).get("mover") == "home-peer2", (done, pushes(), entry(1902)))
-for i_ in (1900, 1901, 1902): close_(i_)
+for i_ in (1900, 1901, 1902, 1903): close_(i_)
 ladder_cfg(False)
 
 # ================================================================ 20. no work goes to a retired session

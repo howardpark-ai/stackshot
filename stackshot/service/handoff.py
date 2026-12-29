@@ -561,10 +561,11 @@ def handoff_pushed(gids: str, owner: str, outcome: str, why: str = "") -> None:
                     if act and handoff_exempt(it, owner):      # a front agent that is not clocked (the notice of a front-only project's step hand-over or orphan hand-over, the server's own record with no clock; a peer hand-off, a listed session's own move, is clocked, so it is retried and laddered): no second push and no ladder, whose last rung would ask the project's -main agent (maybe this one) to recover; the failure stays on the item
                         _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} was not delivered ({_clip_line(why or outcome, 100)}): a front agent is sent no second notice, the item shows on the board")
                         act = ""
-                    elif act == "fallback" and not handoff_taker_pane(str((_ho.record_of(it) or {}).get("to") or owner)):      # a failed delivery alone moves nothing: the pane is there, so the clock runs as for a line that waits
+                    elif act == "fallback":      # the start time is set whichever branch follows: a fallback that cannot move the item leaves the record with a start time, so it comes due again
                         _ho.record_of(it).setdefault("failed_at", now)
-                        _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} could not be delivered ({_clip_line(why or outcome, 100)}): the item stays with it")
-                        act = ""
+                        if not handoff_taker_pane(str((_ho.record_of(it) or {}).get("to") or owner)):      # a failed delivery alone moves nothing: the pane is there, so the clock runs as for a line that waits
+                            _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} could not be delivered ({_clip_line(why or outcome, 100)}): the item stays with it")
+                            act = ""
                 if changed:
                     _writes.save(g, it)
             if act == "retry":
