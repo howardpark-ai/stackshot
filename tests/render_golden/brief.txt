@@ -1,0 +1,2 @@
+Board: 3 open (0 your move, 3 on agents, 0 waiting), 1 completed in 14d · 3 stale.
+  alive 3 (your move 0, agents 3) · waiting 0

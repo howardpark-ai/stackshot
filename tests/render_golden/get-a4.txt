@@ -1,0 +1,7 @@
+a4 [open] home · item a4
+times: created Tue Jan 12th 08:00 · last progress Tue Jan 12th 08:00
+mover: home-here
+One sentence here. Another one with example.com/path.
+model: alive · mover home-here
+project: projects/alpha
+confirmed: Tue Jan 12th 08:00 (stale 3 d)
