@@ -476,7 +476,7 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
                 env.skip(gid, why)
         who = mover_of(item, env.derive)
         if not who or _members.is_member(who):
-            skip("its mover is the owner or a member" if who else "the board shows it waiting or with no session mover")
+            skip("its mover is a member" if who else "the board shows it waiting or with no session mover")
             continue
         if not (r and (env.same(r.get("to"), who) or env.same(r.get("to_id"), who))):
             if env.cover_all and is_session_name(who) and not (r and r.get("recovery_at")):      # no record of this mover: only its gone pane is looked for (no clock runs without a delivery)
