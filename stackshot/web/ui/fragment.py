@@ -15,6 +15,7 @@ Shape (one element, no document wrapper):
   </div>
 The home (address "/") and an item page also drop the header's site title, a link to "/": a shell's own bars name the page. Every other page drops it where the header opens under the account title (a server
 of several boards); on a one-board server the title stays, since it names the board. Without the title the updated time shows only once it is stale.
+Kept from <head>: the styles, and the item panel's width script (ui/brief_assets.py HEAD), which runs first among the parts.
 Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the floating reload and to-top buttons, the theme and colour-tool scripts and every
 script that drives the panel or the header's height: the shell owns these.
 The Audits page is the exception (`_audit_cards`): what its panel holds that a shell shows nowhere else stays, at the foot of its <main> in `<div class="ss-cards">` (the Audit card with its script,
@@ -251,7 +252,9 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
         words.append("window.SSI=Object.assign(window.SSI||{}," + json.dumps(_i18n.js_table(lg)).replace("</", "<\\/") + ");")
     sst = _js._SST_HEAD[len("<script>"):-len("</script>")]
     words.append(sst)
-    parts = []
+    from stackshot.web.ui import brief_assets as _brief      # at the call: its module reads this package
+    # the panel's width script is the page's one script in <head> the panel needs: without window.ssBW the fragment's handle binds nothing
+    parts = [_brief.HEAD.removeprefix("<script>").removesuffix("</script>")] if _brief.HEAD in head else []
 
     def part(mo):
         js = shell_safe(mo.group(1))
