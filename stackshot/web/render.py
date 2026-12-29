@@ -1,13 +1,10 @@
 """render.py — the stackshot board's text renderer (markdown · brief) and the helpers the server, the tools and the search index read. render(data_dir, mode) returns the text;
 render_all() returns both from one load. Shape: pure text helpers at module level, and a Board that loads the store, the fleet state and the hub status ONCE and carries the model
-(sessions, projects, anchors) and the two emitters. The board's web pages are drawn by ui/render.py."""
+(sessions, projects, anchors). The two emitters, markdown and brief, are web/board_text.py. The board's web pages are drawn by ui/render.py."""
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import builtins
-import functools
-import io
 import json, os, sys, datetime, re, hashlib, html as H
 from pathlib import Path
 from urllib.parse import quote
@@ -21,11 +18,10 @@ from stackshot.core import behind_door_members as _bdm   # the name this board i
 from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
 from stackshot.web import item_history as _ihist   # the commits of an item's file in the store's git, kept per item (item_history.py)
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
-from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
 from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN, _HOST_RX,   # the ask line, its options
-                                        mockup_hit, mockup_hosts, options_of, parse_ask)   # and the mockup rule (ask_shape.py)
+                                        mockup_hit as mockup_hit, mockup_hosts, options_of, parse_ask)   # and the mockup rule (ask_shape.py)
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from stackshot.model import work as _work   # an item's work lines, what is in motion on it (a row's "engineer: migrating", the item page's list, the History)
 from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
@@ -35,18 +31,21 @@ from stackshot.anchors import anchor_scope as _ascope   # which anchors count fo
 from stackshot.core import keep_span as _keep   # unkeep: the `{keep}` markers of a span the author keeps as written are not drawn
 from stackshot.web import itempage as _ip  # the item page's words on the item model: since, next lines
 from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
-from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
 from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
 from stackshot.web import i18n as _i18n   # the languages the pages' string table names (LANGS)
 from stackshot.web.ui import kit as _kit   # the state words: the heading the home page draws over each list (kit.title)
+from stackshot.web.ui.lookup_shared import SharedLookups   # the names and lookups both renderers share
+from stackshot.web.board_text import TextViews, link_label, m_link, open_ask, WATCH   # noqa: F401  board.md and the brief (board_text.py); the moved names, still importable from here
+from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
+    _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
+    _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (ui/text_shared.py)
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py); board.md and the brief count from them
 from stackshot.audit import hourly_log as _hlog   # the hourly audit lines written on an item (History lines)
 from stackshot.waits import stall as _stall   # the steps of the stall pass written on an item (History lines)
 from stackshot.waits import handover as _hov   # a finished step handed the item on: the record behind a History line (handover.py)
 from stackshot.waits import quiet as _quiet   # what a front agent was or was not told of an item, one History line each
-from stackshot.web import whatschanged as _wc  # what changed in the tools in the last 7 days: a line in the brief
 from stackshot.core import instance as _inst   # the board's address (the brief renders on a client machine with the standard library alone: no model/ids.py here, which needs fastmcp)
 from stackshot.projects import projects as _prj   # the project record: an agent registered there whose page line is still owed (with_pending)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
@@ -82,40 +81,6 @@ def your_move_group() -> dict:
 
 
 # ---------------- text helpers (pure: no board state) ----------------
-def split_outside(text, pattern):
-    """Split on `pattern` matches that sit outside ( ) [ ] { } 「 」 — sessions write run-on prose; see next_steps/sentences."""
-    text = str(text); out, cur, depth, i = [], "", 0, 0
-    opens, closes = "([「{", ")]」}"; tick = False
-    while i < len(text):
-        c = text[i]
-        if c == "`" and (tick or _CODE.match(text, i)): tick = not tick   # a `backticked` span (a command) is never split; a stray backtick opens none
-        elif tick: pass
-        elif c in opens: depth += 1
-        elif c in closes and depth: depth -= 1
-        if depth == 0 and not tick:
-            m = re.match(pattern, text[i:])
-            if m: out.append(cur); cur = ""; i += m.end(); continue
-        cur += c; i += 1
-    out.append(cur)
-    return [x.strip(" ;") for x in out if x.strip(" ;")]
-def next_steps(text):
-    """→ [(level, text)]: each line is a step (further split on "; " / " → " / " -> " outside brackets);
-a line starting with "- " / "• " is a sub-step of the previous step."""
-    out = []
-    for line in str(text).split("\n"):
-        if not line.strip(): continue
-        if re.match(r"^\s*[-•]\s+", line): out.append((1, re.sub(r"^\s*[-•]\s+", "", line).strip()))
-        else: out += [(0, x) for x in split_outside(line, r";\s+|\s+(?:→|->)\s+")]
-    return out
-def sentences(text):
-    """→ [(level, text)]: newlines split paragraphs; a paragraph starting with "- " / "• " is a sub-bullet
-(level 1, kept whole) under the previous bullet; other paragraphs split into one sentence per bullet."""
-    parts = []
-    text = _keep.unkeep(str(text or ""))      # before the split: a span of two sentences would leave a marker in each bullet
-    for para in split_outside(text, r"\n+"):
-        if re.match(r"^\s*[-•]\s+", para): parts.append((1, re.sub(r"^\s*[-•]\s+", "", para).strip()))
-        else: parts += [(0, x) for x in _sent(para)]
-    return parts
 def nested_html(items, link=None):
     link = link or linkify          # an item page passes the Board's linker, which adds item and session mentions (Board.linkify)
     out, open_sub = [], False
@@ -130,19 +95,6 @@ def nested_html(items, link=None):
             out.append(f"<li>{link(x)}</li>")
     if out: out.append("</ul></li>" if open_sub else "</li>")
     return "".join(out)
-def _sent(para):
-    out, cur, depth = [], "", 0
-    i = 0
-    while i < len(para):
-        c = para[i]; cur += c
-        if c in "([「{": depth += 1
-        elif c in ")]」}" and depth: depth -= 1
-        if depth == 0 and c in ".!?。":
-            m = re.match(r"\s+(?=[A-Z0-9\"'(\[]|[^\x00-\x7f\W])", para[i+1:])
-            if m: out.append(cur); cur = ""; i += 1 + m.end(); continue
-        i += 1
-    out.append(cur)
-    return [x.strip() for x in out if x.strip()]
 def server_mark(r):
     """" (set by the server)" beside a wait's date that the server stored because the call gave none (model.server_end: only while the date is still that day), "" otherwise: the agent reads
     (board.md's parked mark, the brief's newly parked line) tell it from a date the caller gave."""
@@ -171,120 +123,9 @@ def age_words(seconds):
     """An age in words: "12 min", "5 h", "2 d" (minutes below 90 min, hours below 36 h, days from then on)."""
     m = int(max(0.0, float(seconds)) // 60)
     return f"{m} min" if m < 90 else (f"{m // 60} h" if m < 60 * 36 else f"{m // 1440} d")
-def open_ask(r):
-    """The ask line while it is an open question, as open_options for the options: an open item that still needs his
-    decision (an item whose decision had left its needs still showed its ask on its page and in
-    get, and read as waiting on him). "" otherwise; the stored line stays (a decision put back brings it back), and the item
-    page's History names it on the line where the decision left the needs."""
-    return ask_of(r) if r.get("status") != "completed" and needs_kind(r) == "call" else ""
 def id_href(g): return _gh.item_path(g)                # an item's own page: /items/s5,
 def item_href(r): return id_href(r["gid"])                         # an issue-numbered item's at /items/<n>, a temporary one's at /items/board-tmp-<machine>-3
-def link_label(u):
-    """Short label for a bare URL (never show a raw URL on the board)."""
-    from urllib.parse import urlparse
-    try: p = urlparse(u)
-    except ValueError: return u      # "http://[x" (an invalid IPv6 host): anyone can write one in a comment; the raw text, never a 500 for the page
-    h = p.netloc.lower().replace("www.", ""); path = p.path
-    m = re.search(r"github\.com/([^/]+/[^/]+)/(issues|pull)/(\d+)", u)
-    if m: return f"{m.group(1).split('/')[1]}#{m.group(3)}" if m.group(2) == "issues" else f"{m.group(1).split('/')[1]} PR #{m.group(3)}"
-    m = re.search(r"github\.com/[^/]+/([^/]+)/releases(?:/latest)?/?$", u)
-    if m: return f"{m.group(1)} releases"
-    m = re.search(r"github\.com/[^/]+/([^/]+)/blob/[^/]+/(.+)", u)
-    if m: return m.group(2).split("/")[-1]
-    if "github.com" in h: return "GitHub"
-    if "notion" in h: return "Notion"
-    if "docs.google.com" in h: return {"/document": "Google Doc", "/spreadsheets": "Google Sheet", "/presentation": "Google Slides"}.get(next((k for k in ("/document", "/spreadsheets", "/presentation") if path.startswith(k)), ""), "Google Docs")
-    if "drive.google.com" in h: return "Drive"
-    if "claude.ai" not in h and mockup_hit(u) == u: return "mockup"   # a fleet tool's mockup page: a plain link, never embedded (its pages share the terminal's address)
-    if h == "claude.ai" and path.startswith(("/code/session_", "/chat/")): return "session"   # the two addresses core/cloud.py gives a session
-    if "slack.com" in h: return "Slack"
-    return h
-def m_link(text):
-    text = str(text)
-    text = re.sub(r"\[([^\]]+)\]\((https?://[^\s<>\)]+)\)", r"[\1](\2)", text)
-    def _l(m):
-        u = m.group(1); tail = ""
-        while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]
-        return f"[{link_label(u)}]({u}){tail}"
-    return re.sub(r"(?<!\()(https?://[^\s<>\)]+)", _l, text)
-def anchor_key(u):
-    try:
-        from stackshot.anchors import anchors as _anc
-        return _anc.anchor_id(str(u))
-    except Exception:
-        return None
-def dur(s):
-    """A span of time, 9m / 1h / 2d — the page's one format; the page script's dur() says the same, keep them in step."""
-    m_ = max(int(s), 0) // 60
-    return f"{m_}m" if m_ < 60 else f"{m_ // 60}h" if m_ < 48 * 60 else f"{m_ // 1440}d"
 def ago(s): return "just now" if s < 60 else dur(s) + " ago"
-def cli_behind(v, latest):
-    """True when a machine's CLI version is older than the npm latest (numeric compare; unknown → False)."""
-    try: return bool(latest) and tuple(int(x) for x in v.split(".")) < tuple(int(x) for x in str(latest).split("."))
-    except Exception: return False
-def esc(x): return H.escape(str(x), quote=True)
-_CODE = re.compile(r"`([^`\n]+)`")
-_LINK_OR_CODE = re.compile(r"\[([^\]]{1,300})\]\((https?://[^\s<>\)]{1,2000})\)|`([^`\n]+)`")   # left to right: a [label](url) whose label holds code stays one link
-def _code(text): return "".join(f"<code>{esc(x)}</code>" if i % 2 else esc(x) for i, x in enumerate(_CODE.split(str(text))))
-# ---- a bare address: a host with or without a path, written without https://, is a link too ----
-# It counts only when the host's last label is one of BARE_TLDS: an explicit, small list of real top-level domains, so a file name
-# (render.py, config.toml, a.b.c), a version (1.2.3), an IP address or a sha never reads as an address. Left out on purpose: every
-# ending that is also a common file type (py, md, rs, pl, ts, zip, mov, cc). "sh", "so", "info" and "app" are in, because bun.sh/install,
-# notion.so/page, example.info and example.app are real addresses, but only with a path after the host (BARE_TLD_NEEDS_PATH): a lone
-# install.sh, libfoo.so, logger.info or Claude.app is a file or code. Code stays text in two more ways: a host whose first label is a
-# common code receiver (CODE_RECEIVERS: self.io, os.me, logger.dev) is not an address, and a host followed by "(" is a call
-# (logger.info("x")). A name in a file's ending that is also a TLD and has no path (logo.ai) is still taken for an address.
-# The address is not preceded by an ASCII letter, digit, "_", "@", "/", "." or "-" (an e-mail address, the host of an https://
-# address, a longer name) and not followed by "@", "(", an ASCII letter, digit, "_" or "-", or ".<word>" (a name with more labels,
-# such as config.toml.example). Only ASCII counts in those look-arounds and in the address itself, so a non-ASCII particle or word
-# glued to it (an address with a particle written right after or before it) does not hide an address or become part of it: the path stops at the first
-# non-ASCII character. A path or query runs to white space, a quote, a bracket, a backtick or a non-ASCII character; a trailing
-# . , ; : ! ? * is prose. Never inside an https:// address, a [label](target) of up to 300 label and 2000 target characters or a `code span`.
-# The href is "https://" + the address as written.
-BARE_TLDS = frozenset("com org net io ai dev app co kr gov edu me so sh info biz xyz cloud tech page site online uk de jp fr eu ca au".split())
-BARE_TLD_NEEDS_PATH = frozenset({"so", "sh", "info", "app"})
-CODE_RECEIVERS = frozenset("self cls this os sys logger logging".split())
-_ADDR_RX = re.compile(
-    r"(?P<skip>https?://[^\s<>\"\)]+|\[[^\]\n]{0,300}\]\([^)\s]{0,2000}\)|`[^`\n]+`)"
-    r"|(?ai:(?<![A-Za-z0-9_@/.\-])(?P<host>(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?P<tld>" + "|".join(sorted(BARE_TLDS, key=len, reverse=True)) + r"))"
-    r"(?![A-Za-z0-9_@(\-]|\.[A-Za-z0-9_])(?P<rest>(?::\d{1,5})?(?:[/?#][^\s<>\"'`()\[\]\x80-\U0010ffff]*)?))")
-def _addresses(text):
-    """[(start, end, bare)] of the web addresses in a plain-text run, in order: an https:// address (bare False, its trailing . , ; : ! ?
-    left out, as the board always did) and a bare address (bare True; see above). A markdown link and a code span are skipped."""
-    out = []
-    for m in _ADDR_RX.finditer(text):
-        s = m.group("skip")
-        if s is not None:
-            if s.startswith(("http://", "https://")):
-                u = s
-                while u and u[-1] in ".,;:!?": u = u[:-1]
-                out.append((m.start(), m.start() + len(u), False))
-            continue
-        u = m.group(0)
-        while u and u[-1] in ".,;:!?*": u = u[:-1]
-        if m.group("tld").lower() in BARE_TLD_NEEDS_PATH and not u[len(m.group("host")):].startswith("/"): continue
-        if m.group("host").split(".")[0].lower() in CODE_RECEIVERS: continue
-        out.append((m.start(), m.start() + len(u), True))
-    return out
-def _board_host():
-    """The board's own host, from [instance] board_url ("" when unset)."""
-    from urllib.parse import urlsplit
-    try: return (urlsplit(str(_cfg.get("instance", "board_url") or "")).hostname or "").lower()
-    except ValueError: return ""
-def _url_own(u):
-    """True when an absolute http(s) address is on the board's own host ([instance] board_url)."""
-    from urllib.parse import urlsplit
-    own = _board_host()
-    if "\\" in str(u): return False                       # a browser reads "\" as "/": https://other.example\@board.example/x goes to the first host, urlsplit says the second
-    try: return bool(own) and (urlsplit(str(u).strip()).hostname or "").lower() == own
-    except ValueError: return False
-def _own_target(u):
-    """The target of a link on the board's own host: the Drive opener (web/routes/drive.py, at the root or under a board's prefix) refuses to be framed, so it takes the whole window; any other stays where it is."""
-    from urllib.parse import urlsplit
-    return ' target="_top"' if re.fullmatch(r"(?:/[^/]+)?/drive", urlsplit(str(u).strip()).path) else ""
-def _a_html(href, inner, own, rel="noopener"):
-    """One link, `href` and `inner` already escaped: on the board's own host the same tab and no arrow, on any other host a new tab with `rel` and the arrow."""
-    return f'<a href="{href}"{_own_target(H.unescape(href))}>{inner}</a>' if own else f'<a href="{href}" target="_blank" rel="{rel}">{inner} ↗</a>'
 def _bare_link(addr):
     """A bare address → its link: href https://<address>, the short label of link_label, a new tab with rel="noopener noreferrer" (the board's own host: the same tab, see _a_html)."""
     u = "https://" + addr
@@ -305,7 +146,6 @@ def _linkify_run(text):
         if not bare: continue
         out.append(_linkify_plain(text[i:a])); out.append(_bare_link(text[a:b])); i = b
     return "".join(out) + _linkify_plain(text[i:])
-_PLAIN_LINK = re.compile(r'\[([^\]]{1,300})\]\((https?://[^\s<>\)]{1,2000})\)|(https?://[^\s<>"\)]+)')      # a [label](url), or an https:// address, in escaped text
 def _linkify_plain(text):
     def _a(m):
         if m.group(1) is not None: return _a_html(m.group(2), m.group(1), _url_own(H.unescape(m.group(2))))
@@ -313,29 +153,6 @@ def _linkify_plain(text):
         while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]     # trailing punctuation is prose, not URL
         return _a_html(u, esc(link_label(u)), _url_own(H.unescape(u))) + tail
     return _PLAIN_LINK.sub(_a, esc(text))      # one pass: a link already written is never read again
-# ---- the item page's text as markdown (GitHub's mirrored issues already show it as markdown) ----
-# A safe subset through markdown-it-py: paragraphs, nested lists, **bold** / *italic*, `code` and fenced code, > quotes, and
-# [text](url) links; a single newline is a line break (as on GitHub's comments), so old text written a line at a time reads as before.
-# An image ![alt](url) is shown as its plain link (alt text, then the arrow), never an <img>. Left off, so the text stays plain: raw HTML (html=False: <script> is shown as text), tables, headings (a "# Title" line is
-# an ordinary paragraph line), horizontal rules, indented code, reference links, entities, autolinks. A link opens only for http or
-# https (validateLink below, on top of markdown-it's own refusal of javascript: and data:); anything else stays as typed. A bare
-# url becomes a labelled link as everywhere on the board (link_label), by a core rule on the text nodes outside links and code.
-# Board.mentions then links item ids and live session names on the finished HTML, which skips links, code, pre and tags.
-def _md_drop_bad_links(state):
-    """A link or an image whose address is not http(s) (an empty one, `[x]()`, `![a]()`: markdown-it keeps the token with href "") leaves only
-    its label as plain text: no <a href="">. validateLink already empties a javascript: or data: address, which lands here the same way."""
-    ok = lambda u: bool(re.match(r"https?://", str(u or "").strip(), re.I))
-    for blk in state.tokens:
-        if blk.type != "inline" or not blk.children: continue
-        out, skip = [], False
-        for t in blk.children:
-            if t.type == "link_open" and not ok(t.attrGet("href")): skip = True; continue
-            if t.type == "link_close" and skip: skip = False; continue
-            if t.type == "image" and not ok(t.attrGet("src")):
-                if t.content: out.append(_md_text(state, t.content))
-                continue
-            out.append(t)
-        blk.children = out
 def _md_bare_urls(state):
     from markdown_it.token import Token
     md = state.md
@@ -357,23 +174,6 @@ def _md_bare_urls(state):
                 i = b
             if i < len(s): out.append(_md_text(state, s[i:]))
         blk.children = out
-def _md_text(state, s):
-    from markdown_it.token import Token
-    t = Token("text", "", 0); t.content = s; return t
-def _md_own_links(state):
-    """Marks each link, and its closing token, that points at the board's own host (meta "own"): it opens in the same tab, with no arrow."""
-    for blk in state.tokens:
-        if blk.type != "inline" or not blk.children: continue
-        own = False
-        for t in blk.children:
-            if t.type == "link_open": own = _url_own(t.attrGet("href") or "")
-            if own and t.type in ("link_open", "link_close"): t.meta = {**(t.meta or {}), "own": True}
-            if t.type == "link_close": own = False
-def _md_link_open(self, tokens, idx, options, env):
-    t = tokens[idx]; m = t.meta or {}; href = esc(t.attrGet("href") or "")
-    if m.get("own"): return f'<a href="{href}"{_own_target(t.attrGet("href"))}>'                                    # the board's own host: the same tab
-    return f'<a href="{href}" target="_blank" rel="noopener{" noreferrer" if m.get("bare") else ""}">'
-def _md_link_close(self, tokens, idx, options, env): return "</a>" if (tokens[idx].meta or {}).get("own") else " ↗</a>"
 def _md_image(self, tokens, idx, options, env):   # no <img>: an image is its plain link, alt text (else the short label) as the words, no leading "!"
     t = tokens[idx]; src = t.attrGet("src") or ""
     return _a_html(esc(src), esc(t.content or link_label(src)), _url_own(src))
@@ -397,27 +197,6 @@ def _md():
         except ImportError as e:
             _MD = False; print(f"render: markdown-it-py is not importable ({e}); item text is shown as plain text", file=sys.stderr, flush=True)
     return _MD or None
-_MD_LIST = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\S"); _MD_FENCE = re.compile(r"[ \t]{0,3}(`{3,}|~{3,})")
-def _md_prep(text):
-    """What the item text was written for, made explicit before markdown reads it, outside fenced blocks only: a "•" bullet line is a "-"
-    one, and a plain line right after a list line starts a new paragraph (a blank line goes before it), where CommonMark would fold it into
-    the last list item. Old items are a label, "- " lines, then a plain line ("Done when ..."). A line of a quote ("> "), a list marker or two
-    or more spaces of indent (a continuation of the item) is left where it is."""
-    out, fence, in_list = [], "", False
-    for ln in str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        m = _MD_FENCE.match(ln)
-        if fence:
-            out.append(ln)
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not ln.strip().strip(fence[0]): fence = ""
-            continue
-        ln = re.sub(r"^([ \t]*)•[ \t]+", r"\1- ", ln)
-        if m: fence = m.group(1)
-        if not ln.strip(): in_list = False
-        elif _MD_LIST.match(ln): in_list = True
-        elif in_list and not ln.startswith(("  ", "\t", ">")):
-            out.append(""); in_list = False
-        out.append(ln)
-    return "\n".join(out)
 def md_block(text):
     """Item text (a description, a comment) → HTML, block level: the safe markdown subset above, after _md_prep."""
     text = _keep.unkeep(str(text or ""))
@@ -434,16 +213,15 @@ def md_inline(text):
 # id x27); left to right, so the first match wins
 _MSKIP = r"<a\b[^>]*>.*?</a>|<(?P<raw>code|pre|script|style)\b[^>]*>.*?</(?P=raw)>|<[^>]*>|`[^`<>\n]+`|&#?\w+;"
 _BOARD_MENTION = r"board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*|<B>#[1-9]\d*"   # an issue-numbered or temporary id as a person writes it (<B>: board or this board's own name, ghsync.id_word)
-def badge(txt, cls=""): return f'<span class="badge {cls}">{esc(txt)}</span>'
 
 
 from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
-from stackshot.web.ui.state_shared import (receiver_type as receiver_type, num, due_of, sort_key, needs_of as needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words as state_words, observers_of, after_open, is_parked, is_verifying as is_verifying, anchor, is_held,
-    wake_of, wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, new_holds, provision_lag, waits_recycle,
-    held_only_for_recycle, answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of, _vtime, shown_full, shown, rid_full, proj_key, proj_top,
+from stackshot.web.ui.state_shared import (receiver_type as receiver_type, due_of, sort_key, needs_of as needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words as state_words, after_open, is_parked, is_verifying as is_verifying, is_held,
+    wake_of, wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
+    held_only_for_recycle, answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of, _vtime, shown_full as shown_full, shown, rid_full, proj_key, proj_top as proj_top,
     NO_OUTCOME as NO_OUTCOME, outcome_word, outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
 from stackshot.model.answer_code import AnswerKind
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
@@ -497,8 +275,6 @@ def font_href(name: str) -> str:
 # The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
 # and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
 NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
-WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is waiting for its ruling"), "ok": ("ok", "all heard"),
-         "none": ("—", "nothing watched")}
 HISTORY_CAP = 50
 HIST_NEXT_CLIP = 160
 _SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your queue, and the agent on it has been told."),
@@ -520,7 +296,7 @@ _SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your 
                     "Nothing sent: the item has no step for you any more; open the item to read it again.")}
 
 
-class Board:
+class Board(TextViews, SharedLookups):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
 
     def __init__(self, data_dir: str, now=None):
@@ -623,15 +399,7 @@ class Board:
         self._sc = (_SC_DEFAULT, _SC_ORG, _SC_TAG, _SC_PRE)
 
     # ---------------- the model ----------------
-    def basis_due(self):
-        """Is today the weekday the head lists the waits that stand on a real-world date ([waiting] basis_weekday, Monday when unset; -1 every day)?"""
-        wd = _wt.basis_weekday()
-        return wd == -1 or self.now.weekday() == wd
 
-    def mover_name(self, who):
-        """A session mover as the Owner field names it (sess_of: a transcript id or a cse_ id → the session's name); an id that does not resolve stays as it is."""
-        try: return str((self.sess_of(who) or {}).get("name") or who)
-        except Exception: return str(who)
     def sess_of(self, owner, owner_name=""):
         """Resolve an item's owner (session id, or a legacy name) to {id, kind, name, url, machine}."""
         o = str(owner or "")
@@ -710,59 +478,12 @@ class Board:
         """One line (a Next step) → inline HTML (md_inline), mentions linked."""
         return self.mentions(md_inline(text), own)
     NO_AGENT = NO_AGENT
-    def _sess_obj(self, r): return self.sess_of(*self.mover_ref(r))
-    def mover_ref(self, r):
-        """The agent an item sits under on the board, as a (session ref, display name) pair: the session that moves it now (alive: its mover; waiting: the one who picks it up when the wait ends);
-        an item the owner moves sits under its `then` agent. ("", "") for none: the creator is no one's agent (it stays a History fact, "created by")."""
-        try:
-            mod = r.get("_mod") or _model.derive(r, self.now.timestamp())
-            if mod.state == _model.ALIVE:
-                who = mod.then if _members.is_member(mod.mover) else mod.mover
-            else:      # waiting: the one who picks it up when the wait ends; when the owner does, his `then`
-                who = (mod.then if _members.is_member(mod.wait.mover) else mod.wait.mover) if mod.wait else ""
-        except Exception: return ("", "")
-        if not who or _members.is_member(who): return ("", "")
-        return (who, "")
-    def mover_word(self): return "mover"
     def lab(self, r):
         """The agent label an item is drawn under ("machine/name"); the no-agent group's name for an open item that sits under none; "" for a closed item with no session
         (a closed item has no mover, so there is nothing to name: the store letter "g" it used to return drew as a stray letter on the Completed rows)."""
         x = self.sess_of(*self.mover_ref(r))
         if not x: return NO_AGENT if r.get("status") != "completed" else ""
         return f"{x.get('machine') or r['L']}/{x.get('name') or x.get('id')}"
-    def url(self, r):
-        x = self._sess_obj(r); return (x or {}).get("url") or None
-    def keeper_split(self, k, rs):
-        """The project's keeper — its page's `session:` — as (label, url), and the owners of its open items who are not the
-        keeper as {label: (url, [rows], short)} (the column shows the keeper, not every owner). A cloud or
-        Cowork keeper is named by its items' owner_name."""
-        sid = str((self.proj.get(k) or {}).get("session") or "")
-        x = self.sess_of(sid) if sid else None
-        st = (f"{x.get('machine') or '?'}/{x.get('name') or x.get('id')}", x.get("url") or "") if x else None
-        sname, smach = str((x or {}).get("name") or ""), str((x or {}).get("machine") or "")
-        others = {}                                    # label → (url, [rows], short): short = "-<suffix>" for an agent named <keeper>-<suffix>
-        for r in rs:                                   # on the keeper's machine (the naming convention makes the suffix enough);
-            o = self._sess_obj(r) or {}                # any other owner keeps its full label
-            if x and ((o.get("id") and o.get("id") == x.get("id")) or (o.get("name") and o.get("name") == x.get("name"))): continue
-            oname = str(o.get("name") or "")
-            short = oname[len(sname):] if sname and oname.startswith(sname + "-") and len(oname) > len(sname) + 1 and str(o.get("machine") or r["L"]) == smach else ""
-            others.setdefault(self.lab(r), (self.url(r), [], short))[1].append(r)
-        return st, others
-    def declared_agents(self, k):
-        """The agents a hub page lists in its `agents:` line → {name: what it is for} (the keeper writes it, the
-        board checks it against the open items and the live sessions)."""
-        a = (self.proj.get(k) or {}).get("agents")
-        return {str(n): str(m) for n, m in a.items()} if isinstance(a, dict) else {}
-    def agent_roles(self, k):
-        """The page's agents split by role → (front, back), each {name: one-line mandate}: front agents are the ones the owner
-        talks to; background agents run out of his sight. The registry's `agents` holds every agent and `back_agents` the
-        background ones (pages.py's reading of the page's nested `agents: background:` map); front = the
-        rest. (The transitional "background:" mandate prefix went once every page had moved.)"""
-        back = {str(n): str(m).strip() for n, m in ((self.proj.get(k) or {}).get("back_agents") or {}).items()}
-        front = {n: m.strip() for n, m in self.declared_agents(k).items() if n not in back}
-        return front, back
-    def lines(self, k, rs):
-        return self._lines(k, rs)[1]
     def _lines(self, k, rs):
         """A project's lines on the index, each a session with the open items it owns (an agent is its own
         row with its items on it, instead of a hover): the keeper first, then the other owners by label.
@@ -809,26 +530,10 @@ class Board:
     def row_of(self, k):
         """The board row a page key rolls up to: itself or the nearest ancestor with `board_row: true`, else its hub page (anchors.board_row_of)."""
         return _anc.board_row_of(k, self.proj)
-    def proj_label(self, k):
-        """An item's project as the card says it: the scope and the row's name, then the sub-page's when the item sits below the row, with plain
-        slashes ("ops/hub/sharing/sub-page", "home/general")."""
-        row = self.row_of(k)
-        if row == k: return self.proj_title(k)
-        return f"{self.proj_title(row)}/{self.sub_title(k, row)}"
-    def sub_title(self, k, row):
-        """A sub-page's name below its row: an unnamed sub-page is named by its path below the row ("alpha-ops/notes",
-        not "alpha-ops/alpha-ops/notes"); a page on another project's row through `hub:`
-        keeps its own name. The card's project label and the project page's sub-page badge. No scope: the row's name in front of it has one."""
-        return (self.proj.get(k) or {}).get("name") or (k[len(row) + 1:] if k.startswith(row + "/") else self.proj_name(k))
     def proj_name(self, k):
         """The project's name without its scope: the page's `name:`, else the slug — never the long title."""
         info = self.proj.get(k) or {}
         return info.get("name") or (k.split("/", 1)[1] if "/" in k else k) or "no project"
-    def proj_title(self, k):
-        """The name the board shows for a project: its scope, a slash and its name ("ops/general", "home/general", "work/General"; projects.scoped_name). Made here,
-        at display time, from the page key and the page's own lines: the `display-name:` line, the session names and the keys are never changed. An instance with
-        a single scope shows the plain name."""
-        return _prj.scoped_name(self.label_scope(k), self.proj_name(k))
     def label_scope(self, k):
         """The scope word in front of a project's name (projects.label_scope), read once per key for the draw; "" for no key, a key that is no page, or a single-scope instance."""
         if not k or k not in self.proj: return ""
@@ -857,21 +562,6 @@ class Board:
         """The title a text line shows: `<group> · <title>`, the group once from the item's project (text_group), the stored subject with any leading tag an older title carries hidden (title_label.bare)."""
         sc = self.text_group(r)
         return f"{sc} · {_tl.bare(r['subject'])}" if sc else _tl.bare(r['subject'])
-    def proj_mirror(self, k):
-        return (self.proj.get(k) or {}).get("mirror") or ""
-    def proj_scope(self, k):
-        _SC_DEFAULT, _SC_ORG, _SC_TAG, _SC_PRE = self._sc
-        info = self.proj.get(k) or {}
-        if not k: return _SC_DEFAULT
-        org = str(info.get("org") or "").lower()
-        if org in _SC_ORG: return _SC_ORG[org]
-        tags = info.get("tags") or []
-        if isinstance(tags, str): tags = [tags]
-        for t in tags:
-            if str(t).lower() in _SC_TAG: return _SC_TAG[str(t).lower()]
-        for pre, sc in _SC_PRE.items():
-            if k.startswith(pre): return sc
-        return _SC_DEFAULT
     def stamp(self, t, cls="", quiet=False):
         """HTML: a time shown as its age (">21h ago" when it only marks the start of a silence), the full time in an instant CSS
         tooltip (a native title waits ~1 s); the page script keeps the age current. title="" stops a card's own title popping up."""
@@ -922,9 +612,6 @@ class Board:
             groups.setdefault(kind, []).append((name, url, self._when(st, e.get("added")), scope, hot))
         return [(kind, groups[kind], any(x[4] for x in groups[kind])) for kind in _KIND_ORDER if kind in groups]
 
-    def routing_counts(self, k):
-        """The row's last 24 hours from the routing log, over every page that rolls up to it."""
-        return _routing.counts(self.group.get(k) or [k], now=self.now.timestamp(), wait=60.0 * float(_cfg.get("pilot", "waiting_minutes") or 60))
     WATCH = WATCH
     def watch(self, k):
         """The row's watch state (a green / yellow / red icon showing status health;
@@ -1241,13 +928,6 @@ class Board:
                 _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
                 _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key)}
 
-    def phase_counts(self):
-        """The counts board.md's head and the brief draw: {open, your_move, agents, alive, waiting}, from home_pairs. Every open item is alive or waiting; an alive item is the owner's move or an agent's (agents includes the home page's Queued for release),
-        so open = your_move + agents + waiting, alive = your_move + agents."""
-        p = self.home_pairs()
-        ym, ag, wt = (len(p[k]) for k in (_home.YOUR_MOVE, _home.AGENTS, _home.WAITING))
-        return {"open": ym + ag + wt, "your_move": ym, "agents": ag, "alive": ym + ag, "waiting": wt}
-
     def your_move(self) -> list:
         """The whole Your move group as the client read `your-move` serves it: one dict per item, in the group's own order (`home_pairs`, the call the home page's group, board.md and the brief draw from; the brief
         shows its first five, this shows all), {shown: the id as a person reads it, subject, url: the item's page (the path alone when the instance has no board address), ask: the open ask line or "", updated: epoch seconds of the
@@ -1255,179 +935,12 @@ class Board:
         out = []
         base = _inst.BOARD_URL.rstrip("/")
         for r, _m in self.home_pairs()[_home.YOUR_MOVE]:
+            if isinstance((r.get("metadata") or {}).get("owner_ok"), dict):      # sala rings for every new ask this read carries; a held change is a card on the board alone
+                continue
             try: upd = float(r.get("updated") or 0) or r["_updated"].timestamp()
             except (TypeError, ValueError): upd = r["_updated"].timestamp()
             out.append({"shown": rid_full(r), "subject": _tl.bare(r.get("subject")), "url": _gh.item_link(base, r["gid"]) or id_href(r["gid"]), "ask": open_ask(r), "updated": upd, "scope": self.item_scope(r)})
         return out
-
-    def brief(self) -> str:
-        """The few lines a session sees at start."""
-        if not self.rows: return "Board: empty.\n"
-        T = self.phase_counts(); pairs = self.home_pairs()
-        n_basis = sum(1 for r in self.agent if _dw.basis_wait(r, self.now.timestamp(), after_open) is not None)    # the items the board lists as waiting for a wake that states its reason
-        stale = sum(1 for r in self.needs + self.agent + self.held if r.get("_fresh") == "stale")   # every open item; a parked one is held and never stale
-        lines = [f"Board: {T['open']} open ({T['your_move']} your move, {T['agents']} on agents, {T['waiting']} waiting), {len(self.done)} completed in 14d"
-                 + (f" · {stale} stale" if stale else "")
-                 + (f" · {len(self.undelivered)} with an undelivered notice" if self.undelivered else "") + "."]
-        lines += _wc.lines()                      # step 4b: what changed in the tools in the last 7 days (whatschanged.py)
-        lines += [f"  your move: {rid_full(r)} {self.titled(r)} [{self.lab(r)}]" for r, _m in pairs[_home.YOUR_MOVE][:5]]
-        lines += [f"  waiting: {rid_full(r)} {self.titled(r)} [{self.lab(r)}]{' · ' + _home.wait_phrase(m_, 'on', shown_full) if _home.wait_phrase(m_, 'on', shown_full) else ''}" for r, m_ in pairs[_home.WAITING][:5]]
-        nh = new_holds(self.held, self.now)       # the holds set in the last 24 hours, with their reason
-        lines += [f"  newly parked (24 h): {rid_full(r)} {self.titled(r)} [{self.lab(r)}] · {self.new_hold_words(r)}" for r in nh[:8]]
-        if len(nh) > 8: lines.append(f"  … and {len(nh) - 8} more newly parked")
-        if T["open"]:
-            lines.append(f"  alive {T['alive']} (your move {T['your_move']}, agents {T['agents']}) · waiting {T['waiting']}")
-            # held doing items that wait for their wake (dated_wait.held_wait) and doing items whose wake stands on a wait_basis (dated_wait.basis_wait) are left out on purpose: the line's advice (park it, or write the step that can run now) does not apply to an item already on hold
-            ndated = sum(1 for r in self.needs + self.agent + self.held if _dw.of(r, self.now.timestamp()) is not None and _dw.basis_wait(r, self.now.timestamp(), after_open) is None)      # the other way a stored doing item reads as waiting: every open step is dated for a later day (dated_wait.py)
-            if n_basis: lines.append(f"  {n_basis} of the doing items have a date that states its reason (wait_basis): the board lists them as waiting until that date, whatever the stored state says")
-            if ndated: lines.append(f"  {ndated} of the doing items have a date more than {_wt.dated_wait_min_hours():g} h out and every open step dated for a later day: the board lists them as waiting; park each (update until=..., wait_kind='time', wait_basis=...; within the wait cap's days a park needs his recorded words) or write the step that can run now")
-        if self.basis_waits and self.basis_due():     # the weekly list: long waits that stand on a real-world date, for a person to look at
-            lines += [f"  waits on a real-world date: {rid_full(r)} {self.titled(r)} [wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])}]" for r in self.basis_waits[:8]]
-            if len(self.basis_waits) > 8: lines.append(f"  and {len(self.basis_waits) - 8} more waits on a real-world date (the board's head lists them)")
-        return "\n".join(lines) + "\n"
-
-    def markdown(self) -> str:
-        """The board as markdown (board.md in git)."""
-        now, TITLE, PUB, FLEET, PKG_ORDER, SCOPES = self.now, self.title, self.pub, self.fleet, self.pkg_order, self.scopes
-        n_open, n_call, n_relay, agent, done, by_proj = self.n_open, self.n_call, self.n_relay, self.agent, self.done, self.by_proj
-        url, lab, proj_state, proj_title, proj_scope, proj_mirror = self.url, self.lab, self.proj_state, self.proj_title, self.proj_scope, self.proj_mirror
-        lines, proj_anchor_groups = self.lines, self.proj_anchor_groups
-        def m_sref(r):
-            u = url(r); l = lab(r)
-            if not l: return ""     # a closed item with no session names no one
-            return f"`{l}` · [open](<{u}>)" if u else f"`{l}`"
-        def m_ids(xs, per=4, held=()):
-            links = ([f"[{rid_full(r)}](#{anchor(r)})" for r in sorted(xs, key=lambda r: (r["L"], num(r)))]
-                     + [f"[{rid_full(r)}](#{anchor(r)}) ({'parked' if is_held(r) else self.after_words(r)})" for r in sorted(held, key=lambda r: (wake_key(r), r["L"], num(r)))])   # parked: after the active ones
-            return "<br>".join(", ".join(links[i:i+per]) for i in range(0, len(links), per)) or "—"
-        def m_item(r):
-            m = r["metadata"]; out = [f"<a id=\"{anchor(r)}\"></a>**{rid_full(r)} · {self.titled(r)}**" + (f" ({self.md_hold(r)})" if is_parked(r) else "")]
-            k = "" if is_parked(r) else needs_kind(r)   # parked: its needs field waits with it
-            meta = ([f"**Due in {(due_of(r) - now.date()).days} d ({_datewords.numeric_day(due_of(r), now)} {due_of(r):%a})**"] if due_of(r) else []) + [m.get("priority") or "p2"]
-            if _home.wait_phrase(self.mod_of(r), "waiting on", shown_full): meta.append(_home.wait_phrase(self.mod_of(r), "waiting on", shown_full))      # the kind of its wait, in the model's words
-            if r.get("_fresh") == "stale": meta.append("stale")                       # before the ask, whose own " · " would swallow it
-            if k == "call" and open_ask(r): meta.append("ask: " + open_ask(r))
-            out.append("- " + " · ".join(meta))
-            if k == "call" and options_of(r):        # the options under the ask, the recommended one marked
-                out.append("- options:\n" + "\n".join(f'  - **{_ol.listed(o["label"], i)}**{" (recommended)" if o["recommended"] else ""}: {m_link(o["line"])}' for i, o in enumerate(options_of(r))))
-            out.append("- mover: " + m_sref(r))      # step 4b: board.md names the mover
-            if needs_sessions(r): out.append("- needs: " + ", ".join(f"`{shown_ref(s)}`" for s in needs_sessions(r)))   # the sessions whose move it is
-            if after_of(r): out.append("- after: " + ", ".join(f"[{shown_full(g)}](#task-{g[0]}-{g[1:]})" + ("" if g in after_open(r) else " (closed)") for g in after_of(r)))
-            if observers_of(r): out.append("- observers: " + ", ".join(f"`{shown_ref(s)}`" for s in observers_of(r)))
-            if r.get("status") != "completed" and _work.lines_of(m): out.append("- step status: " + _work.words(m))   # what is in motion on it
-            pk, pinfo = proj_state(r)
-            tk = proj_top(r) or pk                         # the project it shows is the top-level one; the link stays the page the item is filed on (its own page's mirror, else the project's)
-            pinfo = pinfo or (self.proj.get(tk) if tk else None)
-            if pinfo: out.append(f"- project: [{tk}]({pinfo['mirror']})" if pinfo.get("mirror") else f"- project: `{tk}`")   # no mirror configured: no link
-            elif tk: out.append(f"- project: `{tk}`" + (f" · `{pk}`" if pk and pk != tk else "") + " (page missing)")      # the flag follows the page that is missing, the one the item is filed on
-            else: out.append("- project: _none_")
-            if m.get("next"):
-                parts = next_steps(m["next"])
-                if len(parts) == 1: out.append("- next: " + m_link(parts[0][1]))
-                else:
-                    lines, n = [], 0
-                    for lvl, x in parts:
-                        if lvl == 0: n += 1; lines.append(f"  {n}. {m_link(x)}")
-                        else: lines.append(f"     - {m_link(x)}")
-                    out.append("- next:\n" + "\n".join(lines))
-            desc = (r.get("description") or "").strip()
-            if desc and desc != r["subject"]:
-                out.extend(("  - " if lvl else "- ") + m_link(x) for lvl, x in sentences(desc))
-            return "\n".join(out)
-        def m_section(title, items, empty, lead=""):
-            print(); print(f"## {title}"); print()
-            if lead: print(lead); print()
-            print("\n\n".join(m_item(r) for r in items) if items else empty)
-        lists = self.home_pairs(); lk = {r["gid"]: w for w, ps in lists.items() for r, _m in ps}      # the home page's three lists: the sections, and the project table's cells
-        _rc = self.recycle      # the pane-recycle status line, under the Machines table, only while an item waits for one (recycle_due).
-        # Informational since the fleet tool runs a flagged recycle itself (a flagged recycle needs no one
-        # to act on it), so it is no longer at the top of the waiting part
-        rc_line = (f"Pane recycle pending for {', '.join(f'[{rid_full(r)}](#{anchor(r)})' for r in _rc)} ({_cfg.fleet_tool() or 'the fleet tool'} runs it)") if _rc else ""
-        pv_line = (f"Provision needed for {', '.join(h + ('' if on else ' (offline)') for h, on in self.provision)}") if self.provision else ""   
-        _b = io.StringIO()
-        print = functools.partial(builtins.print, file=_b)    # never swap sys.stdout: pages are drawn in several threads
-        print(f"# {TITLE}"); print()
-        _v = self.versions
-        _cc = next((x for x in _v if isinstance(x.get("machines"), dict)), {})   # the per-machine package (the CLI): its version lives on each machine
-        from stackshot.web.ui.render_state import machine_columns   # at the call: render_state imports this module
-        _cols = machine_columns(PUB, FLEET, _v, PKG_ORDER, self.mfacts.get(PUB) or {})
-        def _mver(L):
-            v = (_cc.get("machines") or {}).get(L)
-            if not v: return L
-            ms = str((_cc.get("machine_state") or {}).get(L, "")); off = ms.startswith("offline")
-            return f"{L} {v}" + (" ↑" if cli_behind(v, _cc.get("latest")) else "") + (" (offline)" if off else "")
-        _T = self.phase_counts()
-        _head_cols = _cols + (['c'] if FLEET else [])   # the cloud is listed beside a named fleet only
-        _machines = f" · machines: {' · '.join(_mver(L) for L in _head_cols)}" if _head_cols else ""
-        print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents · {_T['waiting']} waiting{_machines} · rendered by stackshot_"); print()
-        _pk = {x.get("name"): x for x in _v}
-        def _cell(name, L):
-            v = _pk.get(name) or {}
-            if isinstance(v.get("machines"), dict):
-                inst = (v.get("machines") or {}).get(L)
-                if not inst: return "—"
-                off = str((v.get("machine_state") or {}).get(L, "")).startswith("offline")
-                return inst + (" (offline)" if off else f" → **{v.get('latest')}**" if cli_behind(inst, v.get("latest")) else "")
-            if L != PUB or not v: return "—"
-            return v.get("installed", "") + (f" → **{v.get('latest')} update available**" if v.get("state") == "update" else " (latest)" if v.get("state") == "latest" else "")
-        if self.undelivered:    # notices nobody got
-            print("## Undelivered notices"); print()
-            print(f"- Undelivered notices: {', '.join(f'[{rid_full(r)}](#{anchor(r)})' for r in self.undelivered)}")
-            print()
-        if self.basis_waits and self.basis_due():     # once a week: the waits the 7-day cap lets stand on a real-world date, for a person to read the dates
-            print("## Waits on a real-world date (weekly)"); print()
-            print("These waits run past the cap on a date outside the board, which the session that parked each one gave. Check that the date still holds.")
-            print()
-            for r in self.basis_waits:
-                wb = r["metadata"].get("wait_basis") or {}
-                print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.titled(r)} — wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])} · set by {wb.get('by') or 'unknown'}")
-            print()
-        if _cols or rc_line: print("## Machines"); print()     # the recycle line stays under its heading, which a non-admin's copy drops (web/auth/admin.py)
-        if _cols:
-            print("| package | " + " | ".join(_cols) + " |"); print("|---|" + "---|" * len(_cols))
-            for name in PKG_ORDER: print(f"| {name} | " + " | ".join(_cell(name, L) for L in _cols) + " |")
-            print()
-        if rc_line: print(rc_line); print()
-        _rcv = self.hub_status.get("receivers") or {}
-        if _rcv:
-            print("## Anchor hub"); print(); print("| receiver | state |"); print("|---|---|")   # no check stamp here: it moves every minute and made every timer publish a commit
-            for k, v in _rcv.items(): print(f"| {k} | {'healthy' if v.get('ok') else 'DOWN: ' + str(v.get('error') or '')} |")
-            print()
-        _newh = new_holds(self.held, now)    # the morning briefing's data: the holds set in the last 24 hours and why; left out when none
-        if _newh:
-            print("## Newly parked (last 24 hours)"); print()
-            for r in _newh: print(f"- [{rid_full(r)}](#{anchor(r)}) · {self.mover_word()} `{self.lab(r)}` · {self.new_hold_words(r)}")
-            print()
-        print("Shared by every Claude session on every machine. Items are human-level: deliverables, decisions, blockers, handoffs. Ask any session to add, complete or reprioritise; every write publishes at once.")
-        print(); print("## Task board"); print()
-        for sc in SCOPES + sorted({proj_scope(k) for k in by_proj} - set(SCOPES)):      # a scope the order does not list still has its table: the head counts every open item
-            ks = [k for k in sorted(by_proj, key=lambda k: (k == "", proj_title(k).lower())) if proj_scope(k) == sc]
-            if not ks: continue
-            print(f"### {sc}"); print()
-            print("| project | agents | watch | open | your move | on agents | waiting |"); print("|---|---|---|---|---|---|---|")
-            for k in ks:
-                rs = by_proj[k]; u = proj_mirror(k); t = proj_title(k)
-                pl = f"[{t}]({u})" if u else (t if k else "_no project_")
-                ref = lambda l, u: f"`{l}` · [open](<{u}>)" if u else f"`{l}`"
-                _w = self.watch(k); ach = WATCH[_w[0]][0] if _w else ""      # the watch column as a word: ok · waiting · broken · —
-                for i, (l, lu, short, is_agent, lrs, flag, _tip) in enumerate(lines(k, rs)):      # the keeper's line carries the project, its anchors and the total
-                    sess = ("" if short or not is_agent else "+ ") + ref(short or l, lu) + (f" ({flag})" if flag else "")
-                    head = f"| {pl} | {sess} | {ach or '—'} | {len(rs)} |" if i == 0 else f"|  | {sess} |  |  |"
-                    cell = lambda w: m_ids([r for r in lrs if lk.get(r["gid"]) == w and not is_parked(r)], held=[r for r in lrs if lk.get(r["gid"]) == w and is_parked(r)])
-                    print(f"{head} {cell(_home.YOUR_MOVE)} | {cell(_home.AGENTS)} | {cell(_home.WAITING)} |")
-            print()
-        m_section("Your move", [r for r, _m in lists[_home.YOUR_MOVE]], "_nothing waits on you_", lead=pv_line)
-        m_section("Waiting", [r for r, _m in lists[_home.WAITING]], "_nothing is waiting_")
-        m_section("On agents", [r for r, _m in lists[_home.AGENTS]], "_no agent has an open item_")
-        print(); print("## Completed (last 14 days)"); print()
-        if done:
-            for r in done:
-                oc, why, by = outcome_of(r)   # how it ended
-                print(f"- <a id=\"{anchor(r)}\"></a>**{rid_full(r)}** {self.titled(r)}" + (f" · **{outcome_word(oc)}**" + (f" by {shown_full(by)}" if by else "") + (f": {why}" if why else "") if oc else "")
-                      + (f" · {m_sref(r)}" if lab(r) else "") + f" · {_datewords.numeric_day(r['_updated'], self.now)} {r['_updated']:%H:%M} {_cfg.tz_abbr(r['_updated'])}")
-        else: print("_none_")
-        return _b.getvalue()
-
 
 if __name__ == "__main__":
     a = sys.argv[1:]

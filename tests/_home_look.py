@@ -127,6 +127,15 @@ KOR = {
     "home.watched_by": "\uc9c0\ucf1c\ubcf4\ub294 \ucabd: {who}",   # watched by {who}
     "home.watcher.server": "\uc11c\ubc84",   # the server
     "link.session_view": "\uc774 \uc138\uc158 \ud654\uba74 \uc5f4\uae30",   # open this session's view
+    "menu.account": "\uacc4\uc815: {name}",
+    "menu.fold": "\uba54\ub274 \ubcf4\uc774\uae30 \ub610\ub294 \uc228\uae30\uae30",
+    "menu.language": "\uc5b8\uc5b4",
+    "menu.language.failed": "\uc5b8\uc5b4\ub97c \uc800\uc7a5\ud558\uc9c0 \ubabb\ud588\uc5b4\uc694. \ub2e4\uc2dc \uc2dc\ub3c4\ud574 \uc8fc\uc138\uc694.",
+    "menu.sign_out": "\ub85c\uadf8\uc544\uc6c3",
+    "menu.theme": "\ud14c\ub9c8",
+    "menu.theme.dark": "\uc5b4\ub461\uac8c",
+    "menu.theme.light": "\ubc1d\uac8c",
+    "menu.theme.system": "\uc790\ub3d9",
     "panel.audit.cue_failed": "\uc810\uac80\uc744 \uc694\uccad\ud558\uc9c0 \ubabb\ud588\uc5b4\uc694 (HTTP {n})",   # could not cue the audit (HTTP {n})
     "panel.audit.cue_signin": "\uc810\uac80\uc744 \uc694\uccad\ud558\uc9c0 \ubabb\ud588\uc5b4\uc694: \ub2e4\uc2dc \ub85c\uadf8\uc778\ud558\uc138\uc694",   # could not cue the audit: sign in again
     "panel.audit.cued": "\uc810\uac80 \uc694\uccad\ud568",   # audit cued
@@ -316,10 +325,6 @@ def start() -> Env:
     (T / "state/ui-prefs.json").write_text(json.dumps({"users": {ADA: {"lang": "ko"}, DEE: {"lang": "ko"}}}), encoding="utf-8")
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "ada")
     board = f"http://127.0.0.1:{server_port}"
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{board}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{board}"'),
@@ -348,9 +353,8 @@ name = "{OTHER}"
 url = "http://127.0.0.1:{stand_port}/mcp"
 token_file = "{tmp}/secrets/{OTHER}-token"
 '''
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False)
     (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 
     BUILD = "00000000-0000-4000-8000-000000000001"
     now = time.time(); H = 3600; D = 86400

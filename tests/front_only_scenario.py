@@ -343,7 +343,6 @@ def part_ladder():
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
-    from stackshot.service import telling
     _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
@@ -358,19 +357,8 @@ def part_ladder():
     writes.save = _save_inv
     _env.no_owing_note()
     pushes = _env.push_log(T)
-    THREADS = []
-    _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while Oliver is away, so its checks read this
-    def _tell(gid, owner, note, tag="wake"):
-        TOLD.append([owner, note])
-        th = _real_tell(gid, owner, note, tag)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        while THREADS: THREADS.pop(0).join(30)
-        while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-        while THREADS: THREADS.pop(0).join(30)
+    drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
     def set_stall(**kw):
@@ -612,20 +600,8 @@ def part_project():
     OWN = _own_members.first_name()
     # every push to a session the server would make goes to a recorder: [session id, text]
     pushes = _env.push_log(T)
-    THREADS = []
-    _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
-    def _tell(gid, owner, note, tag="wake", **kw):
-        TOLD.append([owner, note])
-        th = _real_tell(gid, owner, note, tag, **kw)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        from stackshot.service import handoff_cold as hcold_svc
-        while THREADS: THREADS.pop(0).join(30)
-        while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-        while THREADS: THREADS.pop(0).join(30)
+    drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def texts(who, gid=None): return [p[1] for p in pushes_to(who, gid)]
     _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}

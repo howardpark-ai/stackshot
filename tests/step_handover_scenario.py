@@ -117,15 +117,7 @@ def fake_pr_merged(ref, now_, gh_st):
     return st == "merged", err
 checks_svc.pr_merged = fake_pr_merged
 recorded = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake", result=None):
-    th = _real_tell(gid, owner, note, tag, result)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 def pushes(): drain(); return recorded()
 def pushes_for(gid, to=None): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}") and (to is None or p[0] == U.get(to, to))]
 def mover_of(i): return _fleet_sessions_registry._session_label(telling.holder({**rd(i), "gid": f"a{i}"}))

@@ -31,6 +31,16 @@ NOT_AN_IDENTITY = frozenset({"authorization", "proxy-authorization", "cookie", "
 _LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
 
+# What a member who is no admin is not offered unless `[frontdoor] member_withheld_tools` says otherwise: the tools that overwrite or delete with no history, can plant standing
+# instructions or approvals, or change settings others share.
+MEMBER_WITHHELD = frozenset((
+    "delete_page", "forget", "forget_fact", "learned_undo", "remove_link", "put_raw_data", "takes_update", "takes_resolve",
+    "put_skill", "delete_skill", "set_skill_policy", "correct", "memory_write", "memory_propose", "confirm_memory", "propose_decide", "action_propose",
+    "join_brain", "leave_brain", "sync_brain_skills", "household_add", "household_mark", "accept_wakeshift_terms", "onboarding_off", "set_memory_writeback",
+    "log_ingest", "bump_versions",
+))
+
+
 @dataclass(frozen=True)
 class Backend:
     name: str
@@ -81,6 +91,7 @@ class Settings:
     socket: str = ""              # the Unix socket the front door listens on in place of its port, "" = TCP
     members: dict[str, MemberRule] = dataclasses.field(default_factory=dict)      # {member: what the member is held to}
     member_faults: tuple[str, ...] = ()      # why `[frontdoor.members]` cannot be applied as written: the front door does not start with any
+    member_withheld: frozenset[str] = MEMBER_WITHHELD      # not offered to any member who is no admin, on top of their own table
 
     def boards(self) -> tuple[Backend, ...]:
         return tuple(b for b in self.backends if b.kind == "board")
@@ -371,7 +382,13 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         if raw and not backends:
             out.append("[frontdoor] has no usable backend, so the front door does not start")
     rules, faults = _members(t.get("members"), backends)
-    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket), rules, tuple(faults)), out + faults
+    held = t.get("member_withheld_tools")
+    if held is None:
+        held = MEMBER_WITHHELD
+    elif not isinstance(held, list) or not all(isinstance(x, str) and _TOOL.fullmatch(x) for x in held):
+        faults.append("[frontdoor] member_withheld_tools is not a list of tool names")
+        held = MEMBER_WITHHELD
+    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket), rules, tuple(faults), frozenset(held)), out + faults
 
 
 def blocking(settings: Settings) -> list[str]:

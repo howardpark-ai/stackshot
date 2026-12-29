@@ -5,6 +5,7 @@ The module note is in docs/audit-modules.md. Warning: `running`, `RUNNING_S`, `p
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -215,6 +216,24 @@ def interrupted(tp: Path) -> bool:
         return False
 
 
+def process_started(session: str, roots: Any) -> float:
+    """The epoch second the oldest live Claude Code process holding the conversation `session` started (`startedAt` of its row in the CLI's registry, `sessions/<pid>.json` beside a transcripts root). A subagent runs
+    inside that process, so one that has written nothing since ended with an earlier process: a shutdown leaves it no `finished` flag and no interruption row. 0.0 when no row of a live process names the conversation
+    or it cannot be read: nothing is claimed."""
+    starts: list[float] = []
+    for root in roots:
+        for f in (Path(root).parent / "sessions").glob("*.json"):
+            try:
+                row = json.loads(f.read_text(encoding="utf-8"))
+                if row.get("sessionId") != session:
+                    continue
+                os.kill(int(row["pid"]), 0)      # a row left by a process that is gone says nothing
+                starts.append(float(row["startedAt"]) / 1000.0)
+            except (Exception, RecursionError):  # noqa: BLE001
+                continue
+    return min(starts, default=0.0)
+
+
 def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
     """The running subagents of the session (a transcript uuid) as this box holds them: [{"id", "description", "brief", "text", "at"}], `text` the two together, `at` the transcript's last write. A subagent with no
     `finished` flag is running when its transcript was written within `RUNNING_S`, and running but quiet (`"quiet": True`) when it is older than that and no older than `QUIET_CAP_S`: a builder waiting on a long CI or suite
@@ -230,7 +249,10 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
     transcript holds a resume of it (`toolUseResult.resumedAgentId`, or `revivedAgentId`) dated no earlier than its meta's last write (the meta's mtime; `RESUME_SLACK_S` allowed): the flag is then about to be dropped, or was
     not yet. A subagent with NO flag whose last row is `[Request interrupted by user]` (`interrupted`) was stopped: it is dead, not quiet, unless the session's transcript holds a resume of it dated no earlier than that last
     row (its mtime). The session's transcript is read only for a finished or interrupted subagent, its tail only, once per call; any failure to read either reads as "not parked, not resumed, no notice" (never as
-    unreadable). A subagent that ended for good with a task that never reported reads as parked for up to `PARKED_S`: the smaller error, since the audit then reads unknown, not idle."""
+    unreadable). A subagent that ended for good with a task that never reported reads as parked for up to `PARKED_S`: the smaller error, since the audit then reads unknown, not idle.
+
+    A subagent whose transcript was last written before the session's live process started (`process_started`) ended with the process before it, whatever its flag, its rows or its age say: it is left out, unless the
+    session's transcript holds a resume of it dated since that start."""
     path = _said.find_transcript(session, roots)
     if path is None:
         raise Unreadable("no transcript of the session on this box")
@@ -246,6 +268,7 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
             parent.append(read_parent(path))
         return parent[0]
 
+    started = process_started(session, roots)
     for mp in metas:
         aid = mp.name[len("agent-"): -len(".meta.json")]
         try:
@@ -253,6 +276,8 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
             at = tp.stat().st_mtime
             if not (-SKEW_S <= now - at <= QUIET_CAP_S):
                 continue      # past the cap (a recycled pane leaves no flag), or dated further ahead than a skew of clocks: not running, whatever the meta says
+            if at < started - RESUME_SLACK_S and told()[0].get(aid, 0.0) < started:
+                continue      # last written before this process started, and not resumed in it: it ended with the earlier one
             meta = json.loads(mp.read_text(encoding="utf-8"))
             if not isinstance(meta, dict):
                 raise ValueError("meta is not an object")

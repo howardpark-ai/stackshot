@@ -103,8 +103,8 @@ wipe: every line it removes becomes a dropped step, by you. A marked step stays 
 when; History says `step done: …` or `step dropped: …`. done or dropped alone, with no next, takes the step out of
 next; when two open steps read the same, the position names the one marked. A step written again after it was marked
 is a new step. {{OWNER}}'s word that his step is done checks every open step of his (each next line that starts
-`{{OWNER}}:`); a note he sends ticks the step the server made and leaves your lines open for the session that takes
-the item to mark done.
+`{{OWNER}}:`); a note he sends on his step ticks nothing by itself: his lines stay open for the session that takes the
+item, which marks them done=[n] when the note finishes the step (the step then shows his note as his answer).
 
 ## param REWORD
 New words for open steps of your own next: a mapping from a step (1-based position, or the exact text of its first
@@ -259,9 +259,10 @@ with a one-line reminder to withdraw the ask if it is wrong or moot; a write tha
 comments and notes since the item's last ask, so one that already answers it is seen before you ask again. His note on
 a step that only says he did it ("ran it"; "run it" is a request and ticks nothing) ticks the step, and one in which
 he says he will do it later ("I'll do it tomorrow evening") parks the item until then; any other note (a question, a
-negation, a deadline, more than that) goes to the session to judge. The ask's mockup rule above also holds on an
-update that sets the ask, description, next, needs or options or puts the item on needs=decision. options=[] (or
-"none", or clear_options=true) clears the options, which need no recommended one then (refused while the ask is an
+negation, a deadline, a result, more than that) goes to the session to judge, his step open until it does: done=[n]
+when the note finishes it, else a new step= or a park. The ask's mockup rule above also holds on an update that sets
+the ask, description, next, needs or options or puts the item on needs=decision. options=[] (or "none",
+or clear_options=true) clears the options, which need no recommended one then (refused while the ask is an
 open question; a non-empty list still takes 2 to 6 entries, exactly one recommended). When {{OWNER}} answers by
 picking an option, the server clears the ask and the options itself and keeps his answer with the option's label and
 line. A client whose tool has no ask parameter refreshes the ask by writing the new line, in the ask's form, as the

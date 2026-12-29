@@ -56,7 +56,7 @@ from stackshot.core import statefile as _statefile  # noqa: E402
 
 SENDER = "stackshot refusal report"
 HEADLINE = ("create", "update")          # the calls the share is measured on
-TOP_DEFAULT = 6
+TOP_DEFAULT = _cfg.REFUSAL_REPORT_TOP.default
 SENDERS_TOP = 5
 STREAK_WINDOW = 15 * 60                  # seconds: a refusal joins a streak when the writer's last refusal on the same call was no more than this long before it
 STREAK_MIN = 3                           # a streak is this many refusals or more: a writer refused again and again on one call has hit a gap in its instructions (the tool text)
@@ -71,12 +71,11 @@ NO_KIND = "not recorded"                 # a refused message of a week before ki
 def settings() -> dict[str, Any]:
     """[refusal_report] from the instance config, defaults filled in."""
     c = _cfg.get("refusal_report") or {}
-    top = c.get("top")
     return {
-        "enabled": c.get("enabled") is True or str(c.get("enabled")).strip().lower() in ("true", "1", "yes"),
-        "to": str(c.get("to") or "").strip() or _cfg.audit_summary_to(),
-        "top": top if isinstance(top, int) and 1 <= top <= 20 else TOP_DEFAULT,
-        "sender": str(c.get("sender") or "").strip() or SENDER,
+        "enabled": _cfg.REFUSAL_REPORT_ENABLED.of(c),
+        "to": _cfg.REFUSAL_REPORT_TO.of(c) or _cfg.audit_summary_to(),
+        "top": _cfg.REFUSAL_REPORT_TOP.of(c),
+        "sender": _cfg.REFUSAL_REPORT_SENDER.of(c) or SENDER,
     }
 
 
@@ -392,6 +391,7 @@ HINTS: dict[str, str] = {
     "a changelog word in a description": "describe what the item is and where it lives, not what changed (what finished looks like is a `- Done when:` bullet); changes belong in the status line.",
     "next sent as a list": "send next as ONE string, one step per line, the lines separated by a newline, each line starting with who takes it and a colon; never a list.",
     "a line of next over its limit": "keep each line of next within its limit; one step per line.",
+    "a line of next that reads like a report": "write each line of next as the action to take; put results and test counts on the project page.",
     "a subject over its limit": "reword the subject as a whole short title within its limit; put detail in the description.",
     "a subject that ends cut": "write the whole title short from the start, never ending in \"...\" or an ellipsis; put the rest in the description.",
     "a wait with no end date": "give a wait on another item, an anchor, an event or news the user relays an end date: until=YYYY-MM-DD.",

@@ -11,9 +11,9 @@ nothing a save does depends on what else the thread did before it. What the gate
 around a write with the managers below (`script_write`, `session_write` and the like, each restoring what it found); it is read by the create and update services, the gates and the telling, never by this save. The flags of the telling (`CLOSE_WAS`, `FRONT_HINT`,
 `MENTIONED`, `HO_STATE`) are on service/telling.py. `RELEASED_READS` holds what one request, write or pass has read of another repository's checkout (released_live.reading sets it and restores it).
 
-The steps that still read server.py's own code (the mover's settling, his step, the ask record, the three hand-off steps, the phase, the search index, the
-hand-back line, the pending answer) are reached through `Steps`, which web/wiring.py fills once with `install` (web/server.py calls it at its import): this module cannot import server.py (the surface sits above it), and each of those
-functions leaves `Steps` when its area moves under service/. Steps are looked up when a save runs, so a suite that replaces one on its owner module still reaches the save.
+The steps of a save (the mover's settling, his step, the ask record, the three hand-off steps, the phase, the hand-back line, the pending answer) are called on their owner modules under service/, imported
+inside the function that calls them because each of those imports this module. The search index is web/'s, so it is reached through `Steps`, which web/wiring.py fills once with `install` (web/server.py calls it
+at its import). Every call is looked up when a save runs, so a suite that replaces one on its owner module reaches the save.
 
 Imports point down only: this module imports the domain and core, and the store's readers beside it (service/store.py), never web/."""
 from __future__ import annotations
@@ -42,6 +42,8 @@ from stackshot.model import activity as _activity
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import key_card as _key_card
+from stackshot.service import member_scope as _scope
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.model import last_activity as _lastact
 from stackshot.model import migration as _mig
 from stackshot.model import model as _model
@@ -161,6 +163,12 @@ def reformat_write():
     return _marked(reformat=True)
 
 
+def held_guard(gid: str, item: dict[str, Any] | None) -> None:
+    """Refuse a session's write to an item that waits for the owner's OK (service/owner_ok.py). The member whose change waits may write on: the next save keeps the hold. A job or prompt card's own write is not refused (owner_ok.card_write)."""
+    if _owner_ok.record(item) is not None and not _owner_ok.by_member() and not _owner_ok.in_card_write():
+        raise ToolError(f"Refused: {_gh.shown(gid)} waits for {_members.first_name()} to OK a member's change, and no session acts on it until then. The answer is on the item.")
+
+
 def key_item_guard(gid: str, item: dict[str, Any] | None) -> None:
     """Refuse a write to an item that asks the owner whether to trust a caller's key (model/key_card.py), open or closed: Approve on it grants the key, so it says what the server wrote and stays on the
     owner's move until they answer. Every path a session or a script writes an item by calls it before it changes anything, and `save` calls it for whatever carries a writer."""
@@ -194,25 +202,16 @@ QUIET = WriteContext(settle=SETTLE_QUIET)       # a write that only files, re-bu
 
 @dataclass(frozen=True)
 class Steps:
-    """The steps of a save whose code is still server.py's, in the order `save` calls them; web/wiring.py builds one and gives it to `install`. A step that fails inside is its own to catch (each one
-    prints its failure and never fails the write), as before. `quiet` is True for a QUIET write."""
-    settle_mover: Callable[[dict[str, Any], "dict[str, Any] | None"], Any]
-    owner_steps: Callable[[dict[str, Any], "dict[str, Any] | None", str, "tuple[str, str] | None"], Any]
-    ask_stamp: Callable[[dict[str, Any], "dict[str, Any] | None", str], Any]
-    handoff_on_save: Callable[[str, "dict[str, Any] | None", dict[str, Any], str, "tuple[str, str] | None"], Any]
-    handoff_his_over: Callable[[str, dict[str, Any], "tuple[str, str] | None", bool], Any]
-    handoff_follow: Callable[[str, "dict[str, Any] | None", dict[str, Any], str, "tuple[str, str] | None", bool], Any]
-    phase_stamp: Callable[[str, dict[str, Any]], Any]
+    """The one step of a save that sits above service/: the search index is web/'s, so web/wiring.py builds this and gives it to `install`. The other steps are called on their owner modules. A step that fails
+    inside is its own to catch (each one prints its failure and never fails the write), as before."""
     search_touch: Callable[[str], Any]
-    handback_drop: Callable[[str, str], Any]
-    answer_ack: Callable[[str, str], Any]
 
 
 _steps: Steps | None = None
 
 
 def install(steps: Steps) -> None:
-    """Give the save the steps that are still server.py's (once, at its import)."""
+    """Give the save the step it cannot import (once, at web/server.py's import)."""
     global _steps
     _steps = steps
 
@@ -343,13 +342,12 @@ def _settle_members(gid: str, item: dict[str, Any], before: dict[str, Any] | Non
 
 def _settle_stored(gid: str, item: dict[str, Any], before: dict[str, Any] | None, writer: str, author: tuple[str, str] | None, ctx: WriteContext, written: str) -> None:
     """What a save brings into agreement before it stamps anything: the mover, his step on the checklist, whose each step is, and the draft's record. `save` and `settled` share it."""
-    steps = _steps
-    assert steps is not None
+    from stackshot.service import mover_steps as _mover_steps  # noqa: PLC0415  (it imports this module back)
     if not ctx.settle:
-        steps.settle_mover(item, before)      # an item that waits on him has him as mover (the agent in then), and the mover he held goes back when it leaves his state: for every save, the server's own included
-        steps.owner_steps(item, before, writer, author)      # N2/N4/N5: an item that waits on him has his open step on its checklist, and one that stops waiting on him by a session's write loses it: every save, the server's own included
+        _mover_steps._settle_mover_on_save(item, before)      # an item that waits on him has him as mover (the agent in then), and the mover he held goes back when it leaves his state: for every save, the server's own included
+        _mover_steps._owner_steps_on_save(item, before, writer, author)      # N2/N4/N5: an item that waits on him has his open step on its checklist, and one that stops waiting on him by a session's write loses it: every save, the server's own included
     elif ctx.settle == SETTLE_NAMED:
-        steps.owner_steps(item, before, writer, author)      # an update that names the mover leaves the mover as written, but his step still follows the stored fields (a step= with a named mover in one call must leave a step of his for his note to tick); only a write that merely files or confirms (QUIET) leaves the checklist alone
+        _mover_steps._owner_steps_on_save(item, before, writer, author)      # an update that names the mover leaves the mover as written, but his step still follows the stored fields (a step= with a named mover in one call must leave a step of his for his note to tick); only a write that merely files or confirms (QUIET) leaves the checklist alone
     _settle_members(gid, item, before, written)      # once the checklist is final: whose each bare step is, on a board of several members
     if isinstance(item.get("metadata"), dict):
         _cfield.settle(item["metadata"], None if before is None else meta_of(before))      # whether the kept canvas is still this question's: every save, the server's own included
@@ -401,6 +399,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     steps = _steps
     if steps is None:
         raise RuntimeError("the write path has no steps installed (web/wiring.py installs them, called from web/server.py at its import)")
+    from stackshot.service import answer as _answer_svc, asks as _asks, handoff as _handoff, stamp as _stamp_svc, telling as _telling  # noqa: PLC0415  (each imports this module back)
     _ro.guard("item write")                   # the lowest store-write layer; a warm standby copy never writes an item
     writer = str(writer or "").strip()        # a blank writer is the server's own act, never an author-less `[author: unknown · -]`
     p = _path(gid)
@@ -415,6 +414,12 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
             before = None
     if writer or (author and author[1] == "board" and author[0] != _members.first_name()):      # a session's or a script's write, or another member's answer; the server's own passes and the owner's answer go through
         key_item_guard(gid, before)
+    if writer:
+        held_guard(gid, before)
+    if _owner_ok.in_card_write():
+        _owner_ok.keep(before, item)
+    elif _owner_ok.by_member():      # before the save settles whose move it is: a held item is the owner's decision
+        _owner_ok.hold(before, item, writer or _scope.CALLER.get(), before is None and not p.exists())
     _settle_stored(gid, item, before, writer, author, ctx, written)
     _vm.check_save(gid, _gh.shown(gid), before, item)      # a VM-held key's write of its item leaves what is a member's as it was
     _job_stage(item)
@@ -422,11 +427,11 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     record_writer(item, writer, author)     # every revision names who wrote it (the hand-off clock reads it)
     record_mover_write(item, before, str(sender or "").strip(), author)
     _stamp_activity(item, before, writer, author, activity, activity_at)      # the activity clock: only a real write about the work moves it (an audit's write and a bare confirm do not)
-    steps.ask_stamp(item, before, writer)      # who wrote the ask and when (metadata.ask_rec), on a save that changes it
-    steps.handoff_on_save(gid, before, item, writer, author)      # step 2: the writer touches the item (a hand-off to it is taken); a new mover is a hand-off record
-    steps.handoff_his_over(gid, item, author, quiet)     # his hand-off ends with his answer, or when the item is no longer his to move
-    steps.handoff_follow(gid, before, item, writer, author, quiet)      # the record follows the mover whatever changed it: the server's own save, a script's, his answer; a stale open record ends
-    steps.phase_stamp(gid, item)      # last, once the fields are final: the phase the board shows the item as (alive or waiting) is stored beside the fields it is read from
+    _asks._ask_stamp(item, before, writer)      # who wrote the ask and when (metadata.ask_rec), on a save that changes it
+    _handoff.handoff_on_save(gid, before, item, writer, author)      # step 2: the writer touches the item (a hand-off to it is taken); a new mover is a hand-off record
+    _handoff.handoff_his_over(gid, item, author, quiet)     # his hand-off ends with his answer, or when the item is no longer his to move
+    _handoff.handoff_follow(gid, before, item, writer, author, quiet)      # the record follows the mover whatever changed it: the server's own save, a script's, his answer; a stale open record ends
+    _stamp_svc._phase_stamp(gid, item)      # last, once the fields are final: the phase the board shows the item as (alive or waiting) is stored beside the fields it is read from
     _stamp_last_activity(item, before, writer, author, activity)      # the last-activity record takes the same signals, with the words for them
     _measures.stamp(gid, before, item, time.time(), lambda: settled(gid, before, before))      # when something was put to a member and when it left their move (asked_at, decided_at)
     _ip.stamp(item.get("metadata"))      # and the project's permanent id beside the page it is filed on (a key that names a project sets it)
@@ -445,7 +450,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
         steps.search_touch(gid)                       # step 3: the search index takes the item a moment later, in its own thread (never in this write's time)
     if is_completed(item):
         try:
-            steps.handback_drop(gid, "the item closed")      # the keeper hears the close alone
+            _telling.handback_drop(gid, "the item closed")      # the keeper hears the close alone
         except Exception as e:  # noqa: BLE001  — never fails a write
             print(f"hand-back: {gid} held line not dropped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if mirror and not test and _gh.enabled():
@@ -455,6 +460,6 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
             print(f"ghsync: {gid} not queued: {e}", file=sys.stderr, flush=True)
     if writer:
         try:
-            steps.answer_ack(gid, writer)
+            _answer_svc._answer_ack(gid, writer)
         except Exception as e:  # noqa: BLE001  — the escalation's bookkeeping never fails a write
             print(f"answer: {gid} ack not recorded: {e}", file=sys.stderr, flush=True)

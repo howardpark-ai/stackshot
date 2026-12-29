@@ -48,7 +48,7 @@ def options_of(r, raw=False):
         if not isinstance(o, dict) or not str(o.get("label") or "").strip() or not str(o.get("line") or "").strip(): return []
         out.append({"label": str(o["label"]).strip(), "line": str(o["line"]).strip(), "recommended": o.get("recommended") is True})
     n = sum(o["recommended"] for o in out)
-    if n != 1 and not (n == 0 and _watcher_ask(r)): return []
+    if n != 1 and not (n == 0 and (_watcher_ask(r) or isinstance(meta_of(r).get("owner_ok"), dict))): return []      # nor does a held change's OK/Reject (service/owner_ok.py)
     if not raw:
         for o, label in zip(out, _ol.strip_letters([o["label"] for o in out])): o["label"] = label
     return out

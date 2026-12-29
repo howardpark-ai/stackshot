@@ -12,6 +12,7 @@ from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 
 KEY = "owner_step"                 # metadata: the first line of the step the server made (see THE STORAGE)
+OWN_KEY = "owner_step_own"       # metadata: the line a session asked for as step= in the call that dropped its own line with the same words. The server's line with these words stands for that line, so it is drawn (web his_open_steps)
 ROUTE_KEY = "item_sync_step"       # metadata: the open step a script's route added itself (service/item_sync.py), as the route sent it; it says which open line is the route's own, and goes when that line is no longer open or the item closes (states.CLOSE_EXTRA)
 SENT_KEY = "item_sync_sent"        # metadata: the step that route last sent and had on the item, which it never asks again; it stays when the line goes, but is stored empty when a wait took it unanswered
 ANSWERED_KEY = "item_sync_answered"      # metadata: true once he answered the step of an item such a route filed; the route then asks him nothing more on that item
@@ -127,12 +128,20 @@ def ensure(meta: dict[str, Any], text: Any, keeper: str, by: str, at: float, wri
         return ""                                                                           # a session dropped the server's line for the summary and the step has the same words: not made again (new words are a new line, a withdrawn step clears KEY)
     elif _same(cl, want):
         meta[KEY] = _steps.first_line(cl[_same(cl, want)[0]]["text"])                       # a line a session wrote that says the same stands: adopted as the server's step, none is added beside it
+        _forget_own(meta, want)
         return ""
+    _forget_own(meta, want)
     _nl.append(meta, want, writer, keeper)
     cl.append({"text": want, "status": _steps.OPEN, "by": "", "at": 0})
     meta[KEY] = want
     _put_steps(meta, cl)
     return out
+
+
+def _forget_own(meta: dict[str, Any], want: str) -> None:
+    """The server's step is now `want`: a mark (OWN_KEY) made for other words goes."""
+    if not same_line(meta.get(OWN_KEY), want):
+        meta.pop(OWN_KEY, None)
 
 
 def reword(meta: dict[str, Any], text: Any, keeper: str) -> bool:
@@ -150,6 +159,8 @@ def reword(meta: dict[str, Any], text: Any, keeper: str) -> bool:
     if not (_nl.reword_at(meta, at_, want, keeper) if at_ is not None else _nl.reword(meta, old, want, keeper)):      # the step's own line, by its place
         return False
     cl[mine[0]] = {**cl[mine[0]], "text": want}
+    if same_line(meta.get(OWN_KEY), rec):
+        meta[OWN_KEY] = want
     meta[KEY] = want
     _put_steps(meta, cl)
     return True
@@ -161,6 +172,7 @@ def drop_open(meta: dict[str, Any], keeper: str, by: str, at: float, also: str =
     cl = _steps.view(meta, keeper=keeper)
     idx = _same(cl, meta.get(KEY), line_of(also, meta) if also else "")
     if not idx:
+        meta.pop(OWN_KEY, None)
         if meta.pop(KEY, None) is not None and "steps" in meta:
             _put_steps(meta, cl)
         return []
@@ -168,6 +180,7 @@ def drop_open(meta: dict[str, Any], keeper: str, by: str, at: float, also: str =
     out = _mark(cl, idx, _steps.DROPPED, by, at)
     _steps.unline(meta, was, keeper)
     meta.pop(KEY, None)
+    meta.pop(OWN_KEY, None)
     _put_steps(meta, cl)
     return out
 
@@ -177,9 +190,11 @@ def forget_closed(meta: dict[str, Any], keeper: str) -> None:
     rec = _steps.clean(meta.get(KEY))
     if not rec:
         meta.pop(KEY, None)
+        meta.pop(OWN_KEY, None)
         return
     if not any(same_line(s["text"], rec) for s in _steps.view(meta, keeper=keeper) if s["status"] == _steps.OPEN):
         meta.pop(KEY, None)
+        meta.pop(OWN_KEY, None)
 
 
 def route_answered(meta: dict[str, Any]) -> None:
@@ -243,7 +258,7 @@ def route_wait_dropped(meta: dict[str, Any], line: str, dropped: list[str]) -> N
 def tick(meta: dict[str, Any], keeper: str, by: str, at: float, answer: str, make: str = "", writer: str = "", add: bool = True, apart: bool = False) -> list[str]:
     """His answer ticks his step: the one the server made (metadata.owner_step) while it is open, else an open line that says what `make` does (an item that asked before the server made his steps), and no other
     `<owner>:` line. The step is done by `by` at `at`, shows `→ answer` after its first line, and leaves next. `make`: the step's text, added first (written by `writer`) when none stands, so his answer is on the
-    list all the same (`add` false: none is added, a note on his step ticks the step that stands and makes none). `apart`: his answer is to an ask that stands BESIDE a your-step, so the recorded step (the your-step's, which only his Done or a note on it ticks) is left alone: only an open line that
+    list all the same (`add` false: none is added, a note that is only "done" ticks the step that stands and makes none). `apart`: his answer is to an ask that stands BESIDE a your-step, so the recorded step (the your-step's, which only an answer to the step itself ticks) is left alone: only an open line that
     says what `make` does is ticked, else `make` is added and ticked, and metadata.owner_step stays. → the first lines ticked, [] when there was none (and `make` empty)."""
     keeper = keeper or ""
     cl = _steps.view(meta, keeper=keeper)

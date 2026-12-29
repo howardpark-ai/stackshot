@@ -26,9 +26,10 @@ PATHS = {      # verb -> (kind of call, mark, reason)
     "inbox-hold": ("post", ALL, "a pane relaunch holds the session's inbox on every board a line can wait on"),
     "inbox-release": ("post", ALL, "the release lifts what the hold made, on every board"),
     "agent-state": ("post", ALL, "the fleet's busy/idle snapshot is every board's audit input: a board that gets none reads every mover as unknown"),
+    "open-records": ("get", ALL, "a stop guard judges every item the session holds: a board left out is an item it never sees"),
     "drain": ("hook", ALL, "the session's own hook drains the own board, and each other board only when a line waits there for it, and confirms each to its board"),
 }
-FAMILY = re.compile(r"inbox-[a-z-]+|drain|holds|agent-state")
+FAMILY = re.compile(r"inbox-[a-z-]+|drain|holds|agent-state|open-records")
 
 
 def family(tree) -> set[str]:

@@ -35,8 +35,8 @@ machines, five receivers, long paths, code and links; no live store, no network)
     served from memory by a routed fake origin: no server). PHONE_WIDTH_SHOTS=<dir> keeps a screenshot of each state;
   - the panel's cards line up, at 360 and 412 px (drawer) and 1440 px (pinned), light and dark: every card's text (Machines, Runners, Anchor hub, Audit labels and the
     Audit now link) starts at the same left x; a machine row that is behind shows `→ <latest>` in the text colour on the row's own line (same top as the machine's name, one line,
-    inside the card, no word "update"); and the rows the Audit card's script draws from GET /audit/status are the rows the server drew, for six states of the audit (no run yet,
-    last run with findings, with one, with none, running, did not finish) with the button's disabled state alike.
+    inside the card, no word "update"); and the rows the Audit card's script draws from GET /audit/status are the rows the server drew, for each state of the audit (no run yet,
+    last run with findings, with one, with none, running, running just before midnight, did not finish) with the button's disabled state alike.
 
   - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft; no For you block of Watch / Mute / Default), Closed, Projects, a project, Search and
     Runners (with its Disable / Enable buttons), at 390 px with touch emulation and at 1280 px, light and dark, the summary panel open and closed: every `.b` computes to the secondary look (1 px solid --ibd outline, no fill,
@@ -48,22 +48,17 @@ machines, five receivers, long paths, code and links; no live store, no network)
     (once per machine, the browser itself: uvx playwright@1.63.0 install chromium)"""
 import json, os, re, sys, time, pathlib, tempfile, datetime
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _live_stub
+import _scratch, _instance, _env, _live_stub
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="phonewidth-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
 toml, n = re.subn(r"(?m)^repos = \[\]", 'repos = ["repo-a", "repo-b"]', toml, count=1); assert n == 1    # the Runners card is drawn per repo
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
 toml = _instance.set_person(toml)      # a line of next that opens "Oliver:" is his step (the Your step block draws his lines)
 toml = toml.replace('session_view = ""', 'session_view = "https://sala.example.org/#s={name}"', 1); assert "sala.example.org" in toml   # live session names drawn as their sala links
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]', toml); assert n == 1
 toml += '\n[[machines_panel.packages]]\nname = "gbrain"\nowner = ""\ninstalled = "cmd:true"\nmachines = ["a"]\nlatest = "github-release:x/y"\n'
 toml, n = re.subn(r'(?m)^(\[audit\]\s*#.*\n)enabled = false', r'\1enabled = true', toml, count=1); assert n == 1    # the Audit section of the panel is drawn
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, rules=False)
 for d in ("store/a", "fleet/a", "fleet/b", "fleet/d", "fleet/x", "state/site", "state/anchor-hub", "state/audit", "secrets", "touch", "out/items"): (T / d).mkdir(parents=True)
 
 ZONE = datetime.timezone(datetime.timedelta(hours=4)); now = datetime.datetime.now(ZONE); H = datetime.timedelta(hours=1)      # the instance zone is Asia/Dubai: UTC+4, label +04
@@ -256,9 +251,10 @@ b.item_log = _item_log
 _vj = json.loads((T / "state/site/versions.json").read_text()); _vj["packages"][0]["machines"]["a"] = "2.1.141"; (T / "state/site/versions.json").write_text(json.dumps(_vj))
 b2 = render.Board(str(T / "store"), now=now + datetime.timedelta(minutes=2))
 (OUT / "index2.html").write_text(b2.html(), encoding="utf-8")
-# the Audit card in six states: the page the server draws and the status JSON the page script reads (the script draws the same rows)
+# the Audit card in each of its states: the page the server draws and the status JSON the page script reads (the script draws the same rows)
 from stackshot.audit import audit as _audit; from stackshot.audit import audit_overview as _ov
-AUDIT_STATES = {}
+AUDIT_STATES, AUDIT_AT = {}, {}      # AUDIT_AT: the instant each state's page is drawn at, and the one its browser clock is pinned to
+LATE = now.replace(hour=0, minute=0, second=0, microsecond=0) - 2 * M      # yesterday 23:58: a run drawn then, read by a browser on the real clock, is read on a later day
 (OUT / "audits-findings.html").write_text(render.Board(str(T / "store"), now=now).audits_html(), encoding="utf-8")      # the Audits page with findings and a finished run
 _ago = lambda h: (now - h * H).timestamp()
 for _nm, _rec in (("none", None),
@@ -266,11 +262,13 @@ for _nm, _rec in (("none", None),
                   ("one", {"started": _ago(20), "finished": _ago(20) + 600, "findings": [{"id": "a1"}], "by_category": {"stale": 1}}),
                   ("zero", {"started": _ago(20), "finished": _ago(20) + 600, "findings": []}),
                   ("running", {"started": now.timestamp() - 300, "finished": None, "findings": []}),
+                  ("running-before-midnight", {"started": LATE.timestamp() - 300, "finished": None, "findings": []}),      # fails on every run if the browser reads its own clock
                   ("crashed", {"started": _ago(5), "finished": None, "findings": []}),
                   ("crashed-no-start", {"finished": None, "findings": []})):
     audit_run(_rec)
-    (OUT / f"audit-{_nm}.html").write_text(render.Board(str(T / "store"), now=now).html(), encoding="utf-8")
-    AUDIT_STATES[_nm] = {**_audit.status(now.timestamp()), "card": _ov.card(now.timestamp())}
+    AUDIT_AT[_nm] = at = LATE if _nm == "running-before-midnight" else now
+    (OUT / f"audit-{_nm}.html").write_text(render.Board(str(T / "store"), now=at).html(), encoding="utf-8")
+    AUDIT_STATES[_nm] = {**_audit.status(at.timestamp()), "card": _ov.card(at.timestamp())}
 audit_run(None)
 findings_log(False)
 (OUT / "audits-empty.html").write_text(render.Board(str(T / "store"), now=now).audits_html(), encoding="utf-8")      # ... and with nothing yet: no run, no findings
@@ -967,7 +965,7 @@ with sync_playwright() as p:
         check(f"{tag}: every panel card's text starts at the same left edge: Machines, Runners, Anchor hub and Audit labels, the Audit card's name and the GitHub calls card (the Audit now link sits at the right end of the name row)",
               ref is not None and near(a["machines"]) and near(a["runners"]) and near(a["anchorhub"]) and near(a["audit"]) and near(a["name"]) and len({x for c in a["cards"] for x in c}) == 1, a)
         check(f"{tag}: the Audit card is named 'Audits' (a link to the Audits page) with the Audit now link on the name's row, to its right, vertically centred and at the card's right padding; the eight group names start at Anchor hub's left x, one under the other, under the name row, each with its number of audits and its findings in 24 hours (a dash for the two groups that keep no log)",
-              a["auditLabels"] == ["Silence", "Filing", "Wording", "Dates", "Proof and patterns", "Pages and agents", "Fleet and services", "Text and rules"] and a["auditValues"][::2] == ["12", "17", "10", "3", "2", "5", "5", "5"]
+              a["auditLabels"] == ["Silence", "Filing", "Wording", "Dates", "Proof and patterns", "Pages and agents", "Fleet and services", "Text and rules"] and a["auditValues"][::2] == ["12", "18", "10", "3", "2", "5", "5", "5"]
               and a["auditValues"][1::2] == ["1", "2", "1", "0", "0", "0", "\u2013", "\u2013"] and a["auditName"] == ["Audits \u2197", "/audits"] and ref is not None and near(a["audit"]) and near(a["name"]) and a["auditOrder"] == [True, True, True, True, True, True], a)
         b = a["btn"]
         check(f"{tag}: Audit now reads as a text link, not a button: a <button type=button> with no class, the accent (--acc) as text, no border, no fill, no padding, the card's 12px text at weight 400, no underline at rest, no taller than the name row",
@@ -1163,7 +1161,8 @@ with sync_playwright() as p:
             ctx = br.new_context(viewport={"width": 412, "height": 900})
             ctx.add_init_script("window.fetch = () => Promise.reject(new TypeError('offline'));" if mode == "server" else
                                 "window.__AUDIT = " + json.dumps(stt) + "; window.fetch = (u) => String(u).startsWith('/audit/status') ? Promise.resolve(new Response(JSON.stringify(window.__AUDIT), {status: 200, headers: {'Content-Type': 'application/json'}})) : Promise.reject(new TypeError('offline'));")
-            pg = ctx.new_page(); pg.goto((OUT / f"audit-{name}.html").as_uri()); pg.wait_for_timeout(250)
+            pg = ctx.new_page(); pg.clock.set_fixed_time(AUDIT_AT[name])      # the page's script says a time or a date by the day it reads: the server's instant, however long the run takes
+            pg.goto((OUT / f"audit-{name}.html").as_uri()); pg.wait_for_timeout(250)
             if mode == "script":
                 pg.evaluate("document.querySelector('#audit .a-txt').replaceChildren(); document.getElementById('audit-now').disabled = false")
                 pg.evaluate("document.dispatchEvent(new CustomEvent('stackshot:live', {detail: {audit: window.__AUDIT}}))"); pg.wait_for_timeout(250)

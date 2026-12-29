@@ -56,7 +56,7 @@ def check(name, cond, got=None):
 
 from fastmcp.exceptions import ToolError
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.anchors import anchors
 from stackshot.audit import audit_run
@@ -72,7 +72,7 @@ from stackshot.service import agents, fleet_events, handoff as handoff_svc, item
 from stackshot.tools import board_report
 from stackshot.waits import handoff as H
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushed = _env.push_log(T)
 handoff_svc.CLI_SESSIONS = T / "cli"
 _stored_roles.follow(pages, T / "store", T / "brain")

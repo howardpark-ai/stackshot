@@ -110,7 +110,7 @@ STATE = str(_cfg.path("paths", "project_touch"))
 # The paths above are read once ([paths] is restart-only, config.RESTART_ONLY); every other setting is read where it is used,
 # so the server sees a reload: [pages] dirs and flavor through _cfg.page_dirs() / page_dirs_re() / page_flavor().
 def _mirror() -> str: return str(_cfg.get("gbrain", "mirror_url") or "")
-def _slack() -> int: return int(_cfg.get("page_rule", "slack_seconds") or 300)   # a page put up to this long before the board write is the same turn
+def _slack() -> int: return _cfg.PAGE_RULE_SLACK_SECONDS.value()   # a page put up to this long before the board write is the same turn
 
 def zone_now():
     try:
@@ -1224,7 +1224,7 @@ def currency():
     """Who the item rules apply to (stackshot.toml [page_gate] keeper_currency; a missing key reads "off", and config.notes() says so at the server's start and in doctor): "keepers" = every session that is
     a keeper of an active page, "all", "off", or a set of session names (the pilot's form)."""
     v = os.environ.get("KEEPER_CURRENCY")              # tests
-    if v is None: v = _cfg.get("page_gate", "keeper_currency")
+    if v is None: v = _cfg.PAGE_GATE_KEEPER_CURRENCY.raw()
     if v is None: return "off"
     if isinstance(v, str) and v.strip() in ("keepers", "stewards", "all", "off"): return "keepers" if v.strip() == "stewards" else v.strip()   # read-only: "stewards" is the raw value an older `client install` copied into a client's keeper_currency
     return {str(x).strip() for x in (v if isinstance(v, list) else str(v).split(",")) if str(x).strip()}

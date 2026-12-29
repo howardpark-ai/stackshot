@@ -100,6 +100,7 @@ from stackshot.service.update_waits import (_wait_is_bare, _wait_as_stored, _par
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
 from stackshot.waits import park_step as _park_step
+from stackshot.waits import parked_step as _parked_step
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
@@ -184,6 +185,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     filing_only = bool(given) and set(given) <= (_FILING_ONLY | ({"said"} if "tell_him" in given else set()))      # a bookkeeping write (a page rename's update(project=<new key>)): no work was done, so no agent is named for it
     gid = _norm_id(call.item_id, bare=True)
     item = _load(gid)
+    _writes.held_guard(gid, item)
     _writes.key_item_guard(gid, item)      # on its own, before any other refusal: no correction of the call makes it go through
     if status == "completed":
         _name_read(gid, item)          # a close read from a bare number or #N says which item it is: its group and title's first words
@@ -645,7 +647,9 @@ def update_unlocked(call: UpdateArgs) -> str:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
     if (next_given.strip() or reword_ix or his_added) and _writes.session_next() and not reformat and not closing and not call.sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
-        for f_ in _fg.bare_command_faults("\n".join([next_given, *reword_ix.values(), *his_added]), open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)):
+        written = "\n".join([next_given, *reword_ix.values(), *his_added])
+        stored_lines = {_steps.first_line(s["text"]) for s in _steps.view(item_was.get("metadata"), keeper=keeper_was)}      # every step on the checklist, done ones too: a line already there is no new report
+        for f_ in [*_fg.bare_command_faults(written, open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)), *_fg.next_hash_faults(written, stored_lines), *_fg.next_report_faults(written, stored_lines, f"an update of {_gh.shown(gid)}")]:
             fc.add(f_, text=True)
     if next.strip() and _writes.session_next() and not closing:      # a line of his that runs long with several actions: one line per action (the reply says so)
         next = _fg.fix_long_owner_lines(next, open_keys | reworded_keys, _model.item_name(meta))
@@ -909,6 +913,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         merged = _asks._next_put(meta, next, next_writer, keeper_was, wipe=call.clear_next, drop_own=next_drop, **put_kw)
         led.wrote(meta, put_kw, steps_old, marked_ix, not (_steps.split(next) or next_drop or call.clear_next))
         if call.clear_next:
+            meta.pop(_hs.OWN_KEY, None)
             meta.pop(_hs.KEY, None)      # the wipe resets what was dropped: the server's line for the summary is made again by the save (owner_steps.ensure)
         merged_note = "".join(f"\n(next: \"{_steps.quoted(e)[:120]}\" is already an open step of {_session_label(w) or w or 'another session'}: it stays as it is, not added a second time)" for e, w in merged)
     if state_change:              # an update, a park or a completion ends the idle record an earlier version stored
@@ -924,7 +929,9 @@ def update_unlocked(call: UpdateArgs) -> str:
     if closing:                   # the end state is the record; nothing is left to do, ask or wait on (due stays as a record)
         if steps_old:             # a close marks the steps still open (a session's close has refused above while another session's is one), by the closer: done when the outcome is done, dropped otherwise; a mark passed with the close counts first
             try:
-                meta["steps"] = _steps.stored(_steps.mark_open(_steps.apply(steps_old, None, done_ix, drop_ix, steps_by, time.time()), outcome, steps_by, time.time()))
+                closed = _steps.mark_open(_steps.apply(steps_old, None, done_ix, drop_ix, steps_by, time.time()), outcome, steps_by, time.time())
+                _parked_step.judge(meta_of(item_was), meta, closed, range(len(closed)))
+                meta["steps"] = _steps.stored(closed)
             except _steps.StepError as e:
                 fc.add(f"Refused: {e}")
         for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "check", "watch_reason", "waiting", "wait_failed", "undelivered", "cap_ok", "wait_basis", "wait_reason", "model_flags", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
@@ -1050,6 +1057,7 @@ def update_unlocked(call: UpdateArgs) -> str:
             else:
                 fc.add(f"Refused: {e}")
         if steps_new is not None:
+            _parked_step.judge(meta_of(item_was), meta, steps_new, {*done_ix, *drop_ix})
             if fin is not None:
                 _ledger.store(meta, fin, steps_old, steps_new, keeper_was)      # the marked steps' lines out by their numbers, and each open step's line where steps.view reads it as that step's
             else:
@@ -1105,6 +1113,11 @@ def update_unlocked(call: UpdateArgs) -> str:
         _hs.route_writes(meta, call.route_record["own"], call.route_record["sent"], "step" in state_given)      # before the save settles his step: the line the server kept for the step before is not reworded away
     elif step_withdrawn or state_given.get("step"):
         _hs.route_replaced(meta, str(meta.get("owner") or ""), state_given.get("step") or "", str((meta_of(item_was)).get("step") or ""))      # before the save drops lines: a step a session replaced or withdrew is not one a wait dropped
+    if state_given.get("step") and drop_ix:      # step= with the sender's own line of the same words dropped in one call: the line the save makes for step= stands for that line
+        want = _hs.line_of(_holders._owner_want(meta), meta)
+        if any(_hs.same_line(steps_old[i]["text"], want) and _handoff.ho_same(str(steps_old[i].get("writer") or ""), next_writer)
+               for i in set(drop_ix) - _settle.SERVER_MARKS.get() if steps_old[i].get("writer")):
+            meta[_hs.OWN_KEY] = want
     desc_note = ""
     mover_named = "mover" in model_set or "mover" in model_drop or filing_only or _writes.reformat()      # a write that names the mover, or only files (rename, priority, re-bullet): the server flips nothing for it
     unnamed: list[str] = []      # the server's naming of the writer, taken back below: the step hand-over of this write still judges with it
@@ -1127,8 +1140,9 @@ def update_unlocked(call: UpdateArgs) -> str:
                 before["needs"] = told_base
                 unnamed, naming_added, name_commit = naming_added, [], lambda: ""
         item_now = {**item, "metadata": meta}
-        if done_ix and steps_on and _model.stood_his(item_now, lambda i_: _item_read._after_open(meta_of(i_))):      # N4: while the item, as this write leaves it, waits on him, only his answer ticks his step (a call that also ends what asks him is no refusal: it withdraws the ask and the step goes with it)
-            _why = _hs.refuse_done(steps_old, done_ix, _hs.recorded(meta_of(item_was)), _holders._owner_want(meta), meta_of(item_was))
+        if done_ix and steps_on and _model.stood_his(item_now, lambda i_: _item_read._after_open(meta_of(i_))):      # N4: while the item, as this write leaves it, waits on him, only his answer ticks his step (a call that also ends what asks him is no refusal: it withdraws the ask and the step goes with it; a step that carries his note has his answer, and this call hands him the next one)
+            noted_ix = _parked_step.unjudged(meta_of(item_was))
+            _why = _hs.refuse_done(steps_old, [i for i in done_ix if i != noted_ix], _hs.recorded(meta_of(item_was)), _holders._owner_want(meta), meta_of(item_was))
             if _why:
                 fc.add(f"Refused: {_why}")
         if _writes.session_next() and steps_new is not None and any(x["status"] == _steps.OPEN for x in steps_old) and not any(x["status"] == _steps.OPEN for x in steps_new) \
@@ -1384,6 +1398,7 @@ def confirm_item(item_id: str, sender: str = "") -> str:
     gid = _norm_id(item_id, bare=True)
     with _writes.ITEM_LOCK:         # read, changed and saved under the item lock: a write that lands between (an update, a pass in another process) is kept
         item = _load(gid)
+        _writes.held_guard(gid, item)
         _writes.key_item_guard(gid, item)
         item["confirmed"] = time.time()
         # a bare confirm moves `confirmed` only, never `activity`

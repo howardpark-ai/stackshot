@@ -537,8 +537,11 @@ def skipped(skips: list[str]) -> list[str]:
 
 
 def on_two_boards(boards: list[_boards.Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
-    """{agent name: [(board name, project label), ...]} for each agent on the `agents` map of more than one distinct board of `boards` (`boards.agent_boards`; `unreadable` as there). Reads only."""
-    return {a: where for a, where in _boards.agent_boards(boards, unreadable).items() if len({b for b, _ in where}) > 1}
+    """{agent name: [(board name, project label), ...]} for each agent on the `agents` map of more than one distinct board of `boards` (`boards.agent_boards`; `unreadable` as there). A personal board's
+    user agent (`boards.user_agents`) acts across boards and is left out. Reads only."""
+    two = {a: where for a, where in _boards.agent_boards(boards, unreadable).items() if len({b for b, _ in where}) > 1}
+    users = _boards.user_agents(boards) if two else set()
+    return {a: where for a, where in two.items() if a.casefold() not in users}
 
 
 def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str, Any] | None) -> tuple[list[tuple[str, str, str]], list[str]]:
@@ -546,12 +549,12 @@ def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str,
     when it is known), each readable folder of its `[board_create] boards_dir` (the default one when `main` is not known) and this board itself. Reads only. The same agent twice inside one board is not this piece's concern."""
     boards: list[_boards.Board] = []
     if main is not None and (ms := _path(_get(main, "paths", "store"))) is not None:
-        boards.append(_boards.Board(_boards.MAIN, "", ms, _path(_get(main, "paths", "state")), ""))
+        boards.append(_boards.Board(_boards.MAIN, "", ms, _path(_get(main, "paths", "state")), "", _config.board_kind(main)))
     found, _ = _boards.readable_in(_boards.boards_dir_of(main or {}))
     boards += found
     own = _path(_get(cfg, "paths", "store"))
     if own is not None and not any(b.store and _real(b.store) == _real(own) for b in boards):
-        boards.append(_boards.Board(name or config.parent.name, str(config), own, _path(_get(cfg, "paths", "state")), str(config)))
+        boards.append(_boards.Board(name or config.parent.name, str(config), own, _path(_get(cfg, "paths", "state")), str(config), _config.board_kind(cfg)))
     seen: set[str] = set()
     boards = [b for b in boards if b.store is not None and not (_real(b.store) in seen or seen.add(_real(b.store)))]
     unreadable: list[tuple[str, str]] = []

@@ -1458,6 +1458,11 @@ _SAY_NEXT_COMMAND = ("a next line is only a command: \"{line}\"{more}"
                      ". A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`")
 _SAY_NEXT_NAMELESS = ("a line of next names no one: \"{line}\"{more}{hint}. One step is one action with one named actor: {fix}. "
                       "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
+_SAY_NEXT_HASH = ("a line of next carries the commit hash {hash}: \"{line}\"{more}. A step says what to do next, never where the work stands: put the hash and the results on the project page "
+                  "(Current state or a timeline line) and write the action without them; when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes")
+_SAY_NEXT_REPORT = ("a line of next reads like a report, {kind} (\"{words}\"): \"{line}\"{more}. A step says what to do next, never where the work stands: put the results on the project page "
+                    "(Current state or a timeline line) and write the action only, e.g. `my-x: release PR 12`; a step that waits on a state says its condition first "
+                    "(`my-x: tell the reviewer once PR 12 is live`)")
 _SAY_NEXT_LONG = {
     "after_prefix": ("a line of next is {n} characters after its `<actor>: ` prefix, the limit is {limit} (a link's URL does not count): \"{line}\"; "
                      "cut it by {over} character{s}: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; "
@@ -1620,6 +1625,8 @@ def rules() -> tuple[Rule, ...]:
         Rule("next_command", None, _SAY_NEXT_COMMAND, on=CALLED),
         Rule("next_nameless", None, _SAY_NEXT_NAMELESS, on=CALLED),
         Rule("next_long", None, _SAY_NEXT_LONG, on=CALLED),
+        Rule("next_hash", None, _SAY_NEXT_HASH, on=CALLED),
+        Rule("next_report", None, _SAY_NEXT_REPORT, on=CALLED),
         Rule("member", None, _SAY_MEMBER, on=CALLED),
         Rule("box_online", None, _SAY_BOX_ONLINE, on=CALLED),
         Rule("item_answered", None, _SAY_ITEM_ANSWERED, on=CALLED),

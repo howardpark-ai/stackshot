@@ -52,11 +52,10 @@ Deliver = Callable[[str, str, str], tuple[bool, str]]
 def settings() -> dict[str, Any]:
     """[crossing_report] from the instance config, defaults filled in."""
     c = _cfg.get("crossing_report") or {}
-    on = c.get("enabled", True)
     return {
-        "enabled": on is True or str(on).strip().lower() in ("true", "1", "yes"),
-        "to": str(c.get("to") or "").strip() or _cfg.audit_summary_to(),
-        "sender": str(c.get("sender") or "").strip() or SENDER,
+        "enabled": _cfg.CROSSING_REPORT_ENABLED.of(c),
+        "to": _cfg.CROSSING_REPORT_TO.of(c) or _cfg.audit_summary_to(),
+        "sender": _cfg.CROSSING_REPORT_SENDER.of(c) or SENDER,
     }
 
 

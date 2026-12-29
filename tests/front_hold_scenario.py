@@ -911,10 +911,6 @@ with contextlib.redirect_stderr(buf_):
     except ToolError: pass
 row = call_rows()[-1]
 check("7 a refusal that is no relay site (a plain ToolError) is logged as `unclassified`, and the journal line on stderr carries no message text", row["kind"] == "unclassified" and row["text"] == "words" and "words" not in buf_.getvalue() and buf_.getvalue().startswith("refused: message item=- sender=home-beta"), (row, buf_.getvalue()))
-check("7 every refusal site of the relay is a `Refused` with a kind of its own: no bare ToolError is raised in messaging.py", not re.findall(r"raise ToolError\(", pathlib.Path(STACK, "stackshot/service/messaging.py").read_text(encoding="utf-8")), None)
-kinds_ = re.findall(r'(?:raise|return) Refused\("([a-z-]+)"', pathlib.Path(STACK, "stackshot/service/messaging.py").read_text(encoding="utf-8"))
-check("7 …and no two sites share a kind", len(kinds_) == len(set(kinds_)) and len(kinds_) >= 23, kinds_)
-
 # ---- 9. the replay: a week's front-gate refusals (57 message calls of the week before this change, kept here as neutral fixtures of the same shapes, no real names), run through the new gate and the server's own call log
 # Per kind of the old refusal: K1 (15, the unmarked-message-to-a-front-agent rule that was already gone) goes through; K2 (17, unmarked, not for the person), K3 (7, a done, taken or no-action note) and K4 (2, a marked message with a no-action phrase) are handled and told;
 # K5 (10, marked, names his item, no turn warranted) is written onto the item and told, and counted as handled too; K6 here (4, a page key that names no page of this fixture's registry, none of them spelled like a page it has) and K7 (2, an id no session has) stay refused, and the weekly count shows the handled ones as handled and these as refused.

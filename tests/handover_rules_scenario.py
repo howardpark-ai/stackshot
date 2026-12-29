@@ -157,20 +157,14 @@ moves the item), and the refusals (an unlisted sender, another project's front a
 same path as the project they belong to; the refusals of a front-only project name the working path (the page key with `For <peer>,` on the first line; mover= for a hand-over), and the needs refusal says what to do instead.
 
     tests/run-suite handover_rules        → exit 0 / 1"""
-    import json, os, re, sys, pathlib, time, logging
+    import json, os, sys, pathlib, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="builderless-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
     assert 'session_links = ""' in toml   # the example config names no fleet store of the host
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    # never the host's transcripts
+    toml = _env.write(tmp, toml, prefixes=True, transcripts=("transcripts",))
     for d in ("store/a", "fleet/a", "brain/projects"): (T / d).mkdir(parents=True)
     SMAIN, SDESK, DMAIN, DDESK, DBUILD, EMAIN, LONER = ("home-sigma-main", "home-sigma-desk", "home-delta-main", "home-delta-desk", "home-delta-builder", "home-echo-main", "home-loner")
     QMAIN, QDESK, QWATCH, DSIDE = ("home-quiet-main", "home-quiet-desk", "home-quiet-watch", "home-delta-side")
@@ -558,7 +552,6 @@ no model call.
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
-    from stackshot.service import telling
     _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
@@ -573,19 +566,8 @@ no model call.
     writes.save = _save_inv
     _env.no_owing_note()
     pushes = _env.push_log(T)
-    THREADS = []
-    _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
-    def _tell(gid, owner, note, tag="wake"):
-        TOLD.append([owner, note])
-        th = _real_tell(gid, owner, note, tag)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        while THREADS: THREADS.pop(0).join(30)
-        while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-        while THREADS: THREADS.pop(0).join(30)
+    drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
     def set_stall(**kw):

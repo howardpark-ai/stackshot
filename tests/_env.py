@@ -9,6 +9,8 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
 
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
     _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
+    _env.follow_notices(see)  every notice still goes through tell_woken, `see(gid, owner, note, tag)` reading it first; returns drain(), which waits for the sending threads and the hand-off cold starts
+    _env.publishes(call)   `call` takes every publish, whichever module asks (web.publish.PUBLISHER); returns the call that puts the earlier one back
     _env.push_log(T)       the delivery script (service.telling.PUSH) becomes a fake that records each push in `T/push.log` and reports it delivered; returns the reader of the recorded pushes
     _env.no_push()         the delivery script (service.telling.PUSH) does nothing and reports nothing; returns the call that puts the earlier one back
     _env.no_owing_note()   a write's reply says nothing of a page debt (web.page_debts._owing_note); returns the call that puts the earlier one back
@@ -90,6 +92,34 @@ def notices(take=lambda *a, **k: None):
     was = telling.NOTICE_STAND_IN
     telling.NOTICE_STAND_IN = take
     return lambda: setattr(telling, "NOTICE_STAND_IN", was)
+
+
+def follow_notices(see=None):
+    from stackshot.service import handoff_cold, telling
+    real, sending = telling.tell_woken, []
+
+    def tell(gid, owner, note, tag="wake", result=None):
+        if see:
+            see(gid, owner, note, tag)
+        thread = real(gid, owner, note, tag, result)
+        if thread:
+            sending.append(thread)
+        return thread
+
+    def drain():
+        for threads in (sending, handoff_cold.HO_COLD_THREADS, sending):      # a cold start sends notices of its own
+            while threads:
+                threads.pop(0).join(30)
+
+    telling.tell_woken = tell
+    return drain
+
+
+def publishes(call):
+    from stackshot.web import publish
+    was = publish.PUBLISHER
+    publish.PUBLISHER = call
+    return lambda: setattr(publish, "PUBLISHER", was)
 
 
 def sign_in(mode):
