@@ -13,6 +13,7 @@ refused from `request_item.REFUSED_FROM` on and the refusal names the desk; befo
   8  the item            no ask of the person: left out of the request list, and a done close is no `delivered` wait
   9  before the date     skipping the front is delivered and files nothing; the reply warns with the date and the front; the log line is `observed`
   10 refused and repeat  a send refused for any other reason files nothing; a repeat starts no turn; a repeat and a failed filing each leave a log line
+  11 moved away        a name whose pane here is long gone but which is an agent of another board: the hand-off and the send say which board, never that its pane is gone; a caller held to this board is told no board name
 
     tests/run-suite cross_board_request   -> exit 0 / 1"""
 import datetime, json, logging, os, pathlib, re, sys, threading, time
@@ -82,7 +83,7 @@ from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
 from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import checks as _checks, request_item as _request_item
+from stackshot.service import checks as _checks, member_scope as _scope, request_item as _request_item, other_board as _other_board
 from fastmcp.exceptions import ToolError
 
 _env.no_publish()
@@ -261,6 +262,44 @@ try:
 finally:
     _request_item._project_of, _request_item.stand_in_page = real, page_was
 check("10 a request that cannot be filed is sent and logged", not requests() and any(r.get("reason") == "not-filed" and r.get("outcome") == "error" for r in logged()), (none, logged()))
+
+# ---- 11. a session that moved to another board and left a gone record here
+_request_item.REFUSED_FROM = NOW - datetime.timedelta(days=1)
+board(back="desk-back"); fresh()
+filed = re.search(r"request item (\S+) filed", msg("desk-front", ASK))
+ITEM = filed.group(1) if filed else "none"
+sessions_file = T / "fleet/a/sessions.json"
+rows_ = json.loads(sessions_file.read_text())
+rows_[ID["side-asker"]]["gone"] = (NOW - datetime.timedelta(hours=2)).isoformat(timespec="seconds").replace("+00:00", "Z")
+sessions_file.write_text(json.dumps(rows_))
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True}}))
+forget()
+WORKS, THERE = "works on the side-board board", "message(to='side-asker', board='side-board'"
+
+
+def hand():
+    try: return str(_wt_update.stackshot_update(item_id=ITEM, sender="desk-back", mover="side-asker"))
+    except ToolError as e: return str(e)
+
+
+push_log.unlink(missing_ok=True)
+sent = msg("side-asker", ASK, "builder"); handed = hand()
+for label, out in (("a send", sent), ("a hand-off", handed)):
+    check(f"11 {label} names the board the session works on", WORKS in out and THERE in out and "pane has been gone" not in out, out)
+check("11 both keep the alternative on this board", "no project page" in sent and "background agent" in handed, (sent, handed))
+check("11 the hand-off is still refused", handed.startswith("Refused") and requests()[0]["metadata"].get("mover") == "desk-back", (handed, requests()))
+_cfg.CFG.setdefault("model", {})["handoff"] = False
+guarded = hand()
+del _cfg.CFG["model"]["handoff"]
+check("11 the mover rule says it too", guarded.startswith("Refused") and "side-asker, works on the side-board board" in guarded and THERE in guarded, guarded)
+check("11 nothing reaches the moved session", not got("side-asker"), pushes())
+held_was, _scope.restricted = _scope.restricted, lambda who: True
+try:
+    hidden = _other_board.works_on("side-asker")
+finally:
+    _scope.restricted = held_was
+check("11 a caller held to this board is told no board name", hidden == "" and _other_board.works_on("side-asker") == "side-board", hidden)
+check("11 an agent of this board is on no other", _other_board.works_on("builder") == "", _other_board.works_on("builder"))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
