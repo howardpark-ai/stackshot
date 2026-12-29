@@ -101,7 +101,7 @@ _agentbox.LOCAL_ONLY = True
 # Provision on the Windows boxes restarts the puller task when this differs from the log's last `puller <v>: polling` line: bump it whenever running pullers must pick a change up.
 # From 8 on a running puller notices the change itself and reloads (see "Reloading"); a puller older than 8 still needs that one restart.
 # A change to _entry, _fresh, RELOAD or _RELOAD_FILES itself takes effect only after a real restart (the running loop is the old one).
-VERSION = "15"
+VERSION = "16"
 WINDOWS = os.name == "nt"
 RELOAD = "reload"          # main()'s answer when the checkout's VERSION is not the one loaded: _entry runs the file afresh
 RELOAD_MIN_GAP = 600.0     # a reload at most this often (s): a file that keeps differing cannot make a loop
@@ -418,15 +418,35 @@ def stopped(sid: str) -> str:
     return hit[1]
 
 
+def permanent_ids() -> tuple[dict[str, str], dict[str, str]]:
+    """The fleet tool's permanent session ids, from its own session file on this box: (by transcript id, by the name of a live row only one row has). Empty with no file."""
+    state = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    path = os.environ.get("SALA_SESSIONS_FILE") or os.path.join(state, "salamander", "sessions.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = [r for r in json.load(f)["sessions"].values() if r.get("state") == "live"]
+        by_transcript = {str(t.get("id")).lower(): str(r["id"]) for r in rows for t in r.get("transcripts") or []}
+        names = [str(r.get("name") or "") for r in rows]
+        by_name = {str(r["name"]): str(r["id"]) for r in rows if r.get("name") and names.count(str(r["name"])) == 1}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, {}
+    return by_transcript, by_name
+
+
 def report(recs: list[dict]) -> list[dict]:
     """What the poll carries per session. name_source is the CLI's nameSource (user, auto, collision, …), so the server can
     tell the CLI's placeholder on a relaunched pane from a name (puller 3); user is this machine's OS username, which
     the CLI's placeholder names are made from ("<user>-<2 hex>"), for the server's shape check (puller 4); stopped is why
     the session's last turn ended in an error, "" when it did not (puller 7), so a pane stopped on any machine counts as stopped."""
     user = _client.os_user()
-    return [{"uuid": str(r.get("sessionId")).lower(), "name": str(r.get("name") or ""), "name_source": str(r.get("nameSource") or ""), "user": user,
+    by_transcript, by_name = permanent_ids()
+    out = [{"uuid": str(r.get("sessionId")).lower(), "name": str(r.get("name") or ""), "name_source": str(r.get("nameSource") or ""), "user": user,
              "bridge": str(r.get("bridgeSessionId") or ""), "cli": str(r.get("version") or ""), "status": str(r.get("status") or ""),
              "stopped": stopped(str(r.get("sessionId")).lower())} for r in recs]
+    for x in out:
+        if sid := by_transcript.get(x["uuid"]) or by_name.get(x["name"]):
+            x["sid"] = sid
+    return out
 
 
 _VER = {"at": 0.0, "v": "", "sig": None}
