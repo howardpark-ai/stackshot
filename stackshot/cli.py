@@ -1523,6 +1523,7 @@ def cmd_client_install(a: argparse.Namespace) -> int:
     else:
         say(f"no token at {secrets / 'client.token'}: on the server box run bin/stackshot setup; on another machine pass --url and --token-file")
         return 1
+    failed = 0       # a puller that was wanted and is not installed: the hooks are still added, and the exit says so
     if a.no_puller:
         say("puller: none (--no-puller); the sessions' hooks register them and fetch what waits at each prompt (client.py)")
     elif a.no_systemd or not shutil.which("systemctl"):
@@ -1530,7 +1531,8 @@ def cmd_client_install(a: argparse.Namespace) -> int:
     else:
         rr = run([str(HERE / "install.sh"), "puller", "--start"] + (["--config", str(cfg)] if cfg.is_file() else []), env=env)
         if rr.returncode != 0:
-            say("puller: install.sh puller failed (see above)")
+            say("puller: not installed, install.sh puller failed (see above); run client install again once that is put right")
+            failed = 1
     sp = Path.home() / ".claude" / "settings.json"
     try:
         old_text = sp.read_text(encoding="utf-8")
@@ -1542,10 +1544,11 @@ def cmd_client_install(a: argparse.Namespace) -> int:
     new, added = merge_hooks(settings, a.no_puller)
     if not added:
         say(f"hooks: all {'seven' if a.no_puller else 'four'} already in {sp}")
-        return 0
+        return failed
     new_text = json.dumps(new, indent=2, ensure_ascii=False) + "\n"
     old_cmp = json.dumps(settings, indent=2, ensure_ascii=False) + "\n" if settings else ""
-    sys.stdout.writelines(difflib.unified_diff(old_cmp.splitlines(True), new_text.splitlines(True), str(sp), str(sp) + " (new)"))
+    if not a.no_diff:
+        sys.stdout.writelines(difflib.unified_diff(old_cmp.splitlines(True), new_text.splitlines(True), str(sp), str(sp) + " (new)"))
     sp.parent.mkdir(parents=True, exist_ok=True)
     if sp.exists():
         bak = sp.with_name(f"settings.json.bak-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}")
@@ -1555,7 +1558,7 @@ def cmd_client_install(a: argparse.Namespace) -> int:
     tmp.write_text(new_text, encoding="utf-8")
     os.replace(tmp, sp)
     say(f"hooks: {added} added to {sp}; start a new Claude Code session to load them")
-    return 0
+    return failed
 
 
 def cmd_client_mint(a: argparse.Namespace) -> int:
@@ -1836,6 +1839,7 @@ def setup_main(argv: list[str]) -> int:
     ci.add_argument("--no-systemd", action="store_true", help="do not install the puller unit")
     ci.add_argument("--no-puller", action="store_true", help="no puller on this machine: also wire client.py's register, seen and drain "
                                                              "hooks, so the sessions fetch what waits for them at each prompt")
+    ci.add_argument("--no-diff", action="store_true", help="do not print the change to the settings, which may hold anything")
     ci.set_defaults(fn=cmd_client_install)
     cm = cs.add_parser("mint", help="mint a token for another machine; prints the token file's path",
                        description="On the server box: a new token for NAME (letters, digits, - _ .). The server keeps its hash; the "

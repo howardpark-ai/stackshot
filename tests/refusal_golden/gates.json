@@ -44,11 +44,23 @@
  "gates/basis-completed": [
   "ToolError: Refused: a completed item waits for nothing; wait_basis goes with an open item's wake"
  ],
+ "gates/basis-held-too-far": [
+  "ToolError: Refused: wait_basis stands for a wake at most 365 days from now, and this wake (<today+400>) is <n> days out. A wait that long is not a basis for the cap but a date to set again nearer the time"
+ ],
+ "gates/basis-long": [
+  "ToolError: Refused: wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got 301"
+ ],
  "gates/basis-no-date": [
   "ToolError: Refused: wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day (<today+40>) to 30 days after it: it names no date as YYYY-MM-DD. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; a date years off, or one that is not on the calendar, is a way around the rule. The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". Send the same call again with wait_basis=\"the vendor ships the fix <today+40>\", the date being the day the wait ends"
  ],
+ "gates/basis-no-date-long": [
+  "ToolError: Refused: wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day (<today+40>) to 30 days after it: it names no date as YYYY-MM-DD. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; a date years off, or one that is not on the calendar, is a way around the rule. The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". Send the same call again with wait_basis=\"<what the wait stands on> <today+40>\", the date being the day the wait ends"
+ ],
  "gates/basis-not-needed": [
   "ToolError: Refused: wait_basis is not needed: this wake (<today+3>) is <n> days out, within the 7 days a wait may run ([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none"
+ ],
+ "gates/basis-not-needed-cap-off": [
+  "ToolError: Refused: wait_basis is not needed: this wake (<today+400>) is <n> days out, within the 7 days a wait may run ([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none"
  ],
  "gates/basis-short": [
   "ToolError: Refused: wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got 4"
@@ -94,6 +106,9 @@
  ],
  "gates/cap-past": [
   "ToolError: Refused: a wait runs at most 7 days from the item's last move ([waiting] cap_days), and this until (<today+400>) is <n> days out. A longer one needs Oliver's words behind it: ask Oliver to answer on the item (his answer there counts until the item moves again); or, when his words are in your own transcript on this box, pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}] (checked against the transcript, a message from the last 7 days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a until within 7 days and set it again then."
+ ],
+ "gates/cap-past-wake": [
+  "ToolError: Refused: a wait runs at most 7 days from the item's last move ([waiting] cap_days), and this wake (<today+45>) is <n> days out. A longer one needs Oliver's words behind it: ask Oliver to answer on the item (his answer there counts until the item moves again); or, when his words are in your own transcript on this box, pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}] (checked against the transcript, a message from the last 7 days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a wake within 7 days and set it again then."
  ],
  "gates/close-nothing": [
   "ToolError: Refused: closing <item 1> needs outcome, reason, outcome_text; accepted form: complete(item_id=\"<item 1>\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too. If this tool shows no outcome, reason, outcome_text or superseded_by parameter, this session's cached tool list predates them: claude.ai refreshes it on its own within about a day, and a relaunch does not. Meanwhile call mcp__stackshot__complete if you have it, else close through the Portal: portal_codemode_execute with codemode.stackshot_complete({item_id, outcome, reason, outcome_text, superseded_by})."
@@ -466,6 +481,9 @@
  ],
  "gates/waits-time-shape": [
   "ToolError: Refused: waits[1]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a real date (got 'soon')"
+ ],
+ "gates/waits-time-shape-at-gate": [
+  "ToolError: Refused: waits[1]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM (+04), a real date (got 'soon')"
  ],
  "gates/waits-with-single-wait": [
   "ToolError: Refused: waits is a wait on a list and does not go with wait_kind: put each thing waited on in a line of waits and the backstop day in until (waits=[{\"kind\": \"anchor\", \"anchor\": \"<url>\", \"event\": \"<what is expected there>\"}, {\"kind\": \"item\", \"after\": \"<board name>#N\"}], wait_mode=\"all\", until=\"YYYY-MM-DD\" (kinds time | anchor | item | relay | event; 2 to 8 lines; until is the backstop day)); clear_wait=true ends a wait on its own"

@@ -296,6 +296,35 @@ with TestClient(app, raise_server_exceptions=False) as web:
     check("poll: with no name assigned the VM is handed nothing", status == 200 and lines == [], (status, lines))
     _cfg.CFG["vm_github"]["sessions"] = names
 
+    # ---------------------------------------------------------------- two VMs: `machine` a list, `sessions` one list a machine
+    one = dict(_cfg.CFG["vm_github"])
+    for door, prefix in DOORS:
+        _cfg.CFG["vm_github"] = {**one, "machine": [VM, OTHER], "sessions": {VM: [NOTES], OTHER: [SPARE]}}
+        inbox.put(SPARE, f"a line for the second VM {door}", "msg")
+        status, lines, out = poll(uid(201), NOTES, prefix=prefix)
+        check(f"two VMs {door}: the first is not handed the second's line", status == 200 and not any("second VM" in d for d in lines), (status, lines))
+        status, lines, out = poll(uid(204), SPARE, machine=OTHER, prefix=prefix)
+        check(f"two VMs {door}: the second is handed its own", status == 200 and any(f"a line for the second VM {door}" in d for d in lines), (status, lines))
+        status, got = post(OTHER, "ack", {"delivered": out["deliveries"][0]["ids"], "failed": []}, prefix)
+        check(f"two VMs {door}: it acks that line", status == 200 and got.get("removed"), (status, got))
+        inbox.put(NOTES, f"a line for the first VM {door}", "msg")
+        status, lines, _ = poll(uid(205), NOTES, machine=OTHER, prefix=prefix)
+        check(f"two VMs {door}: the second is neither recorded under nor handed the first's name", status == 200 and lines == [] and record(uid(205))[0] is None, (status, lines))
+        status, lines, out = poll(uid(201), NOTES, prefix=prefix)
+        check(f"two VMs {door}: the first still takes its own", status == 200 and any(f"a line for the first VM {door}" in d for d in lines), (status, lines))
+        post(VM, "ack", {"delivered": out["deliveries"][0]["ids"], "failed": []}, prefix)
+    got, answer = closed(OTHER, "POST", "/client/message", "")
+    check("two VMs: the second is held to the allow-list at the root, as the first is", got, answer)
+    _cfg.CFG["vm_github"] = {**one, "machine": [VM, OTHER], "sessions": [NOTES, SPARE]}
+    for machine, sid, name in ((VM, uid(201), NOTES), (OTHER, uid(204), SPARE)):
+        inbox.put(name, "a line under one list", "msg")
+        status, lines, _ = poll(sid, name, machine=machine)
+        check(f"two VMs and one list: {machine} is assigned nothing", status == 200 and lines == [], (status, lines))
+    check("two VMs and one list: the config says so", any("sessions is one list" in n for n in _cfg.notes()), _cfg.notes())
+    _cfg.CFG["vm_github"] = one
+    got, answer = closed(OTHER, "POST", "/client/message", "")
+    check("control: named no more, the second is not held at the root", not got, answer)
+
     # ---------------------------------------------------------------- job-failed / job-ok: the alert item of the machine's own host
     def job(machine, what, host, unit, prefix="/bd", **body):
         return post(machine, what, {"unit": unit, "host": host, "time": SEEN, **({"project": "projects/alpha"} if what == "job-failed" else {}), **body}, prefix)
@@ -315,6 +344,16 @@ with TestClient(app, raise_server_exceptions=False) as web:
     check("own: the VM opens the alert item of a job on its host", status == 200 and alerts(VM), (status, out))
     status, out = job(VM, "job-ok", VM, "fixture-b.service")
     check("own: the job's next run closes it", status == 200 and not alerts(VM) and alerts(OTHER), (status, out, alerts(VM), alerts(OTHER)))
+
+    # ---------------------------------------------------------------- the poll's `sleeping`: marks on the sessions the VM takes lines for alone
+    OFF, OFF_ID, NAP_ID = "home-sparrow-unlisted", uid(105), uid(104)
+    _clients.checkin(VM, [{"uuid": OFF_ID, "name": OFF}, {"uuid": NAP_ID, "name": HAND}])      # both on the VM's record; the list gives it HAND alone
+    for door, prefix in DOORS:
+        post(VM, "poll", {"sessions": [], "wait": 0}, prefix)
+        post(VM, "poll", {"sessions": [], "sleeping": {OFF_ID: SEEN, NAP_ID: SEEN}, "wait": 0}, prefix)
+        rows = _clients.load()["sessions"]
+        check(f"sleeping {door}: its own session is marked", rows[NAP_ID].get("sleeping") == SEEN and not rows[NAP_ID].get("gone"), rows[NAP_ID])
+        check(f"sleeping {door}: a gone session whose name is off its list stays gone and unmarked", "sleeping" not in rows[OFF_ID] and rows[OFF_ID].get("gone"), rows[OFF_ID])
 
     # ---------------------------------------------------------------- the reads: one allowed call each, this board alone, no person's address
     q = _path("g41"); q.parent.mkdir(parents=True, exist_ok=True)

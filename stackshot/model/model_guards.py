@@ -1003,7 +1003,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
 # item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
-# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. So have the cap on a wait's date and wait_basis (service/gates.py gate_cap and gate_wait_basis), the wait on a list (gate_waits and its helpers there, beside the update tool's own), and there the checks of what a create, update or complete call passes, the close and after. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1059,9 +1059,14 @@ def _sentence(rule: Rule, slots: dict[str, Any], variant: str) -> str:
     return (rule.say[variant] if variant else rule.say).format(**slots)
 
 
+def gate_words(key: str, slots: dict[str, Any], variant: str = "") -> str:
+    """The sentence of the CALLED row `key`, filled with what the gate found."""
+    return _sentence(next(r for r in rules() if r.key == key), slots, variant)
+
+
 def gate_refusal(key: str, slots: dict[str, Any], variant: str = "") -> str:
-    """The refusal of the CALLED row `key`, its sentence filled with what the gate found."""
-    return "Refused: " + _sentence(next(r for r in rules() if r.key == key), slots, variant)
+    """The refusal of the CALLED row `key`: its sentence after "Refused: "."""
+    return "Refused: " + gate_words(key, slots, variant)
 
 
 def _sets(w: Write, *names: str) -> bool:
@@ -1488,6 +1493,122 @@ _SAY_BOX_ONLINE = {
                "check-in, that is after {until}; otherwise hand the item to the step that follows, or wait for something that has not happened"),
 }
 
+# The argument gates of create, update and complete, and the close and after gates (service/gates.py): a variant that does not stand alone is a part another variant of its row takes in a slot.
+_SAY_NEEDS = {
+    "not_list": "needs is a list of decision, external and session names (or one comma-separated string)",
+    "kind": "needs {name!r} is not allowed here; the kinds are {kinds}",
+}
+
+_SAY_OBSERVERS = {
+    "not_list": "observers is a list of session names (or one comma-separated string)",
+    "unknown": "observer {name!r} names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists",
+}
+
+_SAY_TELL_HIM = (
+    "tell_him records that {member} asked a front agent to tell him about this item, so the write carries his own words: said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}], "
+    "checked against the transcript (an unchecked one is not enough). Without it nothing is recorded; tell_him=\"none\" takes an ask back without it.")
+
+_SAY_WORK_WRITER = (
+    "the status of a step on {item} is written by its mover ({owner}) or a session named in its needs ({named}); "
+    "{writer} is neither. Have its mover name you in needs (needs=[…, {writer!r}]), or pass the step to it.")
+
+_SAY_DRAFT_ARGS = {
+    "not_string": "draft is a string, the text exactly as {member} is to paste it",
+    "with_clear": "clear_draft drops the draft; it does not go with a new one",
+    "long": "draft is at most {max} characters (got {got}); a longer text goes in a document, and the step links it",
+}
+
+_SAY_DRAFT_HEAD = {
+    "no_draft": "draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out",
+    "no_gmail_link": "draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it",
+}
+
+_SAY_BRIEF_ARGS = {
+    "not_string": "brief is a string, the item's brief written as lines: Question, Recommendation, Next, Risk when there is a real one",
+    "with_clear": "clear_brief drops the item's brief; it does not go with a new one",
+    "long": "brief is at most {max} characters (got {got}); say less, and link a document for the rest",
+}
+
+_SAY_HAPPENED_ARGS = {
+    "not_string": "happened is a string, one sentence on what happened and why",
+    "long": "happened is one sentence of at most {max} characters (got {got}); say what happened and why in fewer words",
+}
+
+_SAY_STATE_ARGS = {
+    "withdraw_with_supplies": 'step="none" withdraws the step and supplies sets a wait on another item: pass one of them',
+    "step_form": "{why}{unsplit}",      # why is states.step_problem's
+    "unsplit": " (the server did not split it into lines of next: {note})",
+    "long": "{field} is one line of at most {max} characters — got {got}",
+    "step_and_supplies": "step is a step for the person it names and supplies says what another item gives this one (a wait on that item): pass one of them",
+}
+
+_SAY_MODEL_ARGS = {
+    "clear_clash": "clear_{flag} drops {dropped}; it does not go with a new {given}{instead}",
+    "kind_replaces": ". The new wait_kind takes the place of the stored kind: send this call again without clear_wait",
+    "kept": ", and for {stays}, which the item stores and would keep beside the new kind, send the new wait's own value or {nones} to drop {them}",
+}
+
+_SAY_AFTER = {
+    "not_list": "after is a list of item ids (or one comma-separated string)",
+    "missing": "after names {name}, which does not exist",
+    "self": "{item} cannot wait on itself",
+    "closed": "{other} is already {status}{outcome}; after names open items that must close first",
+    "loop": "a loop: {other} itself waits on {item}{after}, so {item} cannot wait on {other}{take}",
+    "loop_take": "; take {other} out of waits[{line}] or end its wait on {item} first",
+}
+
+_SAY_UNTIL = {
+    "ask_by_past": ("on a relay or event wait {param} is its ask-by day, YYYY-MM-DD with no time of day, and a day falls due at 00:00 of that day: {final} is already past (got {got!r}); "
+                    "give tomorrow at the earliest, {param}={tomorrow}"),
+    "shape": "until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({tz}), a real date (got {got!r})",
+    "past": "until must be in the future ({tz})",
+}
+
+_SAY_CLOSE = {
+    "missing": "closing {item} needs {missing}; {form}.{tail}",
+    "form": ('accepted form: complete(item_id="{item}", sender="my-x", outcome="done", reason="<one line: the end state and why it closes>", outcome_text="- <how it ended>"); '
+             'outcome is done | dropped | superseded, and superseded takes superseded_by="<board name>#M" too'),
+    "no_default": " {text}.",
+    "state_marked": " {item} is marked `State handling:`, so its outcome_text also needs the live data read: {hint}.",
+    "unrecorded": "outcome unrecorded means the item closed before the model with no outcome in its record; only the migration writes it. A close says how it ended: {outcomes}",
+    "outcome": "outcome must be one of {outcomes} — got {got!r}",
+    "reason_lines": "reason is one line: the end state reached and why the item closed",
+    "reason_long": ("the reason is {got} characters and the limit is {max}. Shorten it to the end state reached and why the item closed; "
+                    "the detail goes in the outcome_text bullets (and the project page's timeline).{cut}"),
+    "superseded_outcome": "superseded_by goes with outcome=superseded, not {outcome}",
+    "superseded_self": "{item} cannot be superseded by itself",
+    "superseded_missing": "superseded_by names {name}, which does not exist; name the item that replaces {item}",
+}
+
+_SAY_CLOSE_STEPS = (
+    "{item} is not closed and nothing is ticked. To close it now, mark {those} in the closing call itself: "
+    "update(item_id=..., status=\"completed\", outcome=..., reason=..., outcome_text=..., sender=..., dropped={n}) "
+    "(done={n} when {their} work was done; the complete tool takes no marks). Otherwise leave the item open: ask the session that owes {them} to finish, or mark your own steps with update (done=[n]). "
+    "A close ticks only the steps you wrote or that open with your name, and a step another session still owes stays open. Still open and not yours: {lines}{more}.")
+
+_SAY_WAIT_CAP = (
+    "a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
+    "A longer one needs {member}'s words behind it: ask {member} to answer on the item (his answer there counts until the item moves again); "
+    "or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
+    "(checked against the transcript, a message from the last {cap:g} days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
+    "pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
+
+_SAY_WAIT_BASIS = {
+    "completed": "a completed item waits for nothing; wait_basis goes with an open item's wake",
+    "no_wake": ("wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
+                "give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {member}'s words give) and the basis with it"),
+    "not_needed": ("wait_basis is not needed: this wake ({wake}) is {days:.0f} days out, within the {cap:g} days a wait may run "
+                   "([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none"),
+    "too_far": ("wait_basis stands for a wake at most {most} days from now, and this wake ({wake}) is {days:.0f} days out. "
+                "A wait that long is not a basis for the cap but a date to set again nearer the time"),
+    "length": "wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got {got}",
+    "date": ("wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day ({day}) to "
+             "{window} days after it: {why}. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; "
+             "a date years off, or one that is not on the calendar, is a way around the rule. "
+             "The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". "
+             "Send the same call again with wait_basis={example}, the date being the day the wait ends"),
+}
+
 _SAY_ITEM_ANSWERED = {
     "missing": "item_answered names {item}, which does not exist",
     "own": "{item} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)",
@@ -1522,6 +1643,16 @@ _SAY_WAIT_LIST = {
     "no_backstop": "a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait",
     "later_day": ("waits=[] ends the list, and until={new} beside it would be a later day than the list's backstop day {old}: moving a date out is not progress. Send waits=[] alone to end the wait "
                   "(or until={old} or earlier to wait on that date alone)"),
+    "single_waits": ("waits is a wait on a list and does not go with {names}: put each thing waited on in a line of waits and the backstop day in until ({form}); "
+                     "clear_wait=true ends a wait on its own"),
+    "mode_without_waits": "wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)",
+    "mode_with_clear": "wait_mode does not go with a clear of the list (waits=[])",
+    "line": "waits[{i}]: {why}",
+    "time_form": "waits[{i}]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({tz}), a real date (got {got!r})",
+    "time_past": "waits[{i}]: a time line's until must be in the future ({tz})",
+    "repeat": "waits[{again}] repeats waits[{first}] (the same {kind} line twice); give each wait once",
+    "no_backstop_day": "a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits",
+    "after_backstop": "waits[{i}] is a date ({until}) later than the backstop day {backstop}, so it could never arrive before the item comes back: give an earlier date or a later until",
 }
 
 
@@ -1610,6 +1741,22 @@ def rules() -> tuple[Rule, ...]:
         Rule("event_wait", None, _SAY_EVENT_WAIT, on=CALLED),
         Rule("anchor_wait", None, _SAY_ANCHOR_WAIT, on=CALLED),
         Rule("wait_list", None, _SAY_WAIT_LIST, on=CALLED),
+        Rule("wait_cap", None, _SAY_WAIT_CAP, on=CALLED),
+        Rule("wait_basis", None, _SAY_WAIT_BASIS, on=CALLED),
+        Rule("needs", None, _SAY_NEEDS, on=CALLED),
+        Rule("observers", None, _SAY_OBSERVERS, on=CALLED),
+        Rule("tell_him", None, _SAY_TELL_HIM, on=CALLED),
+        Rule("work_writer", None, _SAY_WORK_WRITER, on=CALLED),
+        Rule("draft_args", None, _SAY_DRAFT_ARGS, on=CALLED),
+        Rule("draft_head", None, _SAY_DRAFT_HEAD, on=CALLED),
+        Rule("brief_args", None, _SAY_BRIEF_ARGS, on=CALLED),
+        Rule("happened_args", None, _SAY_HAPPENED_ARGS, on=CALLED),
+        Rule("state_args", None, _SAY_STATE_ARGS, on=CALLED),
+        Rule("model_args", None, _SAY_MODEL_ARGS, on=CALLED),
+        Rule("after", None, _SAY_AFTER, on=CALLED),
+        Rule("until", None, _SAY_UNTIL, on=CALLED),
+        Rule("close", None, _SAY_CLOSE, on=CALLED),
+        Rule("close_steps", None, _SAY_CLOSE_STEPS, on=CALLED),
     )
 
 

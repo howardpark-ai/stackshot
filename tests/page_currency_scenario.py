@@ -9,7 +9,7 @@ end-of-turn board check: what counts as real work, touched and untouched items, 
 read it uses, and its question asked early at the turn's first write.
 
     tests/run-suite page_currency        → exit 0 / 1 (the parts side by side; the script alone takes a part's name)"""
-import json, os, re, shutil, signal, subprocess, sys, time, pathlib, logging
+import contextlib, io, json, os, re, shutil, signal, subprocess, sys, time, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 # The scenario is four parts that share no state, run side by side: each is this file in its own process with its own temp
@@ -405,6 +405,42 @@ def compacted(sid, **extra):      # SessionStart after a compaction; only a suba
     return r.returncode, r.stdout
 rc, out = compacted(S, agent_id="a1"); check("a subagent's compaction: the keeper's pages are not put into the helper", rc == 0 and out == "", out[:200])
 rc, out = compacted(S); check("…the session's own compaction still gets its pages", rc == 0 and '"additionalContext"' in out and "projects/alpha" in out, out[:200])
+# salamander's chat session: after its compaction the pages load on use, and brief-on-use answers for the brief
+cfg = T / "sala-config"; cfg.write_text(f"export SALA_CHAT_SESSION='{p.session_name(S)}'\n", encoding="utf-8")
+_cfg0 = os.environ.get("SALA_CONFIG"); os.environ["SALA_CONFIG"] = str(cfg)
+rc, out = compacted(S); check("chat session compacted: its page is named, its Current state is not printed", rc == 0 and "projects/alpha" in out and "not printed after a compaction" in out and "Point 1" not in out and len(out) < 700, out[:700])
+rc, out = hook("keeper", S); check("…a first launch of it prints the pages as before", "Current state" in out and "not printed" not in out, out[:300])
+rc, out = compacted(S, agent_id="a1"); check("…a subagent's compaction still prints nothing", out == "", out[:200])
+def on_use(sid=S, source="compact", raw=None, env=None, stdout=subprocess.PIPE, **extra):
+    r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "brief-on-use"], text=True, stdout=stdout, stderr=subprocess.PIPE,
+                       input=json.dumps({"session_id": sid, "source": source, **extra}) if raw is None else raw,
+                       env={**os.environ, "CLAUDE_CODE_ENTRYPOINT": "cli", "SALA_SESSION_ID": "", **(env or {})})
+    return r.returncode, r.stdout
+full = lambda got: got[0] != 0 and got[1] == ""      # the caller then shows the full brief
+rc, out = on_use(); check("brief-on-use, chat session compacted: exit 0 and the one line", rc == 0 and out.startswith("[stackshot] The board brief is not printed") and out.count("\n") == 1, (rc, out))
+for src in ("startup", "resume", "clear", ""):
+    got = on_use(source=src); check(f"…source {src!r}: nothing, non-zero", full(got), got)
+for name, kw in (("another session", {"sid": B}), ("a subagent's compaction", {"agent_id": "a1"}), ("a headless run", {"env": {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}}),
+                 ("empty input", {"raw": ""}), ("input that is no JSON", {"raw": "{not json"}), ("input that is no object", {"raw": '["compact"]'}),
+                 ("no config file", {"env": {"SALA_CONFIG": str(T / "no-such-config")}}), ("an unreadable config", {"env": {"SALA_CONFIG": str(T)}})):
+    got = on_use(**kw); check(f"…{name}: nothing, non-zero", full(got), got)
+with open("/dev/full", "w") as sink:
+    rc, _ = on_use(stdout=sink); check("…a line that cannot be written: non-zero", rc != 0, rc)
+_name, _stdin = p.session_name, sys.stdin
+def boom(sid): raise RuntimeError("boom")
+p.session_name, sys.stdin = boom, io.StringIO(json.dumps({"session_id": S, "source": "compact"}))
+_out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_out): rc = p.cmd_brief_on_use()
+finally: p.session_name, sys.stdin = _name, _stdin
+check("…an unexpected error: nothing, non-zero", full((rc, _out.getvalue())), (rc, _out.getvalue()))
+cfg.write_text("SALA_CHAT_SESSION=\n", encoding="utf-8")
+got = on_use(); check("…no chat session set: nothing, non-zero", full(got), got)
+cfg.write_text("SALA_CHAT_SESSION=some-other\n", encoding="utf-8")
+rc, out = compacted(S); check("another session's compaction prints the pages as before", "not printed" not in out and "projects/alpha" in out, out[:300])
+got = on_use(); check("…and no brief line", full(got), got)
+if _cfg0 is None: os.environ.pop("SALA_CONFIG")
+else: os.environ["SALA_CONFIG"] = _cfg0
 rc, out2 = hook("steward", S); check("compat dropped: `pages.py steward` is no subcommand (usage, exit 1, nothing injected)", rc == 1 and '"additionalContext"' not in out2 and "projects/alpha" not in out2, (rc, out2[:200]))
 check("…`steward_pages` is gone, and the state marks and the log carry the keeper's name", not hasattr(p, "steward_pages") and p.shown_path("x").endswith("x.shown") and p.KEEPER_LOG.endswith("keeper-log.jsonl") and not any(f.name.endswith(".steward") or f.name == "steward-log.jsonl" for f in (T / "touch").iterdir()), p.shown_path("x"))
 d.pop(N); fs.write_text(json.dumps(d))

@@ -2,7 +2,7 @@
 No VM is booted and nothing is signed in: the `claude` on PATH is a script here that says what each case sets.
 
     tests/run-suite vm_agents        -> exit 0 / 1"""
-import json, os, pathlib, shutil, stat, subprocess, sys  # shell words are read back by `sh` itself
+import json, os, pathlib, shutil, stat, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -68,7 +68,7 @@ check("both keys are where the agent software reads them", {n: (store / f"{n}.ke
 check("the key folder and files are the account's alone", [mode(store), *(mode(store / f"{n}.key") for n in KEYS)] == [0o700, 0o600, 0o600])
 check("no temporary file stays", sorted(p.name for p in store.iterdir()) == ["pat-cos-back.key", "pat-cos.key"])
 check("no key or token is printed", not any(s in out for s in [*KEYS.values(), "t" * 43]), out)
-check("it names the next step, with the board and its address", "install.sh --board pat " in out and f"--mcp-url {URL}/mcp " in out, out)
+check("it names the next step, with the board", "vm/start.py --board pat --email " in out, out)
 
 KEYS = {n: "ssk_" + "N" * 43 for n in KEYS}; signins()
 rc, out, home = run(fresh=False)
@@ -134,15 +134,6 @@ rc, out, home = run(says={**MINE, "email": "pat@example.test", "token": "made-up
 check("the signed-in address is printed to be checked, and nothing else of the answer", rc == 0 and "pat@example.test" in out and "made-up" not in out, (rc, out))
 rc, out, home = run()
 check("with no address in the answer it says nothing of one", rc == 0 and "signed in to Claude as" not in out, (rc, out))
-
-URL = "https://board.example.test/pa;t&u$(false)'q"
-signins()
-rc, out, home = run()
-command = out[out.find("  contrib/member/install.sh"):].replace("contrib/member/install.sh", "printf '%s\\n'", 1)
-words = subprocess.run(["sh", "-c", command], capture_output=True, text=True, cwd=ROOT, timeout=30).stdout.splitlines()
-check("a shell reads the printed command's address as one word, as it is", f"{URL}/mcp" in words and "--tls-key" in words, (command, words))
-URL = "https://board.example.test/pat"
-signins()
 
 refused("no claude on PATH","not installed", extra={"PATH": str(ROOT / "nothing")})
 refused("the keys are another board's", "pat-cos", board="sam")

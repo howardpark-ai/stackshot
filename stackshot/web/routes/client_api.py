@@ -31,6 +31,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
@@ -686,6 +687,16 @@ def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, 
     return [_scope.as_reported(who, x, held) for x in sessions]
 
 
+def _may_sleep(machine: str, sleeping: Any) -> Any:
+    """A poll's `sleeping` as the server takes it: all of it, or for a token held to its own, the marks on rows whose lines it may take (`member_scope.may_take`)."""
+    who = _scope.MACHINE + machine
+    if not isinstance(sleeping, dict) or not _scope.restricted(who):
+        return sleeping
+    rows = _clients.sessions_on(machine)
+    marks = {str(u).strip().lower(): t for u, t in sleeping.items()}
+    return {u: t for u, t in marks.items() if u in rows and _scope.may_take(who, u, str(rows[u].get("name") or ""))}
+
+
 _BODY_CUT = "the body ended before it was complete"
 
 
@@ -801,7 +812,8 @@ async def client_write(request: Request):
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
         facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
-        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")))
+        sleeping = await run_in_threadpool(_may_sleep, machine, body.get("sleeping"))
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")), sleeping=sleeping)
         if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
             _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
@@ -942,6 +954,15 @@ async def client_api(request: Request):
     return resp
 
 
+def _client_read(what: str, params: dict[str, str]):
+    """`_client_get` in a worker thread. `item-facts` looks at the same files again for every item it is asked about (about 1800 stats for 20 items), and in a thread each stat hands the interpreter to
+    another read and waits for it back: it runs as a page draw does, looking at each of them once (core/passmemo.py `drawing`; it writes nothing)."""
+    if what != "item-facts":
+        return _client_get(what, params)
+    with _passmemo.drawing():
+        return _client_get(what, params)
+
+
 async def _client_api_read(request: Request, machine: str, what: str):
     if what in _outside.READS:      # what jobs outside the server used to read from its folders (service/outside_reads.py)
         from starlette.concurrency import run_in_threadpool
@@ -990,18 +1011,16 @@ async def _client_api_read(request: Request, machine: str, what: str):
             return JSONResponse(await run_in_threadpool(_project_activity.payload), headers={"Cache-Control": "no-store"})
         except _project_activity.Unreadable as e:   # a record it needs cannot be read: an error with the reason, never a smaller answer
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
-    if what in ("items", "involved", "open-records", "inbox-holds", "inbox-waiting", "your-move", "page-ts", "asks-named", "requests", "consents", "project-fields", "agent-listed"):   # a scan of the board, a read of the hold files, a walk of the inbox, a render of the board and a page's time (git, and a few seconds' wait for a fetch): off the event loop, so the pages keep answering while it runs
-        from starlette.concurrency import run_in_threadpool
-        status, ctype, body = await run_in_threadpool(_client_get, what, dict(request.query_params))
-    else:
-        status, ctype, body = _client_get(what, dict(request.query_params))
+    from starlette.concurrency import run_in_threadpool
+    # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
+    status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
     if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
         status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
 async def client_vm_github(request: Request):
-    """`POST /client/vm-github-tokens`: the GitHub tokens of the one VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    """`POST /client/vm-github-tokens`: the GitHub tokens for a VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
     from starlette.concurrency import run_in_threadpool
     status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})

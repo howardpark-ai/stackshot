@@ -229,6 +229,18 @@ finally:
 check("standby: 503, GitHub not asked", st == 503 and text == _ro.REFUSAL and len(ASKED) == before, (st, text, ASKED[before:]))
 lines()
 
+# ---- a list of machines: each is served, and no other, a part of a name included
+_cfg.CFG["vm_github"] = {**CONF, "machine": ["builder-vm", "other-box"]}
+for name, tok in (("first", VM), ("second", OTHER)):
+    st, text, _h = call(tok); said = lines()
+    check(f"a list: the {name} machine is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
+for label, listed in (("a list without it", ["builder-vm", "second-vm"]), ("a longer name", ["builder-vm", "other-box-2"])):
+    _cfg.CFG["vm_github"] = {**CONF, "machine": listed}; before = len(ASKED)
+    st, text, _h = call(OTHER)
+    check(f"{label}: 403, GitHub not asked", st == 403 and len(ASKED) == before, (st, text))
+lines()
+_cfg.CFG["vm_github"] = dict(CONF)
+
 # ---- a token that names a member who is no admin is refused, though [vm_github] names it
 before, held = len(ASKED), _scope.restricted
 _scope.restricted = lambda who: who == _scope.MACHINE + "builder-vm"
@@ -245,7 +257,7 @@ lines()
 loaded = _cfg.load(T / "board.toml")
 kept, _cfg.CFG = _cfg.CFG, loaded
 try:
-    check("a base's table leaves the route off", _svc.machine() == "", loaded.get("vm_github"))
+    check("a base's table leaves the route off", _svc.machines() == (), loaded.get("vm_github"))
     check("a base's table is said in one line", [n for n in _cfg.notes() if "vm_github" in n] == ["[vm_github] in the included base is not read: only the board's own config file counts"], _cfg.notes())
 finally:
     _cfg.CFG = kept

@@ -20,6 +20,7 @@ TOOL_CLASS: dict[str, str] = {
     "rules": READ,
     "autonomy": READ,
     "start": READ,
+    "slack_post": READ,
     "create": WRITE,
     "update": WRITE,
     "complete": WRITE,
