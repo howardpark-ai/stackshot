@@ -230,7 +230,8 @@ d = json.loads(stored(30)); d["metadata"].update(after=["a3"], observers=["pat"]
 def untouched(label, extra, want_line=True):
     before = stored(30); n = len(refusals()); args = {"item_id": "a30", "sender": ME, **FRESH, "happened": f"Trying {label}", **extra}
     e = call("update", {k: v for k, v in args.items() if v is not Ellipsis})
-    check(f"rewrite, {label}: refused", "Refused" in e if want_line else e != "", e)      # a value of the wrong type is refused by the schema, in its own words; check(f"rewrite, {label}: nothing is written", stored(30) == before, stored(30))
+    check(f"rewrite, {label}: refused", "Refused" in e if want_line else e != "", e)      # a value of the wrong type is refused by the schema, in its own words
+    check(f"rewrite, {label}: nothing is written", stored(30) == before, stored(30))
     if want_line: check(f"rewrite, {label}: one log line", len(refusals()) == n + 1, len(refusals()) - n)
     check(f"rewrite, {label}: an answer naming no question records nothing", "stale" in answered(30, "").lower() and stored(30) == before)
 for word in ("-", "clear", " NONE ", "  "):
