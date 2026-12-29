@@ -110,8 +110,6 @@ def _row(L: str, t: dict, zone) -> dict:
 
 class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
-    @_timing.timed("load", cpu=True)
-    @one_read()
     def admit_test_item(self, gid: str) -> None:
         """For a page drawn by the item's own address (its item page and brief): make the test item `gid` one that `item()` finds. It joins no row, so no list, count or panel holds it. Any other id changes nothing."""
         L, key = gid[:1], gid[1:]
@@ -124,6 +122,8 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         t["_fresh"], t["_age"] = freshness(t, self.now)
         self.admit(t)
 
+    @_timing.timed("load", cpu=True)
+    @one_read()
     def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):
         """`viewer`: the member the home page is drawn for (the signed-in one). On a board of several members Your move holds only what names that member, another member's move is listed under
         Waiting and a session that acts as a member says so; anything else (one member, a name that is no member, none) draws the page every member shares.
