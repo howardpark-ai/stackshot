@@ -35,8 +35,8 @@ machines, five receivers, long paths, code and links; no live store, no network)
     served from memory by a routed fake origin: no server). PHONE_WIDTH_SHOTS=<dir> keeps a screenshot of each state;
   - the panel's cards line up, at 360 and 412 px (drawer) and 1440 px (pinned), light and dark: every card's text (Machines, Runners, Anchor hub, Audit labels and the
     Audit now link) starts at the same left x; a machine row that is behind shows `→ <latest>` in the text colour on the row's own line (same top as the machine's name, one line,
-    inside the card, no word "update"); and the rows the Audit card's script draws from GET /audit/status are the rows the server drew, for six states of the audit (no run yet,
-    last run with findings, with one, with none, running, did not finish) with the button's disabled state alike.
+    inside the card, no word "update"); and the rows the Audit card's script draws from GET /audit/status are the rows the server drew, for each state of the audit (no run yet,
+    last run with findings, with one, with none, running, running just before midnight, did not finish) with the button's disabled state alike.
 
   - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft; no For you block of Watch / Mute / Default), Closed, Projects, a project, Search and
     Runners (with its Disable / Enable buttons), at 390 px with touch emulation and at 1280 px, light and dark, the summary panel open and closed: every `.b` computes to the secondary look (1 px solid --ibd outline, no fill,
@@ -256,9 +256,10 @@ b.item_log = _item_log
 _vj = json.loads((T / "state/site/versions.json").read_text()); _vj["packages"][0]["machines"]["a"] = "2.1.141"; (T / "state/site/versions.json").write_text(json.dumps(_vj))
 b2 = render.Board(str(T / "store"), now=now + datetime.timedelta(minutes=2))
 (OUT / "index2.html").write_text(b2.html(), encoding="utf-8")
-# the Audit card in six states: the page the server draws and the status JSON the page script reads (the script draws the same rows)
+# the Audit card in each of its states: the page the server draws and the status JSON the page script reads (the script draws the same rows)
 from stackshot.audit import audit as _audit; from stackshot.audit import audit_overview as _ov
-AUDIT_STATES = {}
+AUDIT_STATES, AUDIT_AT = {}, {}      # AUDIT_AT: the instant each state's page is drawn at
+LATE = now.replace(hour=0, minute=0, second=0, microsecond=0) - 2 * M      # yesterday 23:58: a run drawn then, read by a browser on the real clock, is read on a later day
 (OUT / "audits-findings.html").write_text(render.Board(str(T / "store"), now=now).audits_html(), encoding="utf-8")      # the Audits page with findings and a finished run
 _ago = lambda h: (now - h * H).timestamp()
 for _nm, _rec in (("none", None),
@@ -266,11 +267,13 @@ for _nm, _rec in (("none", None),
                   ("one", {"started": _ago(20), "finished": _ago(20) + 600, "findings": [{"id": "a1"}], "by_category": {"stale": 1}}),
                   ("zero", {"started": _ago(20), "finished": _ago(20) + 600, "findings": []}),
                   ("running", {"started": now.timestamp() - 300, "finished": None, "findings": []}),
+                  ("running-before-midnight", {"started": LATE.timestamp() - 300, "finished": None, "findings": []}),      # fails on every run if the browser reads its own clock
                   ("crashed", {"started": _ago(5), "finished": None, "findings": []}),
                   ("crashed-no-start", {"finished": None, "findings": []})):
     audit_run(_rec)
-    (OUT / f"audit-{_nm}.html").write_text(render.Board(str(T / "store"), now=now).html(), encoding="utf-8")
-    AUDIT_STATES[_nm] = {**_audit.status(now.timestamp()), "card": _ov.card(now.timestamp())}
+    AUDIT_AT[_nm] = at = LATE if _nm == "running-before-midnight" else now
+    (OUT / f"audit-{_nm}.html").write_text(render.Board(str(T / "store"), now=at).html(), encoding="utf-8")
+    AUDIT_STATES[_nm] = {**_audit.status(at.timestamp()), "card": _ov.card(at.timestamp())}
 audit_run(None)
 findings_log(False)
 (OUT / "audits-empty.html").write_text(render.Board(str(T / "store"), now=now).audits_html(), encoding="utf-8")      # ... and with nothing yet: no run, no findings
