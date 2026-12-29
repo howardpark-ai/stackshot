@@ -2091,7 +2091,7 @@ check("ext anchor: external added with a hold and no anchor → exactly one note
 _wt_anchors._anchors("projects/beta", remove=["https://github.com/example/repo/issues/91"], who="t")
 for g in (gx, gdx): (T / f"store/{g[0]}/{g[1:]}.json").unlink()
 
-# next that reads like a report (a commit hash, a test count, a past-tense report) draws one note, never a refusal; a line over 200 characters is refused (tests/bullets_scenario.py)
+# next that reads like a report (a commit hash, a test count, a past-tense report) draws one note (a session's write of a count or a past-tense report is refused, tests/next_writes_scenario.py); a line over 200 characters is refused (tests/bullets_scenario.py)
 RN = "(note: next reads like a report ("
 def rnote(nx): return _notes_tool._report_note(nx)
 for name_, nx_, want_ in (
@@ -2129,8 +2129,8 @@ for name_, nx_ in (
     check(f"report note: {name_} → no note", rnote(nx_) == "", (nx_, rnote(nx_)))
 r_ = rnote("merged 0a0a0a0a0, 12 tests passed\nPR #3 deployed")
 check("report note: one note however many lines match, each kind named once", r_.count("next reads like a report") == 1 and "a commit hash" in r_ and "a test count" in r_ and "a past-tense report" in r_, r_)
-res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: merged 0a0a0a0a0, 12 tests passed"); gn = gid_of(res)
-check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: merged"), res)
+res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: PR #12 live, tell Kim"); gn = gid_of(res)
+check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 live"), res)
 res = _update_svc._update(gn, next="ops-x: merge PR #12 after green CI", sender="home-beta"); check("report note: an update to an action line → no note", RN not in res, res)
 res = _update_svc._update(gn, next="ops-x: PR #12 deployed, all suites green", sender="home-beta"); check("report note: an update to a report → the note, next stored", res.count(RN) == 1 and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 deployed"), res)
 res = _update_svc._update(gn, description="- Goal: Merged in 0a0a0a0a0\n- Done when decided", sender="home-beta"); check("report note: a hash in the description alone → no note (only next counts)", RN not in res, res)

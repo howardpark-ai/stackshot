@@ -162,7 +162,7 @@ def _command_note(meta: dict[str, Any]) -> str:
 
 
 # A board item's next read like a log (results, commit hashes and test counts in it). next is only the next
-# concrete action; the note names what in next reads like a report and never refuses. Per line; a line that starts `<owner>:` (a command
+# concrete action; the note names what in next reads like a report and never refuses (the refusals are model/field_gates.py's). Per line; a line that starts `<owner>:` (a command
 # he runs) is exempt from every signal. A markdown link's URL and a naked URL are cut out first, so a hash in a link target (and a PR or
 # issue link alone) is quiet, while a bare hash or one in link text counts. The matchers live in next_rules.py (report_signals), which the daily audit's tools/next_report.py reads too.
 _RX_LINK_URL = _nr.RX_LINK_URL
@@ -178,7 +178,8 @@ def _report_note(next_: str) -> str:
     """The note when next reads like a report: a commit hash, a test count, a past-tense report ("merged", "done at", "live since",
     "deployed", "released" at a line's start or after "PR #N"; a status word mid-line such as "PR #12 is live" or "was merged", unless a condition word comes first), a stamp of when work began ("since 09:30", "at work since"),
     or, with the refusal off, a line over 200 characters; "" otherwise. One note per write, naming the line (the first two it found). A step is an action, never a status;
-    the write goes through. (A line over [metadata.next] line_max is refused, _gate_next.)"""
+    the write goes through. (A new step with a quoted commit id, a test count or a past-tense report is refused before it, field_gates.next_hash_faults
+    and next_report_faults; the note reads what those leave.) (A line over [metadata.next] line_max is refused, _gate_next.)"""
     seen: dict[str, str] = {}
     lines: list[str] = []
     for raw in str(next_ or "").splitlines():
