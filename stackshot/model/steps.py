@@ -1,26 +1,8 @@
 """steps.py — the checklist behind `next` (it retains all actions already taken or to be taken on the item, as a checkbox list, taken ones checked and slightly dimmed;
 open items start the list now; a dropped step stays, struck through).
 
-THE STORAGE (the one decision of this module). `metadata.next` stays what it always was: the text of the OPEN lines, one step per top-level line. Every reader of next (the brief, the notices, the home
-rows, the GitHub mirror, `get`, the write guards, the router, search) reads that text and is untouched. Beside it `metadata.steps` is the checklist: a list, in the order the steps were written, of
-
-    {"text": <the step as written, its sub-lines included>, "status": "open" | "done" | "dropped", "by": <who marked it>, "at": <epoch seconds it was marked>,
-     "tag": {"text": <a few words>, "state": <in progress | done | …>, "ts": <epoch seconds>},
-     "of": <a member's name, or "">}
-
-`of` is written only on a board of several members, on a bare step (a line that names no one): the line its writer wrote it under, as that line's member's name, "-" when the line opens with anyone else,
-or "" under no line that names anyone. It is stored at the step's first save there and never changed after it, whoever joins the item (settle_members). A reader that does not know it ignores it.
-
-`tag` is the step's status line (optional): where the step's session is with it ("PR 83 up", "review, scan running"). A `work` write of the update tool changes the tag of the sender's first open step in
-place, so a step that takes a night keeps one line, not one line per status; it follows the step's text (the key) through a reorder and stays on the step when it is marked.
-
-(The item page draws the finished steps first, then the open ones: `drawn_order`; the stored order is unchanged.) `next` is derived from it: the open steps' text joined by newlines (an update that writes `next` keeps the text exactly as written, and the steps follow it). A step is a line of next as
-nextlines.split groups it (the one rule for what a line is), and the writer of each open line is the one nextlines keeps in `metadata.next_by`, so a step is the sender's own or another
-session's. A write path that knows nothing
-of steps (a test, the migration, an old client) only changes `next`: `view` lines the stored steps up with the text it finds, so a step whose line is gone reads as dropped and a line that
-is new reads as an open step at the end. An item with no `steps` yet has the checklist its `next` lines give (all open): the list starts from now, no backfill from History.
-
-Pure functions of an item's metadata and strings: no server import (it reads nextlines and model_guards for the one copy of what a line of next is), so the server, the renderer and the tests share them."""
+The module note is in docs/model-modules.md. Warnings: `metadata.next` stays the text of the open steps; the checklist in `metadata.steps` sits beside it.
+"""
 from __future__ import annotations
 
 import json
@@ -402,6 +384,23 @@ def retry_call(positions: list[int]) -> str:
     return f"done=[{pos}], dropped=[{pos}] or reword={{{words}}}"
 
 
+def relisted(steps: list[dict[str, Any]], written: str, marked: set[int]) -> tuple[list[str], list[str]]:
+    """(the lines of `written`, a next a call sends, that may stay; the text of those that list a step the call marks done or dropped). `steps` is the checklist, `marked` the positions the call marks. A copy of the same
+    text that stays open (a duplicate step) may stay in next; the marked step's own line may not."""
+    keys = {key(steps[i]["text"]) for i in marked}
+    left = {k: sum(1 for i, s in enumerate(steps) if i not in marked and s["status"] == OPEN and key(s["text"]) == k) for k in keys}
+    seen: dict[str, int] = {}
+    kept, clash = [], []
+    for c in split(written):
+        k = key(c)
+        seen[k] = seen.get(k, 0) + 1
+        if k in keys and seen[k] > left[k]:
+            clash.append(quoted(c))
+        else:
+            kept.append(c)
+    return kept, clash
+
+
 def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], dropped: list[int], by: str, at: float, *, written: str = "",
           own: Callable[[str], bool] | None = None, wipe: bool = False, strict: bool = True, reworded: dict[int, str] | None = None, lined: dict[int, int] | None = None) -> list[dict[str, Any]]:
     """The checklist after a write: `old` is view() of the item before it, `new_next` the item's next text as the write leaves it (None when the call leaves next alone), `done` and `dropped` the indexes
@@ -423,16 +422,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     for idx, st in ((done, DONE), (dropped, DROPPED)):
         for i in idx:
             steps[i] = _with_of(_with_tag(_step(steps[i]["text"], st, by, at), _done_tag(tag_of(steps[i]), st)), steps[i])
-    marked = {key(old[i]["text"]) for i in (*done, *dropped)}
-    left = {k: sum(1 for s in steps if s["status"] == OPEN and key(s["text"]) == k) for k in marked}      # the open steps still reading k once this call's marks are in
-    listed: dict[str, int] = {}
-    clash = []
-    for c in split(written):
-        k = key(c)
-        if k in marked:
-            listed[k] = listed.get(k, 0) + 1
-            if listed[k] > left[k]:           # a copy of the same text that stays open (a duplicate step) may stay in next; the marked step's own line may not
-                clash.append(quoted(c))
+    clash = relisted(steps, written, {*done, *dropped})[1]
     if clash:
         raise StepError(f"next still lists {clash[0][:90]!r}, which this call marks done or dropped; next holds the open steps only: take the line out of next")
     if new_next is None:

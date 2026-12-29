@@ -19,7 +19,6 @@ from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.model import member_gates as _mgates
 from stackshot.model import owner_steps as _hs
-from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model.answer_code import AnswerKind
 

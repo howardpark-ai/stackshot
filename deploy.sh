@@ -54,7 +54,7 @@
 #                            republish: the server runs the new code and the deploy is done by then, and a nonzero exit would read to release.sh as "merged, not live" and pause its queue for a runner that is only slow to start.
 #                            The server's runner watchdog and `stackshot doctor` flag a runner that stays down. At "inline" (no unit restarted) there is no check and no wait.
 #   anchor-hub.service       stackshot/anchors/anchor_hub.py, stackshot/anchors/anchorhub/*, anchors.py, project_registry.py, projects.py (apply() reaches it), push.py, fleet.py, liveness.py, routing.py, inbox.py, sessions_registry.py, interp.py, config.py, core/atomic.py, core/text.py, core/datewords.py, core/flock.py, core/proc.py (all under stackshot/), or its unit
-#   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, stackshot/core/proc.py, or its unit
+#   stackshot-puller.service stackshot/fleet/puller.py, stackshot/fleet/client.py, stackshot/core/config.py, stackshot/core/proc.py, stackshot/core/text.py, or its unit
 #   stackshot-frontdoor.service, stackshot-signin.service (docs/front-door.md): whatever restarts stackshot.service, or the unit's own template; and only a unit its
 #                            owner has turned on (installed, and enabled or running: installing one turns nothing on, and a failed unit that is not enabled is off, since `disable --now`
 #                            leaves that state behind). Restarted after the server, by name, with `reset-failed` first;

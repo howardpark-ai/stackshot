@@ -17,4 +17,9 @@
 # path_prepend = "~/.local/bin"                     # added in front of PATH for a command run over ssh (a non-login shell has no ~/.local/bin); "~" is the box's home
 # prompts_dir = "~/.local/state/stackshot/prompts"  # where the prompt hook on the agents' box writes its stamps (read by the presence check)
 # mirror_dir = ""                                   # where the copies are kept; "" = <paths.state>/agentbox
+# [agents_box.boards.example-board]                 # in the instance config only: one board's OWN agents' machine, keyed by its [behind_frontdoor] board_name. The entry is the whole [agents_box] on
+# ssh = "example-board-box"                         # that board (no key above is inherited), and the board uses nothing of the owner's machine or sign-in (docs/agents-box.md, "A board's own machine")
+# ssh_options = ["-i", "~/.ssh/example-board"]
+# client = "example-board-box"                      # the name of that machine's token on the board's server (`client.py mint <name>`): only its `post agent-state` is stored on this board, a member's token included.
+                                                    # Another token's push is not stored, so the owner's push to every board does not replace it. Unset (the default): a member's token is refused, any other replaces the board's snapshot
 

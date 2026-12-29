@@ -11,22 +11,8 @@ transcript that fails the check refuses the write; a transcript the box cannot r
 stores the entry unchecked. With [agents_box] ssh set the transcripts are on that box and are read there over ssh (`locate`; core/agentbox.py): a session with no transcript on it is
 unchecked as before, but a box that does not answer (`agentbox.BoxError`) is never read as "no transcript": the gate refuses the write and says why.
 
-A second, separate kind of entry (kind "acted", stored with the tag Done-by): proof that the owner DID his steps, never his words.
-A message he sends while a session is working (a reply he got elsewhere, pasted in) is not stored as a typed user message: Claude Code
-stores it as an attachment entry of type queued_command, chained after a tool result (or a meta user entry) inside the session's turn,
-with attachment.origin.kind "human" and his text in attachment.prompt. {kind: acted, quote, msg, session} cites such an entry: it must be
-an attachment entry, its attachment.type queued_command, its attachment.origin.kind human, and the quote must be in attachment.prompt
-(nothing else of the entry is read). That human-origin entry is itself the proof, so it is accepted wherever it sits in the transcript;
-no other entry counts by its position. Every other attachment (hook_additional_context, edited_text_file, file, nested_memory …) and a
-queued_command whose origin is a peer, a task notification or missing is refused. The origin is not the whole test: the prompt gets the same
-check as his typed words (injected(): the marker, the prefixes and the phrases), since a fleet tool can type its own text into the pane as a
-queued message. An acted entry never counts where his words or his
-decision are needed: it carries no Acked-by, Suggested-by or Reported-by tag. The audit's N4 (tools/next_report.py) reads a checked one as
-proof of his steps ticked on the item within a day after its date.
-
-Pure helpers with no config and no store, shared by the server (the gate and the reply), the GitHub mirror (the trailer lines
-of a comment) and the renderer (the History's tags): the caller passes the transcript root, the marker and the prefixes it read.
-The one exception is `_owner_words`, which tells whether an item shows the owner's own words: it reads the owner's name from core/instance.py and nothing else."""
+The module note is in docs/model-modules.md. Warnings: a readable transcript that fails the check refuses the write, and a box that does not answer is never read as "no transcript".
+"""
 from __future__ import annotations
 
 import contextlib
@@ -44,6 +30,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.lines import newline_lines
 from stackshot.model.item import is_completed, meta_of
+from stackshot.core.text import one_line, text_or_empty
 
 TAGS = ("Acked-by", "Suggested-by", "Reported-by")      # his words: the only tags any check of his words or decision reads
 ACTED = "acted"                     # the kind of an entry that proves he did his steps (a queued message of his, origin human), never his words
@@ -170,7 +157,7 @@ def plain_quote(spec: Any) -> str:
         v = json.loads(s)
     except ValueError:
         return s
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(v)
 
 
 def find_by_quote(path: Path, quote: str, prefixes: tuple[str, ...] | list[str] = DEFAULT_PREFIXES, phrases: tuple[str, ...] | list[str] = DEFAULT_PHRASES, marker: str = "") -> str:
@@ -350,7 +337,7 @@ def transcript_error(path: Any, tail: int = TAIL, clip: int = 160) -> str:
         if e.get("type") == "assistant":
             if not e.get("isApiErrorMessage"):
                 return ""
-            text = " ".join(text_of(e)[0].split())
+            text = one_line(text_of(e)[0])
             if len(text) > clip:
                 cut = text[:clip].rsplit(" ", 1)[0] if " " in text[:clip] else text[:clip]
                 text = cut.rstrip(" ,;:") + " …"

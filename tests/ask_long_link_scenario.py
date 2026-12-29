@@ -68,13 +68,12 @@ from stackshot.web import snapshot_dir
 OWNER = _own_members.first_name()
 from stackshot.model import decision_gates as _dg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import asks as _asks
 from stackshot.service import wait_gates as _wait_gates
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 mk = lambda **kw: _wt_create._create(**{"subject": "[home] pick the settings layout", "description": DESC, "project": "projects/alpha", "owner": "home-front",

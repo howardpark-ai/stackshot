@@ -22,6 +22,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core.lines import append_record, newline_lines
+from stackshot.core.text import one_line
 
 DIR: Path = _cfg.state("routing")
 RULINGS = ("passed", "merged", "archived", "held", "dropped")
@@ -72,12 +73,12 @@ def record(project: str, *, kind: str, to: str, label: str = "", who: str = "", 
     The router, when it passes the notice to a background agent, holds it for that agent's next turn instead (router_live._hold_kind); a front agent too, for an fyi and a page-owed notice, through the front gate (router_live._front_fyi, _front_page_owed)."""
     nid = secrets.token_hex(6)     # 48 bits: an id names one notice across every project's file, which lookup and rule rely on
     line = {"id": nid, "ts": float(ts if ts is not None else time.time()), "kind": kind, "to": to, "label": label, "who": who,
-            "text": " ".join(str(text).split())[:300], "url": url, "target": target, "pilot": bool(pilot), "anchor": anchor}
-    if reason: line["reason"] = " ".join(str(reason).split())[:300]
+            "text": one_line(str(text))[:300], "url": url, "target": target, "pilot": bool(pilot), "anchor": anchor}
+    if reason: line["reason"] = one_line(str(reason))[:300]
     if log_only: line["log_only"] = True
     if batch: line["batch"] = str(batch)
     if live: line["live"] = True
-    if words: line["words"] = " ".join(str(words).split())[:60]
+    if words: line["words"] = one_line(str(words))[:60]
     if handback: line["handback"] = True
     if head: line["head"] = str(head)[:200]
     if author: line["author"] = str(author)[:100]
@@ -120,7 +121,7 @@ def record_auto(project: str, ruling: str, why: str, next_turn: str = "", base: 
     if ruling == HELD and not next_turn:
         ruling = ARCHIVED       # `held` is written only with the kind of hold; without one it is the older word for archived
     nid = record(project, to="", reason=why, log_only=True, base=base, **kw)
-    _append(project, {"id": nid, "ruling": ruling, "to": "", "reason": " ".join(str(why).split())[:300], "by": AUTO_RULER, "ts": time.time(),
+    _append(project, {"id": nid, "ruling": ruling, "to": "", "reason": one_line(str(why))[:300], "by": AUTO_RULER, "ts": time.time(),
                       **({"next_turn": str(next_turn)[:20]} if ruling == HELD else {})}, base)
     return nid
 
@@ -225,7 +226,7 @@ def rule(nid: str, ruling: str, to: str = "", reason: str = "", by: str = "", ne
     if hit is None:
         raise KeyError(nid)
     project, _n = hit
-    _append(project, {"id": str(nid).strip().lower(), "ruling": ruling, "to": str(to).strip(), "reason": " ".join(str(reason).split())[:300], "by": str(by).strip(), "ts": time.time(),
+    _append(project, {"id": str(nid).strip().lower(), "ruling": ruling, "to": str(to).strip(), "reason": one_line(str(reason))[:300], "by": str(by).strip(), "ts": time.time(),
                       **({"next_turn": str(next_turn)[:20]} if ruling == HELD else {}), **({"member": member} if member else {})})
     return project, next(n for n in read(project) if n["id"] == str(nid).strip().lower())
 

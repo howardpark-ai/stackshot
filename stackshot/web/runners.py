@@ -12,6 +12,9 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
                       recent_runs: the hosted-versus-local split and queue wait of the jobs of each repo's latest runs), both kept recent_cache_s apart from the runners; the recent read has its own time ([runners] recent_s, 10 s), a
                       run whose jobs GitHub does not give in time is left out, and a read that fails keeps the last good table under one quiet grey line ("Recent jobs as of HH:MM (GitHub did not answer in time)"; only a missing permission is a red line); a runner with no machine label
                       is placed by its name's prefix before -<n>; [runners] switch = false drops the CI switch reads. A read the token may not make is one line naming the permission.
+  A machine none of whose runners carries a role label (heavy, light, pool, [runners] role_labels), while other machines' do, was taken out of the router: no job reaches it. Its runners read
+                      "disabled" with "taken out of CI on purpose" and no button, never idle and never a warning. While the machine answers its offline runners are left off; with none online they are kept and read the same.
+                      An outage removes no label, so a routed machine that stops by itself still reads offline.
   POST /runners/switch   (server.py) the button: box + action (off = Disable, on = Enable) + the page's token → switch_box() below runs pool-mode.sh for that machine.
 
 Where the facts come from (read only; nothing here changes the pool except the button):
@@ -80,6 +83,7 @@ from stackshot.core import readonly as _ro
 from stackshot.core import ghbudget as _gb   # the hourly ledger of GitHub calls shared with the mirror and anchor-hub
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
+from stackshot.core import atomic as _atomic
 
 DEFAULTS: dict[str, Any] = {
     "owner": "",             # the GitHub owner of the repos below; "" = none set (a repo with no ID then reads "set [runners] owner"). no default holds a person's login
@@ -111,6 +115,7 @@ DEFAULTS: dict[str, Any] = {
     "route_var": "",         # the name of a repo variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"] or ["ubuntu-latest"]); "" = not read. Needs the token's repository permission "Variables: read"
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
+    "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -178,8 +183,14 @@ def _api(repo: str) -> str:
     return f"/repos/{owner}/{repo}"
 
 
+def _current_name(name: str, renamed: dict[str, str] | None = None) -> str:
+    """A machine's current name for any name it goes by (fleet.renamed()); a name no row with an id lists is returned as it is."""
+    return (_fleet.renamed() if renamed is None else renamed).get(name.lower(), name)
+
+
 def _boxes() -> list[str]:
-    return [str(b) for b in conf("boxes")]
+    ren = _fleet.renamed()
+    return list(dict.fromkeys(_current_name(str(b), ren) for b in conf("boxes")))
 
 
 def _now() -> float:
@@ -470,6 +481,16 @@ def _gap_job(col: str, before: dict[str, Any] | None, before_ts: float | None, n
     return {**{k: pj.get(k, lost[k]) for k in lost}, "started": 0.0, "phase": ph if gap_phase else "finishing", "gap": since}      # the old job's start is not carried: the gap is not time on a job
 
 
+def _labels_of(r: dict[str, Any]) -> set[str]:
+    return {str(x.get("name") or "").strip().lower() for x in (r.get("labels") or []) if isinstance(x, dict)}
+
+
+def retired(runners: list[dict[str, Any]], box: str) -> bool:
+    """Every runner of the machine was taken out of the router (_build), so no job can reach it."""
+    mine = [x for x in runners if x["box"] == box]
+    return bool(mine) and all(x.get("retired") for x in mine)
+
+
 def _box_of(r: dict[str, Any]) -> str:
     """The machine a runner is on, with no config. A registration carries its machine as a label (box-a, box-b, …) beside GitHub's own
     labels (self-hosted, Linux, X64, …) and the pool's role tags (heavy, light, pool); those are dropped and what is left names the machine:
@@ -478,7 +499,8 @@ def _box_of(r: dict[str, Any]) -> str:
       3. a label that is a [runners] boxes machine;
       4. the only label left, whatever it is: a machine nobody listed gets a row of its own;
       5. with several unknown labels left, the name's prefix before `-<n>` / `-light-<n>`, else the first label;
-    and "other" when nothing is left and the name says nothing."""
+    and "other" when nothing is left and the name says nothing.
+    A registration keeps the labels and name it was made with after its machine is renamed, so the answer is the machine's current name (_current_name)."""
     name = str(r.get("name") or "")
     skip = _GH_LABELS | _ROLE_LABELS | {str(x).lower() for x in (conf("role_labels") or [])}
     cands: list[str] = []
@@ -486,22 +508,26 @@ def _box_of(r: dict[str, Any]) -> str:
         lb = str(x.get("name") or "").strip() if isinstance(x, dict) else ""
         if lb and lb.lower() not in skip and lb not in cands:
             cands.append(lb)
+    ren = _fleet.renamed()
     named = [c for c in cands if name.startswith(c + "-")]
     if named:
-        return max(named, key=len)
-    named = [b for b in _boxes() if name.startswith(b + "-")]
+        return _current_name(max(named, key=len), ren)
+    boxes = _boxes()
+    spellings = boxes + [old for old, new in ren.items() if new in boxes]
+    named = [s for s in spellings if (name.lower() if s in ren else name).startswith(s + "-")]
     if named:
-        return max(named, key=len)
-    known = [b for b in _boxes() if b in cands]
+        return _current_name(max(named, key=len), ren)
+    cands = list(dict.fromkeys(_current_name(c, ren) for c in cands))          # an old and a new label of one machine are one candidate
+    known = [b for b in boxes if b in cands]
     if known:
         return known[0]
     if len(cands) == 1:
         return cands[0]
     if cands:
         pre = re.sub(r"(?:-light)?-\d+$", "", name)
-        return pre if pre and pre != name else cands[0]
+        return _current_name(pre, ren) if pre and pre != name else cands[0]
     pre = re.sub(r"(?:-light)?-\d+$", "", name)          # no label names a machine (ci-box-1 carries self-hosted, Linux, X64 and heavy only): the name's prefix before -<n> does, so a new machine needs no config
-    return pre if pre and pre != name else "other"
+    return _current_name(pre, ren) if pre and pre != name else "other"
 
 
 # ----------------------------------------------------------------------------- the CI switch
@@ -601,7 +627,8 @@ _FLAVOR: dict[str, str] = {}          # box -> the flavor that answered last
 def fleet_boxes() -> list[str]:
     """The machines of the fleet (fleet.names() values, sorted): the only names the Disable / Enable button and the ssh fallback accept. [] when the fleet state cannot be read."""
     try:
-        return sorted({str(n) for n in _fleet.names().values() if n})
+        ren = _fleet.renamed()
+        return sorted({_current_name(str(n), ren) for n in _fleet.names().values() if n})
     except Exception:  # noqa: BLE001  — an unreadable fleet state leaves no machine to switch
         return []
 
@@ -610,7 +637,8 @@ def switch_boxes() -> list[str]:
     """The machines the Disable / Enable button acts on: the fleet's machines, plus a box that [runners] boxes lists and [runners.ssh_hosts] names (a machine outside the sala
     fleet, such as spare-box, that has its ssh host written down). Sorted. Any other name is refused by the button, the route and switch_box alike."""
     hosts = conf("ssh_hosts")
-    extra = {str(b) for b, h in (hosts.items() if isinstance(hosts, dict) else ()) if h and str(b) in _boxes() and _BOX_NAME.fullmatch(str(b))}
+    ren, boxes = _fleet.renamed(), _boxes()
+    extra = {b for b, h in ((_current_name(str(k), ren), v) for k, v in (hosts.items() if isinstance(hosts, dict) else ())) if h and b in boxes and _BOX_NAME.fullmatch(b)}
     return sorted(set(fleet_boxes()) | extra)
 
 
@@ -624,10 +652,11 @@ def _own_name() -> str:
 
 def _ssh_host(box: str) -> str:
     """The ssh host that reaches a box: [runners.ssh_hosts], else the box's own name when it is a fleet machine other than this one (pool-mode.sh runs `ssh <box>`); "" = none."""
-    host = (conf("ssh_hosts") or {}).get(box)
+    ren = _fleet.renamed()
+    host = next((v for k, v in (conf("ssh_hosts") or {}).items() if _current_name(str(k), ren) == box and v), None)
     if host:
         return str(host)
-    return box if box in fleet_boxes() and box != _own_name() else ""
+    return box if box in fleet_boxes() and box != _current_name(_own_name(), ren) else ""
 
 
 def _read_remote(box: str, host: str, timeout: float) -> dict[str, Any]:
@@ -658,7 +687,7 @@ def forget_switch(box: str) -> None:
 
 def _switch(box: str, dl: float) -> dict[str, Any]:
     """The switch of one box: {ok, mode, held, gate, since} or {ok: False, why: 'unreachable'|'unread', detail}. A remote box is read over ssh, cached per box."""
-    local = str(conf("local_box") or "")
+    local = _current_name(str(conf("local_box") or ""))
     if local and box == local:
         return _read_local()
     host = _ssh_host(box)
@@ -1238,10 +1267,17 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         except Exception as e:  # noqa: BLE001
             errors["org:" + login] = _org_error(login, e)
             failed.append("org:" + login)
+    roles = _ROLE_LABELS | {str(x).lower() for x in (conf("role_labels") or [])}
+    routed = {_box_of(r) for _col, r in listed if _labels_of(r) & roles}      # the machines a job can be sent to by a role label
+    answering = {_box_of(r) for _col, r in listed if r.get("status") == "online"}
     for col, r in listed:
         on = r.get("status") == "online"
         x: dict[str, Any] = {"name": str(r.get("name") or ""), "repo": col, "box": _box_of(r), "state": ("running" if r.get("busy") else "idle") if on else "offline",
                              "job": None, "kind": "", "reason": "", "disabled": False, "stopping": False}
+        if routed and x["box"] not in routed | {"other"} and x["state"] != "running":      # taken out of the router: none of its runners carries a role label, other machines' do ("other" is no machine). A machine that stops by itself keeps its labels
+            if not on and x["box"] in answering:
+                continue                                    # left off: the machine itself answers. With none of it online the rows are kept, so the machine does not vanish from the page
+            x["retired"] = True
         runners.append(x)
     # The running jobs. A repo's own runner is looked for in that repo's runs; an org runner (any repo's jobs) in the runs of every repo that read, in config order.
     jobs: dict[str, dict[str, Any]] = {}
@@ -1302,6 +1338,8 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             x["disabled"] = stops and x["state"] == "idle"          # an idle runner of a disabled machine is about to go offline; a running one finishes its job first
             x["stopping"] = stops and x["state"] == "running"
+        if x.get("retired"):
+            x["disabled"], x["kind"], x["reason"] = True, "retired", "taken out of CI on purpose"
     recent: dict[str, Any] = {}
     for repo in _repos():                               # how recent jobs fared: a table of its own, never columns, and never a reason for the runners to fail
         if int(conf("recent_runs")) > 0:
@@ -1431,21 +1469,8 @@ def _file(name: str = SNAP_FILE) -> Any:
 def _write(p: Any, data: dict[str, Any]) -> None:
     """A temp file in the same folder renamed over the old one, so a reader sees the old answer or the new one, never half a file. Nothing here may break a build."""
     try:
-        import tempfile
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=".runners-", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, p)
-        except BaseException:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        _atomic.write_fresh(p, json.dumps(data, ensure_ascii=False), prefix=".runners-", suffix=".tmp", fsync=True)
     except Exception:  # noqa: BLE001
         pass
 
@@ -1720,7 +1745,8 @@ def _machines(runners: list[dict[str, Any]]) -> list[str]:
     known = _boxes()
     rows = known + sorted(have - set(known) - {"other"}) + (["other"] if "other" in have else [])
     try:
-        order = {n: i for i, n in enumerate(_fleet.machines_order())}
+        ren = _fleet.renamed()
+        order = {_current_name(n, ren): i for i, n in enumerate(_fleet.machines_order())}       # the fleet state may still hold a former name
     except Exception:                                    # an unreadable fleet state leaves the old order
         order = {}
     return sorted(rows, key=lambda b: order.get(b, len(order)))      # stable: unlisted machines keep their old order after the listed ones
@@ -1759,6 +1785,8 @@ def counts(snap: dict[str, Any]) -> list[dict[str, Any]]:
             lines.append({"repo": r, "label": label(r), "active": sum(1 for x in on if x["state"] == "running"), "online": len(on), "state": "ok" if on else "offline"})
         sw = (snap.get("switch") or {}).get(b) or {}
         card: dict[str, Any] = {"box": b, "lines": lines}
+        if retired(runners, b):
+            card["disabled"] = True
         if sw.get("ok") and sw.get("mode") == "off" and not any(x["box"] == b and x["state"] == "running" for x in runners):
             card["disabled"] = True                           # the machine's CI switch is off and no job is left on it: the panel reads "disabled"
         out.append(card)

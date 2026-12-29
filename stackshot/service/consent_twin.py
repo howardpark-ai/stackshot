@@ -25,7 +25,6 @@ anchor, a repeat call adds nothing twice, and removing it is the anchors tool's,
 A service module: the anchor add (the web layer's tool) and the words of the item (the string table) come in as callables from the route that calls it (`_client_post`); imports point down only."""
 from __future__ import annotations
 
-import json
 import re
 import threading
 from typing import Any, Callable
@@ -35,7 +34,6 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
-from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.projects import projects as _prj
@@ -48,6 +46,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
+from stackshot.service.items import readable_rows as _readable_rows
 from stackshot.model.item import is_open, meta_of
 
 FIELDS = ("board", "item", "anchor", "source", "condition", "member", "state", "project", "sender")
@@ -80,17 +79,9 @@ def _line(v: Any, name: str, cap: int) -> tuple[str, str]:
 
 
 def _open_twin(pointer: str) -> str:
-    """The id of the open item that carries `pointer` as its twin mark, "" when none (the mark is looked for as text first, so a store of thousands is cheap to scan)."""
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                text = f.read()
-            if MARK not in text:
-                continue
-            it = json.loads(text)
-        except Exception:  # noqa: BLE001
-            continue
-        if isinstance(it, dict) and is_open(it) and str((meta_of(it)).get(MARK) or "") == pointer:
+    """The id of the open item that carries `pointer` as its twin mark, "" when none."""
+    for gid, _p, it in _readable_rows(open_only=True):
+        if is_open(it) and str((meta_of(it)).get(MARK) or "") == pointer:
             return gid
     return ""
 
@@ -98,16 +89,8 @@ def _open_twin(pointer: str) -> str:
 def _added_by_a_twin(anchor: str, project: str) -> bool:
     """Is the anchor on `project` one an open twin of it put there (mark "added")? A second twin on the same anchor then carries the mark on, so the last twin to end takes the anchor off."""
     want = _watching.anchor_key(anchor)
-    for gid, p in _item_files():
-        try:
-            with open(p, encoding="utf-8") as f:
-                text = f.read()
-            if ANCHOR_MARK not in text:
-                continue
-            it = json.loads(text)
-        except Exception:  # noqa: BLE001
-            continue
-        m = (meta_of(it)) if isinstance(it, dict) else {}
+    for _gid, _p, it in _readable_rows(open_only=True):      # each as its file holds it
+        m = meta_of(it)
         if is_open(it) and m.get(ANCHOR_MARK) == "added" and str(m.get("project") or "") == project and _watching.anchor_key(str(m.get("wait_anchor") or "")) == want:
             return True
     return False

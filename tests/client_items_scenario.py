@@ -202,7 +202,7 @@ def old_items(key):
             continue
         m = it.get("metadata") or {}
         linked = any({ag, _anc.canonical(ag, nm)} & me for ag in _needs_sessions(m))
-        mv_, alive_ = _item_mover_model(dict(it, gid=gid))
+        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
         is_mover = bool(alive_ and mv_ and not _members.is_member(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
         th_ = _then_label_raw(dict(it, gid=gid))
         is_then = bool(th_ and ({th_, _anc.canonical(th_, nm)} & me))
@@ -542,7 +542,7 @@ def old_items(key):
         try: clock_case("the end of the day", M)
         finally:
             for i, t_ in was.items(): item_path(i).write_text(t_, encoding="utf-8"); age(item_path(i))
-        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); cr._hooks().queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
+        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); _aud._queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
         at_clock(X + 20); settle(); get_all(DK); before_q = old_all(DK)                       # the view is built from that map
         at_clock(X + 35)                                                                       # the map's cache is 35 s old and read again, the view 15 s old: the mover's first item has been quiet for an hour
         got_q = get_all(DK); orc_q = old_all(DK)

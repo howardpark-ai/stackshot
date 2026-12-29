@@ -20,6 +20,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterator
 
+from stackshot.core import flock as _flock
+
 KST = timezone(timedelta(hours=9), "KST")
 DAILY, BATCH = "daily", "batch"
 LOG_NAME = "translate-spend.log"
@@ -102,10 +104,7 @@ def reason(log: str | Path, kind: str, cap: Decimal | None) -> str:
 @contextlib.contextmanager
 def turn(log: str | Path, kind: str) -> Iterator[None]:
     """One call of `kind` at a time, in every process: hold it from `reason` to `record`, or two runs both pass the check before either has recorded. OSError when the lock file cannot be opened."""
-    path = Path(f"{log}.{kind}.lock")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _flock.held(f"{log}.{kind}.lock", mode="a"):
         yield
 
 

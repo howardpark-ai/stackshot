@@ -41,7 +41,7 @@ class CiDuty:
         commit once all its check runs have finished, naming the failed ones (canceled ones counted, not a trigger); a later
         commit that passes after a failure gets one "passing again", and one that passes after a passing commit gets one "passing on"
         (a green result is activity on the item whatever the head before it was): that one is record_only, written to the event log and
-        delivered to no one, so a green on every push wakes nothing. First sight seeds silently when CI has already finished; when it was
+        delivered to no one, so a green on every push wakes nothing. First sight seeds silently when CI has already finished (the result is written to the event log, at the time its last check finished, and told to no one); when it was
         still running, the first finished result is reported (c["pending"]).
         `updated`: the issue's `updated_at` as just read. While it is the one the pull request was last read at, the pull request is not asked for again (PULL_MAX_AGE): its payload carries the
         whole base repository, so its ETag changes on every push to the repository and every open pull request would be a counted read each time."""
@@ -57,7 +57,7 @@ class CiDuty:
         if not same: c.pop("at", None)      # set again by a read that answers: a failed one is asked again on the next look
         try: p = None if same else self.gh(f"/repos/{repo}/pulls/{n}", conditional=True)
         except Exception as e:
-            if not self.gone_404(e): self.failed[0] = True      # not an answer (GitHub's error, a refusal, the cap): the look at the anchor is not a read, as for the issue
+            if not self.gone_404(e): self.look.failed = True      # not an answer (GitHub's error, a refusal, the cap): the look at the anchor is not a read, as for the issue
             else:
                 self.ci_st[ck] = c = {**{k: v for k, v in c.items() if k not in PR_FIELDS}, "pr": False, "missing": c.get("missing", now), "tried": now}      # one replacement: the minute's snapshot sees the entry before or after, never half of it; nothing of an earlier pull request stays to be put on a notice
                 self.etags.pop(f"/repos/{repo}/pulls/{n}", None); self.committed.get(a_id, {}).pop(f"/repos/{repo}/pulls/{n}", None)      # the saved copy of the ETag goes too (settle() only adds what is still held, and a read that failed after its 200 keeps the older saved one on purpose): a restart must not answer 304 for what is gone
@@ -78,7 +78,7 @@ class CiDuty:
         if not c.get("sha"): return
         try: r = self.gh(f"/repos/{repo}/commits/{c['sha']}/check-runs?per_page=100", conditional=True)
         except Exception as e:
-            if not self.gone_404(e): self.failed[0] = True      # a commit GitHub no longer has (a forced push) is an answer; anything else is not a look
+            if not self.gone_404(e): self.look.failed = True      # a commit GitHub no longer has (a forced push) is an answer; anything else is not a look
             return
         if r is None: return
         runs = r.get("check_runs") or []
@@ -95,10 +95,11 @@ class CiDuty:
         key = (c["sha"], tuple(bad))
         prev, c["key"] = c["key"], key
         waited = bool(c.pop("pending", None)) and prev is None      # CI was running when the pull request was first looked at: this is its first finished result
-        if (prev is None and not waited) or key == prev: return
+        if key == prev: return
         if not title:
             with self.hub.lock: title = (self.hub.status["anchors"].get(a_id) or {}).get("title") or f"{repo.split('/')[1]}#{n}"
         url = f"https://github.com/{repo}/pull/{n}/checks"
+        first = prev is None and not waited      # first sight of a head whose CI has finished: no session is told, the result is only recorded
         if bad:
             text = f"failed on {c['sha'][:7]}: {len(bad)} of {len(runs)} checks — " + ", ".join(bad[:6]) + (" …" if len(bad) > 6 else "") + (f" ({canc} canceled)" if canc else "")
         elif prev and prev[1]:
@@ -106,4 +107,9 @@ class CiDuty:
         else:
             text = f"passing on {c['sha'][:7]} ({len(runs)} checks{f', {canc} canceled' if canc else ''})"      # a new head that is green after a green one, or the first finished result: ci_passed for the event log (and the item's last activity), record_only so nothing is delivered
         fin = max((x["completed_at"] for x in runs if _ts(x.get("completed_at"))), key=_ts, default=None)      # when the last check run finished: a result seen after downtime keeps its own time; one outside the event log's window (a day old, an hour ahead) is the hub's, as before
-        self.hub.event(a_id, {"title": title, "who": "CI", "text": text, "url": url, "ts": fin if fin and _events.event_time(fin, self.now()) is not None else now_iso(), "etype": "ci_failed" if bad else "ci_passed", "repo_id": self.rid(repo), "vouched": ("ci_failed" if bad else "ci_passed") if c.get("own_branch") else "", **({"record_only": True} if not bad and not (prev and prev[1]) else {}), **self.pr_meta(c)}, kind="github-state")
+        etype = "ci_failed" if bad else "ci_passed"
+        summary = {"title": title, "who": "CI", "text": text, "url": url, "ts": fin if fin and _events.event_time(fin, self.now()) is not None else now_iso(), "etype": etype, "repo_id": self.rid(repo), "vouched": etype if c.get("own_branch") else "", **self.pr_meta(c)}
+        if first:      # with no time of its own inside the event log's window there is nothing to record: it would stamp an old result as new
+            if c.get("own_branch") and summary["ts"] == fin and not self.logged_event(repo, n, etype, fin): self.hub.record(a_id, summary, now=self.now(), merge_log=False)
+            return
+        self.hub.event(a_id, {**summary, **({"record_only": True} if not bad and not (prev and prev[1]) else {})}, kind="github-state")

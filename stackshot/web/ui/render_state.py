@@ -21,6 +21,7 @@ from stackshot.web.ui.render_text import age_words, esc
 from stackshot.service import translate as _translate
 from stackshot.web.ui import item_words as _iw
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core.text import one_line
 from stackshot.web.ui.state_shared import (receiver_type as receiver_type, num as num, due_of as due_of, sort_key as sort_key, needs_of as needs_of, needs_sessions as needs_sessions, needs_kind, shown_ref as shown_ref, same_ref as same_ref, after_of as after_of, state_words as state_words, observers_of as observers_of, after_open as after_open, is_parked as is_parked, is_verifying, anchor as anchor, is_held,
     wake_of as wake_of, wait_date_of as wait_date_of, wake_key as wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries as clean_anchor_entries, hold_whys as hold_whys, hold_set_of as hold_set_of, hold_at as hold_at, hold_by as hold_by, new_holds as new_holds, provision_lag as provision_lag, waits_recycle,
     held_only_for_recycle, answers_of as answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness as freshness, ask_of, _vtime as _vtime, shown_full as shown_full, shown, rid_full as rid_full, proj_key as proj_key, proj_top as proj_top,
@@ -173,7 +174,7 @@ def canvas_line(r, record=False):
     if rec is None: return ""
     title = str(rec.get("title") or "")
     if _iw.translated(r.get("gid")): title = _translate.canvas_title(n, title)
-    title = " ".join(title.split())
+    title = one_line(title)
     if old: label = _t("item.canvas_past", n=n, title=title) if title else _t("item.canvas_past_untitled", n=n)
     else: label = _t("item.canvas", n=n, title=title) if title else _t("canvas.name", n=n)
     return f'<span class="askcanvas"><a class="askcanvas-link" href="{esc(_ui_canvas.link(n))}">{esc(label)}</a></span>'

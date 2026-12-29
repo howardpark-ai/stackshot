@@ -213,6 +213,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
         r = c.request(method, path, follow_redirects=False, **kw)
         return r, seen[n:]
 
+    # ------------------------------------------------------------ what a refusal writes
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        req("GET", "/sessions/api/sessions")
+        req("GET", "/sessions/s/private-name?at=query-value", who=BEA)
+    lines = [x.split(" time=")[0] for x in said.getvalue().splitlines() if x.startswith("sign-in refused:")]
+    check("a refusal is one line with the reason and the route, a part of the path that is not the board's own as *", lines == ["sign-in refused: reason=signed_out route=/sessions/api", "sign-in refused: reason=not_owner route=/sessions/s"], said.getvalue())
+    check("... and it names no address, no query and nothing the path named", not any(x in said.getvalue().split("sign-in refused:", 1)[-1] for x in (BEA, "private-name", "query-value")), said.getvalue())
+
     # ------------------------------------------------------------ who may
     r, got = req("GET", "/sessions/api/sessions")
     check("signed out, a browser: 302 to the sign-in that comes back here", r.status_code == 302 and r.headers["location"].startswith("/ui/login?next=%2Fsessions%2Fapi") and not got, (r.status_code, r.headers))
@@ -255,6 +264,24 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
               and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1 and "cookie" not in got[0]["headers"], (r.status_code, got))
     r, got = req("GET", "/sessions/tty/", None, headers={"accept": "application/json", "sec-fetch-mode": "cors"})
     check("the terminal's page signed out is still 401 and nothing is sent", r.status_code == 401 and not got, (r.status_code, got))
+
+    # ------------------------------------------------------------ the app's sign-out, passed on: /ui/logout's rule
+    PAGE = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+    for p in ("/sessions/app-signin/signout", "/sessions/app-signin/signout/", "/sessions/app-signin/signout?to=/x", "/sessions/app%2Dsignin/%73ignout", "/sessions/%61pp-signin/signout%2F"):
+        for method in ("GET", "HEAD"):
+            for label, more in (("another site's link", {**PAGE, "sec-fetch-site": "cross-site"}), ("a sister origin", {**PAGE, "sec-fetch-site": "same-site"}),
+                                ("a frame", {"sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin"}), ("an image", {"sec-fetch-dest": "image", "sec-fetch-site": "same-origin"})):
+                r, got = req(method, p, ADA, headers=more)
+                if p.endswith("%2F"):      # an encoded slash is no address at all
+                    check(f"{method} {p} from {label}: 404, nothing sent", r.status_code == 404 and not got, (r.status_code, got))
+                else:
+                    check(f"{method} {p} from {label}: 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    for p, want in (("/sessions/app-signin/signout", "/app-signin/signout"), ("/sessions/app-signin/signout?to=/x", "/app-signin/signout?to=/x")):
+        for label, more in (("this origin", {**PAGE, "sec-fetch-site": "same-origin"}), ("a typed address", {**PAGE, "sec-fetch-site": "none"}), ("a client with no fetch metadata", {})):
+            r, got = req("GET", p, ADA, headers=more)
+            check(f"{p} from {label} is passed on", r.status_code == 200 and len(got) == 1 and got[0]["path"] == want, (r.status_code, got))
+    r, got = req("GET", "/sessions/api/sessions", ADA, headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "empty"})
+    check("another address passed on is not held to the sign-out's rule", r.status_code == 200 and len(got) == 1, (r.status_code, got))
     r, got = req("GET", "/sessions/tty/", BEA)
     check("the terminal's page for a member who is no owner is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
     for p in ("/sessions//api", "/sessions/a%2fb", "/sessions/a%5cb", "/sessions/%2e%2e/x", "/sessions/a%00b", "/sessions/a\\b"):
@@ -524,7 +551,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     _cfg.CFG["members"] = members
     check("a terminal whose account still stands stays open", kept == "open", kept)
     check("removing the account closes its open terminal, both sides", gone == 1008 and closed_with("removed") == 1008, (gone, ws_closed[-3:]))
-    check("the close is logged, once", log.getvalue().count("closed a terminal socket") == 1, log.getvalue())
+    check("the close is logged, once, as a refusal line with no address", log.getvalue().count("sign-in refused: reason=access_ended route=/sessions/tty time=") == 1 and ADA not in log.getvalue(), log.getvalue())
 
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 

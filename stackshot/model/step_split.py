@@ -1,30 +1,7 @@
 """step_split.py: a long step of the owner's put into the shape the board draws, a short summary and one line per action.
 
-The board shows what the owner does as a list: the step is a one-line summary (the tab title and the notice read it), and what he does is the lines of `next` that start with his name, drawn as a
-numbered list (step_commands.py, render.step_nexts_html). A step written as one long sentence chain, several actions in one line, reads badly there. This module turns such a text into the shape
-the board draws; it never refuses and never drops a word.
-
-WHEN A TEXT IS SPLIT (`actions`). SPLIT_OVER characters, one line and not already structured (a numbered or fenced step is the writer's own shape and is kept), with at least two clauses. An action is a
-clause cut at the end of a sentence or at a semicolon (bullet_text._clauses: never inside a link, a naked URL, a code span or a parenthesis, nor after an abbreviation or a number), at the
-numbered items written inline (`1) … 2) …`, the numbers dropped, the list draws its own), and, for a clause still over the line limit on its own, at its last comma or colon that leaves the piece within
-it (bullet_text._soft_units), else at a space. A text under SPLIT_OVER, or one action, is left as written, and so is one with a piece no cut brings within the line limit (a word, a link's words or a code span
-longer than a line; a naked URL is no such piece), and one that is no step but a document: a text over SPLIT_MAX characters, or one that would
-make more than MAX_ACTIONS actions, is never split (the old limits then judge it as they did before; a split of a page of text into hundreds of lines is no help to a reader and costs the item lock its time).
-An inline `1)` is an item only where a list can start: at the start of the text or after the end of a sentence or a colon (`Pick plan 1) basic or 2) pro` is no list), and a clause with no letter or digit in it (a stray `;` or `.`)
-is no action.
-
-A LIST UNDER A LEAD-IN. When the words before the first inline item end with a colon (`Do these in order: 1) a 2) b 3) c. Then report back.`), the last sentence of them (the one with the colon) is ONE action and the items are
-the sub-lines under it, drawn as a list inside that step (`<owner>: Do these in order:` with `  - a`, `  - b`, `  - c` indented under it); a sentence after the last item is an action of its own, at the top level, and
-a sentence before the lead-in sentence stays a top-level action. Of an item that is not the last, every word stays in its sub-line; of the last, the first sentence is the item and the sentences after it are top-level. Items with
-no colon lead-in (no words before them, or words that do not end with a colon) are top-level actions, one each. The summary's `(+N more)` counts top-level actions only; the cap MAX_ACTIONS counts every line made, sub-lines included.
-
-WHAT IT MAKES (`split_step`). The summary: the first action cut at a word to fit SUMMARY_MAX, with `(+N more)` after it (nothing after it when it is the only top-level action: one lead-in with its list), so the summary says there is a list and is never the same words as the
-first line (the board skips a line of his that reads as the summary). The lines: every action, each opening with his name (`<owner>: <action>`), each within the line limit, the full stop or semicolon
-that ended a clause dropped and nothing else changed. Fed back, the output changes nothing (the summary and every line are under SPLIT_OVER or hold one action, and a line with sub-lines is never split again).
-
-`split_line` does the same for one long line of next that opens with his name: the lines, one per action, with no summary (the item's step or ask is the summary).
-
-Pure functions of a text and the owner's name: no store, no config (the line limit is the caller's)."""
+The module note is in docs/model-modules.md. Warnings: the split never refuses and never drops a word, and its output fed back changes nothing.
+"""
 from __future__ import annotations
 
 import bisect

@@ -51,6 +51,8 @@ from stackshot.core import call_log as _cl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import datewords as _datewords  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
+from stackshot.core import atomic as _atomic  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 
 SENDER = "stackshot refusal report"
 HEADLINE = ("create", "update")          # the calls the share is measured on
@@ -359,18 +361,14 @@ def collect(monday: dt.date) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _read_sent(p: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"weeks": []}
-    return d if isinstance(d, dict) and isinstance(d.get("weeks"), list) else {"weeks": []}
+    d = _statefile.read_object(p)
+    return d if d and isinstance(d.get("weeks"), list) else {"weeks": []}
 
 
 def _write_sent(p: Path, d: dict[str, Any]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(d, indent=1), tmp=tmp)
 
 
 # ---------------------------------------------------------------------------------------------------------------- the daily analysis
@@ -391,7 +389,7 @@ HINTS: dict[str, str] = {
     "an outcome_text bullet over its limit": "keep each outcome_text bullet within its limit: the server splits a longer one only while the text stays within its line limit, so shorten bullets or cut facts.",
     "a description over its line limit": "cut the description to its line limit; move detail to the item's pages or its history.",
     "a description that does not open with its goal": "open the description with its goal as the first bullet.",
-    "a changelog word in a description": "describe what the item is and where it lives, not what changed; changes belong in the status line.",
+    "a changelog word in a description": "describe what the item is and where it lives, not what changed (what finished looks like is a `- Done when:` bullet); changes belong in the status line.",
     "next sent as a list": "send next as ONE string, one step per line, the lines separated by a newline, each line starting with who takes it and a colon; never a list.",
     "a line of next over its limit": "keep each line of next within its limit; one step per line.",
     "a subject over its limit": "reword the subject as a whole short title within its limit; put detail in the description.",
@@ -420,6 +418,8 @@ HINTS: dict[str, str] = {
     "a wait_basis the rule does not take": "write wait_basis as one line saying what happens, with its date as YYYY-MM-DD, on the day the wait ends or within 30 days after it; leave it out where the refusal says it is not needed.",
     "needs naming more than one mover": "name one mover in needs; who takes the item after an answer or a step goes in then=<session>.",
     "a reword of another session's step": "reword only a step your own session wrote; mark another's done or dropped, or ask its writer.",
+    "a step marked done or dropped that next still lists": "leave a step you mark done or dropped out of next, and list every other open step of yours.",
+    "a step changed over the brief written for the earlier one": "when a call changes the step or a next line of the user's on an item with a brief, pass the new brief= (or clear_brief=true) in that same call.",
     "an open item left with no open step": "keep one open step in next, opening with who takes it, or close the item.",
     "a close with a part missing": "send outcome, reason and outcome_text together in the closing call.",
     "a close reason over its limit": "keep the close reason to at most 120 characters, one line; put the detail in outcome_text (the refusal names your own reason cut at the limit when it can).",
@@ -470,7 +470,7 @@ HINTS: dict[str, str] = {
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: bad-reply-to": "pass reply_to as the id of the message you answer: m- and 8 lowercase hex characters, from the ` · id m-…` end of its header.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
-    "message: member-no-message": "put it on a board item: a member's message reaches no session.",
+    "message: member-no-message": "put it on a board item: a member's message reaches no session but their own cos back.",
     "message: not-own-session": "a message on this connection goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
     "message: not-own-sender": "a message on this connection is sent under your own name or an agent listed as yours.",
     "message: no-board-keeper": "write to one of this board's own sessions (the sessions listing shows them): no agent of this board keeps the page named.",
@@ -766,7 +766,8 @@ def main_daily(dry: bool, force: bool) -> int:
     return 0 if res["sent"] or res["why"] in ("dry run", "already sent", "no refusals in the last 24 hours") or res["why"].startswith("not enabled") else 1
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -804,4 +805,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

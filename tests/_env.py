@@ -10,6 +10,9 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
     _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
     _env.push_log(T)       the delivery script (service.telling.PUSH) becomes a fake that records each push in `T/push.log` and reports it delivered; returns the reader of the recorded pushes
+    _env.no_push()         the delivery script (service.telling.PUSH) does nothing and reports nothing; returns the call that puts the earlier one back
+    _env.no_owing_note()   a write's reply says nothing of a page debt (web.page_debts._owing_note); returns the call that puts the earlier one back
+    _env.clock(read, "runners")  the clocks of the named areas (CLOCKS: runners, signin, access_log) answer `read()`, epoch seconds; returns the call that puts the earlier ones back
     _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
 
     prefixes=True          prefixes = ["[work] ", "[home] "]
@@ -28,6 +31,12 @@ import _instance
 RULEBOOK = "# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20
 
 
+# area -> (the modules whose clock it is, the name each holds it under)
+CLOCKS = {"runners": (("stackshot.web.runners", "stackshot.web.ui.runners", "stackshot.web.hosted", "stackshot.web.ui.hosted"), "_now"),
+          "signin": (("stackshot.web.auth.signin",), "_ui_now"),
+          "access_log": (("stackshot.core.access_log",), "_now")}
+
+
 def _sub(toml, pattern, line):
     toml, n = re.subn(pattern, lambda _m: line, toml)
     assert n == 1, pattern
@@ -42,6 +51,33 @@ def push_log(tmp):
     script.write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
     telling.PUSH = [sys.executable, str(script)]
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def no_push():
+    import sys
+    from stackshot.service import telling
+    was = telling.PUSH
+    telling.PUSH = [sys.executable, "-c", "pass"]
+    return lambda: setattr(telling, "PUSH", was)
+
+
+def no_owing_note():
+    from stackshot.web import page_debts
+    was = page_debts._owing_note
+    page_debts._owing_note = lambda debtor: ""
+    return lambda: setattr(page_debts, "_owing_note", was)
+
+
+def clock(read, *areas):
+    import importlib
+    assert areas, "name the clock's area"
+    was = []
+    for area in areas:
+        modules, name = CLOCKS[area]
+        for module in map(importlib.import_module, modules):
+            was.append((module, name, getattr(module, name)))
+            setattr(module, name, read)
+    return lambda: [setattr(*held) for held in was] and None
 
 
 def no_publish():

@@ -12,24 +12,28 @@ board does is carry the call over (web/sala_relay.py: the key header is the rela
     token, not a file;
   * a per-address limit (nonce and google 10 a minute each, update calls 30 a minute together): the 11th call is a 429 with Retry-After, counted before anything is sent. The address is the
     connection's, as uvicorn gives it (`request.client`), and goes to the listener as X-Forwarded-For;
-  * sign-out also deletes the board's own session cookie, so one tap signs the app out of both. It does so whatever sala answered: leaving the board's session standing after a failed sign-out
-    would be the worse mistake;
+  * sign-out also deletes the board's own session cookie and the rows kept for a late board under its address, so one tap signs the app out of both. It does so whatever sala answered: leaving
+    the board's session standing after a failed sign-out would be the worse mistake. It answers only what `/ui/logout` answers (a page a person opens from this origin, or by typing the
+    address): another site's link, or a frame or image, is a 403 with nothing sent and nothing deleted;
   * a sign-in that succeeds (sala set its cookie) over the board session of another person ends that session, as a sign-in to the board does: one browser is never two people.
+`GET /app-signin/done` is the one address answered here, not passed on: the landing page of the app's verified link, fixed and public (`_done_page`).
 With no `[sala_app]` table every path here is a 404 and nothing is sent. The routes are always registered, so a change of the table needs no restart.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from html import escape
 from typing import Any
 
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
 from stackshot.core import sala_app_config as _conf
 from stackshot.service.caller_pass import RateLimit, _source
 from stackshot.web import sala_owner as _sala
 from stackshot.web import sala_relay as _relay
 from stackshot.web.auth import signin as _signin
+from stackshot.web.i18n import t
 from stackshot.web.routes import sessions_proxy as _sp
 
 SALA_COOKIE = "__Host-sala_app"
@@ -41,7 +45,7 @@ _NO_STORE = {"Cache-Control": "no-store"}
 class Door:
     """One passed-through address: the methods it takes, the path asked of the listener, the limit it counts against, whether it also ends the board's own session, and whether a good answer signs somebody in."""
     methods: frozenset[str]
-    upstream: str
+    upstream: str      # "": answered here (`_done_page`), nothing is asked of the listener
     bucket: str
     ends_board_session: bool = False
     signs_in: bool = False
@@ -53,6 +57,7 @@ TABLE: dict[str, Door] = {
     "/app-signin/google": Door(frozenset({"POST"}), "/app-signin/google", "google", signs_in=True),
     "/app-signin/pickup": Door(frozenset({"POST"}), "/app-signin/pickup", "pickup", signs_in=True),
     "/app-signin/signout": Door(frozenset({"GET", "HEAD"}), "/app-signin/signout", "", ends_board_session=True),
+    "/app-signin/done": Door(frozenset({"GET", "HEAD"}), "", ""),
     "/app-update/latest": Door(frozenset({"GET", "HEAD"}), "/app-update/latest", "update"),
     "/app-update/apk": Door(frozenset({"GET", "HEAD"}), "/app-update/apk", "update"),
 }
@@ -91,6 +96,14 @@ async def _someone_else(request: Request, answer: Response) -> bool:
     return verdict.kind != "ok" or verdict.email != ours
 
 
+def _done_page() -> Response:
+    """The landing address of the app's verified link, for a browser that stays on it. The one-time code is after the `#`, which no browser sends, so the page is the same for everybody: no script,
+    no link, nothing from elsewhere."""
+    page = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{escape(t("app_signin.done_title"))}</title><p>{escape(t("app_signin.done_text"))}</p>')
+    return HTMLResponse(page, headers={**_NO_STORE, "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'"})
+
+
 async def passthrough(request: Request) -> Response:
     s = _conf.settings()
     door = door_of(request)
@@ -98,10 +111,16 @@ async def passthrough(request: Request) -> Response:
         return _text(404, "not found")
     if request.method not in door.methods:
         return _text(405, "method not allowed", {"Allow": ", ".join(sorted(door.methods))})
+    if door.ends_board_session and not _signin._ui_may_sign_out(request):
+        return _text(403, _sp.SIGN_OUT_REFUSED)
+    if not door.upstream:
+        return _done_page()
     if door.bucket:
         wait = LIMITS[door.bucket].allow(_source(_sp.caller_address(request)))
         if wait:
             return _text(429, "too many calls; try again later", {"Retry-After": str(int(wait) + 1)})
+    if door.ends_board_session:
+        _signin.forget_kept_rows(request)      # before the relay: the rows go whatever sala answers, as the cookie does
     route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=_sp.forwarded_for(request))
     answer = await _relay.relay(request, door.upstream, route, replace(s, max_body_bytes=min(s.max_body_bytes, POST_BODY_CAP)))
     if door.ends_board_session or (door.signs_in and await _someone_else(request, answer)):

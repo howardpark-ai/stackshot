@@ -19,7 +19,7 @@ class ReleaseDuty:
         try: r = self.gh(f"/repos/{repo}/releases/latest", conditional=True)
         except Exception as e:
             if "404" in str(e) or "Not Found" in str(e): self.state.setdefault(a_id, {"tag": None}); return
-            log.warning("github %s: %s", a_id, str(e)[:120]); self.failed[0] = True; self.errs.append(str(e))
+            log.warning("github %s: %s", a_id, str(e)[:120]); self.look.failed = True; self.look.errs.append(str(e))
             if "rate limit" in str(e).lower() or "403" in str(e): self.hub.hold("github", BACKOFF); self.sleep(BACKOFF)
             return
         if r is None: return                                  # 304: unchanged
