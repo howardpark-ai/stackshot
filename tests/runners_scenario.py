@@ -1239,6 +1239,17 @@ cl = card_lines((R._CACHE.__setitem__("snap", snap), runners_section(board_html(
 check("…the side panel's card is the new name too", "new-rig" in cl and "old-rig" not in cl, list(cl))
 check("…a runner with no machine label is placed by a former name in its own name, case ignored", box("rig-ws01-3", *GH) == "new-rig" and box("old-rig-2", *GH) == "new-rig" and box("Old-Rig-light-1", *GH) == "new-rig", (box("rig-ws01-3", *GH), box("old-rig-2", *GH)))
 check("…an old and a new label of the one machine are one candidate", box("zz-1", *GH, "old-rig", "new-rig") == "new-rig")
+drawn = R2.table_html(snap, T0)
+check("…its registrations, made under the old name, are listed under the new one", "new-rig-1</b>" in drawn and "new-rig-light-1</b>" in drawn and "old-rig" not in drawn, rows_of2(drawn).get("new-rig"))
+twin = {**snap, "runners": [*snap["runners"], {**next(x for x in snap["runners"] if x["name"] == "old-rig-1"), "name": "new-rig-1"}]}
+drawn2 = R2.table_html(twin, T0)
+check("…two registrations that would read the same keep their own names, the rest the new one", all(drawn2.count(f"{n}</b>") == 1 for n in ("old-rig-1", "new-rig-1", "new-rig-light-1")), rows_of2(drawn2).get("new-rig"))
+stored = {**snap, "version": 1, "runners": [{**x, "box": "old-rig"} if x["box"] == "new-rig" else x for x in snap["runners"]], "switch": {"old-rig": snap["switch"]["new-rig"]}}
+R._file().write_text(json.dumps(stored))
+R.reset(); taken = R.restore()
+drawn = R2.table_html(R.peek(), T0) if taken else ""
+check("…a snapshot saved before the rename is taken back under the new name", taken and "new-rig" in rows_of2(drawn) and "old-rig" not in drawn, (taken, list(rows_of2(drawn))))
+R._file().unlink()
 R._cfg.CFG["runners"].update(boxes=["box-a", "old-rig"], ssh_hosts={"old-rig": "rig-host"})
 check("…[runners.ssh_hosts] keyed by the old name still reaches the machine, and the button names it by the new one", R._ssh_host("new-rig") == "rig-host" and "new-rig" in R.switch_boxes() and "old-rig" not in R.switch_boxes(), (R._ssh_host("new-rig"), R.switch_boxes()))
 R._cfg.CFG["runners"].pop("ssh_hosts")

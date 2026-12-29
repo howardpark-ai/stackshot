@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as _html
 from typing import Any
 
+from stackshot.core.machine_names import current_name, renamed
 from stackshot.web import i18n as _i18n, slots as _slots
 from stackshot.web.runners import conf, since, with_since
 from stackshot.web.ui import explain as _xp
@@ -23,8 +24,11 @@ def _li(r: dict[str, Any]) -> str:
 
 def _vm_tip(host: str) -> str:
     """The "?" beside a test host that [runners] test_vm_hosts names as a test-only virtual machine; "" for any other."""
-    on = (conf("test_vm_hosts") or {}).get(host)
-    return " " + _xp.explain(f"runners-slots-host-{host}", _i18n.t("runners.slots.vm_host", on=str(on)), host, click_only=True) if on else ""
+    ren = renamed()                  # "" is the row of no recorded machine: an entry under a host name that is no machine is its own
+    on = {"" if str(k).lower() in _slots.NO_MACHINE else current_name(str(k), ren): str(v) for k, v in (conf("test_vm_hosts") or {}).items()}.get(host)
+    if not on:
+        return ""
+    return " " + _xp.explain(f"runners-slots-host-{host or 'no-machine'}", _i18n.t("runners.slots.vm_host", on=current_name(on, ren)), host or _i18n.t("runners.slots.no_machine"), click_only=True)
 
 
 def _row(host: str, h: dict[str, Any], bad: int) -> str:
@@ -42,7 +46,7 @@ def _row(host: str, h: dict[str, Any], bad: int) -> str:
         wait += " · " + with_since("runners.slots.longest_wait", min(began), _slots.clock())
     lis = [_li(r) for r in h["running"]]
     cell = f'<ul class="rl">{"".join(lis)}</ul>' if lis else f'<span class="rnone">{_t("none" if not bad else "used_unread")}</span>'
-    return f'<tr><th scope="row"><div class="mname">{_html.escape(host)}{_vm_tip(host)}</div><div class="mstate">{used} · {wait}</div></th><td>{cell}</td></tr>'
+    return f'<tr><th scope="row"><div class="mname">{_html.escape(host) if host else _t("no_machine")}{_vm_tip(host)}</div><div class="mstate">{used} · {wait}</div></th><td>{cell}</td></tr>'
 
 
 def panel_html() -> str:

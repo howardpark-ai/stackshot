@@ -3,7 +3,7 @@
 process is gone is not counted, and a reading that is old or missing is told as such, never as no slot in use. A token held to its member's own is not listened to.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, shutil, subprocess, sys, time
+import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnersslots-"); T = pathlib.Path(tmp)
@@ -183,6 +183,46 @@ check("a pipe, an oversized file, a link and a too-deep one are counted bad, non
 put("old.json", host="test-host-a", state="running"); os.utime(D / "old.json", (T0 - F.NO_PID_MAX_S - 600,) * 2)
 reread()
 check("a record with no pid is dropped once old", len(view_hosts()["test-host-a"]["running"]) == 1, view_hosts())
+
+# ---- every row is named by a real machine, under its current name ---------------------------------------------------
+NAMES = T / "slot-names.tsv"
+NAMES.write_text("".join("\t".join(r) + "\n" for r in (
+    ("new-rig-b", "new-rig-b", "d", "active", "", "id-d", "old-rig-b"), ("new-rig-a", "new-rig-a", "g", "active", "", "id-g", "old-rig-a"),
+    ("new-rig-c", "new-rig-c", "x", "active", "", "id-x", "old-rig-c"))))
+names_before = C.CFG.setdefault("paths", {}).get("fleet_names")
+C.CFG["paths"]["fleet_names"] = str(NAMES)
+def hosts_shown(h): return re.findall(r'<div class="mname">([^<]*)</div>', h)
+def run(n, host, **d): put(f"r{n}.json", session=f"made-up-builder-{n}", host=host, state="running", started_at=T0, pid=os.getpid(), **d)
+BANNED = ("old-rig-b", "old-rig-a", "old-rig-c", "testrun")
+
+fresh(); put("totals.json", **{"old-rig-b": {"slots": 7}, "old-rig-a": {"slots": 4}, "old-rig-c": {"slots": 1}}); run(1, "old-rig-b"); run(2, "user@old-rig-a")
+html = reread()
+check("a record's old host names are shown as the machines' current names", hosts_shown(html) == ["new-rig-a", "new-rig-b", "new-rig-c"] and not [n for n in BANNED if n in html], html)
+check("…each with the count the record holds", "1 of 7 slots in use" in html and "1 of 4 slots in use" in html and "0 of 1 slots in use" in html, html)
+
+C.CFG["runners"]["test_vm_hosts"] = {"old-rig-a": "old-rig-b"}
+html = reread()
+check("a test VM host named by former names is told under the current ones", "A virtual machine on new-rig-b, used only to run tests." in html and 'id="xpb-runners-slots-host-new-rig-a"' in html and not [n for n in BANNED if n in html], html)
+del C.CFG["runners"]["test_vm_hosts"]
+fresh(); put("totals.json", **{"new-rig-b": {"slots": 3}, "new-rig-a": {"slots": 5}, "testrun": {"slots": 2}})
+run(1, "testrun", machine="new-rig-b"); run(2, "testrun", machine="old-rig-a")
+html = reread()
+check("a run that names its machine is counted on that machine, not under the VM's name", hosts_shown(html) == ["new-rig-a", "new-rig-b"] and "1 of 3 slots in use" in html and "1 of 5 slots in use" in html and "testrun" not in html, html)
+
+fresh(); put("totals.json", testrun={"slots": 2}); run(1, "testrun")
+html = reread()
+check("a run that names no machine is shown, as one whose machine is not recorded", hosts_shown(html) == ["machine not recorded"] and "1 of 2 slots in use" in html and "made-up-builder-1" in html and "testrun" not in html, html)
+fresh(); put("totals.json", testrun={"slots": 2})
+check("…and with nothing else to show, its idle total stands under the same words", hosts_shown(reread()) == ["machine not recorded"] and "0 of 2 slots in use" in U.panel_html(), U.panel_html())
+C.CFG["runners"]["test_vm_hosts"] = {"testrun": "old-rig-b"}
+fresh(); put("totals.json", testrun={"slots": 2}); run(1, "testrun")
+html = reread()
+check("an entry keyed by the shared VM name keeps its \"?\" on the row of no recorded machine", html.count('class="mname"') == 1 and '<div class="mname">machine not recorded <span' in html and 'id="xpb-runners-slots-host-no-machine"' in html and "A virtual machine on new-rig-b, used only to run tests." in html and "testrun" not in html, html)
+del C.CFG["runners"]["test_vm_hosts"]
+if names_before is None:
+    C.CFG["paths"].pop("fleet_names")
+else:
+    C.CFG["paths"]["fleet_names"] = names_before
 
 # ---- on the runners page -------------------------------------------------------------------------------------------
 fresh(); put("test-host-a.total", total=7, host="test-host-a")
