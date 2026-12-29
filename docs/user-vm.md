@@ -64,7 +64,8 @@ have no way into each other: whoever runs them carries one folder across.
    readable by the account that runs everything, and DIR is deleted. A command that fails leaves DIR: run it again, or end them.
    The two keys are not asked about: a board takes a key only at its MCP sign-in, which not every board serves, so the VM's host
    has nothing to ask. A key that is dead, or was put into DIR from elsewhere, shows only in the guest.
-   Nothing in this repository installs them from there into the account yet.
+   In the guest, `vm/agents.py` takes the two agent keys to the account ("The member's two agents" below). Nothing here installs the
+   token or the address there.
 
 The VM's host keeps the token and the address beside `vm.json` (root, mode 600). The seed image and `user-data` there hold the
 token and the keys, mode 600: `user-data` is root's, and so is the seed while the guest is off, but while it runs libvirt gives the
@@ -78,6 +79,42 @@ The two keys work only while the VM's token is on the board's record, so `client
   ones, run `issue` again after `revoke` and give the folder to `rebuild --signins`.
 - A VM that moved to another host keeps its sign-ins: remove the copy left behind with `remove --moved`, which asks nothing.
 - A VM that was given sign-ins by hand is not checked: end them yourself when it goes.
+
+## The member's two agents
+
+A member's board has two agents, `NAME-cos` (front) and `NAME-cos-back`, which run in the member's VM on the member's own Claude
+sign-in. The two keys are issued for those names (`--agent NAME-cos --agent NAME-cos-back` above). `vm/keys.py issue` refuses a
+name that this board does not hold as the member's: a board whose record only names its front and back agents holds the front and
+not the back, unless the members file lists both under the member's `agents`.
+
+In the guest, as the account that runs everything, with the agent software (salamander) and `claude` installed and a checkout of
+this repository:
+
+```
+claude auth login --claudeai
+python3 vm/agents.py --board NAME
+```
+
+`vm/agents.py` makes `~/cos/front` and `~/cos/back` and puts the two keys in `<XDG state>/salamander/agent-keys/`, mode 600, where
+salamander reads placed keys. It refuses, with nothing written, until `claude auth status` reports a claude.ai login, and when the
+sign-ins hold other keys than these two. Run it again after a `rebuild` with new sign-ins. It prints the signed-in account's address
+when `claude` gives one (check that it is yours), then salamander's member install to run (`contrib/member/install.sh`), which needs
+the member's address.
+
+It also refuses while one of these variables is set, in its own environment or in the `env` block of a settings file it checks:
+any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_CONFIG_DIR`,
+`CLAUDE_SECURESTORAGE_CONFIG_DIR`, `CLAUDE_CODE_CUSTOM_OAUTH_URL`, `CLAUDE_CODE_HOST_CREDS_FILE`, or any `*_FILE_DESCRIPTOR`. It
+refuses a checked file that names an `apiKeyHelper` or cannot be read as JSON, and one that holds a stored API key
+(`primaryApiKey`): Claude Code fetches managed settings with that key even on a claude.ai login, and `claude auth login --claudeai`
+removes it. The files checked are `~/.claude.json`, `~/.claude/.config.json` (read in place of the first when it is there),
+`~/.claude/settings.json`, `~/.claude/remote-settings.json` (the copy of the settings managed from the claude.ai console),
+`.claude/settings.json` and `.claude/settings.local.json` in `~/cos/front` and `~/cos/back` and at the root of any git repository
+either is in (for a worktree, in its main checkout too), and `managed-settings.json` and
+`managed-settings.d/*.json` in `/etc/claude-code`. It checks only at the time it runs: not a variable that a later shell or a
+service file sets, a later change to those files, or console settings that are not yet in that copy.
+
+It starts no agent. salamander's `spawn` takes a name that a project's agents map lists, and these two are on none, so starting
+them waits on a change there.
 
 ## A stopped VM's disks
 
