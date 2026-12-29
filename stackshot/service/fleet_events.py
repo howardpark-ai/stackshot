@@ -17,7 +17,7 @@ import re
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -249,11 +249,11 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     return True, ""
 
 
-def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> tuple[str, list[str]]:
+def wake_taker(project: str = "", mover: str = "", now: float | None = None, skip: Callable[[str], str] | None = None) -> tuple[str, list[str]]:
     """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the board's operator ([fleet] operator_session, fleet_builder), the keeper of `project`
     (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it (the board's front agent behind the board's `back` field too, which may be another board's: front_door.door_for): it is only the person's contact, and work for it does not arrive by fallback
     (the mover itself is asked first, as ever). → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is, and the caller records the wake undelivered. The mover itself comes back when it is awake:
-    nothing is rerouted. Each session counts once."""
+    nothing is rerouted. Each session counts once. `skip(who)`: the caller's own reason to pass a session over ("" for none), asked of every rung, the mover's too."""
     now = time.time() if now is None else now
     proj = str(project or "").strip()
     rungs: list[tuple[str, str]] = [("session", str(mover or "").strip())]
@@ -275,6 +275,8 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> 
             tried.append(f"{rung} {_sr.display_name(who) or who}: a front agent takes no work by fallback")
             continue
         ok, why = awake(who, now)
+        if ok and skip and (why := skip(who)):
+            ok = False
         if ok:
             return who, tried
         tried.append(f"{rung} {_sr.display_name(who) or who}: {why}")

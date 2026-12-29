@@ -66,6 +66,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
@@ -496,6 +497,32 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
                                f"It does not wake {target}, which reads it on the item. If {target} or {_front_person(target)} has something to do, decide or know, send it again saying what and it is delivered.", cut=cut)
     except Exception as e:  # noqa: BLE001  — the check is an extra: a failure in it delivers as before
         print(f"report: message to {target} not checked, delivered as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
+ALERT_SENDER = "sala-watch"      # the session manager's alerts: a pane left at a question, a promise past due
+_ALERT_ABOUT = re.compile(r"\[sala watch\] (\S+) has waited ")      # the session a question alert is about
+
+
+def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]]) -> str:
+    """Who an alert of `ALERT_SENDER` to `to` (a session or a page key) is pushed to: it is only of use read within minutes, so it goes down the wake order (`fleet_events.wake_taker`) past a session that is
+    asleep or gone, waits at a question itself (an open terminal-prompt item) or is the one the alert is about. "" when nobody there can take it, or on a failed read: sent as ever."""
+    try:
+        if re.match(_cfg.page_dirs_re() + "/", to):
+            project = to.rstrip("/").removesuffix(".md")
+            to = _telling.stand_in_keeper(project)
+        else:
+            project = _project_of_name(to, _anc.session_roles(), idx)
+        about = m.group(1) if (m := _ALERT_ABOUT.match(raw)) else ""
+
+        def skip(who: str) -> str:
+            if about and (who == about or _sr.same(who, about) is True):
+                return "the alert is about it"
+            return "it waits at a question itself" if _terminal._terminal_open_items(who) else ""
+
+        return _fleetev.wake_taker(project, to, skip=skip)[0]
+    except Exception as e:  # noqa: BLE001
+        print(f"message: no taker read for an alert to {to!r}, sent as ever: {e!r}", file=sys.stderr, flush=True)
         return ""
 
 
@@ -1714,6 +1741,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     reported: "str | _Hold | _Pass | _Turn | None" = None
     request_turn_ = bool(_CROSS_TURN.get()) and _CROSS_TURN.get() == to      # another board's request filed for a front agent with no back session: the message is the push for its item, past the front gate
     hold_why = hold_project = hold_tail = hold_kind = ""            # why a message to a front agent that is no fyi is held for its next turn all the same (_gate_front's _Hold), and the kind of refusal that hold replaces
+    if origin and sender == ALERT_SENDER and (taker := _alert_taker(to, raw, idx)):
+        to = ref = taker      # a page key too: the router's pick is not asked whether it can read the line now
     front_fyi = bool(fyi) and not re.match(_cfg.page_dirs_re() + "/", to) and bool(_front_fyi_name(to, raw, idx))      # an fyi for a front agent is not refused for its missing mark: the front gate below takes it
     if not re.match(_cfg.page_dirs_re() + "/", to):
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message

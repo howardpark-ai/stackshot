@@ -195,4 +195,36 @@ fleet(asleep=("mover",)); snapshot(ops=("idle", "idle"), lead=("idle", "idle"));
 p, u, h = wake()
 check("7 a front agent named as the board's operator is skipped as well", sent_to(p) == ["lead"], p)
 FRONTS.clear()
+# ---- 8. the session manager's alert about a pane left at a question (`client.py message … --sender sala-watch`)
+from stackshot.service import messaging as _messaging
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/x": {"title": "X", "name": "X", "org": "home", "tags": [], "type": "project", "status": "active", "board": [], "board_open": 0,
+                                                                            "agents": {"mover": "the builder", "lead": "the second"}, "back_agents": {"mover": "the builder", "lead": "the second"}}}}))
+_telling.stand_in_keeper = lambda k, *a, **kw: "mover"
+_messaging._project_of_name = lambda to, roles, idx: "projects/x"
+def alert(to, stuck="zz-stuck", sender="sala-watch"):
+    PUSHES.clear()
+    try: _messaging._message(to, f"[sala watch] {stuck} has waited 5 min at a question in its terminal", sender, "machine:a", "a")
+    except Exception as e: return [f"refused: {e}"]
+    return sent_to(PUSHES)
+def prompt_row(name):
+    f = T / "store/a/77.json"
+    if name: f.write_text(json.dumps({"id": "77", "subject": "[x] answer", "description": "- a pane waits", "status": "open", "updated": 1, "metadata": {"terminal_prompt": name}}))
+    else: f.unlink(missing_ok=True)
+def all_idle(): snapshot(**{n: ("idle", "idle") for n in NAMES})
+operator(""); LEAD["projects/x"] = "lead"; KEEPER.clear()
+for to, what in (("mover", "a name"), ("projects/x", "a page key")):
+    fleet(); all_idle(); got = alert(to)
+    check(f"8 {what}: an awake recipient has the alert as before", got == ["mover"], got)
+    fleet(asleep=("mover",)); snapshot(lead=("idle", "idle")); got = alert(to)
+    check(f"8 {what}: the recipient asleep: the awake lead has it", got == ["lead"], got)
+    fleet(); snapshot(mover="no pane", lead=("idle", "idle")); got = alert(to)
+    check(f"8 {what}: claude is gone from the recipient's pane: the awake lead has it", got == ["lead"], got)
+    fleet(); all_idle(); prompt_row("mover"); got = alert(to); prompt_row("")
+    check(f"8 {what}: the recipient waits at a question itself: the lead has it", got == ["lead"], got)
+    fleet(); all_idle(); got = alert(to, stuck="mover")
+    check(f"8 {what}: the recipient is the session the alert is about: the lead has it", got == ["lead"], got)
+fleet(asleep=("mover", "lead")); snapshot(); got = alert("mover")
+check("8 nobody awake: sent to the configured recipient as before (a line wakes a sleeper)", got == ["mover"], got)
+fleet(); snapshot(lead=("idle", "idle"), mover=("idle", "sleeping")); got = alert("mover", sender="nightly-report")
+check("8 another script's message is not rerouted", got == ["mover"], got)
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)
