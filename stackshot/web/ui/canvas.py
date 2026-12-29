@@ -44,10 +44,12 @@ def link(number: int, version: str | None = None) -> str:
 
 def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> str:
     """The shell of canvas `rec`, on its current page or on `version`, in the request's language. `in_shell` (the canvas drawn at `/?board=<board>&canvas=<n>`, routes/my_boards.py `canvas_view`) is the same bar and the
-    same frame, with the bar's own links the `/` shell's addresses; the frame's address and the revision address stay the board's own, the canvas's raw path."""
+    same frame, with the bar's own links the `/` shell's addresses; the frame's address and the revision address stay the board's own, the canvas's raw path. The frame asks for the page as written while
+    the canvas's item is switched to its original (ui/item_words.py), as the item's own page does."""
     t, lang = _i18n.t, _i18n.current()
     number = rec["number"]
     name = t("canvas.name", n=number)
+    original = "?lang=en" if rec["item"] and lang == _translate.LANG and not _iw.translated(rec["item"]) else ""
     title = name + (f" · {rec['title']}" if rec["title"] else "")
     if in_shell:
         from stackshot.web.routes import my_boards_links as _mbl      # at the call, as `link` does
@@ -71,7 +73,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
                                 f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
-            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
+            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw" + original)}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
 FIT_JS = asset("canvas-fit.js")      # the script that sizes a canvas frame to its page, tells it the theme and takes a decision block's pick, shared by the board's panel (brief_assets.py) and the item page
