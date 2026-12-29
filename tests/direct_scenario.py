@@ -110,7 +110,8 @@ def part_direct():
     core.time = types.SimpleNamespace(time=lambda: clock.t, sleep=lambda s: None)
     slack.threading = types.SimpleNamespace(Thread=lambda **k: types.SimpleNamespace(start=lambda: None))   # no watch loop
     hub = core.Hub(); out: list[tuple] = []
-    hub.deliver = lambda anchor, session, text: out.append((anchor, session, text)); hub.write_status = lambda: None
+    kinds: list[str] = []      # the push kind of each delivery, beside `out`
+    hub.deliver = lambda anchor, session, text, board="", kind="": (kinds.append(kind), out.append((anchor, session, text))); hub.write_status = lambda: None
     # both channels belong to a project in the pilot: the keeper would get every notice, tagged with its id
     PROJECT = "ops/sala"
     ROUTES = {a: [{"project": PROJECT, "session": "plover-main", "target": "project-wide", "pilot": True, "filter": ""}] for a in ("slack:CDIRECT", "slack:COTHER")}
@@ -129,6 +130,7 @@ def part_direct():
           [(x[0], x[1]) for x in a + b] == [("slack:CDIRECT", "plover-briefing")] * 2, a + b)
     check("the first notice: header with ts and the permalink, then the text",
           a and a[0][2] == f"[anchor] Slack #team-briefing: new message from Oliver Quinn (ts 1790780400.000100) → {URL}1790780400.000100\nfirst", a)
+    check("a direct notice is pushed with the exempt kind, so a waiting batch of them is never filed as fyi lines", kinds == ["exempt", "exempt"], kinds)
     check("nothing is held for a follow-up", not any(k[0] == "slack:CDIRECT" for k in hub.pending), hub.pending)
     out.clear(); clock.t += 120; hub.tick()
     check("no follow-up comes later", out == [], out)
@@ -245,6 +247,7 @@ def part_direct():
           len(got) == 1 and got[0][1] == "plover-main" and got[0][2].startswith('[anchor] Slack #general: new message from Dana: "hi there" → ') and "· notice " in got[0][2], got)
     clock.t += 10; a = post({"channel": "COTHER", "user": DANA, "text": "z" * 200, "ts": "1790784010.000100"})
     clock.t += 10; b = post({"channel": "COTHER", "user": DANA, "text": "third", "ts": "1790784020.000100"})
+    check("a non-direct notice is pushed with no kind, as before", kinds[-1:] == [""], kinds)
     check("a non-direct anchor holds the later events for the follow-up", a + b == [] and hub.pending.get(("slack:COTHER", "plover-main"), {}).get("count") == 2, (a + b, hub.pending))
     out.clear(); clock.t += 60; hub.tick()
     check("…and sends one follow-up after the debounce, to the keeper, with its notice id",
