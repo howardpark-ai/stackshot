@@ -115,13 +115,13 @@ try:
                         pg.evaluate("() => window.scrollTo(0, 0)")
                         pg.screenshot(path=os.path.join(SHOTS, f"home-{scope}-{width}-{scheme}.png"), full_page=True)
                     ctx.close()
-        # The Last activity row of an On agent item whose confirm is newer than its last progress (item a8: "Confirmed <time>" after the row's own words, in English and in Korean), on the home list with the On agent section
-        # opened (the home draws it closed), at 1280 and 390 px, light and dark. On this server (the board at /harbor/, in the shell) every address of the item opens the side panel, whose brief has no such row, so the home
+        # The Last activity row of an item whose confirm is newer than its last progress, under On agent (item a8) and under Nobody on it (item a9): "Confirmed <time>" after the row's own words, in English and in Korean, on the home list with both sections
+        # opened (the home draws On agent closed), at 1280 and 390 px, light and dark. On this server (the board at /harbor/, in the shell) every address of the item opens the side panel, whose brief has no such row, so the home
         # list is the one place it is shot. The person on one board (dee) is switched between the two languages in this process (the server is in it) and put back; the shots are named home-agents-open-<lang>-<width>-<theme>.png.
         from stackshot.web import uiprefs
         WORD = {"en": "Confirmed", "ko": HL.KOR["home.confirmed"].split(" ")[0]}
-        OPEN_AGENTS = "() => { const d = document.querySelector('details[data-fold=\"agents-at-work\"]'); if (d) d.open = true; return !!d && d.open; }"
-        ROW = "#agents-at-work #task-a-8 .ir-lconf"
+        OPEN = "(fold) => { const d = document.querySelector(`details[data-fold=\"${fold}\"]`); if (d) d.open = true; return !!d && d.open; }"
+        SECTIONS = (("On agent", "agents-at-work", "#agents-at-work #task-a-8 .ir-lconf"), ("Nobody on it", "nobody-on-it", "#nobody-on-it #task-a-9 .ir-lconf"))
         try:
             for lang in ("en", "ko"):
                 uiprefs.set_lang(HL.DEE, lang)
@@ -135,15 +135,16 @@ try:
                         pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
                         resp = pg.goto(env.base + "/harbor/", wait_until="load"); pg.wait_for_timeout(700)
                         check(f"{tag}: the address answers a page in {lang}", resp is not None and resp.status == 200 and f'<html lang="{lang}"' in pg.content(), resp.status if resp else None)
-                        try: pg.wait_for_selector(ROW, state="attached", timeout=8000)      # the row is in the page already; the wait is a guard
-                        except Exception: pass
-                        check(f"{tag}: the On agent section opens", pg.evaluate(OPEN_AGENTS))
-                        pg.wait_for_timeout(200)
-                        seen = pg.evaluate("(sel) => [...document.querySelectorAll(sel)].filter(e => e.checkVisibility()).map(e => e.innerText.trim())", ROW)
-                        check(f"{tag}: the Last activity row says the confirm, shown ({WORD[lang]} <time>) after the row's own words", len(seen) >= 1 and all(s.startswith("· " + WORD[lang] + " ") for s in seen), seen)
+                        for name, fold, row in SECTIONS:
+                            try: pg.wait_for_selector(row, state="attached", timeout=8000)      # the row is in the page already; the wait is a guard
+                            except Exception: pass
+                            check(f"{tag}: the {name} section opens", pg.evaluate(OPEN, fold))
+                            pg.wait_for_timeout(200)
+                            seen = pg.evaluate("(sel) => [...document.querySelectorAll(sel)].filter(e => e.checkVisibility()).map(e => e.innerText.trim())", row)
+                            check(f"{tag}: the Last activity row under {name} says the confirm, shown ({WORD[lang]} <time>) after the row's own words", len(seen) >= 1 and all(s.startswith("· " + WORD[lang] + " ") for s in seen), seen)
                         check(f"{tag}: no script error", not errs, errs)
                         if SHOTS:
-                            pg.evaluate("(sel) => { const e = [...document.querySelectorAll(sel)].find(e => e.checkVisibility()); if (e) e.scrollIntoView({block: 'center'}); }", ROW)
+                            pg.evaluate("(sel) => { const e = [...document.querySelectorAll(sel)].find(e => e.checkVisibility()); if (e) e.scrollIntoView({block: 'center'}); }", SECTIONS[0][2])
                             pg.screenshot(path=os.path.join(SHOTS, f"home-agents-open-{lang}-{width}-{scheme}.png"), full_page=True)
                         ctx.close()
         finally:

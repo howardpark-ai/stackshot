@@ -376,8 +376,10 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     item(4, "[work] harbor blocked item", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
     item(5, "[work] harbor agent job two", 7 * H, mover="alpha-build", next="alpha-build: write it")
     item(6, "[work] harbor step to run", 5 * H, state="your-step", step="ada: run the deploy command", owner_step="ada: run the deploy command", next="ada: run the deploy command")
-    # an agent item whose confirm (20 minutes ago) is newer than its last progress (two hours ago): its Last activity row says `Confirmed <time>` after the row's own words (the other items' confirm is as old as their update)
-    item(8, "[work] harbor agent job confirmed after its last progress", 3 * H, confirmed_ago=20 * 60, mover="alpha-build", next="alpha-build: keep going", last_activity={"at": now - 2 * H, "kind": "update", "what": "the build is half done"})
+    # two agent items whose confirm (20 minutes ago) is newer than their last progress: the Last activity row says `Confirmed <time>` after the row's own words (the other items' confirm is as old as their update). a8 was
+    # active within the hour, so it is under On agent; a9 has been idle for two, so it is under Nobody on it
+    item(8, "[work] harbor agent job confirmed after its last progress", 3 * H, confirmed_ago=20 * 60, mover="alpha-build", next="alpha-build: keep going", last_activity={"at": now - 40 * 60, "kind": "update", "what": "the build is half done"})
+    item(9, "[work] harbor agent job nobody is on", 3 * H, confirmed_ago=20 * 60, mover="alpha-build", next="alpha-build: keep going", last_activity={"at": now - 2 * H, "kind": "update", "what": "the draft is half done"})
     (T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] harbor shipped item", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
                                                   "confirmed": now - 2 * D, "metadata": {"owner": BUILD, "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
     (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
@@ -398,7 +400,7 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     _env.client_id()
     _env.sign_in("google")
     with _writes.ITEM_LOCK:
-        for k in ("1", "2", "3", "4", "5", "6", "7", "8"):
+        for k in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
 
     def other_board_rows(lang: str = "") -> dict:
