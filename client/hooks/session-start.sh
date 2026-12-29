@@ -14,7 +14,11 @@ PAYLOAD="$(cat)"
 # printed here is for the session itself, so a subagent gets nothing.
 printf '%s' "$PAYLOAD" | $PY -c 'import json, sys
 sys.exit(0 if json.load(sys.stdin).get("agent_id") else 1)' 2>/dev/null && exit 0
-if brief="$($PY "$CHECKOUT/stackshot/fleet/client.py" get brief 2>/dev/null)"; then      # on a failure client.py prints its error on stdout: never shown
+# After a compaction of salamander's chat session the brief loads on use: `pages.py brief-on-use` exits 0 with the line that
+# stands for it. On any other exit the brief is printed.
+if line="$(printf '%s' "$PAYLOAD" | $PY "$CHECKOUT/stackshot/projects/pages.py" brief-on-use 2>/dev/null)"; then
+    printf '%s\n' "$line"
+elif brief="$($PY "$CHECKOUT/stackshot/fleet/client.py" get brief 2>/dev/null)"; then      # on a failure client.py prints its error on stdout: never shown
     printf '%s\n' "$brief"
 else
     store="$($PY "$CHECKOUT/stackshot/core/config.py" path paths.store 2>/dev/null)"

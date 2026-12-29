@@ -34,6 +34,7 @@ from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index, _store_ref
 from stackshot.github import ghsync as _gh
+from stackshot.model import activity as _activity
 from stackshot.model import holders as _holders
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
@@ -216,7 +217,9 @@ def handoff_env(now: float) -> "_ho.Env":
                 except Exception:  # noqa: BLE001
                     cells["anchors"] = {}                       # unreadable: nothing counts as anchored, the clock runs as before
             at = float((_ho.record_of(item) or {}).get("at") or 0)      # an anchor older than the hand-off (an earlier pull request, one added before the hand-over) says nothing about it
-            return any(float(e.get("added") or 0) >= at for e in _item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"]))
+            added = [float(e.get("added") or 0) for e in _item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"])]
+            newest = max((a for a in added if a >= at), default=None)
+            return newest is not None and now - max(newest, _activity.at(item)) < _ho.ANCHOR_QUIET
         except Exception:  # noqa: BLE001
             return False
 
