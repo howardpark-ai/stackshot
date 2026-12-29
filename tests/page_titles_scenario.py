@@ -202,6 +202,9 @@ def walk(c, lang):
                 if is_page(r):
                     pages += 1
                     full = seen[(route.path, who, path)] = judge(where, r.text, r.headers.get("content-security-policy", ""))
+                    if 'class="btag"' in r.text:      # the sheet is in the page or in a file it links (web/page_assets.py)
+                        sheets = "".join(c.get(href).text for href in re.findall(r'<link rel="stylesheet" href="([^"]*/static/[^"]*)"', r.text))
+                        check(f"{where}: a page that draws the board's tag carries the tag's rule", "header.top .site .btag{" in r.text + sheets)
                 frag = c.request(method, path, headers={**BROWSER, "X-Sala-Shell": "1"}, follow_redirects=False)      # the brief is a whole page for a shell alone
                 if is_page(frag) and "data-ss-fragment" in frag.text[:200]:
                     pages += 1
