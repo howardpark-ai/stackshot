@@ -48,7 +48,7 @@ class Log:
         self.file.write(f"{datetime.datetime.now().astimezone().isoformat(timespec='seconds')} {text}\n")
         self.file.flush()
 
-    def run(self, argv: list, env: dict, drop: tuple[str, ...] = ()) -> None:
+    def run(self, argv: list, env: dict) -> None:
         argv = [str(a) for a in argv]
         self.say("run: " + " ".join(argv))
         try:
@@ -56,8 +56,7 @@ class Log:
         except (OSError, subprocess.TimeoutExpired) as e:
             raise Refused(f"{argv[0]} did not run to its end ({type(e).__name__}); see {self.path}") from None
         for line in r.stdout.splitlines():
-            if not (drop and line.startswith(drop)):
-                self.say("  " + line)
+            self.say("  " + line)
         if r.returncode:
             raise Refused(f"{' '.join(argv[:3])} failed ({r.returncode}); put right what it says above ({self.path}), then run this again")
 
@@ -161,8 +160,8 @@ def start(a: argparse.Namespace, environ) -> None:
         except BlockingIOError:
             raise Refused("another vm/start.py is running for this account; run this again when it has ended") from None
         try:
-            # client install prints a diff of the account's Claude Code settings, which may hold anything: those lines are left out
-            log.run([stackshot, "client", "install", "--url", url, "--token-file", token.absolute()], env, drop=("+", "-", "@@", " "))
+            # --no-diff: the account's Claude Code settings may hold anything, and what is printed is logged
+            log.run([stackshot, "client", "install", "--url", url, "--token-file", token.absolute(), "--no-diff"], env)
             root = fetch_salamander(home, log, env)
             log.run([root / "contrib/member/install.sh", "--board", a.board, "--email", a.email, "--origin", a.origin, "--proxy-key-file", files["relay.key"],
                      "--tls-cert", files["tls.crt"], "--tls-key", files["tls.key"], "--mcp-url", f"{url}/mcp"], env)

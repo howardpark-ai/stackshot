@@ -60,8 +60,12 @@ have no way into each other: whoever runs them carries one folder across.
    guest and the VM's host both reach it.
 
    ```
-   python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
+   python3 vm/keys.py issue --machine VM --member NAME --front A --back B --url URL --bundle DIR
    ```
+
+   `--front` and `--back` are the member's two agents. The board's config needs `[agent_keys] mode` set to `"observe"` or
+   `"enforce"` ([Agent keys](configuration-integrations.md#agent-keys-agent_keys-mode)). A new board has it `"off"`, and
+   `issue` refuses with `[agent_keys] mode is off here`.
 
 2. Carry DIR to the VM's host as the secret it is, its modes kept (folders 700, files 600), and delete the copy on the board's host.
 3. `sudo vm/create.py create VM ... --signins DIR --apply` (or `rebuild`). Before anything is changed it asks the board whether the
@@ -89,7 +93,7 @@ The two keys work only while the VM's token is on the board's record, so `client
 ## The member's two agents
 
 A member's board has two agents, `NAME-cos` (front) and `NAME-cos-back`, which run in the member's VM on the member's own Claude
-sign-in. The two keys are issued for those names (`--agent NAME-cos --agent NAME-cos-back` above). `vm/keys.py issue` refuses a
+sign-in. The two keys are issued for those names (`--front NAME-cos --back NAME-cos-back` above). `vm/keys.py issue` refuses a
 name that this board does not hold as the member's: a board whose record only names its front and back agents holds the front and
 not the back, unless the members file lists both under the member's `agents`.
 
@@ -127,7 +131,8 @@ service file sets, a later change to those files, or console settings that are n
 `--origin`, the address the member's browser opens. It refuses, with nothing changed, without either, without a claude.ai sign-in,
 before `vm/agents.py` has run, or while a program, the `~/stackshot` checkout or one of the VM's files is missing. Then:
 
-1. `stackshot client install` with the board's address and the VM's token, read from its file.
+1. `stackshot client install` with the board's address and the VM's token, read from its file. A puller that cannot be installed
+   stops the step here, with the installer's lines in the log.
 2. salamander, cloned to `~/salamander` at the commit `vm/start.py` names when it is not there, and its `contrib/member/install.sh`.
    From then on salamander's daily timer moves that checkout forward.
 3. salamander's `tmux.service` and `sala-restore.service`, turned on so that the sessions come back after a restart.
