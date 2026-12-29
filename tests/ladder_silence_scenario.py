@@ -109,7 +109,8 @@ cold("no json at all here")
 def cli_row(who, status, at):
     (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))
 def no_row(who): (T / f"cli/{os.getpid()}-{who}.json").unlink(missing_ok=True)
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 stall_svc.stall_since(B)
 def stk(at):
     """One stall pass at `at` (the 20-second gate reset), the threads it started finished → the items it acted on."""

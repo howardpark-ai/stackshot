@@ -221,8 +221,8 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     r = upd(7, next="home-agent: run the migration by hand", dropped=[1])
     check("N3: a genuine rewording that is not the old text plus words passes (the old drops, the new is added)", [s for s, _ in st(7)][-2:] == ["dropped", "open"] and OPEN("home-agent: run the migration by hand") in st(7), (r, st(7)))
     # the board item part 3 (reviewer note d): the step marked dropped stays on the list, so the extended line that replaces it loses nothing
-    r = upd(55, next="home-agent: write the docs, builder at work since 23:28", dropped=[1])
-    check("N3 (d): the old step marked dropped and the extended line written passes: the old stays as dropped, the extended one is open", st(55) == [("dropped", "home-agent: write the docs"), OPEN("home-agent: write the docs, builder at work since 23:28")], (r, st(55)))
+    r = upd(55, next="home-agent: write the docs, then the examples", dropped=[1])
+    check("N3 (d): the old step marked dropped and the extended line written passes: the old stays as dropped, the extended one is open", st(55) == [("dropped", "home-agent: write the docs"), OPEN("home-agent: write the docs, then the examples")], (r, st(55)))
     r = upd(56, next="home-agent: write the docs and then merge it", done=[1])
     check("N3 (d): the old step marked done and the extended line written passes", st(56) == [("done", "home-agent: write the docs"), OPEN("home-agent: write the docs and then merge it")], (r, st(56)))
     refused("N3 (d): the extended line with the old step left unmarked is still refused, and the refusal says the old step carries no mark", lambda: upd(57, next="home-agent: write the docs (green on 3 of 4 jobs)"), "with words added", "left without a mark", "dropped=[1]", i=57)
@@ -284,9 +284,13 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     for text, kind in (("rerun the suite, 12 tests passed so far", "a test count"), ("merged to main", "a past-tense report"), ("PR #12 merged, release it", "a past-tense report"),
                        ("the export is merged and live; tell the reviewer", "a past-tense report")):
         refused(f"N7: a new line that reads as a report is refused: {text!r}", lambda t=text: upd(hj, next=f"home-agent: {t}", dropped=[1]), "reads like a report", kind, "project page", i=hj)
-    n7("N7: a since-time stamp is noted", "watch the deploy, at work since 23:28", False, "a since-time stamp", "since 23:28")
-    n7("N7: `since 23:28` alone is noted", "review the run since 23:28", False, "a since-time stamp")
-    n7("N7: `at work since` is noted", "builder at work since the PR went up", False, "a since-time stamp")
+    wk = next(ids)
+    for text in ("watch the deploy, at work since 23:28", "builder at work since the PR went up"):
+        refused(f"N7: an `at work since` stamp is refused: {text!r}", lambda t=text: upd(wk, next=f"home-agent: {t}", dropped=[1]), "reads like a report", "a since-time stamp", i=wk)
+    wm = next(ids)
+    _update_svc._update(f"a{wm}", next="ops-check: watch it", dropped=[1], sender="ops-check")      # the sender of the next call has no open step, so its work status makes one
+    refused("N7: a step made from a work status is held to the same rule", lambda: upd(wm, work="12 tests passed"), "reads like a report", "a test count", i=wm)
+    n7("N7: `since 23:28` alone is noted, not refused (it scopes the action)", "review the run since 23:28", False, "a since-time stamp")
     n7("N7: a bare `PR #12 live` is noted, not refused", "tell Oliver PR #12 live", False, "a past-tense report")
     n7("N7: `release PR #16` is an action and stays quiet (the PR number false positive)", "release PR #16", True)
     n7("N7: `merge PR #12 after green CI` is an action and stays quiet", "merge PR #12 after green CI", True)

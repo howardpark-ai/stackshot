@@ -691,7 +691,7 @@ def next_hash_faults(next_: str, stored: set[str]) -> list[str]:
 
 
 def next_report_faults(next_: str, stored: set[str], what: str) -> list[str]:
-    """The refusal for a session's write with a new step of a session's or an outside party's whose first line reads as a report (N7: a test count or a past-tense status; next_rules.refused_report has what counts).
+    """The refusal for a session's write with a new step of a session's or an outside party's whose first line reads as a report (N7: a test count, a past-tense status or an "at work since" stamp; next_rules.refused_report has what counts).
     One refusal for all of them, [] when there is none; it leaves a log line (without the line's words). The owner's lines pass, and `next_` and `stored` are read as next_hash_faults reads them: the writer's own
     text, and a line whose first line a step already reads is not judged."""
     bad = []

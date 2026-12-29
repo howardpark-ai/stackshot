@@ -4,14 +4,12 @@ The module note is in docs/audit-modules.md. Warning: `metadata.stuck_since`, `s
 """
 from __future__ import annotations
 
-import datetime as dt
 import hashlib
 import re
 from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
 from stackshot.core import config as _cfg
-from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.waits import handover as _hv

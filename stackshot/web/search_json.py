@@ -68,7 +68,7 @@ def own(board: Any, q: str, limit: int, held: str | None = None) -> dict[str, An
     for h in top:
         kind, r, key = h["kind"], h["r"], h["key"]
         snip = snips.get(h["rowid"], "")
-        line = " ".join(snip.replace("\x02", "").replace("\x03", "").split()) if "\x02" in snip else ""
+        line = one_line(snip.replace("\x02", "").replace("\x03", "")) if "\x02" in snip else ""
         ident, state = key, ""
         if r is not None and kind in ("item", "history"):
             href = _gh.item_path(r["gid"])

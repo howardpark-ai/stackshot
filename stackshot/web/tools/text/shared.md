@@ -62,8 +62,9 @@ page, or link the words that name the commit. A hash the step waits on passes wh
 whose first line reads as a report: a test count with a result word on it ("12 tests passed", "3 tests failed", "12/12 tests"; "fix 3
 tests" passes, and the number in "PR 12" is no count), a past-tense report ("merged", "PR 12 deployed"), or "is/was/now/already/got/been
 live, merged, deployed or released"; none of these with a condition word before it (once, when, after, if, as soon as, check, confirm,
-verify, make sure ...): write the action, and put the result on the project page. A step with a bare
-"PR 12 live" or a "since 09:30" stamp is written all the same and the reply notes it.
+verify, make sure ...); and an "at work since" stamp, with or without a condition word: write the action, and put the result on
+the project page. A step that work= makes is judged the same way by (4) and (5). A step with a bare
+"PR 12 live" or a bare "since 09:30" is written all the same and the reply notes it.
 
 ## text ITEM_FORM
 subject (a create's, or one an update sets): the work that closes the item, read at a glance as a task (an English
@@ -171,7 +172,7 @@ against your transcript as before. (2) Proof he did a step {kind: "acted", quote
 session} with no tag: a message he sends while your session is working is an attachment entry (type queued_command,
 origin human): msg is that entry's uuid, quote a piece of its attachment.prompt verbatim; any other entry is refused.
 It is stored as Done-by, kind acted, and counts only as proof of steps he did within 24 hours after its date, never as
-his words or his decision. An agent key marked VM-held is refused said, of either kind: the member answers on the board.
+his words or his decision. An agent key marked VM-held is refused said, of either kind: the member answers on the board. Such a key may, with `update`, write again an open decision it raised itself and still holds: send ask, happened (one sentence on what changed) and options (when it has them) together with what changed (draft, draft_head, links), and nothing else; no part of the question can be emptied, the member is asked again and an answer to the old text is not taken.
 
 ## text CHECK_FORM trail
 check: what closes this item once the work handed to another session is done, a check the server runs itself every

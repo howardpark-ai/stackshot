@@ -643,8 +643,8 @@ def update_unlocked(call: UpdateArgs) -> str:
         if added != next:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
-    if (next_given.strip() or reword_ix or his_added) and _writes.session_next() and not reformat and not closing and not call.sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
-        written = "\n".join([next_given, *reword_ix.values(), *his_added])
+    if (next_given.strip() or reword_ix or his_added or work_made) and _writes.session_next() and not reformat and not closing and not call.sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
+        written = "\n".join([next_given, *reword_ix.values(), *his_added, *([work_made] if work_made else [])])      # a step made from a work status is the writer's words too
         stored_lines = {_steps.first_line(s["text"]) for s in _steps.view(item_was.get("metadata"), keeper=keeper_was)}      # every step on the checklist, done ones too: a line already there is no new report
         for f_ in [*_fg.bare_command_faults(written, open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)), *_fg.next_hash_faults(written, stored_lines), *_fg.next_report_faults(written, stored_lines, f"an update of {_gh.shown(gid)}")]:
             fc.add(f_, text=True)

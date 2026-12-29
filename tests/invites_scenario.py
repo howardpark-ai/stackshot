@@ -768,10 +768,10 @@ def part_direct():
     # the board's own web sign-in
     reset_members()
     invites.register("new@example.com", "alice", S)
-    real_http, real_cid = _signin._ui_http, _signin._ui_client_id
+    real_http = _signin._ui_http
     token = [""]
     _signin._ui_http = lambda *a, **k: (200, {"access_token": token[0]})
-    _signin._ui_client_id = lambda: "board-client"
+    put_client_back = _env.client_id(lambda: "board-client")
     try:
         with TestClient(server.mcp.http_app()) as c:
             def callback(t):
@@ -819,7 +819,7 @@ def part_direct():
             r4, _s = callback("no-such-token")
             check("web: a token that does not hold gets no session, and is told the sign-in was interrupted", r4.status_code == 400 and "interrupted" in r4.text, (r4.status_code, r4.text))
     finally:
-        _signin._ui_http, _signin._ui_client_id = real_http, real_cid
+        _signin._ui_http = real_http; put_client_back()
 
 
 # ================================================================ 6. the setup page and the redirect URIs

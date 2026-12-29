@@ -660,6 +660,8 @@ SECRETS = str(_cfg.secrets())
 CLIENTS = os.path.join(SECRETS, "clients.json")
 TOKENS = os.path.join(SECRETS, "client-tokens")
 TOKEN = os.path.join(SECRETS, "client.token")
+TOKEN_BYTES = 32                                                                       # the random bytes of a token `mint` makes
+TOKEN_SHAPE = re.compile(rf"[A-Za-z0-9_-]{{{len(secrets.token_urlsafe(TOKEN_BYTES))}}}")      # and its exact shape as text
 URLF = os.path.join(SECRETS, "client.url")
 READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "owners", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs", "decision-time",
          "keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
@@ -725,7 +727,7 @@ def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bo
     with RECORD_LOCK:
         _mintable(machine, member, operations, jobs_only)
         d = _clients()
-        tok = secrets.token_urlsafe(32)
+        tok = secrets.token_urlsafe(TOKEN_BYTES)
         d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
                       **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
         _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")

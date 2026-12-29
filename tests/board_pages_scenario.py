@@ -224,7 +224,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
         for name, path in PAGES:
             r = get(path, cookie=None)
             check(f"{name} page, not signed in: 302 to /ui/login with next= the address", r.status_code == 302 and r.headers.get("location") == "/ui/login?next=" + quote(path, safe=""), (r.status_code, r.headers.get("location")))
-        _signin._ui_client_id = lambda: "test-client"                 # the board's own sign-in service is not reached from a test
+        _env.client_id()                 # the board's own sign-in service is not reached from a test
         for nxt in ("/items/a1", "/", "/items/a1"):
             rl = get("/ui/login?next=" + quote(nxt, safe=""), cookie=None)
             flow = json.loads(_signin._ui_unsign(rl.cookies.get(_signin._UI_FLOW) or "") or "{}")

@@ -53,7 +53,7 @@ from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _sign
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")      # the sign-in is asked for (the environment's "off" is for the server's own OAuth, which this suite never starts)
 cued = []
 _audit_mod.cue = lambda reason: (cued.append(reason), (202, "audit cued"))[1]

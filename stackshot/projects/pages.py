@@ -55,7 +55,7 @@ layer any session reads before acting. This script is the mechanism behind the r
                         page's keeper the Current state of its pages (whole when it fits, else cut at a line; pages with open items
                         first), labelled as background data. After a compaction of salamander's chat session the pages are named,
                         not printed (load on use)
-  brief-on-use          for a SessionStart hook (none calls it yet): exit 0 with one line in place of the board brief after that same
+  brief-on-use          for the SessionStart hook: exit 0 with one line in place of the board brief after that same
                         compaction; else, and on bad input or any error, print nothing and exit non-zero (show the full brief)
   changed <key> <ts>    print whether the page's compiled truth changed since ts - 5 min (the item settle test)
   (piloted by session name, then every page keeper: for a session that keeps a page a debt settles only on a
@@ -2340,8 +2340,9 @@ def cmd_pending():
             print(os.path.basename(p)[:-5][:8], k, _debt_item(v) or "-", datetime.datetime.fromtimestamp(v.get("ts", 0), zone_now().tzinfo).strftime("%m-%d %H:%M %Z"))
     return 0
 
-def main(argv):
-    cmd = argv[1] if len(argv) > 1 else "pending"
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    cmd = argv[0] if argv else "pending"
     if cmd == "registry": return cmd_registry()
     if cmd == "touch": return cmd_touch()
     if cmd == "nag": return cmd_nag()
@@ -2349,20 +2350,20 @@ def main(argv):
     if cmd == "keeper": return cmd_keeper()
     if cmd == "brief-on-use": return cmd_brief_on_use()
     if cmd == "changed":           # changed <key> <epoch>: the item settle test, for the server and by hand
-        ok = ct_changed_since(norm(argv[2]), int(argv[3])) if len(argv) > 3 else False; print(ok); return 0 if ok else 1
+        ok = ct_changed_since(norm(argv[1]), int(argv[2])) if len(argv) > 2 else False; print(ok); return 0 if ok else 1
     if cmd == "clear":             # clear <key> [--force]: the caller's own debt; --force every writer's. --name=, --id=: see _server_command
-        rest = argv[2:]; force = "--force" in rest; also = [a.partition("=") for a in rest if a.startswith(("--name=", "--name-esc=", "--id="))]
+        rest = argv[1:]; force = "--force" in rest; also = [a.partition("=") for a in rest if a.startswith(("--name=", "--name-esc=", "--id="))]
         rest = [a for a in rest if a != "--force" and not a.startswith(("--name=", "--name-esc=", "--id="))]
         if not rest: print("usage: pages.py clear <key> [--force] [--name=<session name>] [--id=<permanent id>]...", file=sys.stderr); return 1
         return cmd_clear(rest[0], force=force, also_name=next((v if k == "--name" else _unescape_name(v) for k, _, v in also if k in ("--name", "--name-esc")), ""), also_ids={v for k, _, v in also if k == "--id" and v})
-    if cmd == "clear-forwarded": return cmd_clear_forwarded(argv[2:])      # `clear` on another box, run here over ssh: never forwards
+    if cmd == "clear-forwarded": return cmd_clear_forwarded(argv[1:])      # `clear` on another box, run here over ssh: never forwards
     if cmd == "pending": return cmd_pending()
     if cmd == "agent-listed":      # agent-listed <name>: 0 fine · 3 not listed · 2 cannot tell (the fleet tool refuses on 3 only)
-        if len(argv) < 3 or not argv[2].strip(): print("usage: pages.py agent-listed <session name>", file=sys.stderr); return 1
-        code, line = (agent_listed if reads_local() else server_agent_listed)(argv[2]); print(line); return code
+        if len(argv) < 2 or not argv[1].strip(): print("usage: pages.py agent-listed <session name>", file=sys.stderr); return 1
+        code, line = (agent_listed if reads_local() else server_agent_listed)(argv[1]); print(line); return code
     if cmd == "resolve":
-        key = norm(argv[2] if len(argv) > 2 else ""); ex = exists(key); print(key, ex); return 0 if ex else 1
+        key = norm(argv[1] if len(argv) > 1 else ""); ex = exists(key); print(key, ex); return 0 if ex else 1
     print(__doc__); return 1
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main())

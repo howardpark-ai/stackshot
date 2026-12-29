@@ -149,7 +149,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import app_passthrough as AP
 from stackshot.web import app as _webapp
 
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 TABLES = {"sessions_proxy": {"url": f"https://127.0.0.1:{PORT}", "host": NAME, "key_file": str(KEYF)}, "sala_app": {}}
 for k_, v_ in TABLES.items():
