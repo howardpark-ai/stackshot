@@ -1,7 +1,7 @@
 """Scenario test for the `slack_post` tool (service/slack_post.py, web/tools/slack_post.py). The real tool through the real server's middleware, on a scratch board, with a made-up token and a fake of Slack
 on 127.0.0.1; no network outside this process, no live board.
 
-  1  refused   anyone but the one configured agent signed in by its bearer key; a channel off the list; a list that is not exactly one direct message; no token file; a text too long; arguments of the wrong shape; a call past the rate limit
+  1  refused   anyone but the one configured agent signed in by its bearer key; a channel off the list; a list that is not exactly one direct message; no token file, or one that others can read or that is no regular file; a text too long; arguments of the wrong shape; a call past the rate limit
   2  quiet     no reply, log line or record of a refusal or a failure holds anything the caller sent, or the token
   3  sent      the text is escaped, link previews are off, the channel is the listed id, and the reply names the message
   4  failed    what Slack or the connection answers is told apart: not posted, or not known
@@ -18,7 +18,7 @@ tmp = _scratch.mkdtemp(prefix="slackpost-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH", "STACKSHOT_KEY_MARK", "STACKSHOT_KEY_SESSION"): os.environ.pop(k, None)
 os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost"
 TOKEN = "xoxb-made-up-9Qz7"
-TOKEN_FILE = T / "slack.token"; TOKEN_FILE.write_text(TOKEN + "\n")
+TOKEN_FILE = T / "slack.token"; TOKEN_FILE.write_text(TOKEN + "\n"); TOKEN_FILE.chmod(0o600)
 ME, OTHER = "home-front", "home-agent"
 CSE = "cse_" + "0a" * 12   # a made-up cloud session id, built in parts: the literal has the shape of a real id
 toml = _instance.set_emails(_instance.apply(_instance.base_toml()), ["pat@example.org"])
@@ -150,7 +150,7 @@ try:
 
     TOKEN_FILE.rename(T / "away")
     refused("no token file", GOOD, "off on this server", "off")
-    TOKEN_FILE.write_text("  \n")
+    TOKEN_FILE.write_text("  \n"); TOKEN_FILE.chmod(0o600)
     refused("an empty token file", GOOD, "off on this server", "off")
     TOKEN_FILE.write_text(f"{TOKEN}\nX-Other: {S}\n")
     refused("a token file of more than one word", GOOD, "off on this server", "not-a-bot-token")
@@ -159,6 +159,23 @@ try:
         TOKEN_FILE.write_text(other + "\n", encoding="utf-8")
         refused(label, GOOD, "off on this server", "not-a-bot-token")
         check(f"quiet: {label} is in no log or record", "7Kd2" not in everything())
+    TOKEN_FILE.unlink(); (T / "away").rename(TOKEN_FILE)
+    for mode in (0o640, 0o604, 0o620, 0o644):
+        TOKEN_FILE.chmod(mode)
+        refused(f"a token file of mode {mode:04o}", GOOD, "off on this server", "open-mode")
+    TOKEN_FILE.chmod(0o600)
+    reset(); bad, text = call(GOOD)
+    check("a token file of mode 0600 is used", not bad, text)
+    TOKEN_FILE.rename(T / "away")
+    TOKEN_FILE.mkdir(mode=0o700)
+    refused("a directory for a token file", GOOD, "off on this server", "not-a-file")
+    TOKEN_FILE.rmdir()
+    os.mkfifo(TOKEN_FILE, 0o600)
+    def release():      # a reader that waits for a writer gets an end of file, so the check fails and does not hang
+        with contextlib.suppress(OSError): os.close(os.open(TOKEN_FILE, os.O_WRONLY | os.O_NONBLOCK))
+    later = threading.Timer(5, release); later.start()
+    refused("a FIFO for a token file", GOOD, "off on this server", "not-a-file")
+    later.cancel(); later.join()
     TOKEN_FILE.unlink(); (T / "away").rename(TOKEN_FILE)
 
     # ---- 1 shape: the argument-type errors, which the schema check would quote

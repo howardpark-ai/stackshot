@@ -381,7 +381,7 @@ channels = { owner = "DIRECT_MESSAGE_ID" }              # exactly one: the name 
 token_file = "~/.config/stackshot/slack-post.token"     # a Slack bot token with chat:write, one line, mode 600
 ```
 
-Write it in the one board's own file: a table in an included base is not read. That board needs `[agent_keys] mode` `observe` or `enforce`. No `agent`, no tool: adding or removing it takes a restart. `channels` and `token_file` are read at each call, and while the file is missing or holds anything but one word that starts `xoxb-` (a Slack bot token), every post is refused and nothing is sent to Slack.
+Write it in the one board's own file: a table in an included base is not read. That board needs `[agent_keys] mode` `observe` or `enforce`. No `agent`, no tool: adding or removing it takes a restart. `channels` and `token_file` are read at each call, and while the file is missing or holds anything but one word that starts `xoxb-` (a Slack bot token), every post is refused and nothing is sent to Slack. The same holds while the path is no regular file (the log's reason is `not-a-file`) or group or others have any permission on it (`open-mode`): whoever can read the token can post as the bot anywhere it may, past every limit below. `chmod 600` it.
 
 `channels` must hold exactly one entry, and its id must be a direct message's (it begins with `D`). An empty table, a second entry, a channel id (`C`) or a private group's (`G`) leaves posting off: the server says why in its log and the access log at start, and every call is refused with that reason.
 

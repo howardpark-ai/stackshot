@@ -9,8 +9,10 @@ import collections
 import http.client
 import json
 import logging
+import os
 import re
 import socket
+import stat
 import threading
 import time
 import urllib.error
@@ -65,8 +67,20 @@ def _channel() -> tuple[str, str, str]:
 def _token() -> tuple[str, str]:
     """(the bot token of the token file, "") or ("", why there is none: the reason of the record). Read at each call, so adding or removing the file needs no restart."""
     path = _cfg.SLACK_POST_TOKEN_FILE.value()
+    word = ""
     try:
-        word = Path(path).expanduser().read_text(encoding="ascii").strip() if path else ""
+        if path:
+            fd = os.open(Path(path).expanduser(), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0))     # O_NONBLOCK: a FIFO opens without waiting for a writer
+            try:
+                mode = os.fstat(fd).st_mode      # of the file that is open, so of the one that is read
+                if not stat.S_ISREG(mode):
+                    return "", "not-a-file"
+                if _cfg.secret_mode_text(mode):
+                    return "", "open-mode"
+                with os.fdopen(fd, "rb", closefd=False) as f:
+                    word = f.read().decode("ascii").strip()
+            finally:
+                os.close(fd)
     except (OSError, RuntimeError):
         word = ""
     except ValueError:          # not ASCII: something is there, and it is no bot token
