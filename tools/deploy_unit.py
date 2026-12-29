@@ -33,7 +33,7 @@ WORKFLOW = "tests.yml"
 MAIN_STEP = "run every suite, measured"   # the step of main's run that holds the tests (release.sh reads the same one)
 CHECKER = "tools/board_health.py"
 LOCK_WAIT = 900
-READ_WAIT = 2400   # seconds one request may wait in all for GitHub's hourly reads to come back; below the unit's TimeoutStartSec, and release.sh waits as much longer for its lock
+READ_WAIT = 1500   # seconds one run may wait in all for GitHub's hourly reads; with LOCK_WAIT it leaves 20 min of the unit's TimeoutStartSec=1h for the deploy. release.sh waits as much longer for its lock
 MESSAGE_MAX = 400
 KEEP_RESULTS = 20
 ID = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
