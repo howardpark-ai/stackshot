@@ -89,6 +89,7 @@ class _Unchecked(str):
 
 UNCHECKED = _Unchecked()      # `verify`'s answer for a key it could not check: an empty name, so it proves nobody, and no key rule is held to the call
 SIGNIN_EVENT, REFUSED_EVENT = _ident.AGENT_SIGNIN_EVENT, _ident.AGENT_REFUSED_EVENT
+ALLOWED_EVENT = "agent_key_allowed"      # a VM-held key's write of its own open decision (service/vm_held.py)
 KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      # a key as `agent_key_store.issue` makes it: the prefix and token_urlsafe(32)
 HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
 VERIFIED: contextvars.ContextVar[str] = contextvars.ContextVar("agent_key_verified", default="")      # the agent the call's key proves ("" when none was sent or it proves nobody); set by `_AgentKeys` for the length of one tool call
@@ -251,6 +252,11 @@ def of_this_board(agent: str) -> bool:
 def log_refusal(rule: str, sender: str, board: str, tool: str, *, event: str = REFUSED_EVENT, detail: dict[str, Any] | None = None) -> None:
     """The one access-log line of a refusal of the board rule: who, the board, the rule and the tool, never an argument or a text. Never raises."""
     _access.event(event, "refused", actor=_name(sender) if sender else "", board=board, reason=rule, tool=tool, detail=detail)
+
+
+def log_allowed(rule: str, sender: str, board: str, tool: str, *, detail: dict[str, Any] | None = None) -> None:
+    """The one access-log line of a write a key's limit lets through by exception, the pair of `log_refusal`. Never raises."""
+    _access.event(ALLOWED_EVENT, "ok", actor=_name(sender), board=board, reason=rule, tool=tool, detail=detail)
 
 
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "", proven: str = "") -> None:
