@@ -171,7 +171,7 @@ against your transcript as before. (2) Proof he did a step {kind: "acted", quote
 session} with no tag: a message he sends while your session is working is an attachment entry (type queued_command,
 origin human): msg is that entry's uuid, quote a piece of its attachment.prompt verbatim; any other entry is refused.
 It is stored as Done-by, kind acted, and counts only as proof of steps he did within 24 hours after its date, never as
-his words or his decision. An agent key marked VM-held is refused said, of either kind: the member answers on the board.
+his words or his decision. An agent key marked VM-held is refused said, of either kind: the member answers on the board. Such a key may, with `update`, write again an open decision it raised itself and still holds: send ask, happened (one sentence on what changed) and options (when it has them) together with what changed (draft, draft_head, links), and nothing else; no part of the question can be emptied, the member is asked again and an answer to the old text is not taken.
 
 ## text CHECK_FORM trail
 check: what closes this item once the work handed to another session is done, a check the server runs itself every
