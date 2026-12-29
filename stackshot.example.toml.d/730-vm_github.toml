@@ -1,9 +1,10 @@
 
-[vm_github]                                         # GitHub installation tokens for one VM, minted here so the GitHub App's private key stays on this machine
+[vm_github]                                         # GitHub installation tokens for the named VMs, minted here so the GitHub App's private key stays on this machine
                                                     # (stackshot/service/vm_github.py; `stackshot client vm-github-tokens` in the VM). Off until machine, app_dir and a repo list are set.
                                                     # Put it in the one board's own file: a table in an included base is not read.
-machine = ""                                        # the name of the one machine token (`stackshot client mint <name>`) that may fetch
+machine = ""                                        # the machine token that may fetch (`stackshot client mint <name>`): one name, or a list of names
 app_dir = ""                                        # the folder with app.json (app_id, installations = owner -> installation id) and the App's private key (*.pem)
 write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
 read = []                                           # ["owner/name"]: read only. One owner cannot be in both lists
-sessions = []                                       # the session names assigned to that machine. While web.client_api_under_name is on, its token polls and acks for these alone
+sessions = []                                       # the session names assigned to a machine. While web.client_api_under_name is on, its token polls and acks for these alone.
+                                                    # With several machines, one list a machine: { "vm-a" = ["name"], "vm-b" = ["other"] } (one list then assigns nothing)

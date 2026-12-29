@@ -524,7 +524,7 @@ runs on every box.
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
                                 Exit 0 · 1 refused or not reached.
   client.py vm-github-tokens [--out <path>]
-                                on the one VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
+                                on a VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
                                 <secrets>/github-tokens.json). A token lives one hour. On a failure the file is left as it was. Exit 0 written · 1 refused or not reached.
   client.py event --kind recycle|fleet_op [--machine M] [--verb V] [--sessions N] [--result R] [--text "<what happened>"]
                                 a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
