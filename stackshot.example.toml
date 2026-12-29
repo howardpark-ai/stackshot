@@ -1240,6 +1240,7 @@ owner_mover_kind = "legacy"                         # the `mover.kind` of an ite
 
 [translate]                                         # item text in Korean, translated once when saved and kept beside the original (docs/item-translation.md)
 enabled = false                                     # true = the server sends item text to a Claude model on Amazon Bedrock. Turning it on takes a restart
+# via = "router"                                    # send the call through the [router] command (a signed-in lane) instead of Amazon Bedrock; aws_profile and region are then unused
 # aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
 # region = ""                                       # the AWS region; unset = the profile's
 # model = "global.anthropic.claude-haiku-5-5"       # the Bedrock model id
@@ -1247,6 +1248,7 @@ enabled = false                                     # true = the server sends it
 
 [recheck]                                           # after a close, a merge or a rename, a model judges the lines that mention it and the wrong ones go to their keeper (docs/line-recheck.md)
 enabled = false                                     # true = the server sends those lines to a Claude model on Amazon Bedrock. Turning it on takes a restart
+# via = "router"                                    # as [translate] via: the [router] command instead of Amazon Bedrock
 # aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
 # region = ""                                       # the AWS region; unset = the profile's
 # model = "global.anthropic.claude-sonnet-5-6"      # the Bedrock model id
