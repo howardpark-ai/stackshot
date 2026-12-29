@@ -37,6 +37,8 @@ from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import until_write as _uw
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+from stackshot.model.answer_code import AnswerKind
+from stackshot.core.text import one_line
 
 
 def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -> str:
@@ -54,14 +56,14 @@ def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -
     ans = _hooks().answers_of(item)
     if not ans:
         return ""
-    a = next((x for x in reversed(ans) if x.get("kind") != "comment" and not _mgates.partial(x)), ans[-1])
-    one = lambda v: " / ".join(" ".join(ln.split()) for ln in str(v or "").splitlines() if ln.strip())
+    a = next((x for x in reversed(ans) if x.get("kind") != AnswerKind.COMMENT and not _mgates.partial(x)), ans[-1])
+    one = lambda v: " / ".join(one_line(ln) for ln in str(v or "").splitlines() if ln.strip())
     try:
         when = dt.datetime.fromtimestamp(float(a["ts"]), _hooks().zone()).isoformat(timespec="seconds")
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         when = ""
     text, step, held = one(tr(a.get("text")) if tr else a.get("text")), one(tr(a.get("step")) if tr else a.get("step")), one(a.get("left_with"))
-    comment = a.get("kind") == "comment" or _mgates.partial(a)
+    comment = a.get("kind") == AnswerKind.COMMENT or _mgates.partial(a)
     if held:
         part = f"{_members.recorded_by(a)}, on the step “{step}” (after this answer the item was still on a step, with {held})"
         text = f"{part}: {text}" if text else part
@@ -212,8 +214,8 @@ def _decision_hand_over(meta: dict[str, Any], mover_in: str, then_in: str, parke
 def _check_his_step(meta: dict[str, Any], step: str, now: float, by: str = "", member: str = "") -> str:
     """his Done (his word that his step is done; an empty Send from a page loaded earlier is the same) checks the open steps of the item's checklist that are his, the lines the Your step block shows
     (steps.is_his: named for him, or naming no one), whoever wrote them, the server's own line for the summary included (the block does not draw that line or a repeat, but his Done is his word that all of it is done). Sets metadata.steps and takes the lines out of next with their writers (nextlines.prune), the
-    other lines staying. → the first checked step's first line, "" when none was his (nothing written). A note on the step (step-reply) never comes here: it ticks only the server's step (owner_steps.tick), and the session that takes the item
-    marks the lines it wrote when it judges the step finished. `step` (the item's one-line summary) is not looked for in the lines: his Done finishes all of his open lines. `by` is the person whose Done it is (the first person when none is named).
+    other lines staying. → the first checked step's first line, "" when none was his (nothing written). A note on the step (step-reply) comes here only when it says no more than "done" (note_read.is_done): any other leaves
+    his lines open for the session that takes the item, which marks them when it judges the step finished. `step` (the item's one-line summary) is not looked for in the lines: his Done finishes all of his open lines. `by` is the person whose Done it is (the first person when none is named).
     `member` (a board of several members): the open steps that are that member's or no one's (steps.member_rows), never another member's."""
     cl, _at, whose = _steps.member_rows(meta)
     mine = [i for i in _steps.open_order(cl) if (whose[i] in (member, "") if member else _steps.is_his(cl[i]["text"]))]      # the open lines render.his_open_steps starts from, before it leaves out the server's summary line and repeats
@@ -241,7 +243,7 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
         rec["step"] = _steps.strip_owner(_steps.first_line(own["text"]))
     if not done:
         return asked
-    if member == asked and rec["kind"] == "step-reply":      # N4: their note on their own step is their answer, so the server's step shows the words
+    if member == asked and rec["kind"] == AnswerKind.STEPREPLY:      # N4: their note on their own step is their answer, so the server's step shows the words
         _hs.tick(meta, str(meta.get("owner") or ""), member, now, _hs.answer_words("", rec.get("text")), make=_holders._owner_want(meta), writer=NAME, add=False)
     _check_his_step(meta, str(meta.get("step") or ""), now, by=member, member=member)
     if member != asked:
@@ -249,7 +251,7 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
     cl, _at, whose = _steps.member_rows(meta)
     line, other = next((cl[i]["text"], whose[i]) for i in _steps.open_order(cl) if whose[i] and whose[i] != member)
     meta["mover"], meta["step"] = other, _steps.strip_owner(_steps.first_line(line))
-    for k in ("step_lines", _hs.KEY, *(() if held else ("draft", "draft_head"))):
+    for k in ("step_lines", _hs.KEY, _hs.OWN_KEY, *(() if held else ("draft", "draft_head"))):
         meta.pop(k, None)
     _watch.end_wait(meta)
     return other

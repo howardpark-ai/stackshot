@@ -72,10 +72,7 @@ from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import checks as checks_svc
-from stackshot.web.tools import anchors as _wt_anchors
-from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.auth import signin as _signin
@@ -83,10 +80,9 @@ from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.web.ui import render
 from starlette.testclient import TestClient
-from stackshot.web.routes import ui_api as _rt_ui
-pub = [0]; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _rt_ui._publish = lambda: pub.__setitem__(0, pub[0] + 1)      # the Landed routes (web/routes/ui_api.py) look the publish up on their own module
+pub = [0]; _web_publish.PUBLISHER = lambda: pub.__setitem__(0, pub[0] + 1)      # the Landed routes (web/routes/ui_api.py) look the publish up on their own module
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 NEWD = "- Goal: The thing works and is in use"
 def cl(i, sender="work-osprey-x", outcome="done", reason="PR 80 is live", **kw):

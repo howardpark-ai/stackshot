@@ -18,10 +18,9 @@ from __future__ import annotations
 from typing import Any
 
 from stackshot.core import board_names as _names
-from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _fc
 from stackshot.core.frontdoor_config import Backend, Settings, is_own_board, own_boards   # noqa: F401  (re-exported: the front door's own names for them)
-from stackshot.core.frontdoor_files import FileError, MAX_BYTES, MIN_SECRET, _read_text, members_file_fault, read_members, read_secret   # noqa: F401  (re-exported: the front door's own names for them)
+from stackshot.core.frontdoor_files import FileError, MAX_BYTES, MIN_SECRET, _read_text, members_file_fault, read_member_records, read_members, read_secret   # noqa: F401  (re-exported: the front door's own names for them)
 
 
 class ConfigError(Exception):

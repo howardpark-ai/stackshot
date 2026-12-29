@@ -39,16 +39,16 @@ class Failed(Exception):
 def machine() -> str:
     """The one machine whose token is served, "" while the route is off."""
     v = _cfg.get("vm_github", default=None)
-    if not isinstance(v, dict) or not v.get("app_dir") or not (v.get("write") or v.get("read")):
+    if not isinstance(v, dict) or not v.get(_cfg.VM_GITHUB_APP_DIR.key) or not (v.get(_cfg.VM_GITHUB_WRITE.key) or v.get(_cfg.VM_GITHUB_READ.key)):
         return ""
-    return str(v.get("machine") or "").strip()
+    return _cfg.VM_GITHUB_MACHINE.read(v.get(_cfg.VM_GITHUB_MACHINE.key), _cfg.VM_GITHUB_MACHINE.default)
 
 
 def _grants() -> dict[str, tuple[dict[str, str], list[str]]]:
     """{owner: (permissions, [repository names])} of [vm_github] write and read."""
     out: dict[str, tuple[dict[str, str], list[str]]] = {}
-    for key, perms in (("write", WRITE), ("read", READ)):
-        repos = _cfg.get("vm_github", key, default=[])
+    for setting, perms in ((_cfg.VM_GITHUB_WRITE, WRITE), (_cfg.VM_GITHUB_READ, READ)):
+        key, repos = setting.key, setting.value()
         if not isinstance(repos, list):
             raise Failed(f"[vm_github] {key} is a list of owner/name")
         for repo in repos:

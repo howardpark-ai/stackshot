@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
@@ -134,6 +133,7 @@ async def _item_page(request: Request, gid: str):
 
     def draw() -> str:
         board = rmod.Board(str(_store.STORE))
+        board.admit_test_item(gid)
         kw: dict[str, Any] = {"chips": chips}
         if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
             try:

@@ -6,7 +6,7 @@ Stage 1 (every board `boards.listing()` finds), one line for each board and a to
   agents          the agents on the `agents` map of a project of the board's own record (`boards.agent_boards`; an archived project is skipped)
   off name        of those, the ones whose name does not start with `<board name>-` (`page_agents.off_names`, asked for that board: the same exemptions, `[board] name_exempt`, a personal board's user agent
                   and an agent another board's own roles hold). A board with no name of its own is not checked (shown as `-`)
-  on two boards   of those, the ones another board lists too (`board_check.on_two_boards`: the check `stackshot board check` and the audit make)
+  on two boards   of those, the ones another board lists too (`board_check.on_two_boards`, the check `stackshot board check` makes: a personal board's user agent is left out)
   changed cells   the dry run of moving the agent lists into the board's own record: an agent entry the move would add. Two sources, both read from the board's own files and nothing written:
                   a pending agent of an active project that has an entry (`pending_agents` of the record file) the entry does not list yet, and a session of the board's own roles (`roles-own.json` of its
                   state folder, an entry that is not renamed away) that no project of its record lists and that is no personal board's user agent. Not a cell: a session whose project is an archived entry of
@@ -34,6 +34,7 @@ from typing import Any
 
 from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 from stackshot.tools import board_check as _bc  # noqa: E402
 from stackshot.tools import next_report as _nr  # noqa: E402
 from stackshot.audit import page_agents as _par  # noqa: E402
@@ -44,11 +45,7 @@ def _doc(b: _boards.Board) -> dict[str, Any]:
     """The board's project record file as a dict, {} when it has none or it does not read (agent_boards names an unreadable one)."""
     if b.store is None:
         return {}
-    try:
-        d = json.loads((b.store / _boards.RECORD_FILE).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _statefile.read_object(b.store / _boards.RECORD_FILE) or {}
 
 
 def _entries(doc: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -194,7 +191,7 @@ def lines(res: dict[str, Any]) -> list[str]:
     return out + [f"note: {n}" for n in s2["notes"]]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="board_leftover_report.py", description="Stage 1 and 2 measures of the board-boundaries plan (read only, always exit 0).")
     ap.add_argument("--board", default="", help="stage 2: the board whose leftovers are counted")
     ap.add_argument("--page", action="append", default=[], help="stage 2: a project page key whose items and agents are counted, with the pages under it (repeatable)")
@@ -211,4 +208,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

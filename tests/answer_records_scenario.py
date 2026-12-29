@@ -15,7 +15,7 @@ Starlette's test client, no live store, no network.
 A board with one person is unchanged: an answer, a tick and a note record no `by`, the revision's author is that person, and History shows that person. With a second
 person on the list, the route passes the signed-in person to the answer path, and then
   - the answer record carries `by` (its name), written only when the person is not the first: a record with none reads as the first person's;
-  - the tick of his step (the Done, the server's own step ticked by his note, his decision) and the checklist line it ticks carry that person as `by`;
+  - the tick of his step (the Done, his note once the session marks the step done with it, his decision) and the checklist line it ticks carry that person as `by`;
   - a note kept on a closed item, or on a question that changed, carries `by`, and the save's author (the item's written_by) is that person;
   - a mail tick is the server's own: no `by`, the author stays the server;
   - a GitHub comment carries no `by` (the one login the reader follows is the first person's): History shows the first person;
@@ -34,24 +34,17 @@ person on the list, the route passes the signed-in person to the answer path, an
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-        toml = _instance.set_person(toml)
-        for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
+        for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                          (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                          (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false'),
                          (r'(?m)^sync = false', 'sync = true'), (r'(?m)^issues_repo = ""', 'issues_repo = "o/r"'),
                          (r'(?m)^api_url = "[^"]*"', 'api_url = "http://127.0.0.1:9"'), (r'(?m)^token_file = ""', f'token_file = "{tmp}/github.token"')):
             toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml, prefixes=True, person=True)
 
 
     write_toml()
     (T / "github.token").write_text("test-token\n")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchors","brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER_S = "00000000-0000-4000-8000-000000000001"
     AGENT = "00000000-0000-4000-8000-000000000002"
@@ -110,12 +103,11 @@ person on the list, the route passes the signed-in person to the answer path, an
     from stackshot.model import owner_steps as _hs
     from stackshot.web import answers as _web_answers
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     telling.tell_comment = lambda *a, **k: []
@@ -171,10 +163,12 @@ person on the list, the route passes the signed-in person to the answer path, an
         _wt_update.stackshot_update("a4", sender="home-agent", step=STEP4, mover="Pat", next="home-agent: confirm the runs are gone\nPat: Delete the old runs, `for id in 1 2; do echo $id; done`")
         check("setup: the server made his step on item 4 (owner_step)", rd(4)["metadata"].get("owner_step") == f"Pat: {STEP4}", rd(4)["metadata"].get("owner_step"))
         r4 = pat(4, {"act": "note", "text": "tried it, it says forbidden"}); a4 = rd(4)
-        mine = [(x["status"], x["by"]) for x in steps_of(4) if x["text"].startswith(f"Pat: {STEP4}")]
-        check("a note on his step by the second person: the answer has `by` (kind step-reply), the server's step is ticked by him, the author is him",
-              r4.headers["location"].startswith("/items/a4?sent=stepreply") and [(a["kind"], a.get("by")) for a in a4["metadata"]["answers"]] == [("step-reply", "Pat")] and mine == [("done", "Pat")]
-              and a4["written_by"] == "Pat", (r4.headers.get("location"), a4["metadata"].get("answers"), mine))
+        mine = lambda: [(i, x["status"], x["by"], x["text"].endswith("\u2192 \"tried it, it says forbidden\"")) for i, x in enumerate(steps_of(4), 1) if x["text"].startswith(f"Pat: {STEP4}")]
+        check("a note on his step by the second person: the answer has `by` (kind step-reply), the author is him, and the server's step stays open for the session to judge",
+              r4.headers["location"].startswith("/items/a4?sent=stepreply") and [(a["kind"], a.get("by")) for a in a4["metadata"]["answers"]] == [("step-reply", "Pat")] and [m[1] for m in mine()] == ["open"]
+              and a4["written_by"] == "Pat", (r4.headers.get("location"), a4["metadata"].get("answers"), mine()))
+        r = _wt_update.stackshot_update("a4", sender="home-agent", done=[mine()[0][0]])
+        check("…and the session's done=[n] shows the note on it, done by him", [m[1:] for m in mine()] == [("done", "Pat", True)] and "noted_step" not in rd(4)["metadata"], (r, mine()))
 
         # ---- 3. a kept note: a closed item, a question that changed, a comment
         r5 = pat(5, {"act": "comment", "text": "late"}); a5 = rd(5)
@@ -293,14 +287,14 @@ a stale form's question and a GitHub comment are marked; the answer frame shows 
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server  # noqa: F401  (installs the hooks the services reach the web side through)
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.service import answer as answer_svc, github_events as ghev_svc, update as update_svc, telling
     from stackshot.model import note_read, ask_read
     from stackshot.web.ui import render, answer_frame as ui_frame
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, sid, note, tag="wake": told.append((gid, sid, note)))
     telling.front_sender = lambda who: False
@@ -526,20 +520,12 @@ brain, never on a page of a brain marked shared unless `[answer_timeline] second
 
     def write_toml():
         toml = _instance.apply(_instance.base_toml())
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-        for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                         ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Seoul")):
-            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-        toml = _instance.set_person(toml)
-        toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
         toml += (f'\n[[brains]]\nname = "other"\npath = "{tmp}/brain2"\nhome = "{tmp}/home2"\nslugs = ["projects/beta"]\n'
                  f'\n[[brains]]\nname = "sh"\npath = "{tmp}/brain3"\nhome = "{tmp}/home3"\nslugs = ["projects/gamma"]\nshared = true\n')
-        (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+        _env.write(tmp, toml, prefixes=True, person=True, timezone="Asia/Seoul")
 
 
     write_toml()
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
     OWNER_S = "00000000-0000-4000-8000-000000000001"; AGENT = "00000000-0000-4000-8000-000000000002"
     now = time.time()

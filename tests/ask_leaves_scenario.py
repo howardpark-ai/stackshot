@@ -105,14 +105,13 @@ from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import telling
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 D = lambda t: f"- Goal: {t}\n- It lives here\n- Finished when it works"
@@ -770,8 +769,7 @@ check("the docs say which parameters are read (every one of the text list, by na
       all(f"`{p}`" in readme for p in _wt_update._ASK_TEXT_PARAMS + _wt_update._ASK_NONTEXT_PARAMS if not p.startswith("clear_") and p not in ("item_id", "hold", "recycle"))
       and "a line that only appears inside a longer held line is new" in readme and "with each of his writes to the item for as long as the dependency stays dropped and the ask stands" in readme
       and "an ask stored before the record has none, and then the item's mover and creator count as its author" in readme and "naming each such item once in the clause" in readme, [p for p in _wt_update._ASK_TEXT_PARAMS + _wt_update._ASK_NONTEXT_PARAMS if f"`{p}`" not in readme][:6])
-check("the ask rule never says 'nothing after it' and the config's own help says the same as the docs", "nothing after it" not in _wt_text._ASK_RULE
-      and "its author's write is, whole, one plain sentence" in pathlib.Path(STACK, "stackshot/core/config.py").read_text(encoding="utf-8") and "the record shows it moot" not in pathlib.Path(STACK, "stackshot/core/config.py").read_text(encoding="utf-8"), None)
+check("the ask rule never says 'nothing after it'", "nothing after it" not in _wt_text._ASK_RULE, None)      # the config's own help: tests/importer_rules_scenario.py
 check("the example config says the same", "only on its author's own plain sentence" in pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"), None)
 
 # ---- the times the delivery measures read: metadata.asked_at (every ask or member step put to him) and metadata.decided_at (the save that took the item off his move)

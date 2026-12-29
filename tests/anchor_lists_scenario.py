@@ -341,12 +341,11 @@ carries one sentence of the same kind. An offer never refuses a write. Covered:
     from stackshot.anchors import anchors as _anc
     from stackshot.github import ghsync as _gh
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     _cfg.CFG.setdefault("model", {}).update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
@@ -594,12 +593,11 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     from stackshot.anchors import anchors as _anc
     from stackshot.github import ghsync as _gh
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import create as _wt_create
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, watchers=True, pause=False)       # the write guards have their own suite
@@ -732,6 +730,25 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     check("shorthand: PR 1051 cut to PR 1 in a derived line gives no hint for 1, the step's own PR 1051 is read", _line.endswith("PR 1") and len(_line) == 40 and _pr.shorthands(_p, []) == ["1051"], (_line, _pr.shorthands(_p, [])))
     _line = "x" * 20 + " " + _W + " and more"
     check("followed: a full-length line whose URL is followed by text is still read", len(_line) >= 40 and _pr.pull_urls([(_line, True)]) == [_W], _line)
+
+    # ================================================================ a page with many anchors: a write reply counts the project-wide ones, get lists them
+    from stackshot.web.tools import get as _get_tool
+    wide = [P(n) for n in range(5000, 5360)]
+    mine, other = P(6001), P(6002)
+    item(60, subject="[home] a thing on a page with many anchors", needs=[BACK])
+    anchors(projects_alpha=[entry(u) for u in wide] + [entry(mine, ["a60"])], projects_beta=[entry(other, ["a60"])])
+    count = '360 project-wide not listed (anchors(project="projects/alpha") lists them)'
+    got = _get_tool._fmt({**rd(60), "gid": "a60"})
+    check("many: get still lists every anchor", all(u in got for u in wide) and mine in got and other in got and "not listed" not in got, len(got))
+    for name, r in (("update", nxt("a60", "team-back: do the other thing")),
+                    ("confirm", _update_svc.confirm_item("a60", FRONT)),
+                    ("complete", _update_svc.complete_item(item_id="a60", sender=FRONT, outcome="done", reason="the thing is done", outcome_text="- it is done", dropped=[2]))):
+        if name != "complete":      # the close ends the item's own anchors, so its reply has none left to list
+            check(f"many: the {name} reply lists the item's own anchors, one held by another page named", f"{mine} [items: a60]" in r and f"{other} [items: a60; held by projects/beta]" in r, r[-900:])
+        check(f"many: the {name} reply counts the project-wide ones and says how to read them, listing none", count in r and not any(u in r for u in wide), r[-900:])
+        check(f"many: the {name} reply stays short", len(r) < 3000, len(r))
+    r = create("team-back: start the thing")
+    check("many: the create reply counts them too, listing none", count in r and not any(u in r for u in wide) and len(r) < 3000, (len(r), r[-900:]))
 
     print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

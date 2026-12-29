@@ -2,7 +2,7 @@
 
 Covers:
   * the page's stylesheet (Board._css) carries theme.css's text, once, and defines no theme token a second time;
-  * every ui/render*.py module (all the render modules, found by glob at run time), the stylesheet files render_css.py loads from ui/static/, service/canvas_page.py and shared/colortool.js hold no color literal (hex, an rgb or hsl function, a named color in a color property) outside theme.css, but the ones on a short allow list,
+  * every ui/render*.py module (all the render modules, found by glob at run time), the files render_css.py, render_brief.py and render_js.py load from ui/static/, service/canvas_page.py and shared/colortool.js hold no color literal (hex, an rgb or hsl function, a named color in a color property) outside theme.css, but the ones on a short allow list,
     each with its reason; an allow entry that no longer matches a literal fails too (the list cannot go stale);
   * theme.value() reads a token, and the canvas page (service/canvas_page.py) is served with the same values it was served with before the colors moved;
   * shared/colortool.js, a verbatim shared source that another app pins and that cannot read a page's variables, keeps its dark neutrals as constants: they must equal theme.css's dark tokens.
@@ -89,8 +89,9 @@ ALLOW = {
         "#161617": "the dark theme-color meta of the page head: equals theme.css's dark --bg (a meta tag cannot read a page variable)",
     },
 }
-SHEETS = sorted("stackshot/web/ui/static/" + n for n in re.findall(r'asset\("([^"]+)"\)', pathlib.Path(STACK, "stackshot/web/ui/render_css.py").read_text(encoding="utf-8")))
-check("the stylesheet files render_css.py loads are found, the card sheet among them", "stackshot/web/ui/static/answer-cards.css" in SHEETS, SHEETS)
+SHEETS = sorted("stackshot/web/ui/static/" + n for m in ("render_css", "render_brief", "render_js") for n in re.findall(r'asset\("([^"]+)"\)', pathlib.Path(STACK, f"stackshot/web/ui/{m}.py").read_text(encoding="utf-8")))
+check("the files render_css.py, render_brief.py and render_js.py load are found, the card sheet, the main sheet and the live script among them",
+      {"stackshot/web/ui/static/answer-cards.css", "stackshot/web/ui/static/board.css", "stackshot/web/ui/static/live.js"} <= set(SHEETS), SHEETS)
 FILES = sorted(p.relative_to(STACK).as_posix() for p in pathlib.Path(STACK, "stackshot/web/ui").glob("render*.py")) + SHEETS + ["stackshot/service/canvas_page.py", "shared/colortool.js"]
 check("the scan list holds the render modules (render.py and render_css.py among them)", {"stackshot/web/ui/render.py", "stackshot/web/ui/render_css.py"} <= set(FILES), FILES)
 NAMES = "white|black|red|green|blue|gray|grey|silver|yellow|purple|pink|brown|navy|teal|cyan|magenta|lime|maroon|olive|aqua|fuchsia|gold|indigo|violet"
@@ -104,8 +105,9 @@ m.group(1).lower() for m in NAMED.finditer(src)}
     check(f"{rel}: every allow-list entry still matches a literal in the file", not (set(allow) - found), sorted(set(allow) - found))
 check("every allow-list entry names its reason", all(isinstance(r, str) and len(r) > 10 for d in ALLOW.values() for r in d.values()))
 
-# the page head's two theme-color metas (the app's title bar) must follow the page background, read from the files
-head = pathlib.Path(STACK, "stackshot/web/ui/render_js.py").read_text(encoding="utf-8")
+# the page head's two theme-color metas (the app's title bar) must follow the page background, read from the head the pages are given
+from stackshot.web.ui import render_js
+head = render_js._APP_HEAD
 def _meta(scheme):
     m = re.search(r'<meta name="theme-color" content="(#[0-9a-fA-F]{3,8})" media="\(prefers-color-scheme: ' + scheme + r'\)">', head)
     return m.group(1).lower() if m else None

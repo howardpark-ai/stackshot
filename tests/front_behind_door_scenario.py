@@ -22,15 +22,9 @@ import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="frontbehind-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml, n = re.subn(r'(?m)^session_links = "[^"]*"', f'session_links = "{tmp}/fleet"', toml); assert n == 1   # never the host's fleet store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+toml = _env.write(tmp, toml, sessions="fleet")   # never the host's fleet store
 for name in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID"): os.environ.pop(name, None)
 for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets", "transcripts", "cli"): (T / d).mkdir(parents=True)
 
@@ -54,7 +48,6 @@ page("projects/chief/notes")                                                    
 KEYS = ("projects/chief", "projects/chief/notes", "projects/delta", "projects/inn", "projects/lodge", "projects/annex", "projects/void")
 
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n", encoding="utf-8")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -63,7 +56,7 @@ def check(name, cond, got=None):
 
 from fastmcp.exceptions import ToolError
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.anchors import anchors
 from stackshot.audit import audit_run
@@ -79,8 +72,8 @@ from stackshot.service import agents, fleet_events, handoff as handoff_svc, item
 from stackshot.tools import board_report
 from stackshot.waits import handoff as H
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.no_owing_note()
+pushed = _env.push_log(T)
 handoff_svc.CLI_SESSIONS = T / "cli"
 _stored_roles.follow(pages, T / "store", T / "brain")
 pages.cmd_registry(quiet=True)
@@ -98,7 +91,7 @@ def settle(until=30):
     while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()): time.sleep(0.02)
 def pushes():
     settle()
-    return [json.loads(x) for x in push_log.read_text(encoding="utf-8").splitlines()] if push_log.exists() else []
+    return pushed()
 def fresh(): settle(); push_log.unlink(missing_ok=True)
 def to(name): return [p for p in pushes() if p[0] in (name, ID[name])]
 def front(agent, back=BACK):
@@ -131,18 +124,18 @@ def mk(project, **kw):
 LEAD_WORDS = "its lead"
 def words(front_agent): return f"the back session of {front_agent}"
 def filed(label, answer, keeper, mover, said):
-    """The answer is 200, the item keeps `keeper` as its owner, `mover` moves it, its first step opens with that name, its description says who it is with, and the mover (no front agent) was told of it once and the front agent never."""
+    """The answer is 200, the item keeps `keeper` as its owner, `mover` moves it, its first step opens with that name, its description says who it is with, and the mover (no front agent) was told of it once and the front agent never. `said` None: the mover is the project's builder (the `back` agent of a project that lists no agent), so no line says who it is with."""
     status, d = answer
     if status != 200 or not d.get("item"):
         return check(f"{label}: filed, moved by {mover}", False, answer)
     it = rd(d["item"]); text = it["description"]
     check(f"{label}: filed, moved by {mover}", who(d["item"], "mover") == mover and who(d["item"], "owner") == keeper and same(str(it["metadata"].get("next") or "").split(": ")[0], mover), (d, it["metadata"]))
-    check(f"{label}: the item says it is with {mover}, {said}", f"so this is with {mover}, {said}" in text, text)
+    check(f"{label}: the item says it is with {mover}, {said}", f"so this is with {mover}, {said}" in text if said else "so this is with" not in text, text)
     return None
 for label, agent in (("another board's front agent", FAR), ("a front agent a page lists", CHIEF)):
     front(agent)
     for kind, post in (("job-failed", job_failed), ("job-gap", gap)):
-        for project, mover, said in (("projects/lodge", LODGE, LEAD_WORDS), ("projects/annex", LODGE, LEAD_WORDS), ("projects/void", BACK, words(agent))):
+        for project, mover, said in (("projects/lodge", LODGE, LEAD_WORDS), ("projects/annex", LODGE, LEAD_WORDS), ("projects/void", BACK, None)):      # void lists no agent: the back agent is its builder
             fresh(); got = post(project)
             filed(f"{label}, {kind} on {project}", got, agent, mover, said)
             check(f"{label}, {kind} on {project}: the mover is told once, the front agent nothing", len(to(mover)) == 1 and not to(agent), pushes())

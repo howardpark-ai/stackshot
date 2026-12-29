@@ -15,17 +15,10 @@ session's old name (`OLD`) and one that holds a name two sessions carry (`TWIN`,
     tests/run-suite item_session_refs       → exit 0 / 1"""
 import html, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="itemsessrefs-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""',f'session_links = "{tmp}/links"', 1); assert f'session_links = "{tmp}/links"' in toml   # the fixture registry, never the host's store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, rulebook=False, sessions="links")   # the fixture registry, never the host's store
 for d in ("store/a", "fleet/a", "links/a", "state/anchor-hub", "brain/projects", "touch", "secrets"): (T / d).mkdir(parents=True)
 now = time.time(); H = 3600.0
 def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
@@ -115,6 +108,20 @@ item(10, "[home] lifts a wait", mover=LEAD_OLD, wait_kind="relay", wait_event="t
 was = _load("a10"); now_ = json.loads(json.dumps(was)); now_["metadata"].pop("wait_kind"); now_["metadata"].pop("wait_event")
 note = cue_note.note("a10", was, now_)
 check("3 the cue note finds the other item of the same session whichever way each item names it", "a11" in note, note)
+import builtins
+def item_opens(fn):
+    """(what `fn` answers, the item files it opened)"""
+    seen, real_open = [], builtins.open
+    def spy(f, *a, **k):
+        seen.append(str(f)); return real_open(f, *a, **k)
+    builtins.open = spy
+    try: out = fn()
+    finally: builtins.open = real_open
+    return out, [p for p in seen if re.search(r"/[a-z]/\d+\.json$", p)]
+time.sleep(0.3)      # a file just written is not kept by the shared reader
+cue_note.note("a10", was, now_)
+again, reread = item_opens(lambda: cue_note.note("a10", was, now_))
+check("3 the cue note reads through the store's cache: no unchanged item file is opened again", "a11" in again and not reread, (again, reread[:5]))
 old = {"mover": PL, "ver": [1.0, 2.0], "restarts": 2}
 check("3 an episode of the hand-off audit is the same for the id and the current name (its count of the mover's confirms is kept)", ladder.enter(old, LEAD, [1.0, 2.0], 0.0).get("restarts") == 2)
 check("3 …and not for the builder", not ladder.enter(old, BUILD, [1.0, 2.0], 0.0).get("restarts"))

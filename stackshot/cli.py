@@ -653,6 +653,7 @@ def _record_brain(plan, req, s, backup: str = "") -> None:
 
 
 def cmd_board_create(a: argparse.Namespace) -> int:
+    from stackshot.fleet import sessions_registry  # noqa: F401  (make_plan asks it which sessions go by a name: board_fields.CARRIERS)
     from stackshot.core import board_create as bc
     from stackshot.core import invites
     cfg = default_config()
@@ -752,6 +753,7 @@ def _record_personal(s, pairs, due: list[tuple[str, str]], yes: bool) -> int:
 def cmd_board_personal(a: argparse.Namespace) -> int:
     """`stackshot board-personal [--yes] [--brain-url URL]`: a personal board for each member of the members file who is due one and holds none (core/personal_boards.py), made by board-create's own plan and apply."""
     from stackshot.core import board_addresses as ba
+    from stackshot.fleet import sessions_registry  # noqa: F401  (make_plan asks it which sessions go by a name: board_fields.CARRIERS)
     from stackshot.core import board_create as bc
     from stackshot.core import frontdoor_files as files
     from stackshot.core import invites
@@ -1853,4 +1855,4 @@ def setup_main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

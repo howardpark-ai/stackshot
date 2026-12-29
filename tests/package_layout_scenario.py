@@ -270,5 +270,39 @@ _srv_writers = {str(f.relative_to(ROOT)): h for d in ("tests", "tools", "stacksh
 check("web/server.py is the entry only: under 400 lines, no `noqa: F401` re-export in it, and no test, tool or script sets, deletes or patches a name on the server module (the clock chains set `wiring.time`)",
       _srv_lines < 400 and not _srv_f401 and not _srv_writers, (_srv_lines, _srv_f401, _srv_writers))
 
+# ---- one signature for a module's main: main(argv: list[str] | None = None, ...) -> int, started by main() with no argv of its own (None reads sys.argv)
+NOT_YET = {"audit/stale_waits.py", "fleet/client.py", "fleet/puller.py", "projects/pages.py"}
+def one_signature(src):
+    """None when the module has no main() started under `__main__`, else whether it has the one signature and is started without an argv."""
+    tree = ast.parse(src)
+    guard = [n for n in tree.body if isinstance(n, ast.If) and "__main__" in ast.unparse(n.test)]
+    fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+    if not guard or fn is None: return None
+    a = fn.args; pos = a.posonlyargs + a.args
+    first = bool(pos) and pos[0].arg == "argv" and ast.unparse(pos[0].annotation or ast.Constant(None)).strip("'") == "list[str] | None"
+    defaulted = bool(pos) and len(a.defaults) == len(pos) and ast.unparse(a.defaults[0]) == "None"
+    bare = not [c for g in guard for c in ast.walk(g) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "main" and (c.args or c.keywords)]
+    return first and defaulted and fn.returns is not None and ast.unparse(fn.returns) == "int" and bare
+
+shapes = {p.relative_to(ROOT / "stackshot").as_posix(): one_signature(p.read_text(encoding="utf-8")) for p in (ROOT / "stackshot").rglob("*.py")}
+other = sorted(k for k, v in shapes.items() if v is False and k not in NOT_YET)
+check("a module's main is main(argv: list[str] | None = None, ...) -> int and __main__ calls it with no argv", not other, other)
+stale = sorted(k for k in NOT_YET if shapes.get(k) is not False)
+check("... and NOT_YET names only modules that still differ (take a converted or removed one off)", not stale, stale)
+
+# ---- the top-level tools/ need only a checkout; a tool that imports the server or its passes needs an instance and belongs in the package
+TOOLS_NOT_YET = {"decision_time_report.py", "freeze.py", "move_item.py", "release_session.py"}       # operate a live instance: still to move into stackshot/tools (release_session asks member_scope what the server answers the target)
+TOOLS_GATE = {"tool_text.py"}                                                  # a repo gate that loads the server from the checkout to read its tool texts
+def instance_imports(src):
+    names = []
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, ast.Import): names += [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module: names += [n.module] + [f"{n.module}.{a.name}" for a in n.names]
+    return any(x.split(".")[:2] in (["stackshot", "service"], ["stackshot", "web"]) for x in names)
+
+importing = {p.name for p in (ROOT / "tools").glob("*.py") if instance_imports(p.read_text(encoding="utf-8"))}
+check("no top-level tool imports stackshot.service or stackshot.web, beyond the named ones", not importing - TOOLS_NOT_YET - TOOLS_GATE, sorted(importing - TOOLS_NOT_YET - TOOLS_GATE))
+check("... and the named ones still do (take a moved one off)", not (TOOLS_NOT_YET | TOOLS_GATE) - importing, sorted((TOOLS_NOT_YET | TOOLS_GATE) - importing))
+
 print(("ok" if not fails else "FAILED") + f": package layout scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 sys.exit(1 if fails else 0)

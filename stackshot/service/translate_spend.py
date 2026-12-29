@@ -4,7 +4,7 @@ One line a call in `<state>/translate-spend.log`:
 
     {"t": 1795000000.0, "kind": "daily", "usd": "0.0000612"}
 
-`daily` is the server's translator: its cap is `[translate] daily_cap_usd`, summed over the calendar day in KST. `batch` is `stackshot translate --backfill`: its cap is the run's `--cap-usd`, summed over every
+`daily` is the server's translator: its cap is `[translate] daily_cap_usd`, summed over the calendar day in KST, and part of it is kept for the open decisions on the owner's move (translate.RESERVE). `batch` is `stackshot translate --backfill`: its cap is the run's `--cap-usd`, summed over every
 batch line there is, so a second run does not start the money again. Calls of one kind are made one at a time (`turn`), so two runs cannot both spend the last of a cap. A cap that is no number above zero, or a log that cannot be read or written, means no call. A log that is not there yet is made, empty."""
 from __future__ import annotations
 
@@ -19,6 +19,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Iterator
+
+from stackshot.core import flock as _flock
 
 KST = timezone(timedelta(hours=9), "KST")
 DAILY, BATCH = "daily", "batch"
@@ -86,8 +88,8 @@ def spent(log: str | Path, kind: str, now: float | None = None) -> Decimal:
     return total
 
 
-def reason(log: str | Path, kind: str, cap: Decimal | None) -> str:
-    """"" when one more call may be made, else the reason it may not."""
+def reason(log: str | Path, kind: str, cap: Decimal | None, keep: Decimal = Decimal(0)) -> str:
+    """"" when one more call may be made, else the reason it may not. `keep` is the part of the cap this call may not spend: the daily translator leaves it for the open decisions on the owner's move."""
     if cap is None:
         return "no spend cap is set, and no cap means no call"
     try:
@@ -96,16 +98,15 @@ def reason(log: str | Path, kind: str, cap: Decimal | None) -> str:
         return f"the spend log {log} cannot be read or written, so the spend is unknown ({e.__class__.__name__}: {e})"
     if total >= cap:
         return f"the {kind} cap of ${cap} is reached (${total:.4f} spent)"
+    if total >= cap - keep:
+        return f"the {kind} cap of ${cap} is reached but for the ${keep} kept for open decisions (${total:.4f} spent)"
     return ""
 
 
 @contextlib.contextmanager
 def turn(log: str | Path, kind: str) -> Iterator[None]:
     """One call of `kind` at a time, in every process: hold it from `reason` to `record`, or two runs both pass the check before either has recorded. OSError when the lock file cannot be opened."""
-    path = Path(f"{log}.{kind}.lock")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _flock.held(f"{log}.{kind}.lock", mode="a"):
         yield
 
 

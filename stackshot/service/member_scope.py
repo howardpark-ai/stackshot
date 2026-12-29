@@ -1,7 +1,7 @@
 """member_scope.py: which sessions a caller may name.
 
 The fleet's session list, the transcripts on the server box and the push to a session are shared by every board of an instance. A caller who is no admin of the instance reaches
-through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message (service/messaging.py), save between the two agents of their VM (`vm_pair`); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
+through this board only the board's own sessions: the agents its roster places on it, written as a name, an alias, a transcript id or a permanent id. Such a caller sends no message (service/messaging.py), save between the two agents of their VM (`vm_pair`) and from their own sign-in to their own cos back (`own_back`); a quote is looked up in no other's transcript (service/gates.py), no other is listed (web/tools/sessions.py) and the board does not say
 it holds one (web/routes/door_owns.py). What their machine reads from the server (`GET /client/<read>`, service/client_reads.py) carries this board's own sessions, agents and projects alone. Such a caller writes only under their own name (`may_send_as`), and an item they write names no other board's session (`foreign`, service/gates.py). A cloud session id (cse_) is in no roster, so it is never one of them.
 What such a caller's machine token may write through the client API is judged in web/routes/client_api.py (`_held_refusal`), by the functions here. The pass of a key approved with
 `--member` (service/caller_pass.py) is judged as a machine token of that member, under the name `machine:pass:<fingerprint>`.
@@ -11,6 +11,10 @@ for a call a machine token made. Held: a member who is no admin of the instance,
 an agent whose key records such a member (`agent_keys.member_of`, vm/keys.py), and a machine token or a key store that cannot be read. That last kind of agent reaches less than the board's own sessions:
 its member's own alone (`_reach`), itself only when nothing else says which are theirs. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
+
+One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and the machine [vm_github] names on every call, to the
+board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. A machine token held this way also opens only the client routes web/member_reach.py names (`VM_TOKEN_ROUTES`), polls, acks and has
+recorded only the session names `[vm_github] sessions` gives it (`_assigned`), and reads through service/vm_reads.py.
 
 A service module: imports point down only."""
 from __future__ import annotations
@@ -44,6 +48,8 @@ from stackshot.model.item import is_open, meta_of
 CALLER: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")
 # true for a tool call of a connection the front door holds to some backends (web/middleware.py sets it): the caller is held to this board's own, an admin of the instance included
 OWN_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar("own_only", default=False)
+# true for a call that came in on the board's client API at its own name (web/app.py BoardAddress)
+BY_NAME: contextvars.ContextVar[bool] = contextvars.ContextVar("by_name", default=False)
 SERVER, AGENT, MACHINE = "server", "agent:", "machine:"      # what an identity that is no person's reads (oauth.AGENT_LABEL, service/wait_gates.py, web/routes/client_api.py)
 
 
@@ -127,12 +133,83 @@ def vm_pair(who: str, sender: str, to: str) -> bool:
             return False
         if not (owns_agent(member, a["agent"]) and owns_agent(member, b["agent"])):
             return False
-        there = _clients.sessions_on(str(machine))
-        rows = [sid for sid, v in _sr._sessions_index().items() if v.get("name") == to]
-        return bool(rows) and all(sid in there for sid in rows)
+        return _runs_on(to, str(machine))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: VM pair not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return False
+
+
+class _Board:
+    """What `_token_person` answers for a token held to the board and to no member (`_board_only`): no name, and every agent of the board is one its machine runs."""
+    name, aliases, agents, emails = "", (), (), ()
+
+
+_BOARD: Any = _Board()
+
+
+def _board_only(who: str) -> bool:
+    """Whether the machine token or key pass `who` is held to this board's own whoever it names: its call came in by the board's name, or it is the machine [vm_github] names on a board that serves its client API there."""
+    if not who.startswith(MACHINE):
+        return False
+    if BY_NAME.get():
+        return True
+    vm = str(_cfg.get("vm_github", "machine") or "").strip()
+    return bool(vm) and who.removeprefix(MACHINE) == vm and _cfg.web_client_api_under_name()
+
+
+def board_held() -> bool:
+    """Whether the caller of this write (`CALLER`) is a board-held machine token or key pass (`_board_only`)."""
+    return _board_only(CALLER.get())
+
+
+def _assigned(name: str, machine: str) -> bool:
+    """Whether [vm_github] `sessions` gives the session name `name` to `machine`, the machine [vm_github] names: the only names a board-held token polls, acks or has recorded. The list is the board's own
+    file, so no token writes it; a machine that is not that one is assigned none."""
+    names = _cfg.VM_GITHUB_SESSIONS.value()
+    return bool(name) and machine == str(_cfg.get("vm_github", "machine", default="") or "") and isinstance(names, list) and name in names
+
+
+def _runs_on(name: str, machine: str) -> bool:
+    """Whether a session goes by `name` and every one that does is one `machine` reports."""
+    there = _clients.sessions_on(machine)
+    rows = [sid for sid, v in _sr._sessions_index().items() if v.get("name") == name]
+    return bool(rows) and all(sid in there for sid in rows)
+
+
+def own_back(who: str, to: str) -> bool:
+    """Whether the message of the held member `who` to `to` is one from a signed-in member to their own cos back, the one message of a member's own sign-in that reaches a session (service/messaging.py).
+    Every answer leaves one log line. Anything that cannot be read is a no."""
+    try:
+        why = _not_own_back(who, to)
+    except Exception as e:  # noqa: BLE001
+        why = f"not judged: {e.__class__.__name__}"
+    verdict = f"may not message {to[:80]!r}: {why}" if why else f"may message {to[:80]!r}, their own cos back"
+    print(f"member scope: {who!r} {verdict}", file=sys.stderr, flush=True)
+    return not why
+
+
+def _not_own_back(who: str, to: str) -> str:
+    """Why `own_back` says no, "" when it says yes. Read live: the board's kind, the key `to` holds, whose agent it is, the VM's token and the sessions that go by `to`."""
+    if who.startswith((AGENT, MACHINE)):
+        return "the caller is no signed-in member"
+    if _cfg.board_kind() != "personal":
+        return "the board is not personal"
+    p, entry = person(who), _agent_keys.live_entry(to)
+    if p is None or not entry or entry.get("agent") != to:
+        return "no working key of this board names it"
+    if entry.get("side") != "back":
+        return "its key does not record the side back"
+    member, machine = str(entry.get("member") or ""), str(entry.get("machine") or "")
+    if not member or _recorded(member) != p:
+        return "its key does not record this member"
+    if not owns_agent(member, to):
+        return "it is not this member's agent"
+    if not machine or not (vm := _token_member(machine)) or _recorded(vm) != p:
+        return "its key records no VM of this member"
+    index = _sr._sessions_index()
+    if index.unreadable or not _runs_on(to, machine):
+        return "its sessions are not all on this member's VM"
+    return ""
 
 
 def restricted(who: str) -> bool:
@@ -141,7 +218,12 @@ def restricted(who: str) -> bool:
         return False
     if OWN_ONLY.get() and who == CALLER.get():      # the caller of this call only: what it asks about another name is answered as ever
         return True
-    return held_member(who)
+    return _board_only(who) or held_member(who)
+
+
+def closed_out(who: str) -> bool:
+    """Whether `who` is refused the routes not opened to a held caller (web/app.py). Not one the board's name alone holds (`_board_only`): it is no member's, so those routes stay open to it and each answer is narrowed."""
+    return restricted(who) and (held_member(who) or not _board_only(who))
 
 
 def held_member(who: str) -> bool:
@@ -170,6 +252,18 @@ def held_member(who: str) -> bool:
             return False
         p = person(who)
     return p is None or not _runs_instance(p)
+
+
+def is_board_owner(who: str) -> bool:
+    """Whether the caller `who` is the board's first member, the person a bare `you` stands for: on a board of a member's own, that member, admin of the instance or not."""
+    if who.startswith(MACHINE):
+        member = _token_member(who.removeprefix(MACHINE))
+        p = _recorded(member) if member else None
+    else:
+        p = person(who) if who else None
+        if p is None and who.startswith(AGENT) and (member := _key_member(who)):
+            p = _recorded(member)
+    return p is not None and p.name == _members.first_name()
 
 
 def reach(who: str) -> list[str] | None:
@@ -269,7 +363,9 @@ def _same(ref: str, name: str) -> bool:
 def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     """Whether `name`, in any case, is an agent of this board that is not the member `p`'s: one the record lists or holds pending, or the roster places here. A record entry names the member it
     belongs to (`member`, written when their machine listed it). The front the board's record writes is one of them too, though the roster lists the name its session has now. An agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
-    is theirs. A record or a roster that cannot be read makes every name someone else's."""
+    is theirs. A record or a roster that cannot be read makes every name someone else's. For a token held to the board and no member (`_BOARD`) none is."""
+    if p is _BOARD:
+        return False
     if p is not None and any(_same(name, a) for a in p.agents):
         return False
     try:
@@ -411,7 +507,9 @@ def _anothers(name: str, sid: str, p: _members.Person | None) -> bool:
     try:
         roster = _roster_read.load_roster()
         held = _sr.resolve(sid)
-        return any(_sr.resolve(s) not in (None, held) or roster.board_of(s) not in (None, roster.board) for s in _spellings(name, roster))
+        # the board's own machine restarts the board's agents: an agent the roster places here may come back under a new transcript id
+        return any(roster.board_of(s) not in (None, roster.board) or _sr.resolve(s) not in (None, held) and not (p is _BOARD and roster.board_of(s) == roster.board)
+                   for s in _spellings(name, roster))
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
@@ -450,7 +548,10 @@ def _reported(machine: str, p: _members.Person | None) -> list[str]:
 
 def _token_person(machine: str) -> _members.Person | None:
     member = _token_member(machine)
-    return _recorded(member) if member else None
+    p = _recorded(member) if member else None
+    if _board_only(MACHINE + machine) and (member == "" or p is not None and _runs_instance(p)):
+        return _BOARD
+    return p
 
 
 def anothers_agent(who: str, name: str) -> bool:
@@ -469,6 +570,8 @@ def may_take(who: str, sid: str, name: str) -> bool:
     if not restricted(who):
         return True
     machine = who.removeprefix(MACHINE)
+    if _board_only(who) and not _assigned(name, machine):
+        return False
     return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
 
 
@@ -491,6 +594,8 @@ def may_report(who: str, sid: str, name: str, held: Held = held_names) -> bool:
         return False
     if not restricted(who):
         return True
+    if _board_only(who) and not _assigned(name, who.removeprefix(MACHINE)):
+        return False
     machine, sid = who.removeprefix(MACHINE), sid.strip().lower()
     p, rows = _token_person(machine), _clients.sessions_on(machine)
     if name and not (p is not None and any(_same(name, a) for a in p.agents)):
@@ -529,7 +634,7 @@ def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
     for sid, row in _clients.sessions_on(who.removeprefix(MACHINE)).items():
         name = str(row.get("name") or "")
         if may_take(who, sid, name):
-            refs |= {sid, name, _sr.resolve(sid) or "", *_sr.names_of(sid)}
+            refs |= {sid, name} if _board_only(who) else {sid, name, _sr.resolve(sid) or "", *_sr.names_of(sid)}      # a board-held token's: the assigned name, no other the registry gives the id
     refs.discard("")
     return [str(x["id"]) for x in lines if any(str(x.get(k) or "") in refs for k in ("to", "uuid", "pid"))]
 
@@ -553,7 +658,7 @@ def may_send_as(who: str, sender: str) -> bool:
         mine += _reported(machine, p)
     else:
         p = person(who)
-    if p is not None:
+    if p is not None and p is not _BOARD:
         if ref.casefold() in {n.casefold() for n in (p.name, *p.aliases, _members.write_label(p))}:      # the label is what the server puts for a signed-in member's writes (web/middleware.py)
             return True
         mine += p.agents
@@ -616,6 +721,24 @@ def _member_sessions(p: _members.Person | None) -> list[str]:
     for machine in _machines_of(p):
         mine += [*_reported(machine, p), *_former(machine, p)]
     return mine
+
+
+def members_session(ref: str) -> bool:
+    """Whether `ref` (a session's name or id) is a session of a member who is no admin of the instance: what a server pass, which has no caller to judge, asks about the session it is about to tell."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return False
+    refs = [ref]
+    if not _sr.resolve(ref):      # an id the session registry does not hold: the name the heartbeat gives it too
+        refs.append(str((dict.get(_sr._sessions_index(), ref) or {}).get("name") or ""))
+    held = [p for p in _members.members() if not _runs_instance(p)]
+    try:
+        keyed = _agent_keys.listing() if held else []      # an agent may be the member's by its key's record alone (`reach`)
+    except _agent_keys.StoreError as e:
+        print(f"member scope: key store unread: {e}", file=sys.stderr, flush=True)
+        return True
+    theirs = [(str(k["agent"]), _recorded(str(k["member"]))) for k in keyed if k.get("member")]
+    return any(_same(r, n) for p in held for n in (*_member_sessions(p), *(agent for agent, whose in theirs if whose == p)) for r in refs if r)
 
 
 def may_rule(who: str, recipient: str) -> bool:

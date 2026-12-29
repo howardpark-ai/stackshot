@@ -60,6 +60,7 @@ from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
 from stackshot.core.text import one_line
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 _T = load_text("get")
 
@@ -131,7 +132,7 @@ def stall_lines(m: dict[str, Any], now: float) -> list[str]:
     return out
 
 
-def _fmt(item: dict[str, Any], brief: bool = False) -> str:
+def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
     m = meta_of(item)
     out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {_anc.notice_title(item)}"]
     mt = m.get("moved_to")
@@ -247,7 +248,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         by = lambda a: f"{_members.recorded_by(a)}, " if shared else ""
         step_note = "note on their step" if shared else "note on his step"
         out.append(("answers on the board" if shared else f"{_model.item_person(m).name}'s answers on the board") + (f" (last 3 of {len(ans)})" if len(ans) > 3 else "") + ":\n" + "\n".join(
-            f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(a.get('ts') or 0), _wttext.ZONE))} {by(a)}{'comment' if a.get('kind') == 'comment' else step_note if a.get('kind') == 'step-reply' else 'answer'}: "
+            f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(a.get('ts') or 0), _wttext.ZONE))} {by(a)}{'comment' if a.get('kind') == AnswerKind.COMMENT else step_note if a.get('kind') == AnswerKind.STEPREPLY else 'answer'}: "
             + _answer_words(a, 1200) + (f" [chosen option: {a['choice']}: {a['choice_line']}]" if a.get("choice") and a.get("choice_line") else "") for a in ans[-3:]))
     if _memo.listing(item):                  # the files he sent with a note: where a machine fetches each (the client route, with its token)
         base = _gh.board_base(_inst.BOARD_URL)
@@ -307,12 +308,21 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     try:                                     # the anchors that count for this item: those scoped to it on any project's page (a page other than the item's own project is named) + its project's project-wide ones
         project = str(m.get("project") or "")
         pa = _ascope.anchor_scope(_anc.load(), str(item.get("gid") or item.get("id")), project, wide=True)
-        if pa:
-            out.append("anchors (any project): " + " · ".join(f"{e['url']} [{'items: ' + ', '.join(e['items']) if e.get('scoped') else 'project-wide'}"
-                                                 + (f"; held by {', '.join(x for x in e['pages'] if x != project)}" if any(x != project for x in e["pages"]) else "") + "]" for e in pa))
+        rows = [e for e in pa if e.get("scoped") or not reply]      # a write reply: the item's own; the page's project-wide ones, the same on every write and hundreds on a big page, only counted
+        words = [f"{e['url']} [{'items: ' + ', '.join(e['items']) if e.get('scoped') else 'project-wide'}"
+                 + (f"; held by {', '.join(x for x in e['pages'] if x != project)}" if any(x != project for x in e["pages"]) else "") + "]" for e in rows]
+        if len(rows) < len(pa):
+            words.append(f'{len(pa) - len(rows)} project-wide not listed (anchors(project="{project}") lists them)')
+        if words:
+            out.append("anchors (any project): " + " · ".join(words))
     except Exception:
         pass
     return "\n".join(out)
+
+
+def fmt_reply(item: dict[str, Any]) -> str:
+    """`_fmt` as a create, update, complete or confirm reply carries it: the project-wide anchors of the item's page are counted, not listed (get lists them)."""
+    return _fmt(item, reply=True)
 
 
 def _drawn_steps(m: dict[str, Any], closed: bool = False, keeper: str = "") -> list[dict[str, Any]]:

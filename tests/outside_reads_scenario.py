@@ -9,19 +9,15 @@ import os, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
 import contextlib, copy, fcntl, io, json, logging, pathlib, re, socket, stat, subprocess, threading, time
-import _scratch, _instance, _form_pass
+import _scratch, _instance, _form_pass, _env
 sys.path.insert(0, STACK)
 
 tmp = _scratch.mkdtemp(prefix="outsidereads-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), owner=True)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root"]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, transcripts=("no-such-root",), rulebook=False)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=tmp)
+os.environ.update(HOME=tmp)
 for name in ("STACKSHOT_URL", "STACKSHOT_CLIENT_PASS", "STACKSHOT_READ_ONLY"): os.environ.pop(name, None)
 for d in ("store/a", "fleet/a", "brain/projects", "state/routing", "state/site", "state/anchor-hub", "state/clients/fleet/a", "secrets"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -269,6 +265,16 @@ with TestClient(app) as web:
     for label, name in (("a 300-character name", "n" * 300), ("the name .", "."), ("the name ..", "..")):
         r = post("client-mint", {"name": name})
         check(f"client-mint: {label} is 400 and writes nothing", r.status_code == 400 and client._clients() == before, (r.status_code, r.text[:200]))
+    (T / "renamed.tsv").write_text("lab-new\tlab-new\tn\t\t\tid-9\tbox-never\n")
+    _had = client._cfg.CFG["paths"].get("fleet_names")
+    client._cfg.CFG["paths"]["fleet_names"] = str(T / "renamed.tsv")
+    try:
+        r = post("client-mint", {"name": "box-never"})
+        check("client-mint: a former name of a renamed machine is 409, naming the current one, and writes nothing",
+              r.status_code == 409 and "lab-new" in r.text and client._clients() == before, (r.status_code, r.text[:200]))
+        check("client-mint: that refusal is logged once", len(logged(tool="client-mint", reason="former_name")) == 1)
+    finally:
+        client._cfg.CFG["paths"]["fleet_names"] = _had
     pass_token, pass_name = _form_pass.issue("alpha-main")
     for what in _outside.ACCESS:
         r = web.post(f"/client/{what}", content=b"[1]", headers={**H(OPS), "Content-Type": "application/json"})

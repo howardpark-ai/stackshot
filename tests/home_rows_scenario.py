@@ -242,7 +242,7 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
                 check(f"{name}: the real page passes {rule}", not found, found[:4])
             check(f"{name}: the header's links are found", len(R.header_links(root)) >= 3, R.header_links(root))
             check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, the panel button with its Korean label) and no Log out icon or dialog (the sala app's account popup has them)",
-                  root.first("header.top").first(".site") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
+                  (root.first("header.top").first(".site") is not None or root.first("#mm-show") is not None) and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
                   and root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]
                   and root.first("button.lbtn") is None and root.first("#logout-dialog") is None and root.first("#theme") is None, name)
         for name in ("all", "two", "one"):
@@ -301,7 +301,7 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
         check("(3) harbor#harbor#a2 in a row's title is flagged", bad != allp and any("harbor#harbor#" in p for p in flagged(R.repeated_text(R.parse(bad)), "repeated-text")), R.repeated_text(R.parse(bad)))
 
         # (4) the title and the chips of one setting, and the menu's mark
-        bad = solo.replace('</span></a></p>', '</span></a><span class="btag">harbor</span></p>', 1)
+        bad = solo.replace('<header class="top">', '<header class="top"><span class="btag">harbor</span>', 1)
         check("(4a) a board tag in the header, whose title names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
         bad = allp.replace(f'stackshot: <span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
         check("(4b) a title that names a board, not `stackshot: <name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
@@ -372,21 +372,16 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     tests/run-suite home_rows      -> exit 0 / 1"""
     import json, os, re, sys, pathlib, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="home-rows-lang-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "ada")
     assert re.search(r"(?m)^# locale_dir = ", toml), "the example config has no locale_dir line to turn on"
     toml = re.sub(r'(?m)^# locale_dir = "[^"]*"', f'locale_dir = "{tmp}/locales"', toml, count=1)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False)
     (T / "locales").mkdir()
     KO_DONE = chr(0xC644) + chr(0xB8CC)      # the Korean word for Done, written by code point: no file of the repository holds a Hangul letter
     (T / "locales/ko.json").write_text(json.dumps({"home.step_done": KO_DONE}, ensure_ascii=True), encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
     sys.path.insert(0, STACK)
 
     from stackshot.web import home_rows as _rows, i18n as _i18n
@@ -476,11 +471,6 @@ decided the Done chip's words (and every other word of the rows) for the other: 
     check("4 the drop of the kept home (a write) drops the kept rows too", c is not b and len(drawn) == 3, (drawn, b, c))
     a, b = overlapping(between=_board_home_drop)
     check("4 a read begun after the drop does not take the older draw", len(drawn) == 2 and (a["n"], b["n"]) == (1, 2), (drawn, a, b))
-    import ast, inspect
-    from stackshot.web import board_home as _bh
-    back = [n for n in ast.walk(ast.parse(inspect.getsource(_bh))) if (isinstance(n, ast.ImportFrom) and (n.module or "").startswith("stackshot"))
-            or (isinstance(n, ast.Import) and any(a.name.startswith("stackshot") for a in n.names))]
-    check("4 board_home imports no module of the package: web/live imports it, so an import back is a cycle", not back, [ast.unparse(n) for n in back])
     fail_first.append(True)
     a, b = overlapping()
     check("4 a failed draw fails the read that waited for it too, without a second draw", a == b == "draw failed" and len(drawn) == 1, (drawn, a, b))

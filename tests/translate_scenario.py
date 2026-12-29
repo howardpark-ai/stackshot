@@ -26,21 +26,22 @@
   24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
   27  the model is told what a string is (a title, a button, an option's line, a step): a title is never stored as a statement, a label is kept whatever its ending
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
+  31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
+  33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
+  35  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all; an option and a field with a role of its own never take another's
+  36  fewer answers are thrown away: a long think still fits, a line or mark repeated to no effect is taken, a retry is told what was wrong, and the newest stored line wins
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="translate-"); T = pathlib.Path(tmp)
 
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, timezone=None, rules=False)
 for d in ("store/a", "state", "secrets"): (T / d).mkdir(parents=True)
 
 from stackshot.core import config as cfg                     # noqa: E402
@@ -132,7 +133,7 @@ MARK = re.compile(chr(0x27E6) + r"\d+" + chr(0x27E7))
 check("reject: a good answer is taken", rejected(TWO, joined) == "", rejected(TWO, joined))
 for name, answer in (
     ("a line is missing", lambda r: joined(r[:1])),
-    ("a line is repeated", lambda r: joined(r + r[:1])),
+    ("a line is repeated", lambda r: joined(r + [(r[0][0], r[0][1] + " again")])),
     ("a line number that was not sent", lambda r: joined(r + [(9, "extra")])),
     ("an empty line", lambda r: joined([r[0], (r[1][0], "")])),
     ("a placeholder is missing", lambda r: joined([(r[0][0], MARK.sub("", r[0][1])), r[1]])),
@@ -219,6 +220,86 @@ def run(t, gid, path):
         return str(e)
     return ""
 
+
+# ---------------------------------------------------------------- 35  lines that are stored are not sent again
+def labelled(user):
+    """`good`, with a `Goal:` or an ask's labels left in front of the Korean, as a model writes them."""
+    put = lambda t: " \u00b7 ".join(re.sub(r"^((?:Goal|Decide|Recommend|Stakes): )?", lambda m: f"{m.group(1) or ''}{KO} ", x) for x in t.split(" \u00b7 "))
+    return "\n".join(f"{n}| {put(t)}" for n, t in sent_lines(user))
+
+
+def bodies(fake):
+    return [t for _, u in fake.calls for _, t in sent_lines(u)]
+
+
+ONE, TWO_, NEW = "write the migration script for the store", "review the change before the release", "send the release note to the team"
+GOAL = "every saved page opens again for its readers"
+ASKED, ADVISED = "whether the old pages move this week", "move them after the release is checked"
+item = {"id": "40", "subject": "Move the saved pages to the new store", "status": "open",
+        "description": f"- Goal: {GOAL}\n- the pages live in the old store for now",
+        "metadata": {"goal": GOAL, "next": f"demo-agent: {ONE}\ndemo-agent: {TWO_}", "ask": f"Decide: {ASKED} \u00b7 Recommend: {ADVISED}",
+                     "steps": [{"text": f"demo-agent: {ONE}"}, {"text": f"demo-agent: {TWO_}"}]}}
+reset()
+fake = Fake(labelled)
+translator(fake).item("a40", item)
+have = cache_of("a40")["strings"]
+check("lines: every string of the item has its Korean", all(tr.kept(have, x) for x in tr.item_strings(item)), [x for x in tr.item_strings(item) if not tr.kept(have, x)])
+check("lines: one save calls once a field, not again for a step or an ask's part; the goal has its own call and instructions", len(fake.calls) == 5 and [u for s, u in fake.calls if tr.ROLES["goal"] in s] == [f"1| {GOAL}"], (len(fake.calls), bodies(fake)))
+check("lines: a step's Korean is its line of next", tr.kept(have, f"demo-agent: {ONE}") == f"demo-agent: {KO} {ONE}" and tr.kept(have, GOAL) == f"{KO} {GOAL}" and tr.kept(have, ADVISED) == f"{KO} {ADVISED}", have)
+
+item["metadata"]["next"] = f"demo-agent: {ONE}\ndemo-agent: {NEW}"
+again = Fake(labelled)
+translator(again).item("a40", item)
+check("lines: a field with one new line sends that line alone", len(again.calls) == 1 and bodies(again) == [NEW], bodies(again))
+check("lines: ... and is stored whole, its old line as it was", tr.kept(cache_of("a40")["strings"], item["metadata"]["next"]) == f"demo-agent: {KO} {ONE}\ndemo-agent: {KO} {NEW}", cache_of("a40"))
+
+item["metadata"]["next"] = f"demo-agent: {NEW}\ndemo-agent: {TWO_}\ndemo-agent: {ONE}"
+moved = Fake(labelled)
+translator(moved, cap=Decimal("0")).item("a40", item)
+check("lines: a field whose lines are all stored makes no call, the cap spent or not", not moved.calls and tr.kept(cache_of("a40")["strings"], item["metadata"]["next"]) == f"demo-agent: {KO} {NEW}\ndemo-agent: {KO} {TWO_}\ndemo-agent: {KO} {ONE}", (bodies(moved), cache_of("a40")))
+
+reset()      # a cache written before lines were stored: whole strings only
+(T / "state/translations/ko").mkdir(parents=True)
+(T / "state/translations/ko/a41.json").write_text(json.dumps({"strings": {tr.key(f"demo-agent: {ONE}"): f"demo-agent: {KO} {ONE}"}, "tries": {}}), encoding="utf-8")
+old = Fake()
+translator(old)._source("a41", f"demo-agent: {ONE}\ndemo-agent: {TWO_}", [], role="step")
+check("lines: an older cache's strings serve as lines", bodies(old) == [f"demo-agent: {TWO_}"], bodies(old))
+
+whole = f"- {ONE}\n- {TWO_}"
+reset()
+translator(Fake())._source("a42", whole, [])
+with tr._cache("a42") as c:
+    c["redo"].append(tr.key(whole))
+remade = Fake(lambda u: "\n".join(f"{n}| {KO}{KO} {t}" for n, t in sent_lines(u)))
+translator(remade)._source("a42", whole, [])
+later = Fake()
+translator(later)._source("a42", f"* {ONE}", [])
+check("lines: a field marked to be made again sends every line, and its lines take the new Korean", bodies(remade) == [ONE, TWO_] and not later.calls and tr.kept(cache_of("a42")["strings"], f"* {ONE}") == f"* {KO}{KO} {ONE}", (bodies(remade), cache_of("a42")))
+
+# an option's label or line never takes a stored part or line: not from the ask's Recommend part of the same save, nor from a description line of an earlier one
+PICK, DOES = "keep the old pages for now", "the old pages stay until the release is checked"
+choice = {"id": "44", "subject": "Move the saved pages to the new store", "status": "open", "description": f"- {DOES}\n- the pages live in the old store for now",
+          "metadata": {"needs": ["decision"], "ask": f"Decide: {ASKED} \u00b7 Recommend: {PICK}"}}
+reset()
+translator(Fake(labelled)).item("a44", choice)
+choice["metadata"]["options"] = [{"label": PICK, "line": DOES}, {"label": ADVISED, "line": GOAL}]
+opts = Fake(labelled)
+translator(opts).item("a44", choice)
+asked_as = {t: s for s, u in opts.calls for _, t in sent_lines(u)}
+check("lines: an option's line is sent with the option's instructions, though the same text is stored as a description line", "is an option of a decision" in asked_as.get(DOES, "") and tr.ROLES["line"] in asked_as[DOES], sorted(asked_as))
+reset()
+same = {"id": "45", "subject": "Move the saved pages to the new store", "status": "open",
+        "metadata": {"ask": f"Decide: {ASKED} \u00b7 Recommend: {PICK}", "options": [{"label": PICK, "line": DOES}]}}
+once = Fake(labelled)
+translator(once).item("a45", same)
+check("lines: ... and in one save, the label the ask recommends is still sent as a label", [s for s, u in once.calls if u.splitlines()[0] == f"1| {PICK}" and tr.ROLES["choice"] in s and "is an option of a decision" in s] != [], bodies(once))
+
+reset()
+with tr._cache("a43") as c:
+    c["strings"][tr.key(ONE)] = f"{KO} {ONE} \ud558\uc138\uc694"
+unfit = Fake()
+translator(unfit)._source("a43", f"- {ONE}\n- {TWO_}", [], role="goal")
+check("lines: a stored line that does not fit the field's role is sent again", bodies(unfit) == [ONE, TWO_], bodies(unfit))
 
 # ---------------------------------------------------------------- 2b  the register: a sentence for a reader is polite Korean, never plain (the Korean below is written as escapes)
 STEP = "Do the test-email check on your two Google Cloud contacts and write back what you see"
@@ -1200,6 +1281,28 @@ for word in ("Today", "She", "Everyone"):
     check(f"guard: {word}'s board decision is not told to the model as a person's answer", "own answer on the item" not in said, said[-200:])
 configure()
 
+# ---------------------------------------------------------------- the product name sala in Korean script: the model is told the spelling, and the wrong one is not stored
+SALA, NOT_SALA = "\uC0B4\uB77C", "\uC0AC\uB97C\uB77C"
+APP = "\uC571 \uD655\uC778"                                   # "checking the app", a label
+SRC = "Check of Sign out in the sala app"
+
+
+def sala_stored(source, said):
+    reset()
+    fake = Fake(lambda user: "1| " + said)
+    with contextlib.redirect_stderr(io.StringIO()):
+        translator(fake)._source("a1", source, [])
+    return cache_of("a1").get("strings", {}).get(tr.key(source)), fake
+
+
+got, fake = sala_stored(SRC, f"{NOT_SALA} {APP}")
+check("sala: the model is told its Korean spelling", SALA in fake.calls[0][0], fake.calls[0][0])
+check("sala: a wrong spelling is not stored, and counts as a try", got is None and cache_of("a1").get("tries") == {tr.key(SRC): 1}, (got, cache_of("a1")))
+for name, source, said in (("the right spelling", SRC, f"{SALA} {APP}"), ("the Latin name", SRC, f"sala {APP}"),
+                           ("the wrong spelling the source quotes", f"Never write {NOT_SALA} for the sala app", f"sala \uC571\uC5D0 {NOT_SALA}\uB294 \uC4F0\uC9C0 \uB9C8\uC138\uC694")):
+    got, _ = sala_stored(source, said)
+    check(f"sala: {name} is stored", got == said, got)
+
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
 check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)
@@ -1336,7 +1439,11 @@ check("marks: the model is told the code a mark stands for", len(got) == 1 and "
 got = legend("Robin picked the second plan.", ["Robin"])
 check("marks: ... and the name", len(got) == 1 and "Robin" in got[0], got)
 got = legend("Read https://example.com/a and tracker#12 before the change")
-check("marks: a link or an id is not told", got == [], got)
+check("marks: ... and an id as a thing that does not act, a link not at all", len(got) == 1 and "tracker#12" in got[0] and "never the one who acts" in got[0], got)
+got = legend("Read https://example.com/a before the change")
+check("marks: a link is not told", got == [], got)
+got = legend(f"There is no VM before the {SID} pick")
+check("marks: an agent is told as one that can act", len(got) == 1 and "AI agent" in got[0], got)
 
 HE_DA = "\uD568\uAED8 \uD655\uC778\uD558\uACE0 \uB2EB\uB294\uB2E4"                  # a Korean sentence in the plain register
 PLAIN_KO = f"{HE_DA.split()[0]} daemon {HE_DA}"                                    # its writer's own, with an English word: it is sent
@@ -1412,6 +1519,379 @@ for wrong, right in (("C774", "AC00"), ("C740", "B294"), ("C744", "B97C"), ("ACF
 p = tr.prepare("It is a card for the whole team to read.")
 COPULA = KO + " card" + korean("C774 C5D0 C694")
 check("rd: a copula is left as it is", p.restore("1| " + COPULA) == COPULA, p.restore("1| " + COPULA))
+
+# ---------------------------------------------------------------- 31  a finished answer is not thrown away, and what a string is in its item reaches the model
+def first_mark(p):
+    return MARK.search(p.request()).group()
+
+
+p = tr.prepare("The idea about omit_facts stays open for now")
+got = restored(p, f"1| omit_facts {KO}")
+check("written out: a mark the model wrote as its own words is put back", got == f"omit_facts {KO}", got)
+p = tr.prepare("Robin moves his branch to the new base", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: a name said again where the English has a pronoun is taken", got == f"Robin {KO} Robin {KO}", got)
+p = tr.prepare("Robin moves the branch to the new base", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: ... and without a pronoun is still refused", got.startswith("rejected"), got)
+UPSTREAM = "Upstream's census closed the report, and upstream made no decision"
+check("possessed: a capitalized common word is not taken for a person", not refusal(UPSTREAM, KO), refusal(UPSTREAM, KO))
+p = tr.prepare("The dashboard stays in use for the whole team")
+got = restored(p, "1| dashboard\uC774(\uAC00) " + KO)
+check("rd: a particle written both ways after such a word is not doubled", got == "dashboard\uAC00 " + KO, got)
+ASK = KO + " \uBCF4\uC138\uC694"
+for role in ("closed-title", "goal", "status"):
+    check(f"unasked: a request is refused for a {role}", refusal("Try the notes tool as a second reader", ASK, role), role)
+
+reset()
+AIM_EN = "Robin has tried the notes tool and knows what is missing"
+WAIT_EN = "Full checks running before the release"
+TAG_EN = "Review running before the merge"
+NAMED_EN = "Try the notes tool as a second reader"
+LABEL_EN, LINE_EN = "Robin holds the robot", "The robot stays in the box until spring"
+told = put(1, NAMED_EN, status="completed", goal=AIM_EN, wait_reason=WAIT_EN, steps=[{"text": "Write the notes down", "status": "done", "tag": {"text": TAG_EN}}])
+asked = put(2, "Decide what happens to the robot", options=[{"label": LABEL_EN, "line": LINE_EN}])
+fake = Fake()
+t = translator(fake)
+run(t, "a1", told)
+run(t, "a2", asked)
+for source, words in ((NAMED_EN, "names a piece of work"), (AIM_EN, "the state aimed at"), (WAIT_EN, "status line"), (TAG_EN, "status line")):
+    check(f"role: {source!r} is told as: {words}", words in system_of(fake, source), system_of(fake, source)[-900:])
+check("pair: a label is told what picking it does", f"what picking this choice does: {LINE_EN}" in system_of(fake, LABEL_EN), system_of(fake, LABEL_EN)[-900:])
+check("pair: ... and a line the choice it explains", f"the choice this line explains: {LABEL_EN}" in system_of(fake, LINE_EN), system_of(fake, LINE_EN)[-900:])
+check("form: the numbered form is asked for after everything else", "`1| ...`" in system_of(fake, AIM_EN).splitlines()[-1], system_of(fake, AIM_EN)[-300:])
+
+# ---------------------------------------------------------------- 32  a prohibition and a question keep their -seyo, protected text comes back exactly, a name is repeated only for a person's pronoun
+DONT, DO = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9C8\uC138\uC694", KO + " \uBCD1\uD569\uD558\uC138\uC694"      # "do not merge" / "merge"
+BACK = KO + " \uC5B8\uC81C \uB3CC\uC544\uC624\uC138\uC694"                                                 # "when do you come back", no mark at its end
+for role in ("title", "closed-title", "goal", "status"):
+    for source in ("Do not merge before the pick", "Never merge before the pick", "WARNING: don't merge before the pick"):
+        check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
+    check(f"prohibition: ... a statement turned into one is refused for a {role}", refusal("The merge waits for the pick", DONT, role), role)
+    check(f"prohibition: ... and one turned into a command is refused for a {role}", refusal("Do not merge before the pick", DO, role), role)
+    check(f"question: a polite question is taken for a {role}", not refusal("When do you come back?", BACK + "?", role), refusal("When do you come back?", BACK + "?", role))
+    check(f"question: ... a command for a question is refused for a {role}", refusal("When do you come back?", BACK + ".", role), role)
+    check(f"question: ... and a question for a statement is refused for a {role}", refusal("The team comes back next week", BACK + "?", role), role)
+told = tr.prepare("Do not merge before the pick"); told.role = "status"
+check("prohibition: the instructions ask for the form the check takes", "-\uC9C0 \uB9C8\uC138\uC694" in told.system(), told.system()[-700:])
+told = tr.prepare("Checks running before the release"); told.role = "status"
+check("prohibition: ... and only for a line that forbids", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
+
+for what, span in (("a doubled particle", "`\uC740(\uC740)`"), ("a particle after a word in rd", "`card\uC774`")):
+    p = tr.prepare(f"The label {span} stays as written for the whole team")
+    got = restored(p, f"1| {first_mark(p)} {KO}")
+    check(f"protected: {what} inside a code span comes back exactly", got == f"{span} {KO}", got)
+p = tr.prepare("The label `card` stays as written for the whole team")
+got = restored(p, f"1| {first_mark(p)}\uC774(\uAC00) {KO}")
+check("protected: ... and the particle after the span is still put right", got == f"`card`\uC774(\uAC00) {KO}", got)
+p = tr.prepare("The label `x` stays as written for the whole team")
+got = restored(p, f"1| {first_mark(p)}\uC740(\uC740) {KO}")
+check("protected: ... as is a doubled one", got == f"`x`\uC740 {KO}", got)
+
+for source, times, ok in (("Robin moves his branch to the new base", 2, True), ("Robin moves his branch to the new base", 3, False), ("Robin says he moves his branch", 3, True), ("Robin moves the branch and checks it", 2, False)):
+    p = tr.prepare(source, ["Robin"])
+    got = restored(p, "1| " + f"{first_mark(p)} {KO} " * times)
+    check(f"repeat: {source!r} with the name {times} times is {'taken' if ok else 'refused'}", got.startswith("rejected") != ok, got)
+p = tr.prepare("Robin asks Dana to move his branch", ["Robin", "Dana"])
+a, b = MARK.findall(p.request())
+got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
+check("repeat: one pronoun is not spent on two names", got.startswith("rejected"), got)
+
+for source in ("Never deployed to production", "Never tested on Windows", "Don't know yet which branch ships", "Never-used flags are removed from the config", "Never fails on the new host", "Never fully tested on Windows",
+               "Never seen on the new host", "Never run on Windows", "Never read by the release job", "Never set in production", "Never put on the board", "Never begun before the pick", "Don't run yet on the new host",
+               "Never thrown by the parser", "Never heard of on the new host", "Never spent on tooling", "Never won a release", "Never proven on Windows", "Never once shipped", "Never quite finished", "Never ever run",
+               "Never run this week", "Never run all week.", "Never again", "Never again on Fridays"):
+    check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
+    told = tr.prepare(source); told.role = "status"
+    check(f"prohibition: ... and {source!r} is not told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" not in told.system(), told.system()[-700:])
+for source in ("Never embed the key in the page", "Never pass the token on the command line", "Note: never merge early", "Rebase the branch first. Do not force-push"):
+    check(f"prohibition: {source!r} is taken", not refusal(source, DONT, "status"), refusal(source, DONT, "status"))
+for source in ("Do not run the migration on production", "Do not read the secrets file", "Do not set the flag by hand", "Don't run the job twice", "Please do not run it", "WARNING: do not run this",
+               "Do not focus the window", "Do not merge yet", "Do not yet merge", "Never run the migration on production", "Never read the secrets file", "Never set this by hand", "Never put it on the board",
+               "Never again push to main", "Never again, on any host, push to main", "Never again run this week", "Never run this week's migration", "Never run all weekly jobs",
+               "Do not merge yet on Friday", "Do not deploy yet on the production host", "Don't delete yet in production", "Do not ship yet under the old name", "Do not push yet at this time",
+               "Don't merge yet for the release", "Do not restart yet with users online", "Don't send yet in Slack"):
+    for role in ("goal", "status", "closed-title"):
+        check(f"prohibition: {source!r} is taken for a {role}", not refusal(source, DONT, role), refusal(source, DONT, role))
+    told = tr.prepare(source); told.role = "status"
+    check(f"prohibition: ... and {source!r} is told to forbid", "-\uC9C0 \uB9C8\uC138\uC694" in told.system(), told.system()[-700:])
+for source in ("Don't need a new host", "Do not know which branch ships", "Don't yet understand the failure", "Don't run yet on the new host", "Never again shipped"):
+    check(f"prohibition: {source!r} only describes: the form is refused", refusal(source, DONT, "status"), source)
+for source in ("Do not force-push. Rebase the branch first", "Never merge early: the release is waiting for the pick"):
+    check(f"prohibition: {source!r} forbids before its last sentence: an answer ending in a prohibition is refused", refusal(source, DONT, "status"), source)
+unspaced = KO + " \uBCD1\uD569\uD558\uC9C0 \uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624"
+check("prohibition: the unspaced formal ending is taken", not refusal("Do not merge before the pick", unspaced, "status"), refusal("Do not merge before the pick", unspaced, "status"))
+
+for link in ("[[ops/card]]", "[[ops/board]]"):
+    p = tr.prepare(f"The page {link} is the source of the whole list")
+    got = restored(p, f"1| {first_mark(p)}\uC774 {KO}")
+    check(f"rd: the particle after the page link {link} is put right", got == f"{link}\uAC00 {KO}", got)
+
+p = tr.prepare("Robin moves the branch by themself", ["Robin"])
+got = restored(p, f"1| {first_mark(p)} {KO} {first_mark(p)} {KO}")
+check("repeat: themself can stand for a person", not got.startswith("rejected"), got)
+for source, ok in (("Robin and Dana move their branch", True), ("Robin and Dana move his branch", False), ("Robin asks Dana to move their branch", False)):
+    p = tr.prepare(source, ["Robin", "Dana"])
+    a, b = MARK.findall(p.request())
+    got = restored(p, f"1| {a} {KO} {b} {KO} {a} {b}")
+    check(f"repeat: {source!r} with both names again is {'taken' if ok else 'refused'}", got.startswith("rejected") != ok, got)
+
+for context in ("Mail robin@example.com today", "See /srv/robin/notes", "Open https://example.com/robin/page"):
+    p = tr.prepare("Robin's report is ready for the team"); p.context = context
+    got = restored(p, f"1| \uB85C\uBE48 {KO}")      # the name in Hangul
+    check(f"possessed: {context!r} does not make the name a common word", got.startswith("rejected"), got)
+
+reset()
+put(1, "Keep the numbers in view")
+got = legend("Compare s3, q3 and p95 with a1 before #12 and PR 7")
+thing = [x for x in got if "the id of a work item" in x]
+check("marks: only an id of the board is told as a work item", sorted(w for w in ("s3", "q3", "p95", "a1", "#12", "PR 7") if any(f"for {w}," in x for x in thing)) == ["#12", "PR 7", "a1"], got)
+
+for role in ("status", "goal"):
+    for ending in ("\uC790\uB9AC\uC5D0 \uC548 \uACC4\uC138\uC694", "\uB2F4\uB2F9\uC790\uAC00 \uC544\uB2C8\uC138\uC694"):
+        out = KO + " " + ending
+        check(f"unasked: an honorific statement is taken for a {role}", not refusal("The owner is away from the desk", out, role), refusal("The owner is away from the desk", out, role))
+
+# ---------------------------------------------------------------- 33  an option's Korean keeps its session names: each stands with its particle, or it is asked once more, and then the English stays
+M, K, B2 = "acme-dev-mira", "acme-dev-kestrel-2", "acme-dev-pencil"
+W = "\uC791\uC5C5"                          # a Korean noun
+NEUN, EUN, GA, I = "\uB294", "\uC740", "\uAC00", "\uC774"
+DO = " " + W + " \uC9C4\uD589\uD569\uB2C8\uB2E4"
+
+
+def marks_of(user):
+    return MARK.findall(sent_lines(user)[0][1])
+
+
+def answering(*made):
+    """A fake model that answers call n with the n-th of `made` (the last one again after it), given the line's first mark."""
+    fake = Fake()
+
+    def answer(user, fake=fake):
+        marks = marks_of(user)
+        return "1| " + made[min(len(fake.calls), len(made)) - 1](marks[0] if marks else "")
+    fake.answer = answer
+    return fake
+
+
+def said(before, after):
+    """An answer for `answering`: the line's mark between the words `before` and `after`."""
+    return lambda mark: before + mark + after
+
+
+def asked(line, fake, names=(M, K)):
+    """(what is stored for the option line, the calls made, what was logged)"""
+    reset()
+    t, log = translator(fake), io.StringIO()
+    with contextlib.redirect_stderr(log):
+        t._source("a32", line, list(names), option=True, role="line")
+    return cache_of("a32").get("strings", {}).get(tr.key(line)), len(fake.calls), log.getvalue()
+
+
+BARE, DANGLING = "bare", "dangling"          # the name glued before the next noun; the sentence ending on the name
+CASES = (
+    ("a release it waits for", f"{M} installs it once the two follow-up fixes are released", BARE),
+    ("left uninstalled", f"{M} leaves it uninstalled and scheduled jobs keep running as today", BARE),
+    ("left unconnected", f"{K} leaves the chat app unconnected and acme7 is tried on the web only", BARE),
+    ("a key approved", f"{M} approves the screen server's key on acme-host and finishes checking the screens", DANGLING),
+    ("a key left waiting", f"{M} leaves the key waiting and the screen server stays unused", BARE),
+    ("tested, then removed", f"{M} tests the new block on phone and tablet, then removes the buttons once Dana's answers show it working", BARE),
+    ("buttons left on", f"{M} leaves the buttons on; the relay's server keeps sending those answers", DANGLING),
+)
+for name, line, shape in CASES:
+    kept = "".join(f" {x}" for x in ("acme7", "Dana") if x in line)       # what every answer must hold, whatever else it gets wrong
+    bad = said(W + kept + DO + " ", "") if shape is DANGLING else said("", " " + W + kept + DO)
+    got, calls, log = asked(line, answering(bad))
+    check(f"option names, {name}: two bad answers leave the English, after one more call", got == line and calls == 2 and "stays in English" in log and W not in log, (got, calls, log))
+    got, calls, log = asked(line, answering(bad, said("", GA + kept + DO)))
+    check(f"option names, {name}: a good second answer is stored", got is not None and line.split()[0] + GA in got and calls == 2 and "stays in English" not in log, (got, calls, log))
+line = "Dana adds it in Acme's chat app, signs in as acme7 and types only the test requests"
+got, calls, _ = asked(line, answering(lambda _: "Dana" + NEUN + " Acme acme7" + DO), names=())
+check("option names: a line with no session name is stored at once", got == "Dana" + NEUN + " Acme acme7" + DO and calls == 1, (got, calls))
+
+for name, written, fitted in ((M, EUN, NEUN), (K, EUN, NEUN), (M, I, GA), (B2, NEUN, EUN), (M, "\uC774(\uAC00)", GA)):
+    got, calls, _ = asked(f"{name} stops the job", answering(said("", written + DO)), names=(name,))
+    check(f"option names: the particle after {name} takes the form its sound asks for ({written!r})", got == name + fitted + DO and calls == 1, (got, calls))
+
+# how a name's end is said decides the particle: a name ending in a stop after a consonant, or in a silent e, and one ending in a short vowel and a stop
+for name, written, fitted in (("acme-lab-night-shift", I, GA), ("acme-web-help-desk", EUN, NEUN), ("acme-ops-jump", I, GA), ("acme-data-pipeline", GA, I), ("acme-admin-console", NEUN, EUN),
+                              ("acme-chat-bot", NEUN, EUN), ("acme-mobile-app", GA, I), ("acme-test-deck", NEUN, EUN), ("acme-night-watch", I, GA), ("acme-all-logs", EUN, NEUN),
+                              ("acme-code-check", I, GA), ("acme-starter-kit", EUN, NEUN)):
+    for place, line, before in (("first", f"{name} stops the job", ""), ("mid-line", f"The job is written by {name}, not by Dana", W + " Dana ")):
+        got, calls, _ = asked(line, answering(said(before, written + DO)), names=(name,))
+        check(f"option names: the particle after {name}, {place}, fits how the name ends", got is not None and name + fitted + " " in got and calls == 1, (got, calls))
+
+SRC = f"{M} closes acme/widgets#12 and opens 2 smaller items for {K}"
+FINE = f"{M}{NEUN} acme/widgets#12{I} 2 {W}, {K}{GA} {W}"
+check("option check: a faithful line passes", tr.option_fault(SRC, FINE) == "", tr.option_fault(SRC, FINE))
+for name, out in (("empty", "  "), ("cut off", FINE + ","), ("a name twice", FINE + f" {M}{GA} {W}"), ("a name lost", FINE.replace(K + GA, "")),
+                  ("an id lost", FINE.replace("acme/widgets#12", "")), ("a number twice", FINE + " 2 " + W), ("a name bare", FINE.replace(M + NEUN, M))):
+    check(f"option check: {name} is caught", tr.option_fault(SRC, out) != "", out)
+check("option check: a list of names, with the particle after the last", tr.option_fault(f"{M}, {K} split it", f"{M}, {K}{GA} {W}") == "")
+check("option check: a joining phrase is no session name", tr.option_fault("Run the end-to-end test", "end " + W) == "")
+
+first = answering(said("", " " + W + DO))
+reset()
+with contextlib.redirect_stderr(io.StringIO()):
+    stopped = ""
+    try:
+        translator(first, cap=Decimal("0.00001"))._source("a32", f"{M} stops the job", [M], option=True)
+    except tr.Stop as e:
+        stopped = str(e)
+check("option retry: the second call is under the daily cap", len(first.calls) == 1 and stopped != "" and "a32" not in str(cache_of("a32")), (len(first.calls), stopped))
+
+# ---------------------------------------------------------------- 34  an open decision on the owner's move gets its Korean when other work has spent the day's cap
+LOG = T / "state" / spend.LOG_NAME
+ASKED = {"needs": ["decision"], "ask": "Decide: whether to ship the sample schema today · Recommend: Approve · Stakes: the demo waits · By: no date",
+         "options": [{"label": "Approve", "line": "Ship the sample schema now", "recommended": True}, {"label": "Decline", "line": "Wait another week for it", "recommended": False}]}
+spent_today = lambda: spend.spent(LOG, spend.DAILY)
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))                      # one call costs $0.01
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()                                     # sets the mark: what is written after it is the watcher's
+    spend.record(LOG, spend.DAILY, Decimal("0.75"))
+    for n in range(1, 31):
+        put(n, f"Please check the ordinary export number {n} today")
+    w.run_once()
+check("cap: ordinary text stops at the cap but for the part kept for open decisions", spent_today() == Decimal("0.80"), spent_today())
+asked = put(40, "Choose whether to ship the sample schema", **ASKED)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+check("cap: a decision on the owner's move then gets its Korean", not tr.held("a40", item_of(asked)) and not tr.missing_shown("a40", item_of(asked)), (tr.missing_shown("a40", item_of(asked)), spent_today()))
+check("cap: ... within the daily cap", Decimal("0.80") < spent_today() <= Decimal("1"), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+with contextlib.redirect_stderr(io.StringIO()):
+    tr.Watcher(make_model=lambda s: fake).run_once()
+    old = put(41, "Choose whether to keep the sample schema", **ASKED)
+    os.utime(old, (time.time() - 90_000, time.time() - 90_000))
+    spend.record(LOG, spend.DAILY, Decimal("0.80"))
+    tr.Watcher(make_model=lambda s: fake).run_once()
+check("cap: an open decision older than the watcher's mark is translated after a start", not tr.missing_shown("a41", item_of(old)), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+    spend.record(LOG, spend.DAILY, Decimal("1"))
+    full = put(42, "Choose whether to drop the sample schema", **ASKED)
+    w.run_once()
+check("cap: with the whole cap spent nothing is sent for a decision either", not fake.calls and tr.held("a42", item_of(full)), len(fake.calls))
+
+# ---------------------------------------------------------------- 36  fewer answers are thrown away: room to think, a retry told what was wrong, two answers that change nothing in what is stored
+
+
+class ThinksLong(Fake):
+    def __call__(self, system, user, max_tokens):
+        self.stop = "max_tokens" if max_tokens <= 6_000 else "end_turn"
+        return super().__call__(system, user, max_tokens)
+
+
+reset()
+fake = ThinksLong()
+translator(fake)._source("a36", SHORT, [])
+check("budget: a short string whose thinking runs long is stored on the first call", cache_of("a36")["strings"].get(tr.key(SHORT)) == f"{KO} {SHORT}" and len(fake.calls) == 1, cache_of("a36"))
+
+check("repeat: a line written twice the same is taken once", tr.prepare(TWO).restore(joined(sent_lines(tr.prepare(TWO).request()) * 2)) == tr.prepare(TWO).restore(joined(sent_lines(tr.prepare(TWO).request()))))
+check("repeat: a line written twice two ways is rejected", rejected(TWO, lambda r: joined(r + [(r[0][0], r[0][1] + " " + KO)])) == "a line is repeated")
+
+SAME = "Run `make check` once, then run `make check` again."
+ONE_MARK, TWO_MARK, NINE = (chr(0x27E6) + n + chr(0x27E7) for n in ("1", "2", "9"))
+whole = tr.prepare(SAME).restore(joined(sent_lines(tr.prepare(SAME).request())))
+check("same words: one of two marks written twice for the same words stores the same text", tr.prepare(SAME).restore(joined([(n, t.replace(TWO_MARK, ONE_MARK)) for n, t in sent_lines(tr.prepare(SAME).request())])) == whole, whole)
+for name, answer in (("once", lambda t: t.replace(TWO_MARK, "")), ("three times", lambda t: t + " " + ONE_MARK), ("beside a mark that was not sent", lambda t: t.replace(TWO_MARK, NINE))):
+    why = rejected(SAME, lambda r, answer=answer: joined([(1, answer(r[0][1]))]))
+    check(f"same words: written {name} is rejected", why == "a placeholder is missing, repeated or made up", why)
+
+TOLD = "Your previous answer for this message was rejected"
+FIELD = "- the first job reads 28 rows of `a.py`\n- the second job waits 3 days"
+for why, spoil, told in (
+    ("plain register", lambda u: good(u).replace("days", "days " + KO + " \uD588\uB2E4"), ("plain verb form",)),
+    ("a placeholder is missing, repeated or made up", lambda u: MARK.sub("", good(u)), (f"line 1: {ONE_MARK}", "line 2: none")),
+    ("a digit is lost", lambda u: good(u).replace("28", "2"), ("line 1: 28", "line 2: 3")),
+):
+    reset()
+    fake = Fake(answer=lambda u, spoil=spoil: spoil(u))
+    t = translator(fake)
+    with contextlib.redirect_stderr(io.StringIO()) as log:
+        t._source("a36", FIELD, [])
+        fake.answer = good
+        t._source("a36", FIELD, [])
+    first_, second = fake.calls[0][0], fake.calls[-1][0]
+    said_ = second[second.find(TOLD):]
+    check(f"retry: {why} is what the first answer did", why in log.getvalue(), log.getvalue())
+    check(f"retry: after {why} the next call says so and the first call does not", TOLD not in first_ and TOLD in second and all(x in said_ for x in told), said_[:600])
+    with tr._cache("a36") as c:
+        c["redo"].append(tr.key(FIELD))
+    t._source("a36", FIELD, [])
+    check(f"retry: after {why}, a stored answer ends the reminder", TOLD not in fake.calls[-1][0] and len(fake.calls) == 3, len(fake.calls))
+
+X, Y, Z = "The relay keeps its own log of every send.", "The old box stays on until Friday.", "A new line about the backup disk."
+AGAIN = KO + KO
+
+
+def stored_as(t, gid, source, mark, role=""):
+    """Translate `source` with `mark` before every line that is sent; (the stored field, the bodies sent)."""
+    t.model.answer = lambda u: "\n".join(f"{n}| {mark} {text}" for n, text in sent_lines(u))
+    before = len(t.model.calls)
+    t._source(gid, source, [], role=role)
+    return cache_of(gid)["strings"].get(tr.key(source)), [body for _, u in t.model.calls[before:] for _, body in sent_lines(u)]
+
+
+reset()
+t = translator(Fake())
+stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="step")
+stored_as(t, "a36", X, AGAIN, role="goal")
+got, sent_ = stored_as(t, "a36", f"- {X}\n- {Z}", KO, role="step")
+check("newer: a line made again on its own replaces the older one kept under another role", got == f"- {AGAIN} {X}\n- {KO} {Z}" and sent_ == [Z], (got, sent_))
+reset()
+t = translator(Fake())
+stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="line")
+stored_as(t, "a36", f"- {X}\n- {Z}", AGAIN, role="step")
+got, sent_ = stored_as(t, "a36", f"* {X}\n* {Y}", KO)
+check("newer: a field with no role takes the Korean stored last", got == f"* {AGAIN} {X}\n* {KO} {Y}" and not sent_, (got, sent_))
+
+# ---------------------------------------------------------------- the router's command in place of Bedrock ([translate] via)
+reset()
+CLI, SEEN = T / "fake-claude", T / "fake-claude.seen"
+CLI.write_text(f"""#!{sys.executable}
+import json, os, re, sys
+user = sys.stdin.read()
+json.dump({{"argv": sys.argv[1:], "out": os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS"), "retries": os.environ.get("CLAUDE_CODE_MAX_RETRIES")}}, open({str(SEEN)!r}, "w"))
+mode = open({str(T / "fake-claude.mode")!r}).read()
+text = chr(10).join(m.group(1) + "| " + chr(0xD55C) + " " + m.group(2) for m in re.finditer(r"^([0-9]+)[|] (.*)$", user, re.M))
+if mode == "down":
+    text = "API Error: usage limit reached"
+if mode == "cut":
+    text = "API Error: Claude's response exceeded the 8192 output token maximum."
+print(json.dumps({{"result": text, "is_error": mode != "ok", "stop_reason": "end_turn" if mode == "ok" else "stop_sequence", "usage": {{"input_tokens": 2, "cache_creation_input_tokens": 600, "cache_read_input_tokens": 10, "output_tokens": 200}}}}))
+""", encoding="utf-8")
+CLI.chmod(0o755)
+cli_mode = (T / "fake-claude.mode").write_text
+had_router = cfg.CFG.get("router")
+cfg.CFG["router"] = {"command": [str(CLI)], "login_shell": False}
+configure(enabled=True, daily_cap_usd=1, via="router")
+path = put(1, "Write the release note for the new board")
+cli_mode("down")
+w = tr.Watcher()
+pauses = [w.run_once() for _ in range(4)]
+check("router: a command that gives no answer stores nothing and costs the string no try", all(p >= 60 for p in pauses) and not cache_of("a1").get("tries") and not cache_of("a1").get("strings"), (pauses, cache_of("a1")))
+cli_mode("ok")
+w.run_once()
+seen = json.loads(SEEN.read_text())
+check("router: the text saved while it gave none is translated once it answers", tr.kept(cache_of("a1")["strings"], "Write the release note for the new board") is not None, cache_of("a1"))
+check("router: the model is named as the CLI knows it, under the call's output budget and retry limit", seen["argv"][seen["argv"].index("--model") + 1] == "claude-haiku-5-5" and int(seen["out"]) >= tr.TOKENS_FLOOR and seen["retries"] == "2", seen)
+reply = tr.model_of(tr.settings())("system", "1| x", 100)
+check("router: the spend counts the cached prompt, a write twice and a read a tenth", (reply.input_tokens, reply.output_tokens) == (1203, 200), reply)
+cli_mode("cut")
+path = put(2, "Publish the second note for the whole team")
+t = translator(tr.model_of(tr.settings()))
+why = run(t, "a2", path)
+check("router: an answer past the output budget is a paid, failed try", why == "" and t.usd > 0 and list(cache_of("a2")["tries"].values()) == [1], (why, t.usd, cache_of("a2")))
+cfg.CFG["router"] = had_router or {}
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

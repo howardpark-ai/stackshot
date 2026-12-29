@@ -3,8 +3,8 @@ never a mark of a cut) and the title an item's own words give back for one that 
 from __future__ import annotations
 
 import re
+from stackshot.core.text import one_line
 
-CUT_MARKS = ("...", "…")      # what a clipped text ends in: three dots or the one ellipsis character
 _TAIL = " \t,;:-—–(\"“`"      # what a cut leaves dangling after the last kept word
 _ENDS_CUT = re.compile(r"(?:\.{3}|…)[\s\"')\]”]*$")
 _DANGLING = frozenset("a an the of to for and or but with in on at by from that which is are was were not so as if then than into onto about via per its their his her our your my this these those be been being every each any some all no".split())
@@ -31,7 +31,7 @@ def _trim(text: str) -> str:
 
 def strip_cut(text: object) -> str:
     """One line without its cut: whitespace collapsed, the cut mark and what it leaves dangling taken off (the title as far as it was written)."""
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     while ends_cut(t):
         t = _ENDS_CUT.sub("", t).rstrip()
     return _trim(t)

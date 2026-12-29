@@ -437,7 +437,6 @@ Covers:
     e = refused(d.brain_for, user, "x-none", "t")
     check("a brain tool's refusal lists the names", e == prov.not_your_board("x-none", [OWN, "dev-room"]), e)
     check("the board parameter's text says it is the name", "name" in prov.BOARD_PARAM["description"] and "name" in prov.BRAIN_PARAM["description"])
-
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
 
@@ -858,6 +857,29 @@ Covers:
     lines, got, sk = agent_lines()
     check("an archived project (any case) holds no agents", got == [], got)
 
+    def as_user_agent(store, name):                      # name it as the `front` of that board's record: a personal board's user agent
+        doc = json.loads((store / "project-record.json").read_text())
+        (store / "project-record.json").write_text(json.dumps({**doc, "board": {"front": name}}))
+
+
+    def only_fails(label, toml, agent):
+        was = toml.read_text()
+        toml.write_text(was + '[board]\nkind = "personal"\n')
+        lines, got, sk = agent_lines()
+        check(f"{label}: its user agent passes on two boards, an ordinary agent on two still fails", len(lines) == 1 and f"agent {agent}:" in lines[0], got)
+        toml.write_text(was)
+        lines, got, sk = agent_lines()
+        check(f"{label}, shared again: both agents fail", len(lines) == 2, got)
+
+
+    record(MAIN_STORE, proj_1=["ops-main", "ops-build"]); record(OWN_STORE, proj_2=["demo-main"]); record(OTHER_STORE, proj_3=["ops-main", "ops-build"])
+    as_user_agent(OTHER_STORE, "OPS-BUILD")
+    only_fails("another board is personal", OTHER / "stackshot.toml", "ops-main")
+    record(MAIN_STORE, proj_1=["dev-main", "ops-build"]); record(OWN_STORE, proj_2=["demo-main", "ops-build"]); record(OTHER_STORE, proj_3=["dev-main"])
+    as_user_agent(MAIN_STORE, "dev-main")
+    only_fails("the main board is personal", AGENT_MAIN, "ops-build")
+
+    record(MAIN_STORE, proj_1=["ops-main", "ops-build"]); record(OTHER_STORE, proj_3=["dev-main"])
     record(OWN_STORE, proj_2=["demo-main"])
     (OTHER_STORE / "project-record.json").write_text("{not json")
     lines, got, sk = agent_lines()

@@ -1,43 +1,18 @@
 #!/usr/bin/env python3
-"""tools/scrub_step.py: replace the text of a dropped or done checklist line on an item, so a value typed into it by mistake (a password, a token) is gone from the item.
+"""tools/scrub_step.py: replace the text of a dropped or done checklist line on an item, so a value typed into it by mistake is gone from the item.
 
-    python3 tools/scrub_step.py --board B --item 12 --line 3                          # a dry run (the default): what would change; writes nothing
-    python3 tools/scrub_step.py --board B --item 12 --line 3 --dry-run                # the same, said out loud
-    python3 tools/scrub_step.py --board B --item 12 --line 3 --line 5 --apply        # each named line's whole text becomes `[removed]`
-    python3 tools/scrub_step.py --board B --item 12 --line 3 --replace "[scrubbed]" --apply
-    python3 tools/scrub_step.py --board B --item 12 --line 3 --match "<literal text>" --apply     # only that text inside the line is replaced, the rest of the line stays; for text that is NOT a secret
-    printf %s "$VALUE" | python3 tools/scrub_step.py --board B --item 12 --line 3 --match-stdin --apply      # a real secret: the literal comes in on stdin (one line), never in argv
-    python3 tools/scrub_step.py --board B --item 12 --line 3 --match-file ~/secret.txt --apply          # or from a file that only its owner can read (mode 600 or 400)
+    python3 tools/scrub_step.py --board B --item 12 --line 3 [--line 5]                   # a dry run (the default): writes nothing
+    python3 tools/scrub_step.py --board B --item 12 --line 3 --apply                      # the line's whole text becomes `[removed]`
+    printf %s "$VALUE" | python3 tools/scrub_step.py --board B --item 12 --line 3 --match-stdin --apply   # only a secret inside the line
 
-A real secret is never given with `--match`: an argument shows in the shell history and in the process list. Use `--match-stdin` or `--match-file`; a literal that starts with a dash works there. The tool never prints the literal.
+A real secret is never given with `--match` (an argument shows in the shell history and the process list): use `--match-stdin` or `--match-file`.
+A secret already in the git history of a board's store is not touched, and neither is a search index built before the scrub.
 
-Why it exists: `update` refuses to reword, mark or drop a line that is already dropped, so a value that was written into a checklist (`next`) line and dropped later stays readable on the item. This is the tool for
-that case. It is an operator tool run on the host that holds the board's data, not an MCP tool, and it takes no argument from an agent.
+Full notes: docs/tool-notes.md, "tools/scrub_step.py".
 
-A board is named by `--board` as the path of its stackshot.toml, as the name of a folder of `[board_create] boards_dir` (`--boards-dir` to say another) or as the first board's own name (the same naming as
-tools/move_item.py). `--item` is the item's number as the board shows it; `--line K` is the position in the checklist as `get` lists it (1-based; repeatable). `--replace` is the new text (default `[removed]`).
-`--match` (or `--match-stdin`, `--match-file`) takes a literal substring, not a pattern, and replaces every occurrence of it inside each named line (it needs `--line`). A literal shorter than 4 characters is refused: it would be
-found inside other text, so the read-back could never come out clean.
-
-What it does, per named line:
-  * only a DROPPED or DONE line is scrubbed. An open line is refused (it is edited through `update`), and so is a line the checklist does not have or one that is stored open although `get` lists it as dropped. One refused line stops the run: nothing is written.
-  * only the line's text, and the text of its status tag when it has one (a tag says where the step's session is with it and may quote the line), change: the whole text becomes the replacement, or with `--match` the
-    literal is replaced in both. Who marked it, its state, its time, the tag's own state and time, its place in the checklist and every other part of the item stay as they were; the item's `updated` time is not moved.
-  * a line that already holds the new text (no `--match`) or holds no match (`--match`) is "nothing to do": a second run writes nothing.
-  * the item gets one History line per scrub that changed something, `step scrubbed: line 3 (by <operating-system user>)`, even when the last line says the same. The old text is never written there, and never printed or
-    backed up by this tool; the tool writes no log of its own. The item keeps only its newest 8 History lines, so an older scrub note ages out as later lines come (the History view reads the item's git revisions, which keep it).
-
-Dry run is the default and prints, per line, its number, state, its length before and after and (with `--match`) how many matches it holds: counts only, never the line. `--apply` writes, holding the item lock
-(`<state>/item.lock`, the same flock the server's writes take; it holds nothing out when the server runs with `[locks] cross_process = false`, so stop writes to the board first in that case); it waits a few seconds
-for it and, if it is still held, writes nothing and says how to retry. The item is read under the lock, never before it. After the write it reads the item back and prints `read-back: OK` or the number of
-differences from what was meant (a count, never a text). With `--match` it also counts the literal in the stored file, the whole item over: `read-back: OK (literal left: 0)`. Anywhere left is a failure (exit 1;
-the write has happened, and the run says so and does not call itself a scrub) and the places are named by field path (a field name the tool knows or a list index; any key that is data shows as `<key>`), never
-by text. Without `--match` the old text of each line and tag is looked for the same way and a place left is reported as a `note:`, not failed (exit 0). An empty literal is refused (exit 2).
-
-Exit 0 when everything asked was scrubbed, was nothing to do, or only a dry run; 1 when a line was refused or the read-back found a difference or a literal left; 2 for a board, an item or an argument that cannot
-be used (a store that cannot be read included), or an item lock that could not be taken.
-
-Not done here: a secret already in the git history of a board's store is not touched (earlier versions of the item's file hold the old text), and neither is a search index built before the scrub. This tool does not rewrite git; the run prints a reminder."""
+Exit 0: scrubbed, nothing to do, or a dry run. 1: a line was refused, or the read-back found a difference or a literal left.
+2: a board, an item or an argument that cannot be used, or an item lock that could not be taken.
+"""
 from __future__ import annotations
 
 import argparse

@@ -27,17 +27,12 @@ ADA, BEA = "ada@example.invalid", "bea@example.invalid"
 NAME = "sessions.example.test"
 KEY1, KEY2 = "k1-" + "a" * 29, "k2-" + "b" * 29
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
+os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
@@ -218,6 +213,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
         r = c.request(method, path, follow_redirects=False, **kw)
         return r, seen[n:]
 
+    # ------------------------------------------------------------ what a refusal writes
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        req("GET", "/sessions/api/sessions")
+        req("GET", "/sessions/s/private-name?at=query-value", who=BEA)
+    lines = [x.split(" time=")[0] for x in said.getvalue().splitlines() if x.startswith("sign-in refused:")]
+    check("a refusal is one line with the reason and the route, a part of the path that is not the board's own as *", lines == ["sign-in refused: reason=signed_out route=/sessions/api", "sign-in refused: reason=not_owner route=/sessions/s"], said.getvalue())
+    check("... and it names no address, no query and nothing the path named", not any(x in said.getvalue().split("sign-in refused:", 1)[-1] for x in (BEA, "private-name", "query-value")), said.getvalue())
+
     # ------------------------------------------------------------ who may
     r, got = req("GET", "/sessions/api/sessions")
     check("signed out, a browser: 302 to the sign-in that comes back here", r.status_code == 302 and r.headers["location"].startswith("/ui/login?next=%2Fsessions%2Fapi") and not got, (r.status_code, r.headers))
@@ -260,6 +264,24 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
               and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1 and "cookie" not in got[0]["headers"], (r.status_code, got))
     r, got = req("GET", "/sessions/tty/", None, headers={"accept": "application/json", "sec-fetch-mode": "cors"})
     check("the terminal's page signed out is still 401 and nothing is sent", r.status_code == 401 and not got, (r.status_code, got))
+
+    # ------------------------------------------------------------ the app's sign-out, passed on: /ui/logout's rule
+    PAGE = {"sec-fetch-mode": "navigate", "sec-fetch-dest": "document"}
+    for p in ("/sessions/app-signin/signout", "/sessions/app-signin/signout/", "/sessions/app-signin/signout?to=/x", "/sessions/app%2Dsignin/%73ignout", "/sessions/%61pp-signin/signout%2F"):
+        for method in ("GET", "HEAD"):
+            for label, more in (("another site's link", {**PAGE, "sec-fetch-site": "cross-site"}), ("a sister origin", {**PAGE, "sec-fetch-site": "same-site"}),
+                                ("a frame", {"sec-fetch-dest": "iframe", "sec-fetch-site": "same-origin"}), ("an image", {"sec-fetch-dest": "image", "sec-fetch-site": "same-origin"})):
+                r, got = req(method, p, ADA, headers=more)
+                if p.endswith("%2F"):      # an encoded slash is no address at all
+                    check(f"{method} {p} from {label}: 404, nothing sent", r.status_code == 404 and not got, (r.status_code, got))
+                else:
+                    check(f"{method} {p} from {label}: 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    for p, want in (("/sessions/app-signin/signout", "/app-signin/signout"), ("/sessions/app-signin/signout?to=/x", "/app-signin/signout?to=/x")):
+        for label, more in (("this origin", {**PAGE, "sec-fetch-site": "same-origin"}), ("a typed address", {**PAGE, "sec-fetch-site": "none"}), ("a client with no fetch metadata", {})):
+            r, got = req("GET", p, ADA, headers=more)
+            check(f"{p} from {label} is passed on", r.status_code == 200 and len(got) == 1 and got[0]["path"] == want, (r.status_code, got))
+    r, got = req("GET", "/sessions/api/sessions", ADA, headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "empty"})
+    check("another address passed on is not held to the sign-out's rule", r.status_code == 200 and len(got) == 1, (r.status_code, got))
     r, got = req("GET", "/sessions/tty/", BEA)
     check("the terminal's page for a member who is no owner is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
     for p in ("/sessions//api", "/sessions/a%2fb", "/sessions/a%5cb", "/sessions/%2e%2e/x", "/sessions/a%00b", "/sessions/a\\b"):
@@ -529,7 +551,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     _cfg.CFG["members"] = members
     check("a terminal whose account still stands stays open", kept == "open", kept)
     check("removing the account closes its open terminal, both sides", gone == 1008 and closed_with("removed") == 1008, (gone, ws_closed[-3:]))
-    check("the close is logged, once", log.getvalue().count("closed a terminal socket") == 1, log.getvalue())
+    check("the close is logged, once, as a refusal line with no address", log.getvalue().count("sign-in refused: reason=access_ended route=/sessions/tty time=") == 1 and ADA not in log.getvalue(), log.getvalue())
 
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
@@ -655,7 +677,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     r, got = req("GET", "/s/one", None, headers=JSON)
     check("on: signed out, a script: 401 and nothing sent", r.status_code == 401 and not got, (r.status_code, got))
     r, got = req("GET", "/chat", BEA)
-    check("on: a member who is no owner: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    check("on: a member who is no owner: their own not-set-up chat page at /chat and nothing sent", r.status_code == 200 and "Chat is not set up yet." in r.text and not got, (r.status_code, got, r.text[-300:]))
+    r, got = req("GET", "/s/one", BEA)
+    check("on: a member who is no owner, a session's address: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
     r, got = req("POST", "/chat", ADA, content=b"{}", headers={"origin": BOARD})
     check("on: a write to /chat is no page (405) and nothing is sent", r.status_code == 405 and not got, (r.status_code, got))
     setkey("short\n", bump=300)
@@ -926,6 +950,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
                 "a redirect to a page that is framed": ("/boards", "/landed", "/routing/{key:path}"),
                 "the Drive opener, which only hands the tap on and refuses to be drawn in a frame": ("/drive",),
                 "the not-set-up page of a member without the manager, which refuses the owner": ("/not-set-up/{row}",),
+                "the way into a person's own shell, which posts straight on to that person's address": ("/shell",),
                 "data, a file or a script's answer, not a page": ("/render-stamp", "/canvas/{n}/revision", "/items/{key}/files/{id}/{name}", "/search.json", "/open-counts.json", "/runners.json", "/fragment-routes.json",
                     "/colors/combos", "/audit/status", "/audit/now", "/answer-tokens", "/api", "/api/{rest:path}", "/app-update", "/app-update/{rest:path}", "/.well-known/assetlinks.json")}
     listed = framed_routes | {p for paths in unframed.values() for p in paths}

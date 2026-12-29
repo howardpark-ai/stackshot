@@ -42,7 +42,7 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 from stackshot.web import server, wiring
 from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
-from stackshot.service import handoff as handoff_svc, telling
+from stackshot.service import handoff as handoff_svc
 from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc, stall as stall_svc
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -59,7 +59,7 @@ try:
 except ImportError:
     SW = None
 _env.no_publish()
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_push()
 class _Clock:
     t = None
     def __getattr__(self, n): return getattr(time, n)
@@ -407,5 +407,13 @@ check("10 a send that does not end holds the stop only up to the limit, and the 
 unit = pathlib.Path(STACK, "units/stackshot-minute.service.in").read_text()
 limit = int(re.search(r"(?m)^TimeoutStopSec=(\d+)", unit).group(1))
 check("10 the round's wait and the check's wait together stay under the unit's stop timeout", MIN_RUN.STOP_WAIT + getattr(MIN_RUN, "LATE_WAIT", 1e9) < limit, limit)
+
+# ================================================================ the import direction
+# run.py installs the server's hooks (web/server.py), and the server imports the wake: the wake importing run.py again, inside a function too, would close that cycle. What both use is health/notice.py
+import ast
+for module in ("stale_wait_wake", "notice"):
+    tree = ast.parse(pathlib.Path(STACK, "stackshot", "health", f"{module}.py").read_text(encoding="utf-8"))
+    names = [f"{n.module}.{a.name}" if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names]
+    check(f"health/{module}.py does not import health/run.py", not [x for x in names if x == "stackshot.health.run" or x.startswith("stackshot.health.run.")], names)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

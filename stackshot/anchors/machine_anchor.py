@@ -27,6 +27,7 @@ import time
 from typing import Any
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import machine_names as _mn  # noqa: E402
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402
 from stackshot.core.text import one_line
@@ -66,8 +67,9 @@ def load() -> dict[str, list[dict[str, Any]]]:
     except Exception:  # noqa: BLE001
         return {}
     out: dict[str, list[dict[str, Any]]] = {}
+    former = _mn.renamed()
     for page, es in (d.items() if isinstance(d, dict) else ()):
-        rows = [{**e, "machine": e["machine"].strip(), "items": [str(g) for g in e["items"]] if isinstance(e.get("items"), list) and e["items"] else None}
+        rows = [{**e, "machine": _mn.current_name(e["machine"].strip(), former), "items": [str(g) for g in e["items"]] if isinstance(e.get("items"), list) and e["items"] else None}
                 for e in (es if isinstance(es, list) else []) if isinstance(e, dict) and isinstance(e.get("machine"), str) and e["machine"].strip()]
         if rows:
             out[str(page)] = rows
@@ -155,7 +157,11 @@ def counts(store: dict, gid: str, project: str) -> dict[str, tuple[str, bool]]:
 def seen_load() -> dict[str, float]:
     try:
         d = json.load(open(_seen_file(), encoding="utf-8"))
-        return {str(k).lower(): float(v) for k, v in d.items()} if isinstance(d, dict) else {}
+        former, out = _mn.renamed(), {}
+        for k, v in (d.items() if isinstance(d, dict) else ()):
+            key = _mn.current_name(str(k).lower(), former).lower()
+            out[key] = max(float(v), out.get(key, 0.0))
+        return out
     except Exception:  # noqa: BLE001
         return {}
 
@@ -191,6 +197,22 @@ def notice(machine: str, at: str, rows: list[tuple[str, str, str]]) -> str:
     head = f"[stackshot] {machine} checked in{(' at ' + at) if at else ''}: it is online again."
     body = "".join(f"\n- {ref}: {subj} → {link}" for ref, subj, link in rows)
     return head + body + f"\nA machine anchor told you: the step that needs {machine} can go ahead. The anchor stays (anchors(project=…, remove=[\"{shown(machine)}\"]) drops it)."
+
+
+def nameless_notice(rows: list[tuple[str, str, str]]) -> str:
+    """`notice` for a mover who is told nothing of the fleet: the items, and that a machine they wait on is online again."""
+    body = "".join(f"\n- {ref}: {subj} → {link}" for ref, subj, link in rows)
+    return "[stackshot] A machine a step needs is online again, so the step can go ahead." + body
+
+
+def nameless_news(ref: str, subject: str, link: str, limit: int = 240) -> str:
+    """`news_notice` without the machine's name and check-in time."""
+    head = f"[stackshot] A machine a step needs is online again. Nothing is asked of you now: {ref} is waiting on something else \u2192 {link}"
+    room = limit - len(head) - 3
+    subj = one_line(subject)
+    if room < 12:
+        return head
+    return head + " \u2014 " + (subj if len(subj) <= room else subj[:room - 1].rstrip() + "\u2026")
 
 
 def news_notice(machine: str, at: str, ref: str, subject: str, link: str, limit: int = 240) -> str:

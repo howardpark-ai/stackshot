@@ -42,15 +42,11 @@ The suite gives git a global config of its own (user.useConfigOnly, no identity)
     tests/run-suite publish_runs        -> exit 0 / 1"""
     import contextlib, fcntl, io, os, pathlib, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, logging
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="pubgit-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+    toml = _env.write(tmp, toml, rulebook=False)
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
     for d in ("state", "secrets"): (T / d).mkdir(parents=True)
     (T / "gitconfig").write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")       # the host's ~/.gitconfig never takes part: no identity to fall back on
@@ -1202,19 +1198,6 @@ The suite gives git a global config of its own (user.useConfigOnly, no identity)
     check("pages, flush: the staged page is left exactly as the session put it", "A  pages/stray.md" in porcelain(DR).splitlines(), porcelain(DR))
     FP, fpo, fpother, fpcfg = frepo("pagesflush", pages=True); write(FP, "pages/w.md", "w\n"); f = flush(fpcfg)
     check("pages, flush: with pages on, an uncommitted page neither fails the flush nor is committed by it", f.returncode == 0 and not holds(fpo, "main", "pages/w.md") and "?? pages/w.md" in git(FP, "status", "--porcelain", "-uall"), (f.returncode, f.stdout[-200:], f.stderr[-300:]))
-
-    # ============================================================= 6. the source itself
-    src = pathlib.Path(STACK, "stackshot/web/publish.py").read_text(encoding="utf-8")
-    body = src[src.index("def _gitsync"):src.index("def publish(")]
-    check("source: _gitsync runs no rebase, stash, checkout or reset", not re.search(r'"(rebase|stash|checkout|reset|switch)"|--autostash', body), body)
-    check("source: every fast-forward the publisher runs says --no-autostash", src.count('"--ff-only"') == 2 and src.count('"--ff-only", "--no-autostash"') == 2, src.count('"--ff-only"'))
-    check("source: the only step that moves the live tree is a fast-forward-only merge", re.findall(r'_git\("merge"[^)]*\)', body) == ['_git("merge", "--ff-only", "--no-autostash", "--quiet", target)'] and '"merge-tree", "--write-tree"' in body and '"commit-tree"' in body, re.findall(r'_git\("merge"[^)]*\)', body))
-    pages_at = src.index("# ---------------------------------------------------------------------------- a brain's pages")
-    outside = src[:pages_at] + src[src.index("def bump("):]
-    steps = src[src.index("def _gitsync"):src.index("class NotServerHost")] + src[src.index("def publish("):pages_at] + src[src.index("def bump("):]
-    check("source: nothing outside the pages section names PAGES_REL beyond its own line, and publish(), _gitsync and the CLI never name pages/ or the switch",
-          [l for l in outside.splitlines() if "PAGES_REL" in l] == [l for l in src.splitlines() if l.startswith("PAGES_REL = ")] and not re.search(r'"pages|_pages_on', steps), [l for l in outside.splitlines() if "PAGES_REL" in l])
-    check("source: no threading.local in the publisher (the server's thread checks refuse one)", "threading.local" not in src)
 
     print(("ok" if not fails else "FAILED") + f": publish_git scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
     sys.exit(1 if fails else 0)

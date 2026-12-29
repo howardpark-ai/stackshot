@@ -14,7 +14,7 @@ The mark is written before the send, so a stop waits (`finish`, run by web/stopp
 queued run is dropped: it has marked nothing, so the server's next check tells them. Past the limit the stop goes on, and an item already marked whose notice has not gone out gets none. The start's own check is not waited
 for (its notices already being sent are).
 
-An item it still finds held, with a session as mover, is told once through the health pass's own wake route (`seams.tell`, kind exempt, the notice shape of `run._message`). The mark of what was told is
+An item it still finds held, with a session as mover, is told once through the health pass's own wake route (`seams.tell`, kind exempt, the notice shape of `notice.message`). The mark of what was told is
 `_stale` in the health record (`{gid: why}`, state.py `stale_swap`): the same item on the same words is told once; an item no longer found drops out of the mark, so a later hold on a new basis is told again. The mark is
 written before the notice is sent. `[health] mode` off, a read-only copy, a paused board and a stall pass that is off or paused do nothing (the pass's own gates); mode shadow journals what it would do and writes nothing.
 A failure here never reaches the answer, the release or the start that ran it."""
@@ -23,11 +23,10 @@ from __future__ import annotations
 import sys
 import threading
 import time
-from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.health import notice as _notice
 from stackshot.health import parked as _parked
-from stackshot.health import run as _run
 from stackshot.health import seams as _seams
 from stackshot.health import state as _state
 
@@ -105,7 +104,7 @@ def _check(moment: str, now: float) -> list[str]:
     from stackshot.service import audit_ticks as _audit_ticks
     from stackshot.service.stall_hooks import hooks as _hooks
     mode = _cfg.health_mode()
-    if _run.skip_reason(now, mode):
+    if _notice.skip_reason(now, mode):
         return []
     skip_test = _cfg.health_skip_test_items()
     items = _hooks().next_report_all(None)
@@ -122,7 +121,7 @@ def _check(moment: str, now: float) -> list[str]:
     woke: list[str] = []
     for gid in _state.stale_swap(reach):
         mover = movers[gid]
-        text = _run._message("wake", _run._lead(gid, items[gid]), gid, mover, found[gid], f"{found[gid]}. {_PICK_UP}")
+        text = _notice.message("wake", _notice.lead(gid, items[gid]), gid, mover, found[gid], f"{found[gid]}. {_PICK_UP}")
         ok, bad = _seams.tell(gid, mover, text, wait=False)
         if not ok:
             _state.stale_forget(gid)

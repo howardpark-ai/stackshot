@@ -489,8 +489,8 @@ rp.gb = fake_gb
 def run_rp(verb):
     sys.argv = ["rename_page.py", verb, "projects/mover=projects/moved"]; out = io.StringIO()
     try:
-        with contextlib.redirect_stdout(out): rp.main()
-        return 0, out.getvalue()
+        with contextlib.redirect_stdout(out): rc = rp.main()
+        return rc, out.getvalue()
     except SystemExit as e: return (e.code or 0), out.getvalue()
 rc1, o1 = run_rp("copy"); idb = dict(idfile()["ids"])
 check("rename_page copy: moves no id yet (the old page is still the page)", rc1 == 0 and idb[MV] == "projects/mover", (rc1, o1))
@@ -510,8 +510,7 @@ with contextlib.redirect_stdout(io.StringIO()):
 REC.write_bytes(b"{torn")
 sys.argv = ["rename_page.py", "stub", "projects/mover2=projects/moved2", "--no-agents-ok"]; out = io.StringIO()      # a damaged record lists no agents either
 try:
-    with contextlib.redirect_stdout(out): rp.main()
-    rc3 = 0
+    with contextlib.redirect_stdout(out): rc3 = rp.main()
 except SystemExit as e: rc3 = e.code or 0
 check("rename_page stub: when the id cannot be moved (a damaged id file) it says so with the command to run and exits 1", rc3 == 1 and "project id of projects/mover2 not moved" in out.getvalue() and "projects.py rename projects/mover2 projects/moved2" in out.getvalue(), (rc3, out.getvalue()))
 REC.write_bytes(good)

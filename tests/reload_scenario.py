@@ -282,9 +282,20 @@ def part_reload():
     check("no STACKSHOT_CONFIG outside the production checkout: exits 2, saying to set it", pd.returncode == 2 and "STACKSHOT_CONFIG is unset" in errD
           and "not the production checkout" in errD and str(confD) in errD and "Traceback" not in errD, (pd.returncode, errD[-600:]))
     check("no STACKSHOT_CONFIG: no state dir, the store as it was", not (rootD / "state").exists() and files(rootD) == beforeD, files(rootD))
-    check("server.py names the production checkout once, and _serve hands uvicorn the socket bound at start",
-          pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8").count('PRODUCTION_CHECKOUT = "~/stackshot"') == 1
-          and '"sockets": [_LISTEN]' in pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"))
+    # the same checkout reached as ~/stackshot is the production one: it starts with no STACKSHOT_CONFIG, on the socket its start bound
+    HE = T / "homeE"
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); PORT4 = s.getsockname()[1]
+    confE, rootE = fixture("startE", PORT4, home=HE)
+    (HE / "stackshot").symlink_to(STACK)
+    pe = start(confE, rootE, env={**envD, "HOME": str(HE), "STACKSHOT_FLEET_DIR": str(rootE / "fleet")})
+    try:
+        served = up(port=PORT4, p=pe)
+    finally:
+        pe.terminate()
+        try: _o, errE = pe.communicate(timeout=10)
+        except subprocess.TimeoutExpired: pe.kill(); _o, errE = pe.communicate()
+    check("no STACKSHOT_CONFIG in ~/stackshot: the production checkout starts and serves", served, errE[-600:])
 
     shutil.rmtree(tmp, ignore_errors=True)
     return ran, fails
@@ -587,6 +598,36 @@ echo "host-of-$1"
         check("...a bare string is one host, resolved", bg() == "host-of-spare", bg())
         fresh(lookup=None); C.CFG["agents_box"] = {"spare_hosts": ["host:spare", "box-d"]}
         check("...with no lookup the word is listed as written", bg() == ["host:spare", "box-d"], bg())
+
+        # ---- the disk cache: a later process takes the answer while every input is the same, and follows the holder at once when one changes
+        state = T / "hoststate"; state.mkdir()
+        C.CFG.setdefault("paths", {})["state"] = str(state)
+        inputs = [str(STUB), str(MODE)]                       # the stub's answer is what MODE says: MODE is the record of the holder
+        def new_process(mode=None, **hosts):
+            """What a process that just started knows: nothing in memory. The log is not cleared."""
+            forget(); CLOCK[0] += 1000
+            if mode is not None: MODE.write_text(mode)
+            C.CFG["hosts"] = {"lookup": f"{STUB} {{role}}", "timeout": 5, "cache_seconds": 30, "cache_inputs": inputs, "cache_skip_env": ["STUBHOST_*"], **hosts}
+            return quiet(lambda: C.host("host:web"))
+        LOG.write_text("")
+        got = [new_process("ok"), new_process(), new_process()]
+        kept = list(state.glob("host-lookup-*.json"))
+        check("disk cache: three processes, one lookup, one 0600 file", got == ["host-of-web"] * 3 and calls() == 1 and len(kept) == 1 and kept[0].stat().st_mode & 0o777 == 0o600, (got, calls(), kept))
+        check("disk cache: the holder changes and the next process has the new host, never the old one", new_process("moved") == "moved-web" and calls() == 2, (calls(),))
+        was = MODE.stat(); (T / "mode.new").write_text("multi"); os.utime(T / "mode.new", ns=(was.st_atime_ns, was.st_mtime_ns)); os.replace(T / "mode.new", MODE)
+        check("disk cache: a record replaced by one of the same size and time is a new inode, so it is looked up", new_process() == "host-of-web" and calls() == 3, (calls(),))
+        os.environ["STUBHOST_FILE"] = "elsewhere"
+        try:
+            new_process(); new_process()
+            check("disk cache: with a skip_env variable set every process runs the lookup", calls() == 5, calls())
+        finally:
+            del os.environ["STUBHOST_FILE"]
+        new_process(cache_inputs=inputs + [str(T / "not-there")]); new_process(cache_inputs=inputs + [str(T / "not-there")])
+        check("disk cache: a listed input that is missing means no cache", calls() == 7, calls())
+        check("disk cache: a failed lookup is not answered from disk after the inputs changed", new_process("fail") == "host:web" and new_process() == "host:web" and calls() == 9, calls())
+        new_process("ok"); kept = list(state.glob("host-lookup-*.json")); kept[0].write_text("{broken"); before = calls()
+        check("disk cache: an unreadable file is looked up again", new_process() == "host-of-web" and calls() == before + 1, (calls(), before))
+        check("disk cache: nothing but the cache file is left in the folder", sorted(state.iterdir()) == kept, list(state.iterdir()))
 
         # ---- reload and the command line
         C.reload(); forget(); LOG.write_text(""); MODE.write_text("ok"); CLOCK[0] += 1000

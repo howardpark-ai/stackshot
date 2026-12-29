@@ -10,20 +10,14 @@ tool (a script's refusal for a retired name no project takes is in the message l
 dropped, the rest readdressed or returned, one journal line each, the queue file moved to the archive, a line of a live name kept, a second run does nothing twice), and the command line.
 
     tests/run-suite retired_recipient        → exit 0 / 1"""
-import io, json, os, re, sys, time, pathlib, logging, contextlib
+import io, json, os, sys, time, pathlib, logging, contextlib
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 import _stored_roles
 tmp = _scratch.mkdtemp(prefix="retiredrecipienttest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg")
+_env.write(tmp, toml, prefixes=True, sessions="sala")   # the fixture registry, never the host's sala store
+os.environ.update(PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg")
 for k in ("STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "ANCHOR_PUSH_FORCE"): os.environ.pop(k, None)
 for d in ("store/a", "fleet/a", "brain/projects", "sala/a", "secrets", "touch"): (T / d).mkdir(parents=True)
 B = "board" + "#"
@@ -66,12 +60,10 @@ from stackshot.fleet import retired_recipient as rr
 from stackshot.router import routing, router_live
 from stackshot.web import server          # installs the hooks the message relay reads
 from stackshot.service import messaging as _messaging
-from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
 _env.no_publish()
-(T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]          # the relay's own push is a recorder: no pane
+_env.push_log(T)          # the relay's own push is a recorder: no pane
 _sr.TTL = 0                         # the directory is looked at on every call: the test rewrites files at once
 HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME

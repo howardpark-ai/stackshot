@@ -25,6 +25,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import machine_names as _mn
 from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
@@ -37,6 +38,7 @@ from stackshot.service import client_reads as _client_reads
 from stackshot.service import event_waits as _evwaits
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import item_read as _item_read
+from stackshot.service import items as _items
 from stackshot.service import member_scope as _scope
 from stackshot.service import released as _relsvc
 from stackshot.service import store as _svcstore
@@ -55,9 +57,11 @@ def _on_machine(machine: str):
     fleet's live heartbeat or by the sessions the client API holds for that machine."""
     nm, idx, fleet = _anc.names(), _sr._sessions_index(), _fleetev.fleet_names()
     here = set(_clients.sessions_on(machine))
+    table = _mn.renamed()
+    now = _mn.current_name(machine, table)          # a client token keeps the name it was minted with
     def on(owner: str) -> bool:
         rec = idx.get(owner.lower()) or idx.get(owner)
-        return (rec is not None and fleet.get(rec.get("machine"), rec.get("machine")) == machine) or owner.lower() in here
+        return (rec is not None and _mn.current_name(str(fleet.get(rec.get("machine"), rec.get("machine"))), table) == now) or owner.lower() in here
     return nm, on
 
 
@@ -105,11 +109,7 @@ def _recycle_wanted_rows(machine: str) -> list[tuple[str, dict[str, Any]]]:
     session that will not relaunch cannot start a recycle loop."""
     nm, on_machine = _on_machine(machine)
     last, out = _last_recycle(machine), []
-    for gid, p in _item_files():
-        try:
-            it = _svcstore._load(gid)
-        except Exception:
-            continue
+    for gid, _p, it in _items.open_items():      # only an open item can be due (render.recycle_due), and a poll writes nothing: _recycled reads each file again under the item lock
         if not _hooks().rmod_waits_recycle(it) or not _hooks().rmod_recycle_due(it, _item_read._after_open(meta_of(it))):   # the board's status line uses the same test
             continue
         at = (meta_of(it)).get("recycle_at")      # (an event wait for a recycle sets no recycle flag, so it never gets here; one that also carries the flag asks for the recycle like any other item)

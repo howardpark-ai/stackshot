@@ -28,6 +28,7 @@ from stackshot.core.frontdoor_config import MemberRule, Settings, agent_backends
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
 from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, NotMember, log
+from stackshot.frontdoor.infer import board_required, not_your_board
 from stackshot.frontdoor.skills_area import SkillsArea
 
 LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused by the calls that follow a listing
@@ -49,14 +50,6 @@ AGENT_REFUSED_ARGS = ("force", "allow_empty", "allow_shrink", "drop_timeline", "
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
-def board_required(mine: list[str]) -> str:
-    return f"board required: you are on {len(mine)} boards ({', '.join(mine)}); pass board={_infer.quoted(mine)} on this call."
-
-
-def not_your_board(board: str, mine: list[str]) -> str:
-    return f"board '{board}' is not one of your boards. You are on: {', '.join(mine)}."
-
-
 def no_brain_here(board: str, mine: list[str]) -> str:
     """The refusal of a brain tool that names a board of the caller's for which the caller has no brain. It says nothing of whether that board has one for somebody else."""
     return (f"board '{board}' has no brain here for you. For its brain, use that brain's own connector, if you have one. "
@@ -187,10 +180,24 @@ class Door:
         """The `[frontdoor.members]` rule `user` is held to: their own, or, for an agent whose key is marked as a member's own, that member's."""
         return self.settings.members.get(_ident.agent_member(user) or user or "")
 
+    def ordinary_member(self, user: str | None) -> bool:
+        """Whether `user` is a member who is no admin, or an agent marked as such a member's own (an unmarked agent is no member). The admins are the members the members file marks `admin`,
+        else its first member alone (`core/members.admins`). A members file that cannot be read makes every member ordinary."""
+        member = _ident.agent_member(user) if _ident.agent_of(user) else user
+        if not member:
+            return False
+        try:
+            records = _config.read_member_records(self.settings.members_file)
+        except _config.FileError as e:
+            log.error("members: %s", e)
+            return True
+        return member in records and member not in ([m for m, r in records.items() if r.admin] or list(records)[:1])      # an identity the file does not list is refused as no member
+
     def withheld(self, user: str | None) -> frozenset[str]:
-        """The tool names the member `user`, or an agent marked as theirs, is not offered."""
+        """The tool names `user` is not offered: their `[frontdoor.members]` table's, and, for a member who is no admin, `member_withheld_tools`."""
         rule = self.rule_of(user)
-        return rule.withheld if rule else frozenset()
+        own = rule.withheld if rule else frozenset()
+        return own | self.settings.member_withheld if self.ordinary_member(user) else own
 
     def signed_as(self, user: str) -> str:
         """The identity signed to a board for `user`: a held connection is said so, and the board holds it to its own. An agent's identity goes as it is: the board reads no other shape of it."""
@@ -212,7 +219,7 @@ class Door:
             boards, brains = agent_backends(self.settings, agent[0], self.name_of)
             on = [b.name for b in boards]
             member = _ident.agent_member(user)
-            if member and on and brains:      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
+            if member and on and brains and not _ident.agent_vm_held(user):      # a key marked as a member's own agent: that board's personal brain too, while that member is in (on the board, joined, not removed) and the file lists them and nobody else for it (read at each call)
                 members = self.members()
                 if set(on) & set(members.get(member, [])) and _invites.agent_member_in(self.settings.members_file, member, int(agent[2]) / 1000):
                     on += [b.name for b in brains if self._sole(b.name, member, members)]

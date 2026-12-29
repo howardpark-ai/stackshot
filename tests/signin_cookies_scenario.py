@@ -31,18 +31,16 @@ Covers:
 
     tmp =_scratch.mkdtemp(prefix="rendercookietest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+    for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
     toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    toml = _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
     toml2, n = re.subn(r"(?m)^\[server\]\n", "[server]\nbox = false\n", toml); assert n == 1
     (T / "elsewhere.toml").write_text(toml2, encoding="utf-8")
     HOME = T / "home"; HOME.mkdir()
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", HOME=str(HOME), STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+    os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret", HOME=str(HOME))
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH", "STACKSHOT_READ_ONLY"): os.environ.pop(k, None)
     for d in ("store/a", "state/site", "secrets"): (T / d).mkdir(parents=True)
     (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
@@ -67,7 +65,7 @@ Covers:
     NAV = {"Sec-Fetch-Mode": "navigate"}
     T0 = 1_800_000_000.0
     CLOCK = [T0]
-    _signin._ui_now = lambda: CLOCK[0]
+    _env.clock(lambda: CLOCK[0], "signin")
     COOKIE_FILE = HOME / ".config/stackshot/render-cookie"
 
     class Tap(logging.Handler):
@@ -292,15 +290,13 @@ Covers:
     import _page_files, _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="uisessiontest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", "https://stackshot.test")):
+    for key, val in (("fleet_names", f"{tmp}/names.tsv"), ("base_url", "https://stackshot.test")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
     toml, n = re.subn(r"(?m)^ui_open = (true|false)", "ui_open = false", toml); assert n == 1
     toml, n = re.subn(r"(?m)^emails = .*$", 'emails = ["you@example.com"]', toml); assert n == 1
     toml, n = re.subn(r'(?m)^mode = "google"', 'mode = "google"', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+    _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False, sessions="sala")
+    os.environ.update(STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
     for d in ("store/a", "state/site", "secrets"): (T / d).mkdir(parents=True)          # the rest is made where it is first written
     (T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
@@ -324,9 +320,9 @@ Covers:
 
     EMAIL, DAY = "you@example.com", 86400
     NAV, FETCH = {"Sec-Fetch-Mode": "navigate"}, {"Sec-Fetch-Mode": "cors"}
-    T0 = 1_800_000_000.0                                    # the test's clock: a fixed moment the sign-in code reads through _signin._ui_now
+    T0 = 1_800_000_000.0                                    # the test's clock: a fixed moment the sign-in code reads through _env.clock
     CLOCK = [T0]
-    _signin._ui_now = lambda: CLOCK[0]
+    _env.clock(lambda: CLOCK[0], "signin")
     DAYS = _signin._ui_days()
     def cookie(email=EMAIL, exp=None): return _signin._ui_sign(json.dumps({"email": email, "exp": (CLOCK[0] + DAYS * DAY) if exp is None else exp}))
     def set_cookies(r, name):
@@ -582,7 +578,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
         o = run_rcv("signedout")
         check("…and, working until the page's own poll says signed out, it asks no more after that (the interval and the swap event)", o.get("first") == 1 and o.get("total") == 1 and o.get("ints", 0) >= 1, o)
     check("the audit-now click and the panel-order save read a 401 as signed out (the old redirect wording)",
-          "if(r.redirected||r.status===401)return[0,'']" in R._AUDIT_JS and "(e===403||e===401?'panel.order_signin':'panel.order_failed')" in pathlib.Path(STACK, "stackshot/web/ui/render_js.py").read_text(encoding="utf-8")
+          "if(r.redirected||r.status===401)return[0,'']" in R._AUDIT_JS and "(e===403||e===401?'panel.order_signin':'panel.order_failed')" in pathlib.Path(STACK, "stackshot/web/ui/static/panel-order.js").read_text(encoding="utf-8")
           and __import__("stackshot.web.i18n", fromlist=["t"]).t("panel.order_signin", "en") == "The order is changed on this page but was not saved: sign in to the board to keep it.")     # the sentence is in the string table now; the script picks it by a 401/403
     check("the page's banner has a Signed out line with a link that opens the page again (a visit signs in)", '<span class="c-out">Signed out — <a href="/" id="conn-signin">sign in again</a></span>' in HOME
           and ".conn.out .c-out{display:inline}" in HOME and 'href=""' not in HOME)

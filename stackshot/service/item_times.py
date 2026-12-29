@@ -14,10 +14,10 @@ once per head commit, never `--follow`), each version dated by its own clock (`u
 A store outside git, a History that cannot be read, or a missing item gives None for all three: nothing is made up. A file git has not seen (untracked or not yet committed) is dated by its own clock."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
+from stackshot.core import statefile as _statefile
 from stackshot.core import store as _cstore
 from stackshot.model import last_activity as _la
 from stackshot.model import last_activity_pass as _lap
@@ -47,11 +47,8 @@ def of(gid: str, now: float, store: Path | None = None) -> Times:
         versions, why = _lap.git_versions(store, _rel(gid), log)
         if why:
             return NONE
-        try:
-            cur = json.loads((store / _rel(gid)).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            cur = None
-        if isinstance(cur, dict) and (not versions or versions[-1][1] != cur):      # the server commits on a debounce: the file on disk is the newest version when git has not seen it yet
+        cur = _statefile.read_object(store / _rel(gid))
+        if cur is not None and (not versions or versions[-1][1] != cur):      # the server commits on a debounce: the file on disk is the newest version when git has not seen it yet
             versions.append((float(_lap.vtime(cur) or (store / _rel(gid)).stat().st_mtime), cur))
         if not versions:
             return NONE

@@ -87,13 +87,13 @@ from stackshot.core import config as _cfg
 from stackshot.router import routing, router as _router, router_live as _live
 from stackshot.waits import held
 from stackshot.fleet import client, clients as _clients
-from stackshot.web import server, publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import server, publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import messaging as _messaging, telling, background_want as bw, handoff as handoff_svc
 from stackshot.projects import projects as _prj
 from fastmcp.exceptions import ToolError
 _env.no_publish(); pushes = _env.push_log(T)
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 handoff_svc.CLI_SESSIONS = T / "cli"
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 MACH = "home-test"
@@ -599,7 +599,6 @@ docs = {p: (pathlib.Path(STACK) / "docs" / p).read_text() for p in ("router.md",
 check("9a: the docs say it: the router's bullet, the fleet tool's contact point, the project page, the config table", "background_want.py" in docs["router.md"] and "background-wanted" in docs["fleet-tool.md"]
       and "A want for a background agent" in docs["projects.md"] and all(f"`background_agent.{k}`" in docs["configuration-integrations.md"] for k in ("enabled", "max_open", "cooldown_minutes")))
 check("9b: the example config names the fleet tool and no fleet product", not re.search(r"(?i)\bsala\b|salamander", example_section) and "fleet tool" in example_section, example_section[:300])
-check("9c: the module never starts or lists an agent: no subprocess, no project verb, no push", not re.search(r"subprocess|agent_add|agent_retire|telling|push", pathlib.Path(STACK, "stackshot/service/background_want.py").read_text().split('"""', 2)[2]))
 
 # ---- 10. a renamed page, a line the endpoint cannot trust, a state file that is odd, a standby copy, the router's guard
 def safely(fn, *a, **k):

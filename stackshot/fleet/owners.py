@@ -1,7 +1,7 @@
 """owners.py: which machine may run each session, when a fleet's sessions can run on more than one machine.
 
 One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
-and only rises: every change adds 1. `claim` makes a record for a name that has none. A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
+and only rises: every change adds 1. `claim` makes a record for a name that has none; it and `rename`, which moves a record to such a name, are for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
 `release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
 There is no lease, no expiry and no takeover. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
 A session with no record is not affected: a fleet that claims none is served as before.
@@ -10,15 +10,14 @@ The file is `<paths.state>/owners.json` (mode 0600), written whole and renamed i
 it is never taken for an empty one."""
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 import logging
 import os
 import time
-from typing import Any, Collection, Iterator
+from typing import Any, Collection
 
 from stackshot.core import config as _cfg
+from stackshot.core import flock as _flock
 
 VERB = "owner"          # POST /client/owner
 READ = "owners"         # GET /client/owners
@@ -69,12 +68,8 @@ def _save(owners: dict[str, dict[str, Any]]) -> None:
         os.close(folder)
 
 
-@contextlib.contextmanager
-def _locked() -> Iterator[None]:
-    _cfg.state().mkdir(parents=True, exist_ok=True)
-    with open(_cfg.state("owners.lock"), "a", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        yield
+def _locked():
+    return _flock.held(_cfg.state("owners.lock"), mode="a")
 
 
 def _name(value: Any) -> str:
@@ -101,16 +96,18 @@ def listing(machine: str) -> tuple[int, dict[str, Any]]:
 
 
 def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tuple[int, dict[str, Any]]:
-    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the only names a record may be set to (they hold a token and are not a member's).
+    """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the sala machines, the only names that may claim or rename a record or have one set to them (each holds a token and is not a member's).
     {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
     op, name = body.get("op"), _name(body.get("name"))
     if op not in ("claim", "set", "rename", "release") or not name:
         return 400, {"error": "op = claim | set | rename | release, name = the session's name"}
     to, state, new = body.get("to"), body.get("state", "owned"), _name(body.get("new"))
     if op == "set" and (not isinstance(to, str) or to not in machines or state not in STATES):
-        return 400, {"error": "to = a machine that holds a token and is not a member's, state = " + " | ".join(STATES)}
+        return 400, {"error": "to = a machine listed in [fleet] sala_machines that holds a token and is not a member's, state = " + " | ".join(STATES)}
     if op == "rename" and (not new or new == name):
         return 400, {"error": "new = the session's new name"}
+    if op in ("claim", "rename") and machine not in machines:     # the two ops that take a name with no record
+        return 403, {"error": "the ownership record accepts claims and renames from sala machines only ([fleet] sala_machines)"}
     with _locked():
         try:
             owners = _load()
@@ -146,3 +143,22 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tup
         owners[new] = {**rec, "at": int(time.time())}
         _save(owners)
         return 200, {"ok": True, "name": new, "record": owners[new]}
+
+
+def check() -> None:
+    """Raises Unreadable when the records file is there and cannot be read."""
+    _load()
+
+
+def reassign(name: str, to: str) -> str:
+    """The server operator's move of a record to `to`, whoever owns it (tools/release_session.py): the epoch rises as on every change. → the machine it named
+    before; "" when there is no record or it names `to` already, and nothing is written. Raises Unreadable."""
+    with _locked():
+        owners = _load()
+        rec = owners.get(name)
+        if rec is None or rec["machine"] == to:
+            return ""
+        was = rec["machine"]
+        owners[name] = {"machine": to, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time())}
+        _save(owners)
+    return was

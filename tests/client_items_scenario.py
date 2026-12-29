@@ -17,7 +17,7 @@ Covers: an item matches when the session is its contact, when it is one of its o
 there with held true, and an item waiting on another open item too; the row's `list` is each of your-move, agents and waiting (the same word `items` gives for the item, and the Your move group of the home page's own renderer agrees); the
 rows come last write first (an item that stores no `updated` by its `state_updated`) and not in the store's order; a session is found as the board finds one for `items?key=`: by its name, its transcript id, its permanent id, an old name (an
 alias), whether the item stores a name or an id, and a name is matched whole and as written (a part of it, a longer name and other letter case name nobody); an item queued behind another of its mover reads waiting, and an item stored
-with the retired on-hold status is an open, held one; the session roles are built once for a read, with the queue rule on and off, and again at the next read, with the same answer as without that memo; the contact is the live one (a stored contact that is no front agent, and none stored, read as the project's -main agent); the row's fields are those of the `items` row for the same
+held is listed as held; the session roles are built once for a read, with the queue rule on and off, and again at the next read, with the same answer as without that memo; the contact is the live one (a stored contact that is no front agent, and none stored, read as the project's -main agent); the row's fields are those of the `items` row for the same
 item under the same names and in the same format; `until` is the day a held item comes back (a parked item, a time wait, a wait on an open item with a backstop day, a doing item waiting for a stated wake), the day the board's own
 Waiting row shows, as stored in the instance's time zone, and null for an item that is not held, whatever date it stores, for a held one with no date and when the reading fails (a closed item with a date is not in the answer); `url` as `your-move` gives it, with and without a board address; `observers` are names, in the stored order and without repeats; no cap (more rows than `open-records` gives); an unknown key is
 `{"items": []}`; a blank, over-long or multi-line key is 400; the read writes nothing and changes no other read's answer; over HTTP: no token, a wrong token, the token in the query string, a Basic credential and a live caller's pass are 401, the
@@ -30,7 +30,7 @@ Every check runs inside a guard: a call that raises is a FAILed check, never an 
 Part `your_move` - Scenario test for `your-move` of the client API: the owner's whole Your move group, which a page that lists it all needs (the brief stops at five lines of it, and `items?key=` is one session's items) — fixture data, no live store, no network.
 
 Covers: the read lists every item of the group, more than five, whichever way the owner is its mover (a decision with its ask, a stored mover, an item no session moves or is named on, an item a session created) and nothing of
-the other two lists (an item an agent moves, one that waits on a date or on another item, a held one, a closed one, one in the retired on-hold status); the answer is the home page's own group: the same items in the same order as the
+the other two lists (an item an agent moves, one that waits on a date or on another item, a held one, a closed one); the answer is the home page's own group: the same items in the same order as the
 ui renderer's Your move list, and its first five are the brief's five lines; the order is the page's (the longest-his first, items of one age by due date), not newest first; each row's fields (`shown`, `subject`, `url`, `ask`
 empty without an open ask, `updated` in epoch seconds with the file's time for an item that stores none, `scope`), a url without the instance's board address; a decision that leaves the group and an item that joins it show at once;
 each row's `scope` is the subsection the home page draws that item in, for every way a page gets its scope (its board row's, a sub-page and a hub page included; the key prefix, org, name prefix, tag, record entry and the mark set on
@@ -52,16 +52,8 @@ def _boot(prefix, tweak=None):
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml, n = re.subn(r'(?m)^session_links = ""', f'session_links = "{tmp}/links"', toml); assert n == 1
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root"]', toml); assert n == 1
     if tweak: toml = tweak(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml = _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root",), sessions="links")
     for d in ("store/a", "fleet/a", "links/a", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     return tmp, T
@@ -135,7 +127,7 @@ def part_items():
         elif kind == 4: put(i, **base, mover=a, after=[f"a{i - 1}"])                                                        # after an open item
         elif kind == 5: put(i, **base, mover=a, after=[f"a{i - 5}"])                                                        # after an item that is open too
         elif kind == 6: put(i, status="completed", **base, mover=a)                                                         # closed
-        elif kind == 7: put(i, status="on_hold", **base, mover=a)                                                           # the retired status
+        elif kind == 7: put(i, **base, hold=True, mover=a)                                                                  # held, with no subject of its own
         elif kind == 8: put(i, subject=f"[home] {ko} {i}", project=prj, owner=owner, owner_name=a)
         elif kind == 9: put(i, **base, needs=[a, b], mover=a)                                                               # two sessions in its needs
         elif kind == 10: put(i, **base, mover=b, then=a)
@@ -197,12 +189,12 @@ def old_items(key):
             continue
         if not isinstance(it, dict):
             continue
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+        _legacy_needs(it); _ip.read_through(it)
         if it.get("status") != "open":
             continue
         m = it.get("metadata") or {}
         linked = any({ag, _anc.canonical(ag, nm)} & me for ag in _needs_sessions(m))
-        mv_, alive_ = _item_mover_model(dict(it, gid=gid))
+        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
         is_mover = bool(alive_ and mv_ and not _members.is_member(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
         th_ = _then_label_raw(dict(it, gid=gid))
         is_then = bool(th_ and ({th_, _anc.canonical(th_, nm)} & me))
@@ -229,8 +221,8 @@ def old_items(key):
 '''
     from stackshot.core.store import _item_files
     from stackshot.model import item_project as _ip
-    from stackshot.service.store import _legacy_hold, _legacy_needs
-    _ns = {**vars(cr), "_item_files": _item_files, "_ip": _ip, "_legacy_hold": _legacy_hold, "_legacy_needs": _legacy_needs}      # what the per-read path read with
+    from stackshot.service.store import _legacy_needs
+    _ns = {**vars(cr), "_item_files": _item_files, "_ip": _ip, "_legacy_needs": _legacy_needs}      # what the per-read path read with
     exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
     def reset(): cr._VIEW["v"] = None
     def get_all(keys): return {k: cr._client_items(k) for k in keys}
@@ -542,7 +534,7 @@ def old_items(key):
         try: clock_case("the end of the day", M)
         finally:
             for i, t_ in was.items(): item_path(i).write_text(t_, encoding="utf-8"); age(item_path(i))
-        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); cr._hooks().queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
+        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); _aud._queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
         at_clock(X + 20); settle(); get_all(DK); before_q = old_all(DK)                       # the view is built from that map
         at_clock(X + 35)                                                                       # the map's cache is 35 s old and read again, the view 15 s old: the mover's first item has been quiet for an hour
         got_q = get_all(DK); orc_q = old_all(DK)
@@ -785,7 +777,7 @@ def part_involved():
     check(f"a key that a stored name is only the start of names nobody (`{A}-2`)", lambda: inv(A + "-2") == (200, {"items": []}), inv(A + "-2"))
     check(f"a key that is a stored name in other letter case names nobody (`{A.upper()}`)", lambda: inv(A.upper()) == (200, {"items": []}), inv(A.upper()))
 
-    # the two readings a row's list also rests on: the queue rule and the retired on-hold status
+    # the two readings a row's list also rests on: the queue rule and a hold
     def queue_rule(on):
         if on: _cfg.CFG.setdefault("model", {})["queued_behind"] = True
         else: _cfg.CFG.get("model", {}).pop("queued_behind", None)
@@ -805,7 +797,7 @@ def part_involved():
         return n[0]
     put(50, subject="[home] the item a session has in hand", age=0.01, contact=A, mover=S, last_activity={"at": now0, "kind": _la.STATE_CHANGE, "what": "moved"})
     put(51, subject="[home] an idle item of the same session", age=2.1, contact=A, mover=S)
-    put(52, status="on_hold", subject="[home] stored with the retired status", age=2.2, contact=A, mover=S)
+    put(52, hold=True, subject="[home] held", age=2.2, contact=A, mover=S)
     try:
         queue_rule(False)
         check("with the queue rule off the idle item of a busy session is an agent's", lambda: rows(A)[shown(51)]["list"] == "agents", rows(A).get(shown(51)))
@@ -814,9 +806,8 @@ def part_involved():
               lambda: (lambda u: u[shown(51)]["list"] == "waiting" == items_row(51, S)["list"] and u[shown(51)]["held"] is False and u[shown(51)]["until"] is None and u[shown(50)]["list"] == "agents")(rows(A)),
               {n: rows(A).get(shown(n)) for n in (50, 51)})
         queue_rule(False)
-        check("an item stored with the retired on-hold status is in the answer as an open item that is held, listed as `items?key=` lists it, with no day",
+        check("a held item is in the answer as held, listed as `items?key=` lists it, with no day",
               lambda: (lambda x, y: x["held"] is True and y["held"] is True and x["list"] == y["list"] == "waiting" and x["until"] is None)(rows(A)[shown(52)], items_row(52, S)), (rows(A).get(shown(52)), items_row(52, S)))
-        check("…and the read left its file as it was stored", lambda: json.loads((T / "store/a/52.json").read_text())["status"] == "on_hold")
 
         # the session roles are worked out once for a read, not once for each item it looks at
         check("the counter of role builds counts one build for each call outside a pass memo", lambda: not _passmemo.active() and roles_builds(lambda: [_anc.session_roles() for _ in range(3)]) == 3)
@@ -994,7 +985,7 @@ def part_your_move():
     put(22, subject="[home] waits on an open item", age=3, mover=OWNER, after=["a9"])
     put(23, subject="[home] held", age=3, hold=True, mover="alpha-builder")
     put(24, subject="[home] closed", status="completed", age=2, mover=OWNER, outcome="done")
-    put(25, subject="[home] the retired status", status="on_hold", age=2, mover="alpha-builder")
+    put(25, subject="[home] held, another", hold=True, age=2, mover="alpha-builder")
     put(26, subject="[home] a decision a session is named in", age=2, needs=["alpha-builder"], mover="alpha-builder")
 
     def body(): st, ct, b = cr._client_get("your-move", {}); assert st == 200 and ct == "application/json", (st, ct, b[:200]); return json.loads(b)

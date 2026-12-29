@@ -15,6 +15,7 @@ Shape (one element, no document wrapper):
   </div>
 The home (address "/") and an item page also drop the header's site title, a link to "/": a shell's own bars name the page. Every other page drops it where the header opens under the account title (a server
 of several boards); on a one-board server the title stays, since it names the board. Without the title the updated time shows only once it is stale.
+Kept from <head>: the styles, and the item panel's width script (ui/brief_assets.py HEAD), which runs first among the parts.
 Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the floating reload and to-top buttons, the theme and colour-tool scripts and every
 script that drives the panel or the header's height: the shell owns these.
 The Audits page is the exception (`_audit_cards`): what its panel holds that a shell shows nowhere else stays, at the foot of its <main> in `<div class="ss-cards">` (the Audit card with its script,
@@ -25,6 +26,7 @@ import html, json, re
 from typing import NamedTuple
 from stackshot.github import ghsync as _gh      # the one place an item page address is spelled
 from stackshot.web import i18n as _i18n
+from stackshot.web.ui import asset
 
 HEADER = "x-sala-shell"      # the request header (any case); the value "1" asks for the fragment
 VARY = "X-Sala-Shell"
@@ -112,22 +114,7 @@ def vary(resp) -> None:
 # canvas's link to the Drive opener (web/canvas_bar.py): the opener refuses to be framed and the shell would draw it in a frame.
 # BOOT_VERSION: a change to BOOT bumps it. A boot whose version is already the current one returns early (defined once per shell page); an older one is replaced, after its init is run on an empty fragment so
 # that every listener and timer it bound is removed first (the new init then binds each once).
-BOOT = r"""(function(){var o=window.SSI_init;if(o&&o.v>=3)return;if(o)try{o(document.createDocumentFragment())}catch(e){}var U=[];
-window.SSI_url=function(){var f=document.querySelector('[data-ss-fragment]'),u=f&&f.getAttribute('data-url');return u||location.pathname+location.search};
-window.SSI_loc=function(){return new URL(window.SSI_url(),location.href)};
-window.SSI_in=function(){return document.querySelector('[data-ss-fragment]')||document.createDocumentFragment()};
-window.SSI_id=function(i){return i?window.SSI_in().querySelector('#'+CSS.escape(i)):null};
-window.SSI_nav=function(h,r){var e=new CustomEvent('ssi:navigate',{cancelable:true,detail:{href:h,replace:!!r}});document.dispatchEvent(e);return e.defaultPrevented};
-function undo(){var u=U;U=[];u.forEach(function(f){try{f()}catch(e){}})}
-function init(root){root=root||document;undo();
-var P=EventTarget.prototype,add=P.addEventListener,rm=P.removeEventListener,si=window.setInterval,st=window.setTimeout;
-P.addEventListener=function(t,f,o){var th=this;U.push(function(){rm.call(th,t,f,o)});return add.call(this,t,f,o)};
-window.setInterval=function(){var i=si.apply(window,arguments);U.push(function(){clearInterval(i)});return i};
-window.setTimeout=function(){var i=st.apply(window,arguments);U.push(function(){clearTimeout(i)});return i};
-try{var ps=root.querySelectorAll('script[data-ss-part]');
-for(var k=0;k<ps.length;k++){var s=document.createElement('script');s.text=ps[k].textContent;document.head.appendChild(s);document.head.removeChild(s)}}
-finally{P.addEventListener=add;window.setInterval=si;window.setTimeout=st}}
-init.v=3;window.SSI_init=init})();"""
+BOOT = asset("fragment-boot.js")
 
 _MAIN = re.compile(r"<main\b.*?</main>", re.S)
 _HEAD = re.compile(r"<head>.*?</head>", re.S)
@@ -265,7 +252,9 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
         words.append("window.SSI=Object.assign(window.SSI||{}," + json.dumps(_i18n.js_table(lg)).replace("</", "<\\/") + ");")
     sst = _js._SST_HEAD[len("<script>"):-len("</script>")]
     words.append(sst)
-    parts = []
+    from stackshot.web.ui import brief_assets as _brief      # at the call: its module reads this package
+    # the panel's width script is the page's one script in <head> the panel needs: without window.ssBW the fragment's handle binds nothing
+    parts = [_brief.HEAD.removeprefix("<script>").removesuffix("</script>")] if _brief.HEAD in head else []
 
     def part(mo):
         js = shell_safe(mo.group(1))

@@ -1,35 +1,7 @@
 """model.py — the item model of the redesign (the design: docs/design): an item is dead, alive or waiting.
 
-  dead      closed (completed, not planned, duplicate)
-  alive     someone inside the perimeter is working: one mover (the owner, a session, or the project's background agent), and `then`, who takes it after
-            the owner's answer or step
-  waiting   nothing happens until something outside arrives: a time (wake), an anchor's event, another item's close (after), or news only the owner
-            relays; the post-wake mover judges the arrival
-
-This module is the data layer of that model, additive to today's fields: it reads an item and says which of the three it is, who the effective mover is
-(and whether the item stored it or the model defaulted it), and the effective wait. It changes no stored field and no page. The fields it reads, all
-optional and all in the item's metadata:
-
-  goal              the end-state in one sentence (shown by get and the brief; not used to derive anything)
-  mover             who moves an alive item now: the owner, a session name, or the project's background agent; on a waiting item, who picks it up when the wait ends
-  then              who takes an item after the owner's answer or step: it stands only while the owner is the mover (an alive item he moves, or a waiting one he picks up), whatever is stored
-  wait_kind         time | anchor | item | relay | event | list, what an item waits on (list: several waits at once, the lines in `waits`, `all` or `any` of them in `wait_mode`, the backstop day in `until`; waits/wait_list.py)
-  wait_anchor       the anchor (URL) an anchor wait watches
-  wait_event        the event expected: of the anchor (anchor wait), the party or event the owner relays (relay wait), or the fleet event an event wait watches for (event_waits.py)
-  ask_by            YYYY-MM-DD, the day a relay wait turns into a question to the owner
-  until             YYYY-MM-DD or YYYY-MM-DDTHH:MM, the one date a wait ends on (read as a wake is read): an open item that stores one is waiting, wait_kind or not (no kind = a wait on the date
-                    alone, kind time); with a kind it is the date the wait comes back anyway (the backstop), for a relay the day it turns into a question. Read first, the legacy wake and ask_by after
-  (the wait's other inputs are fields an item already had: wake for a time, after for an item; for an anchor or an item wait a wake is its backstop)
-  phase             alive | waiting, what the board SHOWS the open item as, written by every save of an open item (stamp._phase_stamp, the one place) and kept true as the clock moves by the
-                    minute set's phase sweep (stamp._phase_sweep: a dated wait's wake coming within the hour, local midnight (instance timezone), an `after` item closing). The readers (view) take the alive-or-waiting
-                    decision and the kind of the wait from this stored pair and from nothing else; the fields give the details of the item (its mover, the wake, the anchor), never the decision. Only
-                    the writer (view with check=False) works the pair out from the fields
-  waits_on          time | anchor | item | relay | event | list, the kind of the wait the board SHOWS a waiting open item as (shown_pair), stored beside `phase` by the same stamp (stamp._phase_stamp), absent for an
-                    alive item and dropped by a close. It is NOT `wait_kind`: that field is a behaviour switch (a stored one hands the item to the watchers), this one is a label
-
-Where nothing is stored, today's fields decide (design section 2: today's states map onto the three) and section 3's defaults give the mover. Pure
-functions of an item and a time, no server import (it reads states.py and waiting.py, as states.py does), so the server, the renderer and the guards
-of the next PR share one copy."""
+The module note is in docs/model-modules.md. Warnings: readers take alive or waiting from the stored `phase` and `waits_on` pair; only the writer works it out from the fields.
+"""
 from __future__ import annotations
 
 import dataclasses
@@ -200,8 +172,8 @@ def waits_stored(meta: dict[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class Wait:
-    """What a waiting item waits on. `kind` is the stored wait_kind or the one the item's fields read as; `until` is the date the wait is read to end (a wake, a verifying
-    item's end, a relay's ask_by) and "" for one that ends on an event (an anchor, an item's close), `backstop` the wake that stands beside such an event (the date
+    """What a waiting item waits on. `kind` is the stored wait_kind or the one the item's fields read as; `until` is the date the wait is read to end (a wake, a relay's
+    ask_by) and "" for one that ends on an event (an anchor, an item's close), `backstop` the wake that stands beside such an event (the date
     the item comes back anyway). `due` is true when that date has come (the scheduler's to act on) or, for an item wait, every item it waits after is closed."""
     kind: str
     kind_explicit: bool
@@ -396,7 +368,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
 
     Where the fields store a model value it is used; where they do not, today's state decides: your-call and your-step → alive, the owner the mover; doing → alive, the
     agent; outside → waiting on an anchor event or the owner's relay; blocked → waiting on an item's close; parked and
-    verifying → waiting on a time (the wake, the end date); completed → dead. An item with no stored state reads states.derive's. A stored wait_kind makes the item waiting
+    verifying → waiting on a time (the wake); completed → dead. An item with no stored state reads states.derive's. A stored wait_kind makes the item waiting
     whatever today's state says (and is listed in `conflicts` when the state is an alive one)."""
     if is_completed(item):
         return Model(DEAD)
@@ -459,18 +431,12 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
         kind, explicit = "item", False
     else:
         kind, explicit = "time", False
-    wake, ask_by = clean(m.get("wake")), _first(m, "ask_by") or (clean(m.get("chase")) if today == "outside" else "")
+    wake, ask_by = clean(m.get("wake")), _first(m, "ask_by")
     until = backstop = ""
     due = False
     if kind == "time":
-        end = clean(m.get("end")) if today == "verifying" else ""
-        if su:
-            until, ep = su, _wt.wake_epoch(su)
-        elif wake:
-            until, ep = wake, _wt.wake_epoch(wake)
-        else:
-            until, ep = end, (_wt.due_epoch(end) if end else None)      # a verifying item's end date is its wait, like a wake
-        due = _epoch_passed(ep, now)
+        until = su or wake
+        due = _epoch_passed(_wt.wake_epoch(until) if until else None, now)
     elif kind == "relay":
         if su:
             until = su
@@ -490,7 +456,7 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
     then_s = norm_who(m.get("then")) if _members.is_member(picker) else ""         # `then` stands only while he is the one who picks the item up
     wait = Wait(kind=kind, kind_explicit=explicit, until=until, backstop=backstop,
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "",
-                event=(_first(m, "wait_event") or (clean(m.get("party")) if today == "outside" else "")) if kind in ("anchor", "relay") else (_first(m, "wait_event") if kind == "event" else ""),
+                event=_first(m, "wait_event") if kind in ("anchor", "relay", "event") else "",
                 after=tuple(_wt.after_of(m)) if kind == "item" else (), mover=picker, mover_explicit=bool(picker_s), by_until=bool(su), due=due,
                 basis=_wt.basis_of(m) if kind == "time" else "", owner_words=bool(kind == "time" and (su or wake) and isinstance(m.get("cap_ok"), dict) and m["cap_ok"].get("wake") == (su or wake)),
                 reason=_wt.reason_of(m) if kind == "time" else "")

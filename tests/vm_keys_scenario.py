@@ -3,7 +3,7 @@ member has no seat. The keys are issued with the command the create step runs, o
 What `vm/create.py` asks this server about a bundle (is it this VM's and one member's own; is it ended) is held here against the real answers.
 
     tests/run-suite vm_keys        -> exit 0 / 1"""
-import importlib.util, json, os, pathlib, shutil, socket, subprocess, sys, time
+import importlib.util, json, os, pathlib, re, shutil, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -37,7 +37,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
     record = shop / "store/project-record.json"
     doc = json.loads(record.read_text())
     agents_of = next(e for e in doc["projects"].values() if e["page"] == "projects/shopproj")["agents"]
-    agents_of.update({a: {"mandate_line": "helps"} for a in (BACK, MATE, PIAS, *ADAS)})
+    agents_of.update({a: {"mandate_line": "helps"} for a in (BACK, MATE, PIAS, *ADAS, "shop-vm-builder")})
     for a, m in ((FRONT, "zed"), (BACK, "zed"), (PIAS, "pia"), *((x, "ada") for x in ADAS)):      # whose each agent is, as `post project-agent` from a member's machine writes it
         agents_of[a]["member"] = m
     doc.update(front=FRONT, back=BACK)      # the member board's cos front and cos back
@@ -80,6 +80,17 @@ with mb.Boards("vmkeys-", instance=True) as b:
     rc, out = issue(b.root / "there")
     check("refused: a bundle folder that exists, which is left alone", rc == 1 and (b.root / "there").is_dir() and not records(), (rc, out))
     check("revoke of a machine with no token from here", keys("revoke", "--machine", "vm-one")[0] == 1)
+    cfg, names = shop / "stackshot.toml", shop / "renamed-names.tsv"
+    had = cfg.read_text()
+    changed, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{names}"', had)
+    check("the test board's config names its names table", n == 1, n)
+    names.write_text("lab-vm\tlab-vm\tv\t\t\tid-7\tvm-old\n")
+    cfg.write_text(changed)
+    rc, out = issue(b.root / "renamed", machine="vm-old")
+    check("refused: a former name of a renamed machine", rc == 1 and "lab-vm" in out and not (b.root / "renamed").exists() and not records() and not key_holders(), (rc, out))
+    lines = [x for f in (shop / "state/access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x.get("reason") == "former_name"]
+    check("...and logged once", len(lines) == 1, lines)
+    cfg.write_text(had)
 
     # ---------------------------------------------------------------- the bundle
     def logged():
@@ -213,6 +224,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- the one exception: the VM's cos front and cos back write to each other, by the side their keys record
     check("each key records its side", [json.loads((shop / "state/agent-keys.json").read_text())["keys"][a].get("side") for a in (FRONT, BACK)] == ["front", "back"])
+    check("both keys of a VM are marked VM-held", [json.loads((shop / "state/agent-keys.json").read_text())["keys"][a].get("mark") for a in (FRONT, BACK)] == ["vm-held", "vm-held"])
     elsewhere = json.loads(sessions.read_text())
     sessions.write_text(json.dumps({k: v for k, v in elsewhere.items() if v["name"] not in (FRONT, BACK)}))      # the pair runs in the VM alone
     uuid_of = {FRONT: "11111111-0000-4000-8000-000000000001", BACK: "11111111-0000-4000-8000-000000000002"}
@@ -236,6 +248,27 @@ with mb.Boards("vmkeys-", instance=True) as b:
         check(f"pair: {a} writes to {to}", not error and "reaches no session" not in text, text[:600])
         got = drain(to)
         check(f"pair: the VM takes it for {to}", word in got, (text[:300], got[:600]))
+    # an agent whose VM-held key records no member (`issue --mark vm-held`, a builder's): its message reaches another agent of the board, and that agent's reply reaches it
+    BUILDER, uuid_of["shop-vm-builder"] = "shop-vm-builder", "11111111-0000-4000-8000-000000000003"
+    def issued(agent, mark):
+        r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "issue", agent, "--mark", mark], capture_output=True, text=True, env=env, timeout=120)
+        return r.stdout.strip()
+    session[BUILDER] = connect("shop", issued(BUILDER, "vm-held"))[1:]
+    session[MATE] = connect("shop", issued(MATE, "ordinary"))[1:]
+    (shop / "fleet/b/sessions.json").write_text(json.dumps({uuid_of[a]: {"name": a, "machine": "b", "seen": held[mb.BUILD_S]["seen"]} for a in (FRONT, BACK, BUILDER)}))
+    r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.mint('build-box')", STACK], capture_output=True, text=True, env=env, timeout=120)
+    box = (shop / "secrets/client-tokens/build-box.token").read_text().strip()      # the builder's own machine: a token with no member
+    r = http("shop", "POST", "/client/register", bearer(box, **{"content-type": "application/json"}), json.dumps({"uuid": uuid_of[BUILDER], "name": BUILDER}))
+    check("builder: its session is reported", r.status_code == 200 and r.json().get("name") == BUILDER, (r.status_code, r.text[:300]))
+    error, text = call(BUILDER, "message", {"to": MATE, "text": "BUILDWORD: is the branch ready?", "sender": BUILDER})
+    check("builder: its message to another agent is queued", not error and "Refused" not in text, text[:600])
+    error, text = call(MATE, "message", {"to": BUILDER, "text": "REPLYWORD: it is ready", "sender": MATE})
+    check("builder: the other agent's reply is queued", not error and "Refused" not in text, text[:600])
+    got = "".join(http("shop", "POST", f"/client/{verb}", bearer(box, **{"content-type": "application/json"}), json.dumps({"uuid": uuid_of[BUILDER]})).text for verb in ("drain", "held"))
+    check("builder: the reply reaches it", "REPLYWORD" in got, (text[:300], got[:600]))
+    for a in (BUILDER, MATE):
+        subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "revoke", a], capture_output=True, env=env, timeout=120)
+    subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from stackshot.fleet import client; client.revoke('build-box')", STACK], capture_output=True, env=env, timeout=120)
     for name, a, args in (("the other member's agent", FRONT, {"to": PIAS}), ("the other's transcript id, not its name", FRONT, {"to": uuid_of[BACK]}), ("itself", FRONT, {"to": FRONT}),
                           ("another session of the board", BACK, {"to": MATE}), ("a page", BACK, {"to": "projects/shopproj"})):
         error, text = call(a, "message", {"text": "hello", "sender": a, **args})
@@ -267,10 +300,19 @@ with mb.Boards("vmkeys-", instance=True) as b:
         check(f"create.py keeps the VM while the token record {what}", "has not refused" in said, said)
         check(f"key: refused while the token record {what}", connect("shop", key[FRONT])[0] == 401)
     clients.write_text("not json")
+    rc, out = keys("revoke", "--machine", "vm-none")
+    check("revoke of a machine with no keys over such a record says it cannot be read", rc == 1 and "cannot be read" in out and clients.read_text() == "not json", (rc, out))
     rc, out = keys("revoke", "--machine", "vm-one")
     check("revoke over a record that cannot be read says the token is not confirmed ended", rc == 1 and "not confirmed ended" in out and clients.read_text() == "not json", (rc, out))
+    rc, out = issue(b.root / "over-bad", machine="vm-two")
+    check("issue over a record that cannot be read makes nothing and leaves it", rc == 1 and "cannot be read" in out and clients.read_text() == "not json" and not (b.root / "over-bad").exists(), (rc, out))
     clients.write_text(good)
     check("... and the keys it was asked to end are ended", not key_holders(), key_holders())
+    lock = shop / "state/clients/lock"      # a folder in the lock file's place: `forget` fails over a record that reads well
+    lock.unlink(missing_ok=True); lock.mkdir(parents=True)
+    try: rc, out = keys("revoke", "--machine", "vm-one")
+    finally: lock.rmdir()
+    check("revoke that fails beside a readable record gives the real cause", rc == 1 and "not confirmed ended" in out and "IsADirectoryError" in out and "cannot be read" not in out and "vm-one" in records(), (rc, out))
     rc, out = keys("revoke", "--machine", "vm-one")
     check("... and run again over the record put right, it ends the token", rc == 0 and not records(), (rc, out, list(records())))
 
@@ -327,7 +369,7 @@ with mb.Boards("vmkeys-", instance=True) as b:
 
     # ---------------------------------------------------------------- a new key for an agent whose key records a member (`tools/agent_keys.py issue`)
     def reissue(agent):
-        r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "issue", agent], capture_output=True, text=True, env=env, timeout=120)
+        r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "issue", agent, "--mark", "vm-held"], capture_output=True, text=True, env=env, timeout=120)
         return r.returncode, r.stdout.strip(), r.stderr
 
     def entry(agent):

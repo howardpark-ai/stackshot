@@ -82,6 +82,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import math, glob, json, os, re, shlex, subprocess, sys, tempfile, time, datetime, unicodedata
 
 HOME = os.path.expanduser("~")
+from pathlib import Path
 from stackshot import paths as _paths
 HERE = str(_paths.ROOT)      # the checkout: the commands this module prints for a session name this file by its package path (the allow rules match that path)
 from stackshot.core import filecache as _fc   # what the server works out from the registry file is dropped when this writes it
@@ -99,7 +100,7 @@ from stackshot.projects import brains as _brains   # which brain holds a page: [
 from stackshot.core import proc as _proc
 from stackshot.core import atomic as _atomic
 from pathlib import Path as _Path
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
 from stackshot.core.nums import float_or_zero as _num
 REPO = str(_cfg.path("paths", "repo"))
 STORE = str(_cfg.path("paths", "store"))
@@ -109,7 +110,7 @@ STATE = str(_cfg.path("paths", "project_touch"))
 # The paths above are read once ([paths] is restart-only, config.RESTART_ONLY); every other setting is read where it is used,
 # so the server sees a reload: [pages] dirs and flavor through _cfg.page_dirs() / page_dirs_re() / page_flavor().
 def _mirror() -> str: return str(_cfg.get("gbrain", "mirror_url") or "")
-def _slack() -> int: return int(_cfg.get("page_rule", "slack_seconds") or 300)   # a page put up to this long before the board write is the same turn
+def _slack() -> int: return _cfg.PAGE_RULE_SLACK_SECONDS.value()   # a page put up to this long before the board write is the same turn
 
 def zone_now():
     try:
@@ -348,8 +349,8 @@ def record_names():
     except Exception: return {}
 
 def _mark_names(key, names):
-    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front agent."""
-    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | ({_bf.get(_bf.FRONT)} - {""})
+    """The names a `keeper:` line of the page `key` may mark: the record's agents of its own entry and of its top-level page's, and the board's front and back agents."""
+    return set(names.get(key, ())) | set(names.get("/".join(key.split("/")[:2]), ())) | (set(_bf.pair()) - {""})
 
 def mark_of(key, fms, names):
     """The mark a page carries, from its frontmatter → (agent, role). The page's `keeper:` line first, when it names an agent the project record lists (`names`, record_names(); role "mark"); else a sub-page takes the mark of the
@@ -592,7 +593,7 @@ def page_row(key, fm, fms, quiet=True, names=None):
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row
     if role: row["role"] = role                 # mark · inherited
-    nl = fm.get("display-name"); nl = nl.strip() if isinstance(nl, str) else ""
+    nl = text_or_empty(fm.get("display-name"))
     if nl: row["name_line"] = nl                # the project's name: no keeper
     hub = hub_line(key, fm, fms, quiet)         # the project this page's tree belongs to on the board (anchors.hub_of)
     if hub: row["hub"] = hub
@@ -695,16 +696,8 @@ def save_state(sid, st):
         try: os.remove(state_path(sid))
         except FileNotFoundError: pass
         return
-    # a temp file of its own, closed by a `with` before it replaces the state: a write that fails at the flush raises here and the old state stays (a bare open() lost the error and left a cut file in place)
-    fd, tmp = tempfile.mkstemp(prefix=f".{sid}.", suffix=".tmp", dir=STATE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(st, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, state_path(sid))
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    # a temp file of its own: a write that fails raises here and the old state stays (a bare open() lost the error and left a cut file in place)
+    _atomic.write_fresh(Path(state_path(sid)), json.dumps(st, ensure_ascii=False, indent=1), prefix=f".{sid}.", suffix=".tmp")
 
 STATE_FIELDS = ("description", "next", "needs", "clear_needs", "status", "due")
 HOLD_FIELDS = ("hold", "clear_hold", "wake", "clear_wake", "after")   # state on the server; the pane counts them for a pilot writer only (after since an earlier change)
@@ -1231,7 +1224,7 @@ def currency():
     """Who the item rules apply to (stackshot.toml [page_gate] keeper_currency; a missing key reads "off", and config.notes() says so at the server's start and in doctor): "keepers" = every session that is
     a keeper of an active page, "all", "off", or a set of session names (the pilot's form)."""
     v = os.environ.get("KEEPER_CURRENCY")              # tests
-    if v is None: v = _cfg.get("page_gate", "keeper_currency")
+    if v is None: v = _cfg.PAGE_GATE_KEEPER_CURRENCY.raw()
     if v is None: return "off"
     if isinstance(v, str) and v.strip() in ("keepers", "stewards", "all", "off"): return "keepers" if v.strip() == "stewards" else v.strip()   # read-only: "stewards" is the raw value an older `client install` copied into a client's keeper_currency
     return {str(x).strip() for x in (v if isinstance(v, list) else str(v).split(",")) if str(x).strip()}
@@ -2119,9 +2112,7 @@ def _clear_list(owed, lock, key, me, ids, force, others, wait, until):
                 if force or not others:
                     del d[k]; m += 1; dirty = True
             if dirty:
-                tmp = owed + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f: json.dump(d, f)      # a write that fails at the close raises here, before the list is replaced
-                os.replace(tmp, owed)
+                _atomic.write_text(Path(owed), json.dumps(d), tmp=Path(owed + ".tmp"))      # a write that fails raises here, before the list is replaced
         finally: lock.release()
     except Exception as e: return m, shared, f"the owed list could not be rewritten ({type(e).__name__})"
     return m, shared, ""

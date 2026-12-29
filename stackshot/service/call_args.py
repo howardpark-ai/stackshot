@@ -1,4 +1,4 @@
-"""call_args.py: what the objects of one write's call share (create_args.py, update_args.py): each is a frozen dataclass of the write's parameters, built from a flat call or from the names a tool holds."""
+"""call_args.py: what the objects of one write's call share (create_args.py, update_args.py, complete_args.py): each is a frozen dataclass of the write's parameters, built from a flat call or from the names a tool holds."""
 from __future__ import annotations
 
 import dataclasses

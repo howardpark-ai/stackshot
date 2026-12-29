@@ -103,14 +103,14 @@ wipe: every line it removes becomes a dropped step, by you. A marked step stays 
 when; History says `step done: …` or `step dropped: …`. done or dropped alone, with no next, takes the step out of
 next; when two open steps read the same, the position names the one marked. A step written again after it was marked
 is a new step. {{OWNER}}'s word that his step is done checks every open step of his (each next line that starts
-`{{OWNER}}:`); a note he sends ticks the step the server made and leaves your lines open for the session that takes
-the item to mark done.
+`{{OWNER}}:`); a note he sends on his step ticks nothing by itself: his lines stay open for the session that takes the
+item, which marks them done=[n] when the note finishes the step (the step then shows his note as his answer).
 
 ## param REWORD
 New words for open steps of your own next: a mapping from a step (1-based position, or the exact text of its first
 line, as done takes them) to its new text, e.g. {"3": "my-x: wait for the new build"}; the step keeps its number, place and
 stays open, and the new text is one step that opens with who takes it (the rules are under Parameter reword in the
-description). A step of his is reworded as drop plus add: the old step stays dropped with its number, the new words are a new step with a new number, drawn where the old line stood.
+description). Another session's step is not yours to reword: replace it with dropped=[n] and a new line of yours. A step of his is reworded as drop plus add: the old step stays dropped with its number, the new words are a new step with a new number, drawn where the old line stood.
 
 ## param WORK
 The status of your open step, one line per call: {"text": "PR 83 up", "state": "in progress"}. It replaces the status
@@ -160,7 +160,7 @@ Never write when, after or once in a line: a line is an action; set the wait wit
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
 reword an open step to add progress. The order of your lines is the order of the steps: a new line stands where you write it among your open lines. next="none" removes your open lines; an empty next is next not passed. A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL. A value he pastes, types or sends (URL, URI, id, name, message, command) stands alone in
-backticks (a copy box), one with spaces right after that word; a name he clicks goes without backticks or in bold. A step for him that names a time ahead parks itself.
+backticks (a copy box), one with spaces right after that word; a name he clicks goes without backticks or in bold. A step for him that names a time ahead parks itself. A line of your own dated later than today ("tomorrow" and "next week" too) is a wait: pass wait_reason= in the same call. A new or reworded line opening with `{{OWNER}}:` on an item that has a brief takes a new brief= (or clear_brief=true) in the same call.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,
@@ -259,9 +259,10 @@ with a one-line reminder to withdraw the ask if it is wrong or moot; a write tha
 comments and notes since the item's last ask, so one that already answers it is seen before you ask again. His note on
 a step that only says he did it ("ran it"; "run it" is a request and ticks nothing) ticks the step, and one in which
 he says he will do it later ("I'll do it tomorrow evening") parks the item until then; any other note (a question, a
-negation, a deadline, more than that) goes to the session to judge. The ask's mockup rule above also holds on an
-update that sets the ask, description, next, needs or options or puts the item on needs=decision. options=[] (or
-"none", or clear_options=true) clears the options, which need no recommended one then (refused while the ask is an
+negation, a deadline, a result, more than that) goes to the session to judge, his step open until it does: done=[n]
+when the note finishes it, else a new step= or a park. The ask's mockup rule above also holds on an update that sets
+the ask, description, next, needs or options or puts the item on needs=decision. options=[] (or "none",
+or clear_options=true) clears the options, which need no recommended one then (refused while the ask is an
 open question; a non-empty list still takes 2 to 6 entries, exactly one recommended). When {{OWNER}} answers by
 picking an option, the server clears the ask and the options itself and keeps his answer with the option's label and
 line. A client whose tool has no ask parameter refreshes the ask by writing the new line, in the ask's form, as the

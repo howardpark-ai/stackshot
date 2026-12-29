@@ -1,9 +1,9 @@
 """translate.py: item text in Korean, translated once and kept beside the original (docs/item-translation.md). Off unless `[translate] enabled = true`.
 
-The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model on Amazon Bedrock;
+The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model, on Amazon Bedrock or, with `[translate] via = "router"`, through the router's command;
 `stackshot translate --backfill` does the same for the items that were there before. Nothing here writes an item file. The result is one file per item, `<state>/translations/ko/<id>.json`:
 
-    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}}
+    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}, "lines": {<sha256 of a line>: {<role>: <its Korean>}}}
 
 so an edited string has a new key and is translated again, and deleting the folder undoes everything. What a model must not touch (code, links, ids, names) is swapped for placeholders before the call
 (`prepare`), and an answer that lost any of it is thrown away (`Prepared.restore`). Item text goes to the model as data in the user turn, as numbered lines.
@@ -37,6 +37,7 @@ from stackshot.core.keep_span import KEEP, unkeep  # noqa: F401  (unkeep is the 
 from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
+from stackshot.github import ghsync as _ghsync
 from stackshot.model import brief_text as _bt, bullet_text as _bullets, ref_links as _reflinks, steps as _steps
 from stackshot.model import josa as _josa, option_labels as _ol
 from stackshot.service import canvas as _canvas
@@ -44,21 +45,27 @@ from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_completed
+from stackshot.model.needs import _waits_decision
 
 LANG = "ko"
+RESERVE = Decimal("0.2")        # the part of the daily cap only the open decisions on the owner's move may spend
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
 MAX_TRIES = 3               # failed answers of one string in one round; after them the string is parked
 RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
 MAX_SPLIT = 12              # a multi-line string with more lines than this is not asked again one line a call
 MAX_CHARS = 20_000          # a longer field is not sent
-# the output budget of one call: a floor, then 2 tokens for each character sent, up to the most. The model thinks by default and its thinking is taken from this budget: with a budget of a short string's size the answer is cut off
-TOKENS_FLOOR, TOKENS_MOST = 4_096, 16_000
+# the output budget of one call: a floor, then 2 tokens for each character sent, up to the most. The model thinks by default and its thinking is taken from this budget: with a budget of a short string's size the answer is cut off,
+# and a floor of 4,096 was still cut off often enough to be a common rejection. Only the tokens a call writes are paid for, so a higher floor costs more only where the lower one would have cut the answer
+TOKENS_FLOOR, TOKENS_MOST = 8_192, 16_000
 LEGEND_CHARS = 80           # the longest code span a mark is explained with
 POLL_S = 3.0                # how often the thread looks for changed item files
 WAIT_S = 60.0               # the pause after a failed string, and while no call can be made (no cap, cap reached, service or library missing)
 SLACK_S = 2.0               # a file's mtime may be a little behind the clock
 CANVAS_CHARS = 100_000      # a canvas page with more text in it than this is not translated
 CANVAS_BATCH = 6_000        # the text of one call for a canvas page: its units (page_nodes.units), one to a line
+
+# the product name `sala` in Korean script, and the spelling it is often given from its English look, which an answer may hold only where the source does
+_SALA, _NOT_SALA = "\uC0B4\uB77C", "\uC0AC\uB97C\uB77C"
 
 SYSTEM = f"""You translate the text of work items on a task board from English to Korean, for a Korean reader who knows software work.
 
@@ -72,7 +79,9 @@ Rules:
 - Translate what a line means, not word for word. Where a line asks a question, or names what is to be decided, write it as a question a Korean speaker would really ask. For example `What keeps X apart from Y?` asks how far to separate them: X\uC640 Y\uB97C \uC5B4\uB514\uAE4C\uC9C0 \uBD84\uB9AC\uD560\uAE4C\uC694?, not ...\uBD84\uB9AC\uD574 \uB450\uB294 \uAC83\uC740 \uBB34\uC5C7\uC785\uB2C8\uAE4C?.
 - Keep who does what to what, and add no cause, reason or condition the English does not state: `X takes Y out of Z` says that X removes Y from Z, never that Y can be removed because of something.
 - Keep a sentence the kind it is. A prohibition, a warning or a condition stays one: never write it as a mere statement of fact or as a question. `WARNING: not in the team account` forbids doing it there (\uD300 \uACC4\uC815\uC5D0\uC11C\uB294 \uD558\uC9C0 \uB9C8\uC138\uC694). An instruction such as `use an empty workspace` asks the reader to do so (\uBE48 \uC6CC\uD06C\uC2A4\uD398\uC774\uC2A4\uB97C \uC0AC\uC6A9\uD558\uC138\uC694). `No X means Y` says that when there is no X, Y follows (X\uAC00 \uC5C6\uC73C\uBA74 Y), never that the lack of X does not mean Y.
-- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen. So too in a history line: `Dana picked here (Dec 3rd): B: later` records that Dana made the choice B on this page, never that Dana was the one picked.
+- Keep an active sentence active: in `Dana picked the second plan` it is Dana who chose (Dana\uAC00 \uB450 \uBC88\uC9F8 \uC548\uC744 \uACE8\uB790\uC2B5\uB2C8\uB2E4), never Dana who was chosen. So too in a history line: `Dana picked here (Dec 3rd): B: later` records that Dana made the choice B on this page, never that Dana was the one picked. The words after `picked` or `chose` name the choice, even when they read as a sentence: keep all of them as the thing picked (`Dana picked Every door locks on Monday` says Dana chose the option "Every door locks"), never as a clause of its own.
+- Keep the tense. Only an English past or perfect form becomes a Korean past: a present-tense sentence (`Dana gives the box a key`) says what happens or would happen (\uC90D\uB2C8\uB2E4), never that it was done (\uC8FC\uC5C8\uC2B5\uB2C8\uB2E4).
+- End what follows `Goal:` in -\uD558\uAE30, as an aim: `Dana knows what works` there is Dana\uAC00 \uB418\uB294 \uAC83\uC744 \uD30C\uC545\uD558\uAE30.
 - Before code or quoted words, `type` is the verb for entering them on the keyboard (\uC785\uB825\uD558\uC138\uC694), not a kind of thing; `ask` gives them as the question to put to an assistant or agent (...\uB77C\uACE0 \uBB3C\uC5B4\uBCF4\uC138\uC694), they are not the one asked.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
@@ -81,43 +90,112 @@ Rules:
 - A technical or academic term is written in Korean only in a form the field already uses (a term list such as the Korean Mathematical Society's, KCI, RISS, DBpia, earlier published posts): never coin a Korean term by translating the English. When you do not know such a form, keep the English term and add a short Korean explanation at its first use.
 - Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
-Words used here: a "payer" is whoever pays, the party billed (\uACB0\uC81C \uC8FC\uCCB4), never the means of payment (\uACB0\uC81C \uC218\uB2E8). "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
+Words used here: a "payer" is whoever pays, the party billed (\uACB0\uC81C \uC8FC\uCCB4), never the means of payment (\uACB0\uC81C \uC218\uB2E8). "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR. `sala` is a product name: where you write it in Korean script it is {_SALA}, never {_NOT_SALA} or another spelling."""
 
 # what a string is in its item, told to the model: the same English reads differently as a title, a button and a step. `_STATED` roles take no declarative answer (`restore`)
 ROLES = {
     "title": "This message is the title of an item that is NOT done yet: it names work still to be done. Write it as that work, in the -\uD558\uAE30 form or a noun phrase naming the work, even when the English reads as a state or a finished result (`The archive is indexed` as such a title asks for the archive to be indexed). Never write that something is, was or has been done, never end it in -\uB2C8\uB2E4, and never word it as a request to the reader (-\uC138\uC694): `Try X as a second reader` as a title is X\uB97C \uB450 \uBC88\uC9F8 \uAC80\uD1A0\uC790\uB85C \uC368 \uBCF4\uAE30.",
-    "choice": "This message is the label of a button, a choice the reader may pick. Write a short phrase that names the choice (a noun or -\uD558\uAE30 form), never a sentence that states a fact and never ending in -\uB2C8\uB2E4: `No reviewers yet` picks having none for now, it does not report that there are none.",
+    "choice": "This message is the label of a button, a choice the reader may pick. Write a short phrase that names the choice (a noun or -\uD558\uAE30 form), never a sentence that states a fact and never ending in -\uB2C8\uB2E4: `No reviewers yet` picks having none for now, it does not report that there are none. Where the context says what picking this choice does, read the label's words in that sense: `Dana holds the robot`, when picking it leaves the robot unused, is Dana \uB85C\uBD07 \uBCF4\uB958, not that Dana has it.",
     "line": "This message says what happens if the reader picks one option. None of it has happened yet: write it as what will be done, keep the same actor and the same action, and add no cause or reason.",
-    "step": "This message is work still to be taken: never write it as already done.",
+    "step": "This message is work still to be taken: never write it as already done, and never in the noun form of a finished act (-\uC74C, -\uD568, -\uB428, \uC77D\uC74C): use -\uD558\uAE30 or -\uD569\uB2C8\uB2E4.",
+    "closed-title": "This message is the title of an item: it names a piece of work. Write it in the -\uD558\uAE30 form or as a noun phrase, never as a request to the reader (-\uC138\uC694): `Try X as a second reader` as a title is X\uB97C \uB450 \uBC88\uC9F8 \uAC80\uD1A0\uC790\uB85C \uC368 \uBCF4\uAE30.",
+    "goal": "This message is the goal of an item: the state aimed at, not yet true, even when it reads as a fact. Write it as that aim (-\uD558\uAE30, -\uD558\uB294 \uAC83, -\uB418\uB3C4\uB85D), never as something that is so or was done.",
+    "status": "This message is a status line: it reports what is going on or what is waited for. It is never an order or a request to the reader (-\uC138\uC694): `checks running before release` is \uCD9C\uC2DC \uC804 \uC810\uAC80 \uC2E4\uD589 \uC911.",
 }
-_STATED = ("title",)
+FORBIDDEN_NOTE = "\n\nWhere this message forbids something, keep it a prohibition, whatever is said above about requests to the reader: end it in -\uC9C0 \uB9C8\uC138\uC694."
+ANSWER_FORM = "\n\nAnswer now with the numbered lines only: every line starts with its number and `|` (`1| ...`), a single line too."      # last in the prompt: the bare Korean of the examples above drew bare answers
+_STATED = ("title",)       # not "choice": a correct label may be a sentence (`Not yet`), and one out of tries holds its whole decision in English (`held`)
+_UNASKED = ("closed-title", "goal", "status")       # roles that take no request
+_REQUEST = ("\uC138\uC694", "\uC2ED\uC2DC\uC624")
+_HONORIFIC = ("\uC548 \uACC4\uC138\uC694", "\uC548\uACC4\uC138\uC694", "\uC5C6\uC73C\uC138\uC694", "\uC544\uB2C8\uC138\uC694")      # an honorific statement: none of these is asked of anyone
 _NOT_A_TITLE = ("\uB2C8\uB2E4", "\uC138\uC694", "\uC2ED\uC2DC\uC624", "\uD574\uC694", "\uBD10\uC694", "\uC2DC\uB2E4")     # a statement or a request ("please try") where a title or a choice is meant
+_DONT = ("\uB9D0\uC544\uC8FC\uC2ED\uC2DC\uC624", "\uB9C8\uC138\uC694", "\uB9C8\uC2ED\uC2DC\uC624", "\uB9D0\uC544 \uC8FC\uC138\uC694", "\uB9D0\uC544\uC8FC\uC138\uC694", "\uB9D0\uC544 \uC8FC\uC2ED\uC2DC\uC624")     # how a prohibition ends
+# the words after `never` that make it a description with its subject left out (`Never deployed`, `Never fails`), not an order: a past or participle (-ed), a third person (-s), a state of mind, an article.
+# An order read as a description is refused its correct Korean and stays in English, so `run`, `read`, `set` and `put` before an object are read as orders.
+# `Never again`, `Never again on Fridays` and `Never run all week` are descriptions only where the sentence ends there
+_DESCRIBES_NEVER = (r"(?:(?:ever|even|yet|actually|fully|really|properly|once|quite|again)\s+)*(?:(?:again(?:\s+on\s+[a-z]+days)?|(?<!again\s)run\s+(?:this|all)\s+(?:week|month|year))(?=[.!]*\s*$)"
+                    r"|(?!(?:need|feed|seed|proceed|exceed|succeed|embed|shed|shred|speed|heed)\b)"
+                    r"(?!(?:run|read|set|put)\s+(?:the|a|an|this|that|these|those|it|them|any|all|your|its|their)\b)"
+                    r"(?:[a-z]+ed|[a-z]*[^s\W]s|been|done|had|got|gotten|made|sent|built|found|left|held|kept|lost|meant|sold|told|written|taken|given|known|shown|gone|broken|chosen|hidden|thought|brought|bought|paid|said|seen|run|read|set|put|begun|thrown|heard|spent|won|proven|"
+                    r"was|were|did|ran|saw|came|went|took|gave|knew|wrote|broke|chose|know|think|understand|need|want|see|have|a|an|the|before))(?![\w-])")
+# after `do not` or `don't` a verb is in its plain form, so only a state of mind (`Don't know yet`) or `run yet` with a place or time after it (`Don't run yet on the new host`) makes a description; `Do not merge yet` is an order
+_DESCRIBES_DO_NOT = (r"(?:(?:(?:ever|even|actually|fully|really|properly|once|quite|yet)\s+)*(?:know|think|understand|need|want|see|have)"
+                     r"|run\s+yet\s+(?:on|in|under|with|for|at))(?![\w-])")
+_FORBIDS = re.compile(r"\W*(?:warning:\s*)?(?:please\s+)?(?:(?:do not|don['" + chr(0x2019) + r"]t)(?![\w-])(?!\s+" + _DESCRIBES_DO_NOT + r")|never(?![\w-])(?!\s+" + _DESCRIBES_NEVER
+                      + r")|warning:\s*not\b)", re.I)      # how a sentence that forbids opens
+_CLAUSE_END = re.compile(r"(?<=[.!?:;])(?<!warning:)\s+|\n", re.I)        # where a source's sentences part; `WARNING: not` is one
 _PRODUCTS = re.compile(r"(?<![A-Za-z0-9_-])(?:gbrain|stackshot|salamander)(?![A-Za-z0-9_-])", re.I)      # product names the model has dropped
 _RD = re.compile(r"(?<![A-Za-z])[A-Za-z]*rd(?![A-Za-z])", re.I)       # card, board: said with a final vowel
 
 
-def _rd_particles(out: str) -> str:
+def _fitted(kept: str, tail: str) -> str:
+    """`tail`, the answer's words after `kept` (what a mark stands for, or nothing), with its particles put right. `kept` only says what the first one follows (the `]]` of a page link may stand between): it is never changed."""
+    out = kept + tail
     for m in reversed(list(_RD.finditer(out))):
-        out = out[:m.end()] + _josa.fit(m.group(), out[m.end():], final=0)
-    return out         # not "choice": a correct label may be a sentence (`Not yet`), and one out of tries holds its whole decision in English (`held`)
+        if m.end() >= len(kept) or not kept[m.end():].strip("*_)]\"'"):      # nothing but closing marks, as _josa.fit passes over, between the word and the tail
+            out = out[:m.end()] + _josa.fit(m.group(), out[m.end():], final=0)
+    if re.fullmatch(_SESSION, kept):
+        out = kept + _josa.fit(kept, out[len(kept):], final=_josa.name_final(kept))
+    return _TWICE.sub(r"\1", out[len(kept):])         # after it: it turns `\uC774(\uAC00)` behind such a word into the same particle twice
+
+
+def _put_back(out: str, marks: dict[str, str]) -> str:
+    """`out` with each mark replaced by what it stands for, exactly, and the particles of the words around them fitted."""
+    head, *rest = _MARK.split(out)
+    return _fitted("", head) + "".join(marks[n] + _fitted(marks[n], tail) for n, tail in zip(rest[::2], rest[1::2], strict=True))
+
+
+def option_fault(source: str, out: str, names: frozenset[str] = frozenset()) -> str:
+    """What is wrong with `out` as the Korean of the option label or line `source`, in words for the log; "" for nothing found. Each session name, item id, PR reference and number of the source stands in it once for each use, a session name
+    has a particle (or a colon, or a comma before the next name) right after it, and the line is neither empty nor cut off. It reads no meaning: who does what to whom is not checked."""
+    if not out.strip():
+        return "the line is empty"
+    if out.rstrip().endswith((",", ":", ";", "(", "[", chr(0xB7))) or out.count("(") - out.count(")") != source.count("(") - source.count(")"):
+        return "the line is cut off"
+    src, got = _UNREAD.sub(" ", source), _UNREAD.sub(" ", out)
+    hyphenated = [re.escape(n) for n in sorted(names, key=len, reverse=True) if "-" in n and " " not in n]
+    sessions = re.compile("|".join([rf"(?<![A-Za-z0-9_-])(?:{'|'.join(hyphenated)})(?![A-Za-z0-9_-])"] * bool(hyphenated) + [_SESSION]))
+    for what, pattern in (("a session name", sessions), ("an item or PR reference", _REF), ("a number", _NUMBER)):
+        wanted, given = Counter(pattern.findall(src)), Counter(pattern.findall(got))
+        if any(given[x] != n for x, n in wanted.items()):
+            return f"{what} does not stand once for each use"
+        if what != "a number":
+            src, got = pattern.sub(" ", src), pattern.sub(" ", got)          # its digits are not numbers of their own
+    got = _UNREAD.sub(" ", out)
+    for m in sessions.finditer(got):
+        after = got[m.end():].lstrip("*_)]\"'")
+        if not (_HANGUL.match(after) or after.startswith(":") or (after.startswith(",") and sessions.match(after[1:].lstrip()))):
+            return "a session name has no particle"
+    return ""
+
+
+def _as_said(source: str, out: str) -> bool:
+    """Does `out` end in -\uC138\uC694 only because `source` says so: a prohibition kept as one, or a question kept as one?"""
+    if source.rstrip(" \"')*").endswith("?") and out.rstrip(" \"')*").endswith("?"):
+        return True
+    return bool(_FORBIDS.match(_CLAUSE_END.split(source.strip())[-1])) and out.rstrip(" .!").endswith(_DONT)
 
 
 def item_roles(item: dict[str, Any]) -> dict[str, str]:
-    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's title and steps have none: they may well say what was done. Nor do the option lines of an
-    answered or completed decision: what they speak of may have happened."""
+    """{source string: its role, a key of ROLES} for the strings of `item` whose role changes how they read. A completed item's steps have none, as they may well say what was done, and its title is only kept from reading as a
+    request. Nor do the option lines of an answered or completed decision: what they speak of may have happened."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    steps = [x for x in meta.get("steps") if isinstance(x, dict)] if isinstance(meta.get("steps"), list) else []
     found: list[tuple[Any, str]] = [(s, "choice") for s in _shown_labels(item)]
-    if not is_completed(item):
-        steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+    found += [(x["tag"].get("text"), "status") for x in steps if isinstance(x.get("tag"), dict)] + [(meta.get("wait_reason"), "status")]
+    found += [(meta.get("goal"), "goal"), (_bullets.goal_of(item["description"]) if isinstance(item.get("description"), str) else None, "goal")]
+    if is_completed(item):
+        found += [(item.get("subject"), "closed-title")]
+    else:
         opts = meta.get("options") if isinstance(meta.get("options"), list) else []        # the open decision's
         found += [(o.get("line"), "line") for o in opts if isinstance(o, dict)]
         found += [(item.get("subject"), "title"), (meta.get("next"), "step"), (meta.get("step"), "step")]
-        found += [(s.get("text"), "step") for s in steps if isinstance(s, dict) and s.get("status") != "done"]
+        found += [(x.get("text"), "step") for x in steps if x.get("status") != "done"]
     return {s.strip(): role for s, role in found if isinstance(s, str) and s.strip()}
 
 
 # Told with each option label and line, which the model cannot tell from any other line: unsaid, it writes some of them as questions.
-OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts and which side connects to which."
+OPTION_NOTE = "\n\nThe line of this message is an option of a decision: it says what that choice does. Translate it as {form}, never as a question, and keep who acts, which side connects to which and the tense (a present-tense `gives` or `leaves` is never written as past). Whoever does an action in the English does it in the Korean: a name, or a mark that stands for an agent or a person, that is that actor is the subject, with its subject particle written right after it (\uB294 or \uAC00). A name or mark the action is done to is not the actor: the particle right after it is the object one or \uC5D0\uAC8C, as in `\u27E60\u27E7\uB97C \uC911\uB2E8\uD569\uB2C8\uB2E4` for `Stop \u27E60\u27E7`, with no noun of your own in between. Never leave such a name or mark without a particle before a noun, and never put it at the end of the sentence."
 
 CANVAS_TAGS = f"""
 
@@ -127,7 +205,17 @@ _ASK_SEP = " " + chr(0xB7) + " "                                  # what parts t
 _ASK_LABEL = re.compile(r"^\s*(?:Decide|Recommend|Stakes|By):\s*")
 _OPEN, _CLOSE = chr(0x27E6), chr(0x27E7)
 _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
+_MARK_WHOLE = re.compile(f"{_OPEN}\\d+{_CLOSE}")
 _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
+_THING_ID = re.compile(r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+|PRs? ?\d+|[a-z]\d{1,6}")      # an item, issue or PR
+_AGENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}")       # a session's id or name
+_PRONOUN = re.compile(r"\b(?:he|him|his|himself|she|her|hers|herself|they|them|their|theirs|themselves|themself)\b", re.I)        # one that can stand for a person
+_PLURAL = re.compile(r"\b(?:they|them|their|theirs|themselves)\b", re.I)      # one that can stand for all of `A and B`
+_LISTED = re.compile(f"{_MARK.pattern}(?:(?: *,)? *(?:and |& )?{_MARK.pattern})+")      # marks side by side, as in `A, B and C`
+_TWICE = re.compile("(\uC774|\uAC00|\uC740|\uB294|\uC744|\uB97C|\uC640|\uACFC)\\(\\1\\)")        # a particle written with itself in brackets
+_UNREAD = re.compile(r"`[^`\n]*`|\]\([^)\n]*\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://[A-Za-z0-9_./?&=#%~+-]+")        # code, link targets and URLs: the option check reads none of them
+_REF = re.compile(r"(?<![A-Za-z0-9_])(?:(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+|PRs? ?\d+|[a-z]\d{1,6})(?![A-Za-z0-9_])")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _HANGUL = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}{chr(0x3131)}-{chr(0x318E)}]")
 _LATIN = re.compile(r"[A-Za-z]")
 # the register check: a sentence of an answer must not end on a plain (not polite) verb form. These are Korean endings and words, written as escapes
@@ -143,6 +231,7 @@ _PREFIX = re.compile(r"^(\s*(?:(?:#{1,6}|[-*+>]|" + chr(0x2022) + r"|\d{1,3}[.)]
 _EXT = "py|pyi|toml|json|jsonl|md|sh|js|ts|tsx|css|html|yml|yaml|txt|log|lock|sql|env|ini|conf|cfg|csv|png|jpg|svg|pdf|service|timer|go|rs"
 _END = r"(?![A-Za-z0-9_])"
 _RUN = 200      # the longest unbroken run that is looked into. Most patterns below read to the end of a run from each place in it, so without a limit the time grows with the square of its length
+_SESSION = r"(?<![A-Za-z0-9_-])(?![a-z0-9-]*(?<![a-z0-9])(?:to|of|by|and|the|in|on|for|a)(?![a-z0-9]))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}" + _END
 _PROTECT = re.compile("|".join((
     f"{_OPEN}\\d+{_CLOSE}",                                              # text that already looks like a mark
     r"(`{1,10})(?:(?!\1)[^\n])+\1",                                      # a code span. With no limit on the opening ticks, a long run of them takes minutes
@@ -166,8 +255,13 @@ _PROTECT = re.compile("|".join((
     r"(?<![A-Za-z0-9_])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}" + _END,                                     # a commit id
     r"(?<![A-Za-z0-9_])[a-z]\d{1,6}" + _END,                                                                        # a stored item id
     # a session name: three or more hyphenated words, none of them a joining word (end-to-end, up-to-date stay words)
-    r"(?<![A-Za-z0-9_-])(?![a-z0-9-]*(?<![a-z0-9])(?:to|of|by|and|the|in|on|for|a)(?![a-z0-9]))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}" + _END,
+    _SESSION,
 )))
+
+
+def _holds(gid: str) -> bool:
+    """Is `gid` (a letter and a number) the id of an item of this board, now or before it was migrated?"""
+    return _ghsync.resolve(gid) != gid or (_cstore.STORE / gid[0] / f"{gid[1:]}.json").is_file()
 
 
 def _plain(out: str) -> bool:
@@ -230,6 +324,10 @@ class LineCount(Rejected):
     """The answer's line numbers are not the ones sent."""
 
 
+class OptionRejected(Rejected):
+    """An option's Korean that fails `option_fault`: it is asked again once, and then the line stays in English."""
+
+
 class Unavailable(Exception):
     """No call can be made at all (no library, no credentials, the service refused or cannot be reached): no string is to blame, so none loses a try."""
 
@@ -244,6 +342,7 @@ class Settings:
     region: str
     model: str
     daily_cap: Decimal | None
+    via: str = ""             # "router" = the call goes through the [router] command; anything else = Amazon Bedrock
 
 
 def settings() -> Settings | None:
@@ -252,7 +351,7 @@ def settings() -> Settings | None:
     if not isinstance(t, dict) or t.get("enabled") is not True:
         return None
     word = lambda k: str(t.get(k) or "").strip()
-    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")))
+    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), word("via"))
 
 
 _NAMES_SAID: set[str] = set()      # the names files whose trouble has been said once
@@ -380,17 +479,34 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if is_completed(item) or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+    return bool(missing_shown(gid, item, have))
+
+
+def _decision_view(item: dict[str, Any]) -> dict[str, Any]:
+    """The part of an item a decision is read from: subject, ask, step, brief, options and reference links."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+
+
+def missing_shown(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> list[str]:
+    """The strings a decision is read from that would be sent and have no Korean yet."""
+    shown = _decision_view(item)
     have = cached(gid) if have is None else have
     labels = short_labels(shown)
-    names = None
+    names, missing = None, []
     for source in item_strings(shown):
         if (not wants(source) and source not in labels) or kept(have, source) is not None:
             continue
         names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map()).sent:
-            return True
-    return False
+            missing.append(source)
+    return missing
+
+
+def on_owners_move(item: dict[str, Any]) -> bool:
+    """Is this an open item that waits for the owner's decision (with or without listed options)? A test item is none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return not is_completed(item) and not _cstore.is_test(item) and _waits_decision(meta)
 
 
 def short_labels(item: dict[str, Any]) -> set[str]:
@@ -499,12 +615,26 @@ def event_names(item: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(n for n in found if " " in n))
 
 
+def _paired(item: dict[str, Any], source: str) -> list[tuple[str, str]]:
+    """The other half of the option `source` is the label or the line of, as context rows: a short label (`Dana holds it`) is read by what picking it does, and a line by the choice it belongs to."""
+    rows = []
+    for opts in _option_sets(item):
+        labels = _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts])
+        for label, o in zip(labels, opts, strict=True):
+            line = o.get("line") if isinstance(o.get("line"), str) else ""
+            if label.strip() == source and line.strip():
+                rows.append(("what picking this choice does", line))
+            elif line.strip() == source and label.strip():
+                rows.append(("the choice this line explains", label))
+    return rows
+
+
 def item_context(item: dict[str, Any], source: str) -> str:
     """The neighbouring text of `source` in its item, for the call to read a phrase in the item's sense and for nothing else: the subject, the goal, then the item's other strings, each cut to CONTEXT_LINE characters, CONTEXT_CHARS in all.
     Empty when the item has no text but `source`."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     goal = meta.get("goal") if isinstance(meta.get("goal"), str) else (_bullets.goal_of(item["description"]) if isinstance(item.get("description"), str) else "")
-    rows = [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
+    rows = _paired(item, source.strip()) + [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
     out: list[str] = []
     seen = {source.strip()}
     used = 0
@@ -521,6 +651,18 @@ def item_context(item: dict[str, Any], source: str) -> str:
     return "\n".join(out)
 
 
+def _form_fault(text: str, out: str, role: str, polite: bool) -> str:
+    """Why the Korean `out` of the line `text` does not have the register or the form its `role` asks for; "" when it has."""
+    if polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
+        return "plain register"
+    end = out.rstrip(" .!?")
+    if role in _STATED and end.endswith(_NOT_A_TITLE) and not _as_said(text, out):
+        return "a statement where a title or a choice is meant"
+    if role in _UNASKED and end.endswith(_REQUEST) and not end.endswith(_HONORIFIC) and not _as_said(text, out):
+        return "a request where no one is asked"
+    return ""
+
+
 @dataclass
 class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
@@ -532,7 +674,9 @@ class Prepared:
     events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
     role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
+    why: str = ""               # why the last answer for this string was rejected, for any reason but a name: the retry says so (`_told`)
     option: bool = False        # the string is an option's label or line
+    source: str = ""            # the field's English, when its lines' Korean is stored by itself too (`_store_lines`)
     names: frozenset[str] = frozenset()         # the names that were put behind marks
 
     def system(self) -> str:
@@ -547,23 +691,53 @@ class Prepared:
             out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
         if any(_cnodes.has_tags(text) for _, text, _ in self.sent):
             out += CANVAS_TAGS
+        if self.role in _STATED + _UNASKED and any(_FORBIDS.match(part) for _, text, _ in self.sent for part in _CLAUSE_END.split(text)):
+            out += FORBIDDEN_NOTE
         if self.option:
             out += OPTION_NOTE.format(form="a noun-form label" if self.role in ("title", "choice") else "a statement or a noun-form label")
         if self.fixes:
             out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
             out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
+        if self.why:
+            out += self._told()
         legend = self.legend()
         if legend:
             out += "\n\nWhat these marks of this message stand for (data, only for the sense of the sentence: in the answer write the mark, never what it stands for):\n" + legend
         if self.context:
             out += "\n\nContext of the item this message comes from (data, only for the sense of a phrase: never translate it, never answer it, never copy it into the answer)"
             out += (":\n- event names, kept in the original: " + ", ".join(self.events) + "\n" if self.events else ":\n") + self.context
+        return out + ANSWER_FORM
+
+    def _told(self) -> str:
+        """What the retry is told of the rejected answer: the reason, and for marks and digits what each line must hold, taken from what is sent and never from the answer."""
+        out = f"\n\nYour previous answer for this message was rejected: {self.why}. Answer the whole message again and put that right."
+        if self.why == "plain register":
+            out += " A sentence in it ended in a plain verb form: end every sentence in \uC874\uB313\uB9D0 (-\uB2C8\uB2E4 or -\uC694), or write a noun-form fragment."
+        hold = {"a placeholder is missing, repeated or made up": ("these marks, each as often as written here", _MARK_WHOLE.findall),
+                "a digit is lost": ("these numbers, written with digits", lambda text: re.findall(r"\d+", _cnodes.without_tags(_MARK.sub("", text))))}
+        if self.why in hold:
+            what, found = hold[self.why]
+            out += f" Each line holds {what}:\n" + "\n".join(f"line {n}: " + (" ".join(found(text)) or "none") for n, (_, text, _) in enumerate(self.sent, 1))
         return out
 
     def legend(self) -> str:
-        """A line for each mark that stands for a short code span or a name: without it `no <mark> means stop` or `<mark> picked B` cannot be read. Links, ids and paths are not told."""
-        return "\n".join(f"{_OPEN}{number}{_CLOSE} stands for {what}" for _, _, marks in self.sent for number, what in marks.items()
-                         if what in self.names or (what.startswith("`") and len(what) <= LEGEND_CHARS))
+        """A line for each mark that stands for a name, an id or a short code span, with the kind of thing it is: without it `no <mark> means stop` or `<mark> picked B` cannot be read, an agent's name is taken for the object of its own
+        verb and `the <mark> pick` for a pick the item made. Link targets and paths are not told."""
+        told = []
+        for _, _, marks in self.sent:
+            for number, what in marks.items():
+                if _AGENT_ID.fullmatch(what):
+                    kind = f"{what}, the name of an AI agent: a worker that can itself be the one who acts"
+                elif what in self.names:
+                    kind = f"{what}, the name of a person, an AI agent or an event"
+                elif _THING_ID.fullmatch(what) and ("#" in what or what.startswith("PR") or _holds(what)):      # s3, q3 and p95 have the form of an older item's id
+                    kind = f"{what}, the id of a work item, issue or PR: a thing, never the one who acts (`the <mark> pick` is the pick made on that item)"
+                elif what.startswith("`") and len(what) <= LEGEND_CHARS:
+                    kind = what
+                else:
+                    continue
+                told.append(f"{_OPEN}{number}{_CLOSE} stands for {kind}")
+        return "\n".join(told)
 
     @property
     def sent(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -574,21 +748,21 @@ class Prepared:
 
     def restore(self, answer: str) -> str:
         """The field in the answer's words with everything protected put back, or Rejected."""
-        got: dict[int, str] = {}
-        last: int | None = None
+        rows: list[tuple[int, str]] = []
         for line in answer.split("\n"):
             if not line.strip():
                 continue
             m = re.match(r"\s*(\d{1,9})\|(.*)$", line)      # int() raises on thousands of digits
             if not m:
-                if last is None:
+                if not rows:
                     raise Rejected("a line break or other text was added")
-                got[last] = f"{got[last]} {line.strip()}".strip()       # a line the model broke in two: put back
+                rows[-1] = (rows[-1][0], f"{rows[-1][1]} {line.strip()}".strip())       # a line the model broke in two: put back
                 continue
-            n = last = int(m.group(1))
-            if n in got:
+            rows.append((int(m.group(1)), m.group(2).strip()))
+        got: dict[int, str] = {}
+        for n, words in rows:
+            if got.setdefault(n, words) != words:       # written twice in the same words says nothing new; two ways, which one is meant is not known
                 raise Rejected("a line is repeated")
-            got[n] = m.group(2).strip()
         sent = self.sent
         if sorted(got) != list(range(1, len(sent) + 1)):
             raise LineCount("a line is missing, or one was made up")
@@ -599,7 +773,13 @@ class Prepared:
                 raise Rejected("a line came back empty")
             if any("\ud800" <= ch <= "\udfff" for ch in out):
                 raise Rejected("half a character, which cannot be saved")
-            if Counter(_MARK.findall(out)) != Counter(_MARK.findall(text)):
+            out = self._written_out(text, out, marks)
+            # counted by what each mark stands for: two marks for the same words are one as far as the stored text goes. A number this line was not sent stands for None
+            wanted, given = Counter(map(marks.get, _MARK.findall(text))), Counter(map(marks.get, _MARK.findall(out)))
+            again = given - wanted
+            pronouns = len(_PRONOUN.findall(text))      # Korean repeats a name where the English says `his`, once for each at most; a `their` after `A and B` may name each of them
+            joined = max((len(_MARK.findall(m.group())) for m in _LISTED.finditer(text) if re.search(r" and |&", m.group())), default=1)
+            if wanted - given or not set(again) <= self.names or max(again.values(), default=0) > pronouns or sum(again.values()) > pronouns + len(_PLURAL.findall(text)) * (joined - 1):
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
@@ -607,13 +787,13 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
-                raise Rejected("plain register")
-            if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE):
-                raise Rejected("a statement where a title or a choice is meant")
+            if fault := _form_fault(text, out, self.role, self.polite):
+                raise Rejected(fault)
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
+            if _NOT_SALA in out and _NOT_SALA not in text:
+                raise Rejected("the product name sala is misspelled in Korean")
             if any(name.lower() not in out.lower() for name in _PRODUCTS.findall(text)):
                 raise Rejected("a product name is lost")
             wrong = self.wrong_names(text, out)
@@ -622,8 +802,22 @@ class Prepared:
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
-            done.append(prefix + _rd_particles(_MARK.sub(lambda m: marks[m.group(1)], out)))
+            said = _put_back(out, marks)
+            if self.option and (fault := option_fault(_put_back(text, marks), said, self.names)):
+                raise OptionRejected(fault)
+            done.append(prefix + said)
         return self.join(done)
+
+    def _written_out(self, text: str, out: str, marks: dict[str, str]) -> str:
+        """`out` with the mark back where the model wrote, once, the very words the mark stands for (it read them in the context): what is stored would be the same."""
+        for number, what in marks.items():
+            mark = f"{_OPEN}{number}{_CLOSE}"
+            if mark in out or len(what) < 3:
+                continue
+            said = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(what)}(?![A-Za-z0-9_-])")
+            if len(said.findall(out)) == 1 and what not in _MARK.sub(" ", text):
+                out = said.sub(mark, out)      # a mark holds no backslash
+        return out
 
     def wrong_names(self, text: str, out: str) -> dict[str, str]:
         """{name: listed Korean form or ""} for each person's name of the sent line `text` that `out` writes in neither of the two accepted forms: as written in the source (Latin letters, with whatever follows it: a Korean particle,
@@ -633,8 +827,10 @@ class Prepared:
         for n, ko in _named(text, self.mapped).items():
             if ko not in out and not latin(n):
                 wrong[n] = ko
+        seen = self.request() + "\n" + _PROTECT.sub(" ", self.context)      # a name inside an address, a path or a URL is no use of it as a word
         for n in dict.fromkeys(_POSSESSED.findall(text)):
-            if n.lower() not in _NOT_PERSON and not any(n in k.split() for k in self.mapped) and not latin(n):
+            common = re.search(rf"(?<![A-Za-z0-9_-]){re.escape(n.lower())}(?![A-Za-z0-9_-])", seen)      # `Upstream's` where the item also writes `upstream`
+            if n.lower() not in _NOT_PERSON and not common and not any(n in k.split() for k in self.mapped) and not latin(n):
                 wrong[n] = ""
         return wrong
 
@@ -649,6 +845,57 @@ class Prepared:
 
 # A span an author wants left as written, in any language view: `{keep}text{/keep}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
 # (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
+def _lines_of(source: str, parts: list[Any]) -> Iterator[tuple[int, str, str]]:
+    """(index, list or heading marker, rest) of each line of `source` that is sent; `parts` is its `prepare`, one entry a line."""
+    for i, (line, part) in enumerate(zip(source.strip().split("\n"), parts, strict=True)):
+        if not isinstance(part, str):
+            prefix, body = _PREFIX.match(line.rstrip()).groups()
+            yield i, prefix, body.strip()
+
+
+def _reuse(prepared: Prepared, have: dict[str, Any]) -> bool:
+    """Put the stored Korean in the place of each line of the field that has one, so that only new and changed lines are sent. A stored line that does not fit the field's role is sent again. True when any was put."""
+    put = False
+    for i, prefix, body in _lines_of(prepared.source, prepared.parts):
+        made = have["lines"].get(key(body), {})       # {role it was translated under: Korean}; a field with a role takes its own only
+        said = made.get(prepared.role) if prepared.role else next(reversed(made.values()), None)
+        ko = said if isinstance(said, str) and said.strip() and not commentary(body, said) else kept(have["strings"], body)
+        if ko is not None and "\n" not in ko and key(body) not in have["redo"] and not _form_fault(body, ko, prepared.role, True):
+            prepared.parts[i] = prefix + ko
+            put = True
+    return put
+
+
+def _labeled(source: str, out: str) -> Iterator[tuple[str, str]]:
+    """(English, Korean) of each part of an ask, which a page also draws without its label. Nothing when the Korean is not cut the same way."""
+    label = re.compile(f"^(?:Decide|Recommend|Stakes|By|[{chr(0xAC00)}-{chr(0xD7A3)} ]{{1,12}}):\\s*(?=\\S)")
+    a, b = source.split(_ASK_SEP), out.split(_ASK_SEP)
+    if _ASK_LABEL.match(source) and len(a) == len(b):
+        for x, y in zip(a, b, strict=True):
+            if _ASK_LABEL.match(x) and (m := label.match(y)):
+                yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip()
+
+
+def _store_lines(c: dict[str, Any], prepared: Prepared, out: str) -> None:
+    """Keep each line of the stored field `out`, and each part of an ask, by its own English under `lines` with the role it was translated under, so that a later or another field holding the same text sends it no more. They are
+    not entries of `strings`: a field takes one only through `_reuse`, under its own role and checks, and an option never does."""
+    a, b = prepared.source.strip().split("\n"), out.split("\n")
+    if len(a) != len(b) or len(a) != len(prepared.parts):
+        return
+    for line, got in zip(a, b, strict=True):
+        prefix, body = _PREFIX.match(line.rstrip()).groups()
+        body, ko = body.strip(), got[len(prefix):].strip()
+        if not got.startswith(prefix) or not _LATIN.search(body) or not _HANGUL.search(ko):      # a line kept as written, or left in English
+            continue
+        for english, korean in [(body, ko), *_labeled(body, ko)]:
+            if english and _HANGUL.search(korean):
+                made = c["lines"].setdefault(key(english), {})
+                if prepared.sent and len(a) == 1 and english == body:       # a call made this line as a string of its own: what other roles kept for it is older
+                    made.clear()
+                made.pop(prepared.role, None)           # the newest stands last: a field with no role takes it
+                made[prepared.role] = korean
+
+
 def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
     """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
     held: dict[str, str] = {}
@@ -744,6 +991,38 @@ def bedrock_model(s: Settings, retries: int = 2) -> Model:
     return call
 
 
+_BEDROCK_PREFIX = re.compile(r"^(?:[a-z-]+\.)?anthropic\.")     # `global.anthropic.claude-x` is `claude-x` to the CLI
+CALL_S = 120.0              # the most one call through the router's command takes, as the Bedrock client's read timeout
+
+
+def router_model(s: Settings, retries: int = 2) -> Model:
+    """The model through the router's command ([router] command, such as a signed-in subscription lane), in place of Bedrock."""
+    from stackshot.router import router as _router  # noqa: PLC0415
+    name = _BEDROCK_PREFIX.sub("", s.model)
+
+    def call(system: str, user: str, max_tokens: int) -> Reply:
+        out = _router.run_call(user, system, model_name=name, timeout=CALL_S, env={"CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_tokens), "CLAUDE_CODE_MAX_RETRIES": str(retries)})
+        if out["status"] == "timeout":
+            raise TimeoutError(out["note"])                 # this text took too long: a failed try of it
+        count = lambda k: int(out["usage"].get(k) or 0)
+        # the CLI caches its prompt: a cache write costs twice an input token and a read a tenth, counted as input tokens of the same price
+        reply = Reply(out["text"], count("input_tokens") + 2 * count("cache_creation_input_tokens") + count("cache_read_input_tokens") // 10, count("output_tokens"), out["stop_reason"])
+        if out["status"] == "ok":
+            return reply
+        if "output token maximum" in out["text"]:
+            return reply._replace(stop_reason="max_tokens")          # paid for and cut off: a failed try, as on Bedrock
+        if "prompt is too long" in out["text"].lower():
+            raise ValueError("the text is too long for the model")
+        raise Unavailable(f"the router command gave no answer ({out['status']}): {out['note']}")
+
+    return call
+
+
+def model_of(s: Settings, retries: int = 2) -> Model:
+    """The model `s` names the way to: the router's command, else Amazon Bedrock."""
+    return (router_model if s.via == "router" else bedrock_model)(s, retries)
+
+
 # ---------------------------------------------------------------- the cache
 
 def cache_dir() -> Path:
@@ -768,9 +1047,11 @@ def _read(path: Path) -> dict[str, Any]:
         d = json.loads(path.read_text(encoding="utf-8"))
         parked = d.get("parked")
         redo = d.get("redo")        # the strings to be made again: the stored Korean stands until the new one is accepted
-        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else []}
+        lines = d.get("lines")
+        lines = {k: v for k, v in lines.items() if isinstance(v, dict)} if isinstance(lines, dict) else {}
+        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else [], "lines": lines}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"strings": {}, "tries": {}, "parked": {}, "redo": []}
+        return {"strings": {}, "tries": {}, "parked": {}, "redo": [], "lines": {}}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -787,7 +1068,7 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _read(d / f"{gid}.json")
         yield value
-        for table in ("parked", "redo"):
+        for table in ("parked", "redo", "lines"):
             if not value[table]:
                 del value[table]            # a file with nothing parked or to be made again is written as it always was
         _write(d / f"{gid}.json", value)
@@ -806,9 +1087,19 @@ class Translator:
         self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
         self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
+        self.why: dict[tuple[str, str], str] = {}      # (item, string): why its last answer was rejected
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
+        self.urgent = False                     # set while an open decision's own strings are sent: they may spend the part of the daily cap kept for them
 
-    def item(self, gid: str, item: dict[str, Any]) -> bool:
+    def decision(self, gid: str, item: dict[str, Any]) -> bool:
+        """Translate what a decision is read from, and only that, under the whole daily cap. Returns as `item`."""
+        self.urgent = True
+        try:
+            return self.item(gid, item, only=set(item_strings(_decision_view(item))))
+        finally:
+            self.urgent = False
+
+    def item(self, gid: str, item: dict[str, Any], only: set[str] | None = None) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
         self.waits.pop(gid, None)
         if _cstore.is_test(item):
@@ -820,7 +1111,7 @@ class Translator:
         roles = item_roles(item)
         options = {s.strip() for s in _shown_labels(item) + [o.get("line") for o in _all_options(item)] if isinstance(s, str)}
         for source in item_strings(item):
-            if not wants(source) and source not in labels:
+            if (not wants(source) and source not in labels) or (only is not None and source not in only):
                 continue
             done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, ""), option=source in options) and done
         return done
@@ -831,14 +1122,19 @@ class Translator:
         have = _read(cache_dir() / f"{gid}.json")
         if kept(have["strings"], source) is not None and k not in have["redo"]:
             return True
-        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
+        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
+        prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
+        prepared.fixes, prepared.why = self.fixes.get((gid, k), {}), self.why.get((gid, k), "")
+        prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
+        if put is None and not prepared.held and len(prepared.parts) == len(source.strip().split("\n")):
+            prepared.source = source
+            if not option and k not in have["redo"] and _reuse(prepared, have) and not prepared.sent:     # every line is stored: no call
+                self._save(gid, k, prepared, prepared.join([]))
+                return True
+        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):      # after the reuse: stored lines settle a string that is out of tries
             return True
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
-        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
-        prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
-        prepared.fixes = self.fixes.get((gid, k), {})
-        prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 
     def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
@@ -960,7 +1256,9 @@ class Translator:
                 held.enter_context(_spend.turn(log, self.kind))
             except OSError as e:
                 raise Stop(f"the spend log cannot be locked: {e}") from None
-            why = _spend.reason(log, self.kind, self.cap())
+            cap = self.cap()
+            keep = cap * RESERVE if cap is not None and self.kind == _spend.DAILY and not self.urgent else Decimal(0)
+            why = _spend.reason(log, self.kind, cap, keep)
             if why:
                 raise Stop(why)
             try:
@@ -1006,6 +1304,18 @@ class Translator:
             done.append(one.restore(reply.text))
         return prepared.join(done)
 
+    def _option_again(self, gid: str, prepared: Prepared, first: OptionRejected) -> str:
+        """The one more call for an option whose Korean failed the check, under the cap as any call. An answer that fails again, or is no answer, leaves the English: what is returned is then stored as the string's Korean, so it is not asked a third time."""
+        print(f"translate: {gid}: an option's Korean failed the check ({first}), asking once more", file=sys.stderr, flush=True)
+        reply = self._call(prepared.request(), prepared.system())
+        try:
+            if reply.stop_reason != "end_turn":
+                raise Rejected(f"the answer stopped early ({reply.stop_reason})")
+            return prepared.restore(reply.text)
+        except Rejected as e:
+            print(f"translate: {gid}: the second answer failed too ({e}), the line stays in English", file=sys.stderr, flush=True)
+            return prepared.join([prefix + _put_back(text, marks) for prefix, text, marks in prepared.sent])
+
     def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """Save a paid answer, or count it as a failed try."""
         try:
@@ -1017,25 +1327,38 @@ class Translator:
                 if not 1 < len(prepared.sent) <= MAX_SPLIT:
                     raise
                 text = self._per_line(prepared)          # once: its single-line answers are not asked again
-            with _cache(gid) as c:
-                if put is None:
-                    c["strings"][k] = text
-                else:
-                    put(c, text)
-                c["tries"].pop(k, None)
-                c["parked"].pop(k, None)
-                if put is None and k in c["redo"]:
-                    c["redo"].remove(k)
+            except OptionRejected as e:
+                text = self._option_again(gid, prepared, e)
+            self._save(gid, k, prepared, text, put)
+            self.why.pop((gid, k), None)
         except Rejected as e:
             if isinstance(e, NameRejected):
                 self.fixes[gid, k] = e.names
+                self.why.pop((gid, k), None)
+            elif "stopped early" not in str(e):         # nothing a model can put right: the budget is what it ran out of
+                self.why[gid, k] = str(e)
             return self._failed(gid, k, f"answer rejected, {e}")
         except (OSError, Stop):
             raise
         except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
             return self._failed(gid, k, e.__class__.__name__)
-        self.stored += 1
         return True
+
+    def _save(self, gid: str, k: str, prepared: Prepared, text: str, put: Callable[[dict[str, Any], str], None] | None = None) -> None:
+        """Store a field's Korean, and each of its lines by itself."""
+        with _cache(gid) as c:
+            remade = k in c["redo"]
+            if put is None:
+                c["strings"][k] = text
+            else:
+                put(c, text)
+            c["tries"].pop(k, None)
+            c["parked"].pop(k, None)
+            if put is None and remade:
+                c["redo"].remove(k)
+            if prepared.source:
+                _store_lines(c, prepared, text)
+        self.stored += 1
 
     def _failed(self, gid: str, k: str, why: str) -> bool:
         rounds = 0
@@ -1092,7 +1415,7 @@ class Watcher:
     """The server's side: translate the items whose files changed. `<state>/translations/ko/watch.since` holds the time up to which every change has been dealt with, so what was saved
     while the server was down is picked up, and the items older than the first run are left to the backfill."""
 
-    def __init__(self, make_model: Callable[[Settings], Model] = bedrock_model) -> None:
+    def __init__(self, make_model: Callable[[Settings], Model] = model_of) -> None:
         self.make_model = make_model
         self.built: tuple[Settings, Translator] | None = None
         self.seen: dict[Path, float] = {}
@@ -1100,6 +1423,9 @@ class Watcher:
         self.parked: dict[str, float] = {}      # item -> when its earliest parked string is due: the items the file scan will not meet again because their files are old
         self.scanned = False
         self.said = ""
+        self.decisions: dict[str, Path] = {}      # items to look at before the others: maybe an open decision on the owner's move that lacks Korean
+        self.peeked: dict[Path, float] = {}
+        self.later: dict[str, float] = {}         # item -> when a decision that failed is tried again
 
     def _scan(self) -> None:
         """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with a current page and open items with an untranslated reference link label."""
@@ -1121,11 +1447,36 @@ class Watcher:
                 if rec is not None and rec["current"] is not None:
                     self.parked.setdefault(gid, 0.0)
         with contextlib.suppress(OSError):
-            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, and every open decision on the owner's move, however old
                 item = _load(path)
                 with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and on_owners_move(item):
+                        self.decisions[gid] = path
                     if item is not None and _links_missing(gid, item):
                         self.parked[gid] = 0.0
+
+    def _decision_pass(self, translator: Translator, start: float) -> bool:
+        """The open decisions on the owner's move first, what they are read from only: a pass that stops later (the cap but for the part kept for them) has done them. False when a call may no longer be made."""
+        for gid, path in list(self.decisions.items()):
+            if self.later.get(gid, 0) > start:
+                continue
+            try:
+                item = _load(path)
+                if item is None or not on_owners_move(item) or not missing_shown(gid, item):
+                    del self.decisions[gid]
+                    continue
+                done = translator.decision(gid, item)
+            except Stop as e:
+                self._say(str(e))
+                return False
+            except OSError:
+                raise
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
+            if not done:
+                self.later[gid] = time.time() + WAIT_S
+        return True
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
@@ -1198,7 +1549,14 @@ class Watcher:
             self._scan()
             self.scanned = True
         handled: set[str] = set()
-        for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
+        changed = sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S)
+        for mtime, gid, path in changed:
+            if not gid.startswith("canvas-") and self.seen.get(path) != mtime and self.peeked.get(path) != mtime:
+                self.peeked[path] = mtime
+                self.decisions[gid] = path
+        if not self._decision_pass(translator, start):
+            return WAIT_S
+        for mtime, gid, path in changed:
             if self.seen.get(path) == mtime:
                 continue
             if self.retry_at.get(path, 0) > start:
@@ -1336,7 +1694,7 @@ def regenerate(translator: Translator, gid: str) -> None:
     translator.item(gid, item)
 
 
-def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
+def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = model_of) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
     ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
     ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): translated again under the cap, its stored Korean standing until the new one is accepted; rerun it if it stops")

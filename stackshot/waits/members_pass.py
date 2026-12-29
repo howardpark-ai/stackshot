@@ -139,7 +139,6 @@ def probe_diff(a: dict[str, Any], b: dict[str, Any]) -> str:
 def _prepared(S: Any, gid: str, item: dict[str, Any]) -> tuple[dict[str, Any], Any]:
     """The item as the readers see it (the old hold and needs forms applied) and the model's reading of it."""
     seen = {**copy.deepcopy(item), "gid": gid}
-    S._legacy_hold(seen)
     S._legacy_needs(seen)
     return seen, S._item_read._model_of(seen)
 
@@ -234,7 +233,7 @@ def with_history(meta: dict[str, Any], plan: dict[str, Any], now: float) -> dict
         return {**plan, "history": "", "dropped": []}
     old = _stall.log_of(meta)
     line = history_line(plan)
-    log = (old + [{"at": now, "text": " ".join(line.split())[:240]}])[-_up.LOG_KEEP:]
+    log = (old + [{"at": now, "text": one_line(line)[:240]}])[-_up.LOG_KEEP:]
     stall = dict(meta["stall"]) if isinstance(meta.get("stall"), dict) else {}
     stall["log"] = log
     dropped = [x for x in old if x not in log]

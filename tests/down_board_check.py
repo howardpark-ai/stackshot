@@ -5,8 +5,10 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
   - a board that goes down after a good load keeps its counts and rows, a notice names it, and the notice goes when it answers again;
   - a board that is down from the first load shows a dash, never 0, on the cards and the headings (of `/` and of `/closed`), a notice names it, and its numbers appear when it answers;
   - with another board that does answer, no card or heading reads 0 while one board is unknown;
-  - after a restart (at 390 px, light and dark) a board that is down keeps its counts, marked as last known with their time;
+  - after a restart (at 390 px, light and dark) a board that is down keeps its counts and rows, marked as last known with their time, and the page refills when it answers, with no reload;
+  - after a restart, rows kept only seconds ago are shown with no late notice;
   - on the real `/closed` route with its real event stream, a board that answers after 2 s is shown from its last read as slow, then its new rows are swapped in and the notice goes, with no reload;
+  - after the script reads the board again, changed or not, the header's age reads now, not the time since the page was loaded;
   - in each state the page does not scroll sideways and the notice, the cards and the sections lie inside the window.
 
     tests/run-suite down_board_check     -> exit 0 / 1
@@ -14,17 +16,12 @@ HTTP call is replaced, by rows this board's renderer drew from made-up items (a 
 import asyncio, importlib, json, logging, os, pathlib, re, subprocess, sys, threading, time, types
 import http.server
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _look_assets, _live_stub
+import _scratch, _look_assets, _live_stub, _env
 tmp = _scratch.mkdtemp(prefix="downboardchk-"); T = pathlib.Path(tmp)
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml, _n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert _n == 1
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, _n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]', toml); assert _n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
 now = time.time()
 
@@ -69,6 +66,9 @@ def wire():
     _ab._fc = types.SimpleNamespace(parse=lambda: (types.SimpleNamespace(backends=[types.SimpleNamespace(name="side", kind="board")], identity_secret_file="x"),))
     _ab._over_http = over_http
     _ab.CACHE_SECONDS = 0      # each request reads again
+    _ab.QUIET_SECONDS = 0.0      # a late board is named at once, however young its copy (the young copy has its own check below)
+    if hasattr(_ab, "_kept_rows"):
+        _ab._kept_rows.rights = lambda address: "ada"      # no members file here: the one person's rights, unchanging
 
 
 wire()
@@ -135,6 +135,21 @@ def update(pg, down):
     return pg.evaluate(STATE)
 
 
+# the header's age: how old its time stamp is and what it says
+AGE = "() => { const s = document.querySelector('#rendered [data-ts]'); return s && {seconds: Date.now() / 1000 - +s.getAttribute('data-ts'), text: s.textContent}; }"
+BACKDATE = "() => { const s = document.querySelector('#rendered [data-ts]'); s.setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 2760)); s.textContent = '46 min ago'; }"
+
+
+def age_after(pg, down):
+    """The header's age once the script has read again, the page having been made to look 46 minutes old."""
+    pg.evaluate(BACKDATE); DOWN.clear(); DOWN.update(down)
+    pg.wait_for_timeout(2100)
+    pg.evaluate("() => window.dispatchEvent(new Event('online'))")
+    try: pg.wait_for_function("() => document.querySelector('#rendered [data-ts]').textContent !== '46 min ago'", timeout=8000)
+    except Exception: pass      # still the old age: the check says so
+    return pg.evaluate(AGE)
+
+
 def fresh(ctx, url, down):
     _ab.clear(); DOWN.clear(); DOWN.update(down); REFUSE.clear()
     pg = ctx.new_page(); errs = []
@@ -158,6 +173,11 @@ try:
             pg, errs = fresh(ctx, URL + "/?board=side", ())
             good = pg.evaluate(STATE)
             check(f"{tag}: the good load has counts, rows and no notice", good["rows"] and good["cards"][:2] != ["0", "0"] and not good["notice"], good)
+            a = age_after(pg, ())
+            check(f"{tag}: a read that finds nothing changed leaves the header's age at now", a["seconds"] < 60 and "46" not in a["text"], a)
+            a = age_after(pg, {"side"})
+            check(f"{tag}: ... and so does one that swaps a change in", a["seconds"] < 60 and "46" not in a["text"], a)
+            a = age_after(pg, ())
             s = update(pg, {"side"})
             check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good["cards"], s["cards"], s["heads"]))
             check(f"{tag}: the list keeps its last rows", s["rows"] == good["rows"], (good["rows"], s["rows"]))
@@ -204,15 +224,27 @@ try:
             pg, errs = fresh(ctx, URL + "/?board=side", ())
             good = pg.evaluate(STATE)
             importlib.reload(_ab); wire(); DOWN.add("side")      # a restart: nothing of the board is held in memory
-            pg.reload(); s = pg.evaluate(STATE); DOWN.clear()
+            pg.reload(); s = pg.evaluate(STATE)
             check(f"{tag}: the cards and headings keep the last counts", s["cards"] == good["cards"] and s["heads"] == good["heads"], (good, s))
+            check(f"{tag}: the rows of the last good answer stay on screen", good["rows"] and s["rows"] == good["rows"], (good["rows"], s["rows"]))
             marks = [m.strip() for m in pg.locator("#boards p.lastk").all_text_contents()]   # text, not inner text: a mark in a folded section is not rendered
-            check(f"{tag}: the notice and each section say the numbers are last known, with their time", "last known numbers, from " in s["notice"] and marks and all(re.match(r"Last known, .*\d\d:\d\d", m) for m in marks), (s["notice"], marks))
+            check(f"{tag}: the notice and each section say the numbers are last known, with their time", "side" in s["notice"] and marks and all(re.match(r"Last known, .*\d\d:\d\d", m) for m in marks), (s["notice"], marks))
             check(f"{tag}: the marks are drawn", pg.locator("#boards details[open] p.lastk").first.is_visible())
             fits(tag, s)
             shade.append(pg.evaluate("() => getComputedStyle(document.body).backgroundColor"))
+            pg.evaluate("() => { window.stayed = true }")
+            s = update(pg, ())
+            check(f"{tag}: the board answers and the page refills with no reload", not s["notice"] and s["rows"] == good["rows"] and pg.evaluate("() => window.stayed === true && !document.querySelector('#boards p.lastk')"), s)
             check(f"{tag}: no script error", not errs, errs); ctx.close()
         check("the light and dark pages differ", len(set(shade)) == 2, shade)
+        ctx = br.new_context(viewport={"width": 390, "height": 800}); ctx.add_init_script(_live_stub.ONE_SHOT)
+        tag = "390 px, a restart of seconds"
+        pg, errs = fresh(ctx, URL + "/?board=side", ())
+        good = pg.evaluate(STATE)
+        importlib.reload(_ab); wire(); _ab.QUIET_SECONDS = 60.0; DOWN.add("side")
+        pg.reload(); s = pg.evaluate(STATE); DOWN.clear()
+        check(f"{tag}: the rows stay and nothing calls the board late", good["rows"] and s["rows"] == good["rows"] and not s["notice"] and not pg.locator("#boards p.lastk").count(), s)
+        check(f"{tag}: no script error", not errs, errs); ctx.close(); wire()
         # the real route and its real event stream, served by uvicorn: a board that is only slow
         import socket, uvicorn
         from starlette.applications import Starlette
@@ -223,7 +255,7 @@ try:
             return (), {}
 
         _bp.panel_state = no_panel
-        _mb._signin = types.SimpleNamespace(_ui_signed_address=lambda r: WHO, _ui_email=lambda r: WHO, _ui_is_navigation=_mb._signin._ui_is_navigation)
+        _mb._signin = types.SimpleNamespace(_ui_signed_address=lambda r: WHO, _ui_email=lambda r: WHO, _ui_session_of=lambda r: 0, _ui_is_navigation=_mb._signin._ui_is_navigation)
         _mb._door_members = types.SimpleNamespace(listed=lambda w: True, boards_of=lambda w: BOARDS, board_ids_of=lambda w: BOARDS)
 
         def side_rows(n):

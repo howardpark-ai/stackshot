@@ -1,0 +1,15 @@
+.xp-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 4px}.xp-head.xp-h1>h1,.xp-head.xp-h2>h2{margin:0;border:0;padding:0}
+.xp-head.xp-h1{margin:0 0 16px}.xp-head.xp-h2{margin:32px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+main.audits-page .xp-head.xp-h2{margin:22px 0 8px}.lnew>.xp-head.xp-h2,.lcompleted>.xp-head.xp-h2{margin:28px 0 4px}
+.xp{position:relative;display:inline-block;vertical-align:middle;line-height:1}
+dl.iwl{align-items:baseline}
+.xp-b{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin:0;padding:0;border:0;border-radius:8px;background:none;color:var(--mut);font-family:inherit;cursor:pointer}
+.xp-b>span{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font-size:12px;font-weight:600;line-height:1}
+.xp-b:hover,.xp-b[aria-expanded=true]{color:var(--fg)}.xp-b:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;color:var(--fg)}
+.xp-pop{position:absolute;top:100%;left:0;z-index:35;display:block;box-sizing:border-box;width:max-content;max-width:320px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);box-shadow:0 4px 16px rgba(0,0,0,.16);font-size:12px;font-style:normal;font-weight:400;line-height:1.5;letter-spacing:normal;text-transform:none;text-align:left;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;cursor:auto}
+.xp-pop[hidden]{display:none}
+.xp-pop.xt-pop{position:fixed;z-index:1000;max-height:calc(100vh - 16px);overflow:auto;white-space:pre-line}
+.tip::after{word-break:keep-all}[data-xt-open]::after{content:none!important}@media(hover:none){.tip::after{content:none!important}}
+@media(any-pointer:coarse),(hover:none){html [data-tip],html [title]:not([title=""]):not(a,button,input,select,textarea,label,summary,iframe,option){cursor:pointer!important}}
+@media(pointer:coarse){.iwarn[title]:not(.stw){display:inline-block;min-width:28px;min-height:24px;text-align:center}.wbox[title]{position:relative}.wbox[title]::before{content:"";position:absolute;inset:-8px}}
+@media(pointer:coarse){.xp-b{width:44px;height:44px}.xp-head>.xp{margin:-4px 0}}

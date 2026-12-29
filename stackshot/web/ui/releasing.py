@@ -25,7 +25,6 @@ from __future__ import annotations
 import re
 import subprocess
 import time
-from pathlib import Path
 
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg
@@ -123,9 +122,8 @@ def pr_of(url: str) -> int:
 
 def stage_of(n: int, started: float, now: float) -> _rs.Stage:
     """The stage of the running release of PR `n` and since when, by the release's events, else by the end of its log; key "" with when the release started if neither says."""
-    from stackshot.audit import busy_hold as _bh      # at the call: it reads the events and the log release.sh keeps, or what a release box told this one
-    log = _bh.release_log(n)
-    return _rs.stage_of(_bh.release_events(n), log[1] if log else "", now) or _rs.Stage("", started)
+    log = _rs.release_log(n)
+    return _rs.stage_of(_rs.release_events(n), log[1] if log else "", now) or _rs.Stage("", started)
 
 
 def queued_stages(scoped: dict[str, list[str]], rows: list[dict] | None = None) -> dict[str, _rs.Stage]:

@@ -14,19 +14,14 @@ primary, build collecting aliases from that list and ~/.claude.json (the previou
 pages.py: touch, other_write and turn_activity seeing the same calls by both routes and by an alias.
 
     tests/run-suite connectors        → exit 0 / 1"""
-import json, os, re, shutil, subprocess, sys, pathlib, tempfile, logging
+import json, os, re, shutil, signal, subprocess, sys, pathlib, tempfile, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="connectorstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"),
-                 ("timezone", "Asia/Dubai"), ("catalog_file", f"{tmp}/connectors.json")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^catalog_file = "[^"]*"', f'catalog_file = "{tmp}/connectors.json"', toml); assert n == 1
 toml, n = re.subn(r'(?m)^writer_owes_page = false', 'writer_owes_page = true', toml); assert n == 1     # every project page is the router's since a pane owes a page only where the writer does
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, rules=False)   # never the host's sala store (session links off)
 for d in ("store/a", "fleet/a", "state", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "session": "x", "status": "active", "board": [], "updated": 1, "mirror": ""}}}))
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -190,6 +185,102 @@ r = ex("async () => { const x = codemode.stackshot_get; return x({id: 's1'}); }"
 check("unreadable: a method taken as a value", not r.ok and "other than" in r.why, r)
 r = ex("async () => mycodemode.stackshot_get({id: 's1'}) + obj.codemode.x({})")
 check("a longer or qualified identifier is not codemode", r.ok and not r.calls, r)
+
+# ---- 6b. regex literals are read as literals, and reading always ends (each script under its own time limit)
+def _late(*_): raise TimeoutError
+signal.signal(signal.SIGALRM, _late)
+def timed(code):
+    signal.setitimer(signal.ITIMER_REAL, 2)
+    try: return ex(code)
+    except Exception as e: return c.Resolution(None, [], False, f"raised {type(e).__name__}")
+    finally: signal.setitimer(signal.ITIMER_REAL, 0)
+ONE = lambda arg: "async () => codemode.stackshot_update({item_id: 's1', %s, sender: 'me'})" % arg
+for label, arg in (("a closing paren", r"next: s.replace(/\)/g, '')"), ("a closing paren in a class", "next: s.split(/[)]/)"),
+                   ("a closing paren as the value", r"next: /a\)/"), ("a quote", """next: s.replace(/'/g, '"')"""),
+                   ("a slash pair", "next: s.split(/[//]/)"), ("a comment opener", "next: s.split(/[/*]/)"),
+                   ("a backtick", "next: s.split(/`/)"), ("braces", r"next: `${s.replace(/}\)/, '')}`")):
+    r = timed(ONE(arg))
+    check(f"regex: {label}", r.ok and names(r) == ["stackshot.update"] and r.calls[0].args.get("next") is c.DYNAMIC and r.calls[0].args.get("sender") == "me", r)
+for label, head in (("after =", r"const re = /['\"(]/;"), ("after return", "if (x) return /'/.test(y);"), ("after an if head", "if (x) /'/.test(y);"),
+                    ("after a block", "if (x) {}\n/'/.test(y);")):
+    r = timed("async () => { %s return codemode.stackshot_get({id: 's1'}); }" % head)
+    check(f"regex: {label}", r.ok and names(r) == ["stackshot.get"], r)
+r = timed("async () => { const h = a / 2 + b.length / 2, i = n++ / (c) / d[0] / 1; return codemode.stackshot_get({id: 's1'}); }")
+check("division is not a regex", r.ok and names(r) == ["stackshot.get"], r)
+r = timed("async () => { const x = /codemode.stackshot_create({})/; return 1; }")
+check("unreadable: codemode inside a regex literal", not r.ok and "codemode inside" in r.why, r)
+for label, code in (("a stray ) in an object", "codemode.stackshot_get({a: 1 ) (})"), ("a stray } in an array", "codemode.stackshot_get({a: [ } {]})"),
+                    ("a stray ] in an object", "codemode.stackshot_get({ ] [})"), ("an open \\u{ escape", 'codemode.stackshot_get({a: "\\u{1"})'),
+                    ("an escape past the last code point", 'codemode.stackshot_get({a: "\\u{FFFFFF}"})')):
+    r = timed("async () => " + code)
+    check(f"ends: {label}", "raised" not in r.why and names(r) == ["stackshot.get"], r)
+GET = "await codemode.stackshot_get({id: 's1'});"
+for label, head in (("of as a variable", "const of = 8; const a = of / 2;"), ("yield as a variable", "const yield = 8; const a = yield / 2;"),
+                    ("a private member named as a keyword", "const a = this.#return / 2;")):
+    r = timed("async () => { %s %s const b = a / 2; }" % (head, GET))
+    check(f"division: {label}", r.ok and names(r) == ["stackshot.get"], r)
+# a `/` taken for a regex by mistake hides what follows on the line: the reading without regex literals still finds it
+tail = ' const s = "/"; return codemode.stackshot_create({title: "t"}); }'
+for label, head in (("a parameter named await", "const f = async (await) => { return await / 2;"),
+                    ("after an object literal", "{ const a = {} / 2;"), ("after a function body", "{ const a = function () {} / 2;"),
+                    ("typeof of in a for head", "{ for (let i = typeof of / 2; i; ) {}"),
+                    ("yield beside a generator", "{ function* g() {} const yield = 8; const a = yield / 2;"),
+                    ("yield beside the text of a generator", "{ const t = '; * x'; const yield = 8; const a = yield / 2;")):
+    r = timed("async () => " + head + tail)
+    check(f"a hidden call: {label}", not r.ok and "without regex literals" in r.why and names(r) == ["stackshot.create"] and r.calls[0].args == {"title": "t"}, r)
+r = timed('async (await) => codemode.stackshot_update({a: await / 2, item_id: "s1" /* / */})')
+check("a hidden argument", not r.ok and any(x.args.get("item_id") == "s1" for x in r.calls), r)
+r = timed(r"""async () => codemode.stackshot_get({a: x + /,b:"\u{zz}",d: /, c: 1})""")
+check("a hidden argument with a bad escape in it: still read differently", not r.ok and "without regex literals" in r.why and any(x.args.get("b") == "u{zz}" for x in r.calls), r)
+r = timed("""async (await) => { const a = {} / 2; const s = "/"; eval("x"); }""")
+check("a hidden eval", not r.ok and "eval" in r.why, r)
+r = timed("""async () => {\n  const t = s.replace(/'/g, '').split(/[)]/);\n  return codemode.stackshot_get({id: 's1', q: t[0].replace(/\\)/g, '')});\n}""")
+check("regex: real regex literals around a call still read with confidence", r.ok and names(r) == ["stackshot.get"] and r.calls[0].args.get("id") == "s1", r)
+for label, head in (("after for-of", "for (const x of /'/.source) {}"), ("after for-await-of", "for await (const [x] of /'/.source) {}"),
+                    ("after a for-await head", "for await (const x of y) /'/.test(x);"), ("after yield in a generator", "function* g() { yield /'/; }")):
+    r = timed("async () => { %s %s }" % (head, GET))
+    check(f"regex: {label}", r.ok and names(r) == ["stackshot.get"], r)
+for label, code in (("repeated openers of a regex that never closes", "=/[" * 20000),
+                    ("an escape that ends the line inside a regex", "x = /\\\n" * 20000),
+                    ("deeply nested template literals", "`${" * 5000 + "}`" * 5000),
+                    ("deeply nested templates left open", "`${" * 5000)):
+    r = timed("async () => { %s\n }" % code)
+    check(f"ends: {label}", "raised" not in r.why and not r.calls, r)
+for label, code in (("deeply nested arrays", "codemode.stackshot_get({a: " + "[" * 5000 + "]" * 5000 + "})"),
+                    ("deeply nested objects", "codemode.stackshot_get(" + "{a: " * 5000 + "1" + "}" * 5000 + ")")):
+    r = timed("async () => " + code)
+    check(f"ends: {label}", r.why.endswith("nested too deep") and names(r) == ["stackshot.get"], r)
+    check(f"ends: {label}, as JSON", "raised" not in r.why and json.dumps(r.to_json()), r.why)
+for label, num in (("to convert", "1" * 5000), ("to print", "0x" + "f" * 5000)):
+    r = timed("async () => codemode.stackshot_get({a: %s})" % num)
+    check(f"ends: a number too long {label}", r.ok and names(r) == ["stackshot.get"] and r.calls[0].args["a"] is c.DYNAMIC, r)
+for label, code, count in (("calls left open", "codemode.stackshot_get(" * 5000, 0), ("calls inside calls", "codemode.stackshot_get(" * 5000 + ")" * 5000, 5000)):
+    r = timed("async () => " + code)
+    check(f"ends: {label}", "raised" not in r.why and len(r.calls) == count, r.why)
+# a stray closing bracket, anywhere in the script (not text in a string, comment, regex or template): unreadable
+GET = "codemode.stackshot_get({id: 's1'})"
+for label, code in (("in the args", "codemode.stackshot_get({a: 1 ) (})"), ("after the call", "codemode.stackshot_get({id: 's1'}); }]"),
+                    ("before the call", "); " + GET), ("of another kind", "const a = [1); " + GET), ("in a template's ${…}", "const a = `${)}`; " + GET),
+                    ("a ${…} closed over an open paren", "const a = `${(}`; " + GET)):
+    r = timed("async () => " + code)
+    check(f"unreadable: a stray closing bracket {label}, the call still returned", not r.ok and "stray bracket" in r.why and names(r) == ["stackshot.get"], r)
+# a \u{…} escape in a string with no closing brace, no hex digits or a number past the last code point: unreadable too
+for esc in (r"\u{41", r"\u{zz}", r"\u{}", r"\u{110000}", r"\u{FFFFFF}", r"\u{FFFFFFFFFF}"):
+    for label, code in (("an argument", 'codemode.stackshot_get({a: "%s"})'), ("a key", "codemode.stackshot_get({'%s': 1})"),
+                        ("part of an expression", 'codemode.stackshot_get({a: "%s" + x})')):
+        r = timed("async () => " + code % esc)
+        check(f"unreadable: a bad escape {esc} in {label}, the call still returned",
+              not r.ok and "escape" in r.why and names(r) == ["stackshot.get"] and not r.calls[0].clean, r)
+    r = timed('async () => { const a = "%s"; return %s; }' % (esc, GET))
+    check(f"unreadable: a bad escape {esc} outside the args", not r.ok and "escape" in r.why and names(r) == ["stackshot.get"], r)
+r = timed(r"""async () => { // ) ] } "\u{zz}"
+  const re = /[)\]}]/, t = `) ] } ${x.map((y) => [{y}])}`, s = ") ] } \\u{zz} \u{41}"; /* } */
+  return codemode.stackshot_get({a: "\u{41}\u{1F600}\u{10FFFF}", b: '\\u{'}); }""")
+check("brackets and escapes that are only text, and good \\u{…} escapes, still read cleanly",
+      r.ok and r.calls[0].args == {"a": "A" + chr(0x1F600) + chr(0x10FFFF), "b": "\\u{"}, r)
+with open(os.path.join(STACK, "docs", "configuration-integrations.md"), encoding="utf-8") as f: DOC = " ".join(f.read().split())
+for case in ("a call inside a template", "`codemode` inside a regex literal", "nested too deep", "a stray closing bracket", "a bad `\\u{…}` escape"):
+    check(f"docs name the unreadable case: {case}", case in DOC)
 
 # ---- 7. matches, own, plain
 r = ex('async () => { await codemode.gbrain_put_page({slug: "projects/alpha", content: "x"}); await codemode.gacme_send_gmail_message({to: "a"}); await codemode.stackshot_brief({}); }')

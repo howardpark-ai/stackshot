@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import errno
 import json
-import math
 import os
 import re
 import stat
@@ -44,6 +43,8 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import nums as _nums
+from stackshot.core.text import one_line
 
 VERB = "machines"           # the /client/<verb> the sender calls
 FILE = "machines-list.json"     # in <paths.state>
@@ -82,17 +83,6 @@ def too_large(length: Any) -> str:
     return f"the body is {n} bytes, over the {MAX_BYTES}-byte limit" if n > MAX_BYTES else ""
 
 
-def _num(v: Any) -> float | None:
-    """A finite number that is no bool and no larger than `NUMBER_MAX` in size, else None (a huge integer cannot be converted to a float: OverflowError, which would be a 500, is None here)."""
-    if not isinstance(v, (int, float)) or isinstance(v, bool):
-        return None
-    try:
-        f = float(v)
-    except OverflowError:
-        return None
-    return f if math.isfinite(f) and abs(f) <= NUMBER_MAX else None
-
-
 def _clean(v: Any) -> str | None:
     """The text as one plain line: every control and format character (C0 and C1 controls, bidi and zero-width marks) taken out, runs of white space made one space, the ends trimmed. None when `v` is no
     string or holds a lone surrogate (no text a file can keep)."""
@@ -102,7 +92,7 @@ def _clean(v: Any) -> str | None:
         v.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return " ".join("".join(ch if ch.isspace() else ("" if unicodedata.category(ch)[0] == "C" or ch in _BLANK_LOOKING else ch) for ch in v).split())
+    return one_line("".join(ch if ch.isspace() else ("" if unicodedata.category(ch)[0] == "C" or ch in _BLANK_LOOKING else ch) for ch in v))
 
 
 def _draws(t: str) -> bool:
@@ -153,7 +143,7 @@ def _number_or_none(v: Any) -> tuple[float | None, bool]:
     """(the number, True) for a finite number of 0 to `NUMBER_MAX` that is no bool, (None, True) for null, (None, False) for anything else."""
     if v is None:
         return None, True
-    n = _num(v)
+    n = _nums.finite_or_none(v, NUMBER_MAX)
     return (n, True) if n is not None and n >= 0 else (None, False)
 
 
@@ -230,7 +220,7 @@ def validate(body: Any, now: float | None = None) -> tuple[dict[str, Any] | None
     schema = body.get("schema")
     if type(schema) is not int or schema != SCHEMA:     # the JSON number 1: not 1.0, not true
         return None, f"schema = {SCHEMA} (the JSON number {SCHEMA})"
-    written = _num(body.get("written"))
+    written = _nums.finite_or_none(body.get("written"), NUMBER_MAX)
     if written is None or written < WRITTEN_MIN or written > (time.time() if now is None else now) + AHEAD_S:
         return None, "written = the epoch second the list was made: a finite number, not before 2020 and not more than a minute ahead of the server's clock"
     machines = body.get("machines")
@@ -390,13 +380,13 @@ def _load() -> tuple[dict[str, Any], float] | None:
         d = json.loads(raw.decode("utf-8"))
         if not isinstance(d, dict) or d.get("schema") != SCHEMA:
             return None
-        received, written = _num(d.get("received")), _num(d.get("written"))
+        received, written = _nums.finite_or_none(d.get("received"), NUMBER_MAX), _nums.finite_or_none(d.get("written"), NUMBER_MAX)
         machines, not_read, by = d.get("machines"), d.get("not_read"), d.get("posted_by")
         if received is None or written is None or not isinstance(by, str):
             return None
         if not isinstance(machines, list) or not all(isinstance(m, dict) for m in machines) or not isinstance(not_read, list):
             return None
-        high = _num(d.get("high"))
+        high = _nums.finite_or_none(d.get("high"), NUMBER_MAX)
         return {"schema": SCHEMA, "written": written, "posted_by": by, "machines": machines, "not_read": not_read, "high": written if high is None else max(high, written)}, received
     except Exception:       # a file that cannot be read, a torn one, a path the config cannot give: no list, never an error
         return None

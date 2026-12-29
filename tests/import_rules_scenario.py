@@ -71,9 +71,14 @@ for module in ("service/gates", "service/telling"):
     check(f"{module}.py imports nothing inside a function: every import is at the top", not nested, nested)
 
 # ---- the modules moved out of service/update.py never import it back
-for module in ("service/update_hooks", "service/update_close", "service/update_waits", "service/update_notes", "service/update_reply_notes", "service/update_input"):
+for module in ("service/update_hooks", "service/update_close", "service/update_waits", "service/update_notes", "service/update_reply_notes", "service/update_input", "service/update_attached", "service/update_ask_checks", "service/update_tell"):
     bad = [n for n, _, _ in read(module) if under(n, ("stackshot.service.update",))]
     check(f"{module}.py never imports service/update.py, which imports it", not bad, bad)
+
+# ---- the page renderers read the `/` shell's addresses from my_boards_links, never the module that draws that page with them
+bad = sorted((path.name, n) for path in (STACK / "stackshot/web/ui").glob("*.py") for n, _, _ in read(f"web/ui/{path.stem}")
+             if under(n, ("stackshot.web.routes.my_boards",)))
+check("no module of web/ui/ imports web/routes/my_boards.py, which draws with them", not bad, bad)
 
 # ---- the groundskeeper pass runs no model and starts no process
 found = {n for n, _, _ in read("anchors/groundskeeper")}

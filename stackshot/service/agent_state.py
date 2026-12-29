@@ -21,20 +21,26 @@ the new one, never half of one. A temporary file a crashed write left behind (`.
 folder beside the other server-written files, outside the store and the fleet folders whose file times the board's views and republish stand on, so a push every few minutes republishes nothing. The file carries what
 was pushed (clipped and normalised) and `received`, the server's own clock at the push. Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py. `load_shared` reads the file `[agent_state] shared_path` names (another board's on the same box; empty = off) for the audit's reader when this board has none of its own; `post` never reads or writes it.
 
+A BOARD WITH ITS OWN MACHINE (`[agents_box.boards.<board_name>]`) can name that machine's token with `client = "<machine name>"` in its entry. On that board only that token's push is stored, a member's token
+included; a push of any other token is answered 200 `{"ok": true, "ignored": ...}` and not stored (the instance owner's push to every board it keeps does not replace the board machine's snapshot), a member's
+other token keeps its 403, and `[agent_state] shared_path` is not read. Each stored and each refused push leaves a line on stderr, with the machine name and never the token. With no `client` nothing differs.
+
 A service module: it imports core and the standard library only. The route that calls it (`_client_post`) is the surface's."""
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import nums as _nums
 
 VERB = "agent-state"        # the /client/<verb> the sender calls
 FILE = "agent-state.json"   # in <paths.state>
@@ -55,6 +61,23 @@ def path() -> Path:
     return _cfg.state(FILE)
 
 
+def board_client() -> str:
+    """[agents_box.boards.<board_name>] client: the token name of this board's own machine; "" for none, and on a board with no entry."""
+    return str(_cfg.get("agents_box", "client") or "").strip() if _ab.own_board() else ""
+
+
+def _log(what: str, machine: str) -> None:
+    print(f"agent-state: board {_ab.own_board()}: {what} {machine!r}", file=sys.stderr, flush=True)
+
+
+def admits_held(machine: str) -> bool:
+    """May a member's token `machine`, otherwise held from this write, post here? Only the one this board's own entry names. The refusal of another on such a board is logged."""
+    client = board_client()
+    if client and machine != client:
+        _log("refused a push of", machine)
+    return bool(client) and machine == client
+
+
 def too_large(length: Any) -> str:
     """The refusal (one line) for a body of `length` bytes (an int, or a Content-Length header's text), "" when it is within `MAX_BYTES` or cannot be read as a length."""
     try:
@@ -62,17 +85,6 @@ def too_large(length: Any) -> str:
     except (TypeError, ValueError):
         return ""
     return f"the body is {n} bytes, over the {MAX_BYTES}-byte limit" if n > MAX_BYTES else ""
-
-
-def _num(v: Any) -> float | None:
-    """A finite number that is no bool and no larger than `NUMBER_MAX` in size, else None. A huge integer (10**400) cannot be converted to a float: that is an OverflowError, which would be a 500; here it is None, a 400."""
-    if not isinstance(v, (int, float)) or isinstance(v, bool):
-        return None
-    try:
-        f = float(v)
-    except OverflowError:
-        return None
-    return f if math.isfinite(f) and abs(f) <= NUMBER_MAX else None
 
 
 def _encodable(v: str) -> bool:
@@ -101,7 +113,7 @@ def _subagent(name: str, i: int, s: Any) -> tuple[dict[str, Any] | None, str]:
         if t is None:
             return None, f"{where}: {key} is no text (a string with no lone surrogate)"
         out[key] = t
-    at = _num(s.get("at", 0))
+    at = _nums.finite_or_none(s.get("at", 0), NUMBER_MAX)
     if at is None:
         return None, f"{where}: at is a finite number of seconds"
     out["at"] = at
@@ -123,7 +135,7 @@ def _agent(name: str, a: Any) -> tuple[dict[str, Any] | None, str]:
         return None, f"{where}: state = " + " | ".join(STATES)
     if not isinstance(a.get("read"), bool):
         return None, f"{where}: read = true or false"
-    since = _num(a.get("since", 0))
+    since = _nums.finite_or_none(a.get("since", 0), NUMBER_MAX)
     why, pane = _text(a.get("why", ""), WHY_MAX), _text(a.get("pane", ""), PANE_MAX)
     if since is None or why is None or pane is None:
         return None, f"{where}: since is a number, why and pane are text"
@@ -145,7 +157,7 @@ def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
         return None, "the body is a JSON object"
     if body.get("schema") != SCHEMA or isinstance(body.get("schema"), bool):
         return None, f"schema = {SCHEMA}"
-    written = _num(body.get("written"))
+    written = _nums.finite_or_none(body.get("written"), NUMBER_MAX)
     if written is None or written <= 0:
         return None, "written = the epoch second the snapshot was made, a finite number"
     agents = body.get("agents")
@@ -198,7 +210,7 @@ def _write(snap: dict[str, Any]) -> None:
 def _newer_stored(written: float) -> bool:
     """Does the stored snapshot carry a `written` later than `written` (and not further ahead of the server's clock than `AHEAD_S`)? Then a push of `written` is older than what is kept."""
     cur = load()
-    w = _num(cur.get("written")) if cur else None
+    w = _nums.finite_or_none(cur.get("written"), NUMBER_MAX) if cur else None
     return w is not None and w > written and w <= time.time() + AHEAD_S
 
 
@@ -207,6 +219,10 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
     400 `{error}` for a body it refuses (the last snapshot stays), 503 on a standby copy or a file that cannot be written."""
     if _ro.is_read_only():
         return 503, {"error": _ro.REFUSAL}
+    client = board_client()
+    if client and machine != client:
+        _log("not stored, a push of a token that is not the board's machine:", machine)
+        return 200, {"ok": True, "ignored": "this board takes the agent state of its own machine alone"}
     snap, why = validate(body)
     if snap is None:
         return 400, {"error": why}
@@ -217,6 +233,8 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
             _write(snap)
         except OSError as e:
             return 503, {"error": f"the snapshot could not be written ({e.__class__.__name__}); the last one stays"}
+    if client:
+        _log("stored the push of the board's machine", machine)
     return 200, {"ok": True, "agents": len(snap["agents"])}
 
 
@@ -234,6 +252,6 @@ def load() -> dict[str, Any] | None:
 
 
 def load_shared() -> dict[str, Any] | None:
-    """The snapshot of the file `[agent_state] shared_path` names (another board's `agent-state.json` on this box), None when none is set or it cannot be read as one. Read only: this board never writes it, and `post` never reads it (a push is judged against this board's own file)."""
-    p = _cfg.agent_state_shared_path()
+    """The snapshot of the file `[agent_state] shared_path` names (another board's `agent-state.json` on this box), None when none is set or it cannot be read as one. None on a board whose entry names its own machine's `client`. Read only: this board never writes it, and `post` never reads it (a push is judged against this board's own file)."""
+    p = "" if board_client() else _cfg.agent_state_shared_path()      # another machine's agents, maybe under the same names
     return _read(Path(p).expanduser()) if p else None

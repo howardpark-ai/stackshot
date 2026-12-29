@@ -1,31 +1,7 @@
 """nested_repair.py: the open items whose long step was split into flat lines before a list under a lead-in was split into one line with sub-lines, read in the new shape.
 
-A long step once split into one flat line of next per action, a lead-in that ends with a colon and each item of its numbered list included (step_split.py). Now such a list is one line with the items
-as indented `- ` lines under it, and the checklist ticks it as one step. This puts an item that was split the old way into the new shape, once, and says what it did.
-
-WHAT IT TOUCHES. Only an open item that records the lines the server made from its step (metadata.step_lines, kept while the step is stored): a line the server made is a split's line by its record, and a line
-that a writer wrote flat on purpose has none, so it is never read as a list. Within the open lines of next that are in that record, a run of three or more, one after the other, single-line, his, written by one session. In
-a run the first line whose words end with a colon and that has at least two lines after it is the lead-in; the lines after it become its items (each on a `- ` line under it, his name off), and the lines before
-it stay as they are. THE ONE GUESS: the old split dropped the numbers and the full stops, so the last item and a closing sentence after it read the same. The last line is taken for a closing sentence (and left
-a line of its own) only when there are at least three lines after the lead-in, it starts with a capital letter and no line before it does; in every other run every line after the lead-in is an item.
-
-THE WORDS ARE KEPT. An item's text is the line as it stands, with only its list marker and his name's opener taken off: no `**` removed, no spaces collapsed (`git add **/*.md`, `2**8`, a command with two spaces, a bold
-word all come out byte for byte). The normalised key (steps.key) is for matching lines only, never for what is written.
-
-POSITIONS, NOT WORDS. The lines that are nested, and the checklist steps of them, are found by their place among the lines of next (nextlines.resolve, steps.view_rows), so an earlier open line that reads the same
-as an item is never the one taken out.
-
-THE SUMMARY. The summary the old split stored ends `(+N more)`, N the lines after the first; with the items nested N is smaller by their number. When the server's own line for the summary (metadata.owner_step) is the
-line of that step, summary and line are reworded together in place (the position, the writer and the tick of the line kept), so the next save finds them agreeing and drops and adds nothing. A summary with no such tail, a line
-of the server's that does not match it, or one a proof waits on, is left as it is.
-
-TICKS. A line already ticked done or dropped is no open line, so it is in no run: it stays on the checklist as it was, and the open lines around it are nested as they stand. The merged line is the lead-in's step (its tag, its
-writer, its place in next kept), the lines nested into it leave the checklist (they are in the lead-in's step now) and `step_lines` follows. A run holding a line that a proof (metadata.step_proof) waits on, or the line the
-server keeps for the step itself (metadata.owner_step), is left as it is.
-
-IDEMPOTENT: the merged line has sub-lines, so it is no single-line line and starts no run; a second pass finds nothing and changes nothing.
-
-Pure functions on an item's metadata dict (`nest` changes it in place; the dry run is `plan`, which does not): no store, no server."""
+The module note is in docs/model-modules.md. Warnings: the words are kept byte for byte, and lines are found by their place among the lines of next, never by their words.
+"""
 from __future__ import annotations
 
 import re
@@ -37,7 +13,7 @@ from stackshot.model import step_split as _ss
 from stackshot.model import steps as _steps
 
 RUN_MIN = 3                  # a lead-in and at least two lines after it
-FIELDS = ("next", "next_by", "steps", "step_lines", "step", "owner_step")      # what the repair can change on the metadata: an undo record keeps these as they were
+FIELDS = ("next", "next_by", "steps", "step_lines", "step", "owner_step", "owner_step_own")      # what the repair can change on the metadata: an undo record keeps these as they were
 _TAIL = re.compile(r"^(?P<head>.*?) \(\+(?P<n>\d+) more\)$", re.S)
 
 
@@ -128,6 +104,8 @@ def _summary(meta: dict[str, Any], rows: list[tuple[str, str]], removed: int, ed
         if at is None or not _os.same_line(rec, _os.line_of(step, meta)) or _steps.key(rec) in proofs or "\n" in rows[at][0].strip():
             return None
         edits[at] = _os.line_of(new, meta)
+        if _os.same_line(meta.get(_os.OWN_KEY), rec):
+            meta[_os.OWN_KEY] = edits[at]
         meta[_os.KEY] = edits[at]
         meta["step"] = new
         return at

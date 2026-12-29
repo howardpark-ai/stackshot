@@ -18,7 +18,7 @@ for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets"): (T 
 CHIEF, SOLO, SOLOB, MAIN, SIDE, BUILD = "team-chief", "home-golf-main", "home-golf-builder", "home-delta-main", "home-delta-desk", "home-delta-builder"
 CLUB = "home-club-main"
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
-(T / "fleet/a/sessions.json").write_text(json.dumps({f"00000000-0000-4000-8000-00000000000{i}": {"name": n, "machine": "a", "url": "", "seen": "x"} for i, n in enumerate((CHIEF, SOLO, SOLOB, MAIN, SIDE, BUILD, CLUB), 1)}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({f"00000000-0000-4000-8000-00000000000{i}": {"name": n, "machine": "a", "url": "", "seen": "x"} for i, n in enumerate((CHIEF, SOLO, SOLOB, MAIN, SIDE, BUILD, CLUB, "home-cos-back"), 1)}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 def page(key, agents="", hub=""):
     (T / f"brain/{key}.md").parent.mkdir(parents=True, exist_ok=True)
@@ -37,7 +37,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.web.routes import client_api
 from stackshot.projects import pages, project_registry as pr, project_verbs as pv, keeper as kp
@@ -52,7 +52,7 @@ import _door
 from stackshot.core import members as _own_members
 OWNER = _own_members.first_name()
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []                                              # every notice the server would send: recorded, never sent
 send = telling.tell_woken                              # the real sender, for the check of a push that fails
 telling.tell_woken = lambda *a, **k: told.append((a, k))
@@ -482,6 +482,21 @@ check("repoint: the route's repeat open adds no second step", s == 200 and d["ac
 s, d = client_api._client_post("a", "item-sync", {**sync, "then": BUILD, "step": "restart the box twice"})
 check("repoint: the route's next step replaces its own and leaves the moved line once", s == 200 and sorted(opens(g)) == sorted([moved, f"{OWNER}: restart the box twice"]), (d, rd(g)["metadata"]))
 
+# the board record's back agent is on no project's list, and then may name it on any project of the board
+clear()
+mine_back = {**sync, "marker": "chore:cos", "project": "projects/golf", "then": "home-cos-back"}
+s0, d0 = client_api._client_post("a", "item-sync", mine_back)
+check("item-sync: an agent no project lists is refused as then while the board records no back agent", s0 == 400 and "is not an agent listed" in d0["error"], (s0, d0))
+was_table = _door.table()
+_door.store("home-cos-back")
+try:
+    s, d = client_api._client_post("a", "item-sync", mine_back)
+    check("item-sync: then may be the board record's back agent, on a project that does not list it", s == 200 and d["action"] == "opened" and who(d["item"], "then") == "home-cos-back", (s, d))
+    s1, d1 = client_api._client_post("a", "item-sync", {**mine_back, "marker": "chore:cos2", "then": MAIN})
+    check("item-sync: …and another project's agent is still refused, the board's back agent named among the allowed", s1 == 400 and "home-cos-back" in d1["error"], (s1, d1))
+finally:
+    _door.front(was_table)
+
 # an issue-numbered item (its shown id is not its stored one) and a push that fails: the real sender records it
 clear()
 (T / "store/g").mkdir(exist_ok=True)
@@ -610,7 +625,10 @@ def void(n, name, back=SOLOB):
 try:
     for n, (label, name, back) in enumerate((("without `back`", FAR, ""), ("a misspelled name", "far-dsk", SOLOB), ("a retired session", GONE, SOLOB), ("a background agent of this board", SOLOB, SOLO)), 1):
         q, o, flagged = void(n, name, back)
-        check(f"{label}: a question and item-open on a project with no front and no lead stay refused, and the audit flags the name", q[0] == 409 and o[0] == 409 and len(flagged) == 1, (q, o, flagged))
+        if back:      # the board's `back` field is set: a project that lists no agent falls back to that agent, which keeps what is filed on it
+            check(f"{label}: a question and item-open on a project that lists no agent go to the board's back agent, and the audit flags the name", q[0] == 200 and o[0] == 200 and who(q[1]["item"], "owner") == back and who(o[1]["item"], "owner") == back and len(flagged) == 1, (q, o, flagged))
+        else:
+            check(f"{label}: a question and item-open on a project with no front and no lead stay refused, and the audit flags the name", q[0] == 409 and o[0] == 409 and len(flagged) == 1, (q, o, flagged))
     q, o, flagged = void(9, FAR)
     check("another board's agent as the configured front: a question is filed under it", q[0] == 200 and who(q[1]["item"], "owner") == FAR, q)
     check("…so is item-open: it is filed under it, and the `back` session moves it, since the door refuses the front as mover", o[0] == 200 and o[1]["fallback"] and who(o[1]["item"], "owner") == FAR

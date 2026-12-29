@@ -1141,7 +1141,7 @@ def stub_tree(b, template):
     `template`: the minute unit's template is in the tree (a commit from after the unit was added) or not (from before)."""
     shutil.copy(os.path.join(STACK, "deploy.sh"), b / "deploy.sh"); (b / "units").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "units/restart-map.toml"), b / "units"); (b / "stackshot/core").mkdir(parents=True, exist_ok=True); (b / "stackshot/core/config.py").write_text(STUB_CONFIG)
     for pk in ("stackshot", "stackshot/core"): (b / pk / "__init__.py").write_text("")      # a regular package, so a real stackshot installed in the python on PATH (an editable install) never wins over the stub: deploy.sh runs from this folder, which comes first on sys.path
-    for m in ("runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
+    for m in ("atomic", "runner_files", "filecache", "readonly", "readonly_backstop", "readonly_standby"): shutil.copy(os.path.join(STACK, f"stackshot/core/{m}.py"), b / f"stackshot/core/{m}.py")
     (b / "units/scope.sh").write_text(STUB_SCOPE)
     (b / "install.sh").write_text('#!/bin/sh\necho "install.sh $*" >> "${RT_LOG:-/dev/null}"\nif [ "$1" = minute-off ]; then [ -n "${RT_OFF_FAILS:-}" ] && exit 1; rm -f "$HOME/.config/systemd/user/stackshot-minute.service"; fi\nexit 0\n'); (b / "install.sh").chmod(0o755)
     if template: (b / "units/stackshot-minute.service.in").write_text("[Unit]\n")
@@ -1323,6 +1323,21 @@ try:
           rc == 0 and f"WARNING: {BS}: /healthz did not answer on port 8101, the boards were not checked before this deploy" in out and f"{BT}: healthz ok" in out, (rc, log, out[-500:]))
 finally:
     genv.pop("DEPLOY_BOARDS_DOWN_BEFORE", None)
+# DEPLOY_RESULT_FILE: the same facts in a file, what release.sh reads instead of the lines
+RT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-result-")); dirs.append(RT)
+try:
+    for name, kw, extra, want_rc in (("a deploy that succeeds", {"boards": (B2, BT_)}, [], 0), ("a board that does not answer", {"boards": (B2, BT_), "curl_fail": "8101"}, ["failed board_health"], 1)):
+        f = RT / f"made/by-deploy-{want_rc}"; genv["DEPLOY_RESULT_FILE"] = str(f)
+        rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE, **kw)
+        said = [l.strip() for l in out.splitlines() if l.startswith("  restarted ")]
+        got = f.read_text().splitlines() if f.exists() else []
+        check(f"deploy.sh writes its result file, {name}: the restarts it said, in order, and `complete` last, no half file beside it",
+              rc == want_rc and f"restarted {BS}" in said and got == said + extra + ["complete"] and not f.with_name(f.name + ".tmp").exists(), (rc, got, out[-500:]))
+    genv["DEPLOY_RESULT_FILE"] = "/dev/null/no/such"
+    rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_NONE)
+    check("deploy.sh, a result file that cannot be written: the deploy still succeeds and says the same lines", rc == 0 and "  restarted stackshot.service" in out and "/dev/null" not in out, (rc, out[-500:]))
+finally:
+    genv.pop("DEPLOY_RESULT_FILE", None)
 # a board's own minute runner (stackshot-minute-<board>.service, made by hand beside install.sh): in the plan and restarted (reset-failed first) after the board servers, a heartbeat waited for, a failure a WARNING only
 MD = "stackshot-minute-second.service"
 rc, out, log, gone = real_deploy(("stackshot/web/minute.py",), HOME_MIN, boards=(B2, BT_), minutes=("second",))

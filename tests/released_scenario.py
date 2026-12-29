@@ -126,9 +126,7 @@ rlive_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, 
 rlive_svc.HERE = T / "repo"
 check("the last-good path is release.sh's ($LOGDIR/last-good, LOGDIR = config.py state releases)", _cfg.state("releases", "last-good") == LAST_GOOD)
 # the delivery path is the real one: tell_woken → the front gate → push.py (a fake that logs what it was asked to send)
-PUSHLOG = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_pushed = _env.push_log(T)
 THREADS = []; GATED = []
 _real_tell, _real_gate = telling.tell_woken, telling.front_gate
 def _gate(gid, owner, note, tag, kind):
@@ -141,7 +139,7 @@ def _tell(gid, owner, note, tag="wake", result=None):
 telling.tell_woken = _tell
 def drain():
     while THREADS: THREADS.pop(0).join(30)
-def pushes(): drain(); return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+def pushes(): drain(); return _pushed()
 def pushes_for(gid): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}: ")]
 check("home-builder is a front agent, so the notices below go through the front gate", telling.front_sender(U["home-builder"]))
 
@@ -733,6 +731,42 @@ check("the release page says what it does once main's full run passed, and which
       and "--project projects/example" not in rel)
 check("the update/create check text says exactly which steps count", "`release PR #<n>`, `release #<n>`, or `release` before the PR's URL" in _wt_text._CHECK_FORM
       and "only mentions the PR" in _wt_text._CHECK_FORM)
+
+# ---- a rollup: one release of a branch from rollup/ that merges the exact heads of two pull requests settles those two too, read from git and from origin's refs/pull/<n>/head
+fixtures()
+item(51, "home-builder: release PR #51"); item(52, "home-builder: release PR #52"); item(53, "home-builder: release PR #53")
+item(54, "home-builder: release PR #54"); item(55, "home-builder: release PR #55")
+anchors = json.loads((T / "store/anchors.json").read_text())
+anchors["projects/alpha"] += [{"url": url(k), "items": [f"a{k}"], "added": 1, "by": "t"} for k in (51, 52, 53, 54, 55)]
+(T / "store/anchors.json").write_text(json.dumps(anchors))
+g("init", "-q", "--bare", str(T / "origin.git")); g("remote", "add", "origin", str(T / "origin.git"))
+HEADS = {}
+g("checkout", "-q", "main")
+for n in (51, 52, 53, 54, 55):
+    g("checkout", "-qb", f"part{n}", "main"); (T / f"repo/p{n}").write_text(str(n)); g("add", f"p{n}"); g("commit", "-qm", f"part {n}"); HEADS[n] = g("rev-parse", "HEAD")
+g("checkout", "-qb", "moved53", "part53"); g("commit", "-qm", "more", "--allow-empty")
+for n, h in ((51, HEADS[51]), (52, HEADS[52]), (53, g("rev-parse", "HEAD")), (54, HEADS[54]), (55, HEADS[55])): g("push", "-q", "origin", f"{h}:refs/pull/{n}/head")   # 53 moved after it was merged in: not all of it is in the rollup
+g("checkout", "-qb", "rollup/batch", "main")
+MERGED = {}
+for n in (51, 52, 53, 54, 55): g("merge", "-q", "--no-ff", "-m", f"merge: reviewed head of #{n}", HEADS[n]); MERGED[n] = g("rev-parse", "HEAD")
+g("revert", "--no-edit", "-m", "1", MERGED[54])                                    # 54 is taken out again: it did not ship
+g("revert", "--no-edit", "-m", "1", MERGED[55]); g("revert", "--no-edit", "HEAD")  # 55 is taken out and put back: it did
+g("checkout", "-q", "main"); g("merge", "-q", "--no-ff", "-m", "Merge pull request #50 from example-owner/rollup/batch", "rollup/batch"); ROLLUP = g("rev-parse", "HEAD")
+good(ROLLUP)
+r = released_svc.released(url(50), sha=ROLLUP)
+check("rollup: each part's release step is settled with its own number", rd(51)["status"] == "completed" and rd(52)["status"] == "completed" and rd(51)["metadata"]["reason"].startswith("PR #51 is live (")
+      and {x["pr"] for x in r["items"] if x.get("action") == "closed"} == {51, 52, 55}, r)
+check("rollup: a PR whose head on origin is not the merged commit is not a part", rd(53)["status"] == "open", rd(53))
+check("rollup: a part reverted on the rollup branch is not released", rd(54)["status"] == "open", rd(54))
+check("rollup: a part whose revert is reverted is released", rd(55)["status"] == "completed", rd(55))
+item(51, "home-builder: check the pages")
+r = released_svc.released(url(50), sha=ROLLUP, checked=ROLLUP)
+check("rollup: the live line is written on a part's item", any(x.get("pr") == 51 and x.get("action") == "written" for x in r["live"]), r)
+check("rollup: a part named alone is live by the rollup's merge", released_svc.released(url(52), sha=ROLLUP)["sha"] == ROLLUP)
+item(52, "home-builder: release PR #52")
+r = released_svc.sweep_released()
+check("rollup: the sweep reads the parts too", rd(52)["status"] == "completed", r)
+check("rollup: the parts an ordinary release notice comments are the rollup's", rlive_svc.released_parts(f"{REPO}#50") == [f"{REPO}#51", f"{REPO}#52", f"{REPO}#55"] and rlive_svc.released_parts(f"{REPO}#41") == [])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)

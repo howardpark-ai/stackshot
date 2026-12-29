@@ -6,8 +6,8 @@ wait is a watched wait, so the stall pass does not run for it, and its backstop 
 of an item a machine anchor counts for when that machine checks in again, and turns nothing.
 
 The memory of the pull-request reads (`EVW_GH`, `EVW_SEEN`, `EVW_POLLED`, `EVW_LAST`) lives here and is read by the write gate that stays in server.py (it makes no GitHub call under the item lock, only reads what the
-early read stored). The phrases and what matches them are the domain's (waits/event_waits.py); the git and GitHub readers the poll shares with the release sweep and the done check are service/released_live.py and service/checks.py, and the record of what was told lately is service/proofs.py. What it still reaches in
-server.py comes through `Hooks` in service/wake_hooks.py. Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
+early read stored). The phrases and what matches them are the domain's (waits/event_waits.py); the git and GitHub readers the poll shares with the release sweep and the done check are service/released_live.py and service/checks.py, and the record of what was told lately is service/proofs.py. What it reaches through
+web/wiring.py comes through `Hooks` in service/wake_hooks.py. Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
 
 import datetime as dt
@@ -20,6 +20,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import machine_anchor as _ma
 from stackshot.core import config as _cfg
+from stackshot.core import machine_names as _mn
 from stackshot.core import ghbudget as _gb
 from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
@@ -34,8 +35,9 @@ from stackshot.service import released_live as _live
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
-from stackshot.service.store import _legacy_hold, _load_open
+from stackshot.service.store import _load_open
 from stackshot.service.wake_hooks import hooks as _hooks
+from stackshot.service import item_read as _item_read
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.waits import wait_list as _wl
@@ -75,7 +77,7 @@ def evw_boxes() -> dict[str, tuple[str, dict[str, Any]]]:
     for host, rec in (machines.items() if isinstance(machines, dict) else ()):        # a state that is not a table of records knows no machine
         if not isinstance(rec, dict):
             continue
-        fleet = str(rec.get("fleet") or host)
+        fleet = _mn.current_name(str(rec.get("fleet") or host))
         hosts.append((str(host).lower(), fleet.lower()))
         if fleet.lower() not in best or _lv.ts(rec.get("puller")) > _lv.ts(best[fleet.lower()][1].get("puller")):
             best[fleet.lower()] = (fleet, rec)
@@ -231,7 +233,7 @@ def _evwait_poll_prs(now: float, told: dict[str, str]) -> list[str]:
         EVW_POLLED.clear()
         return []
     fired: list[str] = []
-    own = _cfg.canon_repo(_hooks().own_repo())
+    own = _cfg.canon_repo(_live._own_repo())
     rel: tuple[str, str] | None = None
     named = frozenset(_ew.pr_number(sp) for _g, sp in waits if sp.kind == _ew.PR_RELEASED and sp.key.rpartition("#")[0] == own)
     if named:
@@ -318,7 +320,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
             store = _ma.load()
             if not store:
                 return []
-            if _ma.prune(store, lambda g: is_open(_hooks().load_or_none(g) or {})):
+            if _ma.prune(store, lambda g: is_open(_item_read._load_or_none(g) or {})):
                 _ma.save(store)
         boxes = evw_boxes()
         news: dict[str, tuple[str, float]] = {}
@@ -366,6 +368,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
             for fleet in dict.fromkeys(r[0] for r in rows):
                 at = dt.datetime.fromtimestamp(news[fleet.lower()][1], _hooks().zone()).strftime("%H:%M %Z") if news[fleet.lower()][1] else ""
                 front = _telling.front_sender(sid)
+                closed = _scope.members_session(sid)      # a member's session is told of no machine by name
                 for live in (True, False):       # for a front agent: an item that is its mover's to do now is asked to go on; one that is waiting has no step to take yet and is news, one message per item, for the gate a progress notice. A background agent's message is unchanged
                     mine = [r for r in rows if r[0] == fleet and (r[4] is live or not front)]
                     if not mine or (not live and not front):
@@ -373,10 +376,12 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                     gids = ",".join(r[1] for r in mine)
                     if live:
                         shown = [(_gh.shown(g), subj + (f" (step: {step})" if step else ""), _telling.notice_link(g)) for _f, g, subj, step, _l in mine]
-                        _telling.tell_woken(gids, sid, _ma.notice(fleet, at, shown), tag="watch")
+                        _telling.tell_woken(gids, sid, _ma.nameless_notice(shown) if closed else _ma.notice(fleet, at, shown), tag="watch")
                     else:
                         for _f, g, subj, _step, _l in mine:
-                            _telling.tell_kind("progress", g, sid, _ma.news_notice(fleet, at, _gh.shown(g), subj, _telling.notice_link(g), _held.LINE_MAX - 15), tag="watch")
+                            news_text = (_ma.nameless_news(_gh.shown(g), subj, _telling.notice_link(g), _held.LINE_MAX - 15) if closed
+                                         else _ma.news_notice(fleet, at, _gh.shown(g), subj, _telling.notice_link(g), _held.LINE_MAX - 15))
+                            _telling.tell_kind("progress", g, sid, news_text, tag="watch")
                     told += [r[1] for r in mine]
                     print(f"machine anchor: {fleet} checked in: {', '.join(r[1] for r in mine)} told to {sid}" + ("" if live else " (waiting: news)"), file=sys.stderr, flush=True)
         return told

@@ -1,20 +1,9 @@
 """filecache.py: a file that is read often is read and parsed again only when it changed.
 
-`read_json(path)` gives the parsed JSON of a file. The parse is kept under the file's stamp (`stamp`: modification time in nanoseconds, size and inode), so a second look at a file that was
-not written costs one stat, not an open and a parse; a file written in between (an atomic rewrite brings a new inode, an in-place one a new time or size) is read again at once. A read
-that fails is never kept: the error is the caller's, as with `json.load`, and the next call tries again.
+See docs/core-modules.md, "filecache.py": the stamp, the fresh window and each reader.
 
-One case is never kept: a file whose stamp is younger than `FRESH_NS`. A clock that ticks in coarse steps can give two writes of the same size one stamp, so a file written a moment ago may
-still change without its stamp moving; it is read again on each call until it has aged past the window, then kept.
-
-The object it returns is shared with every other caller of the same file: a caller that changes it takes a copy first (`copy.deepcopy`).
-
-`derived(name, files, token, build)` keeps what is worked out from several files (and from settings, the `token`) the same way: under the stamps of the files, so it is built again only when one was written. The same
-FRESH_NS rule decides what is kept (a coarse clock is the one assumption: a write always moves a file's time by more than FRESH_NS, or its size or inode), and a writer in this process may `drop` it at once.
-
-`read_json_dir(folder)` is for a folder of item files (core/store.py `read_items`), which holds more files than MAX_FILES keeps and whose readers write into what they get. It keeps each file's parse as bytes (`marshal`), so every call hands out a
-new object the caller owns, under a stamp that also holds the change time (no program can set it back). It keeps one entry for each file the folder holds now: a removed file leaves at the next call.
-Standard library only: every layer may import it."""
+The object `read_json` returns is shared: copy it before changing it.
+"""
 from __future__ import annotations
 
 import glob
@@ -98,6 +87,25 @@ def read_json_dir(folder: "str | os.PathLike[str]", skip_status: str = "", faile
         with _LOCK:
             _DIRS[key] = keep
     return out
+
+
+def read_json_copy(path: "str | os.PathLike[str]") -> Any:
+    """The parsed JSON of one file, the caller's own to change. What is kept and when it is used are as in `read_json_dir` of the file's folder (the two share it). Raises as `open` and `json.load` do."""
+    p = os.fspath(path)
+    folder = os.path.dirname(p)
+    st = os.stat(p)
+    now = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+    with _LOCK:
+        hit = _DIRS.get(folder, {}).get(p)
+    if hit is not None and hit[0] == now:
+        return marshal.loads(hit[1])
+    with open(p, encoding="utf-8") as f:
+        val = json.load(f)
+    st = os.stat(p)
+    if (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino) == now and time.time_ns() - max(now[0], now[1]) > FRESH_NS:
+        with _LOCK:
+            _DIRS.setdefault(folder, {})[p] = (now, marshal.dumps(val), val.get("status") if isinstance(val, dict) else None)
+    return val
 
 
 def derived(name: Hashable, files: "Iterable[str | os.PathLike[str]]", token: Hashable, build: Callable[[], Any]) -> Any:

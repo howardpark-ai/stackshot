@@ -26,6 +26,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import timing as _timing
 from stackshot.github import ghsync as _gh
 from stackshot.web import board_home as _board_home
+from stackshot.core.text import one_line
 
 log = logging.getLogger("stackshot.home_rows")
 ROWS_MAX = 200               # rows kept of one list; its count is the whole list's
@@ -519,7 +520,7 @@ def _plain(r: Any, board: str, name: str) -> str:
         bare = re.sub(r"<a(?: [^<>]*)?>", lambda m: m.group() if parse("<li>" + m.group() + "x</a></li>") is not None else "<a>", r)
         if parse(bare) is not None:
             return bare
-        text = " ".join(html.unescape(_TAG.sub(" ", r)).split())
+        text = one_line(html.unescape(_TAG.sub(" ", r)))
         text = _CTRL.sub("", text)[:2000]
         row = f'<li class="irow hrow"><span class="hgoal">{html.escape(text)}</span></li>'
         if text and parse(row) is not None:
