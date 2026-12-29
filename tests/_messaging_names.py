@@ -6,7 +6,7 @@ so the one-member suite can pin what the unchanged code wrote and the several-me
 import json, logging, os, pathlib, re, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 FRONTS = {"dana-main": "dana-main", "oliver-front": "oliver-front"}
 SESSIONS = ("oliver-front", "dana-main", "alpha-back", "plain-one", "plain-two")
@@ -15,14 +15,9 @@ SESSIONS = ("oliver-front", "dana-main", "alpha-back", "plain-one", "plain-two")
 def setup(several: bool, prefix: str) -> pathlib.Path:
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.set_person(_instance.apply(_instance.base_toml()), "Oliver")
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "UTC")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     if several:
         toml = _instance.drop_members(toml) + '\n[[members]]\nname = "Oliver"\n\n[[members]]\nname = "Dana"\nagents = ["dana-main"]\n\n[[members]]\nname = "Eli"\n'
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml, rulebook=False, timezone="UTC")
     for d in ("store/a", "fleet/a", "state", "secrets", "touch", "repo", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
