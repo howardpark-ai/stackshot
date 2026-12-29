@@ -256,6 +256,10 @@ st, hs, bd = asgi("GET", START, headers=BROWSER)
 check("with no query the next is the bare start address", header(hs, "location") == "/ui/login?next=" + quote(START, safe=""), header(hs, "location"))
 st, hs, bd = asgi("GET", START + QUERY, headers=(("cookie", f"stackshot_ui={CK_REQ}"),) + BROWSER)
 check("a forged board cookie is the same as none: the sign-in, nothing sent", st == 302 and len(seen) == n, (st, len(seen) - n))
+FIXED = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600, "fix": 1}))      # the session the board makes for the app's cookie (web/app_root_session.py)
+for kind in (BROWSER, SCRIPT):
+    st, hs, bd, got = call("GET", START + QUERY, headers=(("cookie", f"stackshot_ui={FIXED}; __Host-sala_app={CK_REQ}"),) + kind)
+    check("the owner's session made for the sala app's cookie gets no sign-in code: 403, nothing sent", st == 403 and not got, (st, got))
 st, hs, bd = asgi("GET", START + QUERY, headers=SCRIPT)
 check("a script signed out gets a plain 401, never a redirect, and nothing is sent", st == 401 and header(hs, "location") is None and len(seen) == n, (st, hs))
 st, hs, bd = asgi("GET", START + QUERY, headers=SCRIPT + (("cookie", "__Host-sala_app=" + CK_SALA),))
@@ -300,7 +304,7 @@ finally:
 # ---------------------------------------------------------------- no secret in the log
 log = logbuf.getvalue()
 refusals = [x for x in log.splitlines() if x.startswith("sign-in refused:")]
-check("each refusal is one line with the reason, the route and the time, nothing of the caller", {x.split(" time=")[0] for x in refusals} == {f"sign-in refused: reason={r} route=/app-signin/start" for r in ("signed_out", "not_owner")}
+check("each refusal is one line with the reason, the route and the time, nothing of the caller", {x.split(" time=")[0] for x in refusals} == {f"sign-in refused: reason={r} route=/app-signin/start" for r in ("signed_out", "not_owner", "app_cookie_refused")}
       and all(re.fullmatch(r"sign-in refused: reason=[a-z_]+ route=/app-signin/start time=\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+", x) for x in refusals), refusals)
 check("the log capture holds no cookie value and no key", not any(s_ in log for s_ in (CK_SALA, CK_OTHER, CK_REQ, KEY, SESSION, MEMBER)), [s_ for s_ in (CK_SALA, CK_OTHER, CK_REQ, KEY, SESSION, MEMBER) if s_ in log])
 
