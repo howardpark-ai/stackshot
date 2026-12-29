@@ -25,13 +25,12 @@ U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server  # noqa: E402,F401  — fills every hook table, as the running server does
-from stackshot.web import page_debts as _web_page_debts  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.model import model  # noqa: E402
 from stackshot.service import update  # noqa: E402
 import _refusal_record  # noqa: E402
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 
 DESC = "- Goal: a thing that works\n- It lives here\n- Done when done"
 OWNER = model.item_person().name

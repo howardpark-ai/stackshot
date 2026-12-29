@@ -99,7 +99,7 @@ from stackshot.web import server, i18n, uiprefs, answers as web_answers   # noqa
 from stackshot.web import publish as web_publish          # noqa: E402
 from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
 from stackshot.web.auth import signin                                # noqa: E402
-from stackshot.web.ui import item_words                              # noqa: E402
+from stackshot.web.ui import item_words, render as ui_render         # noqa: E402
 from stackshot.service import translate as tr, answer as answer_svc, landed as landed_svc   # noqa: E402
 from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
 _env.no_publish()
@@ -329,6 +329,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("canvas page declared English: a Korean reader gets it in Korean, its tags and marks kept", ko(CBODY) in raw and ko(LABEL) in raw and 'data-option="Ship"' in raw and 'data-decision="8"' in raw and f'href="{BOARD}/canvas/9"' in raw, raw[-700:])
     for label, shown in zip(("page", "panel"), draw(8, original=("a8",))):
         check(f"original, {label}: the link label and canvas title as written, and the frame asks for the stored page", all(x.startswith(LABEL) for x in chip(shown)) and all(CT in x and KO not in x for x in line(shown)) and frames(shown) and all("lang=en" in x for x in frames(shown)), (chip(shown), line(shown), frames(shown)))
+    for path in ("/canvas/7", f"/canvas/7/versions/{entry['id']}"):      # the canvas's own page, opened from the item's: it follows the item's switch
+        a, b = frames(get(path)), frames(get(path, original=("a8",)))
+        check(f"canvas shell {path}: the frame asks for the reader's language, and for the page as written while the item is switched to its original", len(a) == 1 and "lang=en" not in a[0] and len(b) == 1 and b[0].endswith("/raw?lang=en"), (a, b))
 
     # the answer frame (docs/answer-frame.md) words the item as its page does, in the frame's own language
     uiprefs.set_frame_origins(EMAIL, ["https://chat.example.org"])
@@ -395,6 +398,20 @@ valued = {**json.loads((T / "store/a/12.json").read_text()), "gid": "a12"}
 with i18n.use("ko"), item_words.drawing(valued):
     said, word = item_words.tr("Enter the name the value below in the form"), i18n.t("home.value_below")
 check("a translated step names the value below where the original does, never a command", KO in said and word in said, said)
+
+# ---- a brief that repeats the step is left out of the fold under it on a translated page too, on the home row and the item page alike
+SPARE, TRUSTED = "open the sign-in page and approve the spare laptop", "the device list shows that laptop as trusted"
+item(13, subject="Approve the spare laptop", description="", state="your-step", step=SPARE, next=f"Oliver: {SPARE}", brief=f"{SPARE}\nHow to check: {TRUSTED}")
+SPARE_KO, TRUSTED_KO = chr(0xC2B9) + chr(0xC778), chr(0xC2E0) + chr(0xB8B0)      # no English left in them: the fake model keeps the original's words, which a real translation does not
+tr.cache_dir().mkdir(parents=True, exist_ok=True)
+(tr.cache_dir() / "a13.json").write_text(json.dumps({"tries": {}, "strings": {tr.key(en): said for en, said in
+    ((SPARE, SPARE_KO), (f"Oliver: {SPARE}", f"Oliver: {SPARE_KO}"), (TRUSTED, TRUSTED_KO), (f"{SPARE}\nHow to check: {TRUSTED}", f"{SPARE_KO}\nHow to check: {TRUSTED_KO}"))}}), encoding="utf-8")
+board = ui_render.Board(str(T / "store"))
+row = board.item("a13")
+for where, at_home in (("home row", True), ("item page", False)):
+    with i18n.use("ko"), item_words.drawing(row):
+        drawn = words(board.your_step_html(row, home=at_home))
+    check(f"translated, {where}: a step the brief repeats is said once, with how to check it", drawn.count(SPARE_KO) == 1 and drawn.count(TRUSTED_KO) == 1, drawn)
 
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)

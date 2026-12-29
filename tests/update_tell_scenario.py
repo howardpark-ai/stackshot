@@ -78,7 +78,7 @@ stand_in(item_read, "_scoped_anchors", [])
 stand_in(_web_page_debts, "_owed_mark", None)
 stand_in(_web_page_debts, "_writer_owes", False)
 stand_in(_web_publish, "_publish", None)
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 
 DESC = "- Goal: a thing that works\n- It lives here\n- Done when done"
 ASK = "Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date"
