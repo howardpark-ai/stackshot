@@ -262,7 +262,8 @@ def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
             problems.append(why)
     for at, call, why in _codemode_uses(code, plain_masked, entries):
         first = read.get(at)
-        if at in read and (not call or (first and (not call.clean or call.args == first.args))):
+        unclean = call and not call.clean and call.note != _BAD_ESCAPE   # a bad escape alone hides no other args
+        if at in read and (not call or (first and (unclean or call.args == first.args))):
             continue
         problems.append("codemode read differently without regex literals")
         if call:

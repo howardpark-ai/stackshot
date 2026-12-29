@@ -230,6 +230,8 @@ for label, head in (("a parameter named await", "const f = async (await) => { re
     check(f"a hidden call: {label}", not r.ok and "without regex literals" in r.why and names(r) == ["stackshot.create"] and r.calls[0].args == {"title": "t"}, r)
 r = timed('async (await) => codemode.stackshot_update({a: await / 2, item_id: "s1" /* / */})')
 check("a hidden argument", not r.ok and any(x.args.get("item_id") == "s1" for x in r.calls), r)
+r = timed(r"""async () => codemode.stackshot_get({a: x + /,b:"\u{zz}",d: /, c: 1})""")
+check("a hidden argument with a bad escape in it: still read differently", not r.ok and "without regex literals" in r.why and any(x.args.get("b") == "u{zz}" for x in r.calls), r)
 r = timed("""async (await) => { const a = {} / 2; const s = "/"; eval("x"); }""")
 check("a hidden eval", not r.ok and "eval" in r.why, r)
 r = timed("""async () => {\n  const t = s.replace(/'/g, '').split(/[)]/);\n  return codemode.stackshot_get({id: 's1', q: t[0].replace(/\\)/g, '')});\n}""")
