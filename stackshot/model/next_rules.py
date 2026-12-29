@@ -227,8 +227,8 @@ def refused_report(ln: str) -> tuple[str, str] | None:
 
 
 def step_report(ln: str) -> tuple[str, str] | None:
-    """N7 as both the write check and the daily audit judge a step's first line, as written: (kind, the matched words) for a commit hash quoted as a result or a report (refused_report), None for an action.
-    A commit a step acts on ("deliver <hash>") and a time that scopes it ("written since 15:00") are none."""
+    """N7 as the daily audit judges a step's first line, as written: (kind, the matched words) for a commit hash quoted as a result (quoted_result_hash) or a report (refused_report), None for an action.
+    The write checks refuse by those same two matchers, each with its own message (field_gates.next_hash_faults, next_report_faults), so the audit flags no line a write would take. A commit a step acts on ("deliver <hash>") and a time that scopes it ("written since 15:00") are none."""
     found = quoted_result_hash(ln)
     return ("a commit hash", found) if found else refused_report(ln)
 

@@ -12,7 +12,7 @@ Reads the open items in the store and lists those whose checklist breaks a rule 
       said.verify_acted), which proves the steps of his ticked within that window after its date. An acted entry counts here only, never as his words
   N5  an open step of his on an item that does not wait on him (an alive item with a session or an outside party as the mover); quiet while a note he sent on his step waits for the receiver (note_waits: his last answer, not yet answered, under a day old)
   N6  an open item, held ones too, with no open step (a parked item needs the step its wake leads to); not counted again when the item waits on the owner, which N2 says
-  N7  an open step of a session's that the write checks would refuse as a report (next_rules.step_report: a commit hash quoted as a result, a test count, a past-tense result, an "at work since" stamp)
+  N7  an open step of a session's that the write checks would refuse as a report (next_rules.step_report, their two matchers together: a commit hash quoted as a result, a test count, a past-tense result, an "at work since" stamp)
   (N8, a close settles the steps, is kept by the server's close and is not read from stored data.)
 
   tools/next_report.py                 the findings, one line each (id, project, mover, rule, what is wrong), then the counts per rule

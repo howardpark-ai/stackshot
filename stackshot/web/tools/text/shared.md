@@ -62,8 +62,9 @@ page, or link the words that name the commit. A hash the step waits on passes wh
 whose first line reads as a report: a test count with a result word on it ("12 tests passed", "3 tests failed", "12/12 tests"; "fix 3
 tests" passes, and the number in "PR 12" is no count), a past-tense report ("merged", "PR 12 deployed"), or "is/was/now/already/got/been
 live, merged, deployed or released"; none of these with a condition word before it (once, when, after, if, as soon as, check, confirm,
-verify, make sure ...): write the action, and put the result on the project page. A step with a bare
-"PR 12 live" or a "since 09:30" stamp is written all the same and the reply notes it.
+verify, make sure ...); and an "at work since" stamp, with or without a condition word: write the action, and put the result on
+the project page. A step that work= makes is judged the same way by (4) and (5). A step with a bare
+"PR 12 live" or a bare "since 09:30" is written all the same and the reply notes it.
 
 ## text ITEM_FORM
 subject (a create's, or one an update sets): the work that closes the item, read at a glance as a task (an English
