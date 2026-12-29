@@ -59,6 +59,7 @@ Pure of the server: server.py serves the routes and the board's header links /ru
 from __future__ import annotations
 
 import base64
+import collections
 import copy
 import html as _html
 import http.client
@@ -524,6 +525,20 @@ def _box_of(r: dict[str, Any]) -> str:
         return _fleet.current_name(pre, ren) if pre and pre != name else cands[0]
     pre = re.sub(r"(?:-light)?-\d+$", "", name)          # no label names a machine (ci-box-1 carries self-hosted, Linux, X64 and heavy only): the name's prefix before -<n> does, so a new machine needs no config
     return _fleet.current_name(pre, ren) if pre and pre != name else "other"
+
+
+def shown_name(runner: str, table: dict[str, str]) -> str:
+    """A runner's registration name as a page shows it: a registration keeps the machine name it was made with, so that leading name is told as the machine's current one."""
+    low = runner.lower()
+    old = max((n for n in table if low == n or low.startswith(n + "-")), key=len, default="")
+    return runner if not old or table[old].lower() == old else table[old] + runner[len(old):]
+
+
+def shown_names(runners: list[str], table: dict[str, str]) -> dict[str, str]:
+    """Each registration name -> the name a page shows: shown_name, except that registrations which would then read the same keep their own names, so they can be told apart."""
+    new = {r: shown_name(r, table) for r in runners}
+    seen = collections.Counter(n.lower() for n in new.values())
+    return {r: n if seen[n.lower()] == 1 else r for r, n in new.items()}
 
 
 # ----------------------------------------------------------------------------- the CI switch
@@ -1550,6 +1565,9 @@ def restore(newer: bool = False) -> bool:
         return False
     if not _valid(d):
         return False
+    ren = _fleet.renamed()                               # saved before a rename: the rows are taken back under the machines' current names
+    d["runners"] = [{**x, "box": _fleet.current_name(x["box"], ren)} for x in d["runners"]]
+    d["switch"] = {_fleet.current_name(b, ren): s for b, s in d["switch"].items()}
     with _LOCK:
         have = _CACHE.get("snap")
         if have and not (newer and float(d["ts"]) > float(have["ts"])):

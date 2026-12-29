@@ -257,5 +257,23 @@ _cfg.CFG["vm_github"] = {**_cfg.CFG["vm_github"], "sessions": []}
 code, out = run("release", NAME, "--to", "vmbox")
 check("a NO exits 1 and says so", code == 1 and "may report: NO" in out and "still refused" in out, (code, out))
 
+# ---- 5 released after the old machine stopped reporting it: the old machine's "gone" stamp says nothing about the new one
+from stackshot.service import handoff as _handoff
+run("restore", NAME)
+_cfg.CFG["vm_github"] = {**_cfg.CFG["vm_github"], "sessions": [NAME]}
+(T / "sala/a/sessions.json").write_text("{}")      # no sleep mark: the session simply stops being reported
+poll("oldbox", *HEARTBEAT)
+left_at = time.time() - 117 * 60
+_clients.checkin("oldbox", [{"uuid": OTHER_SID, "name": OTHER, "name_source": "user"}], now=left_at)
+poll("oldbox", (OTHER_SID, OTHER)); poll("vmbox")
+check("moved: before the release the old pane reads as gone for 117 min", "gone for 117 min" in _handoff.handoff_pane(NAME), _handoff.handoff_pane(NAME))
+code, out = run("release", NAME, "--to", "vmbox")
+poll("vmbox")      # the VM has not reported the session yet
+check("moved: after the release the old machine's gone stamp does not count against the new one", code == 0 and _handoff.handoff_pane(NAME) == "", (code, _handoff.handoff_pane(NAME), rows()[SID]))
+_clients.checkin("vmbox", [], now=time.time() + 61 * 60)
+check("moved: a session the new machine never reports goes gone from there on, not from the old stamp", _clients._ts(rows()[SID]["gone"]) > left_at + 3600, rows()[SID])
+poll("vmbox", (uid(9), NAME))
+check("moved: a new conversation id the VM reports under the name is a live pane", _handoff.handoff_pane(NAME) == "" and uid(9) in on("vmbox"), _handoff.handoff_pane(NAME))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
