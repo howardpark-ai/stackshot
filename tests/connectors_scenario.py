@@ -230,6 +230,8 @@ for label, head in (("a parameter named await", "const f = async (await) => { re
     check(f"a hidden call: {label}", not r.ok and "without regex literals" in r.why and names(r) == ["stackshot.create"] and r.calls[0].args == {"title": "t"}, r)
 r = timed('async (await) => codemode.stackshot_update({a: await / 2, item_id: "s1" /* / */})')
 check("a hidden argument", not r.ok and any(x.args.get("item_id") == "s1" for x in r.calls), r)
+r = timed(r"""async () => codemode.stackshot_get({a: x + /,b:"\u{zz}",d: /, c: 1})""")
+check("a hidden argument with a bad escape in it: still read differently", not r.ok and "without regex literals" in r.why and any(x.args.get("b") == "u{zz}" for x in r.calls), r)
 r = timed("""async (await) => { const a = {} / 2; const s = "/"; eval("x"); }""")
 check("a hidden eval", not r.ok and "eval" in r.why, r)
 r = timed("""async () => {\n  const t = s.replace(/'/g, '').split(/[)]/);\n  return codemode.stackshot_get({id: 's1', q: t[0].replace(/\\)/g, '')});\n}""")
@@ -255,8 +257,29 @@ for label, num in (("to convert", "1" * 5000), ("to print", "0x" + "f" * 5000)):
 for label, code, count in (("calls left open", "codemode.stackshot_get(" * 5000, 0), ("calls inside calls", "codemode.stackshot_get(" * 5000 + ")" * 5000, 5000)):
     r = timed("async () => " + code)
     check(f"ends: {label}", "raised" not in r.why and len(r.calls) == count, r.why)
+# a stray closing bracket, anywhere in the script (not text in a string, comment, regex or template): unreadable
+GET = "codemode.stackshot_get({id: 's1'})"
+for label, code in (("in the args", "codemode.stackshot_get({a: 1 ) (})"), ("after the call", "codemode.stackshot_get({id: 's1'}); }]"),
+                    ("before the call", "); " + GET), ("of another kind", "const a = [1); " + GET), ("in a template's ${…}", "const a = `${)}`; " + GET),
+                    ("a ${…} closed over an open paren", "const a = `${(}`; " + GET)):
+    r = timed("async () => " + code)
+    check(f"unreadable: a stray closing bracket {label}, the call still returned", not r.ok and "stray bracket" in r.why and names(r) == ["stackshot.get"], r)
+# a \u{…} escape in a string with no closing brace, no hex digits or a number past the last code point: unreadable too
+for esc in (r"\u{41", r"\u{zz}", r"\u{}", r"\u{110000}", r"\u{FFFFFF}", r"\u{FFFFFFFFFF}"):
+    for label, code in (("an argument", 'codemode.stackshot_get({a: "%s"})'), ("a key", "codemode.stackshot_get({'%s': 1})"),
+                        ("part of an expression", 'codemode.stackshot_get({a: "%s" + x})')):
+        r = timed("async () => " + code % esc)
+        check(f"unreadable: a bad escape {esc} in {label}, the call still returned",
+              not r.ok and "escape" in r.why and names(r) == ["stackshot.get"] and not r.calls[0].clean, r)
+    r = timed('async () => { const a = "%s"; return %s; }' % (esc, GET))
+    check(f"unreadable: a bad escape {esc} outside the args", not r.ok and "escape" in r.why and names(r) == ["stackshot.get"], r)
+r = timed(r"""async () => { // ) ] } "\u{zz}"
+  const re = /[)\]}]/, t = `) ] } ${x.map((y) => [{y}])}`, s = ") ] } \\u{zz} \u{41}"; /* } */
+  return codemode.stackshot_get({a: "\u{41}\u{1F600}\u{10FFFF}", b: '\\u{'}); }""")
+check("brackets and escapes that are only text, and good \\u{…} escapes, still read cleanly",
+      r.ok and r.calls[0].args == {"a": "A" + chr(0x1F600) + chr(0x10FFFF), "b": "\\u{"}, r)
 with open(os.path.join(STACK, "docs", "configuration-integrations.md"), encoding="utf-8") as f: DOC = " ".join(f.read().split())
-for case in ("a call inside a template", "`codemode` inside a regex literal", "nested too deep"):
+for case in ("a call inside a template", "`codemode` inside a regex literal", "nested too deep", "a stray closing bracket", "a bad `\\u{…}` escape"):
     check(f"docs name the unreadable case: {case}", case in DOC)
 
 # ---- 7. matches, own, plain
