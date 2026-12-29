@@ -116,6 +116,7 @@ DEFAULTS: dict[str, Any] = {
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
     "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
+    "test_vm_hosts": {},     # test host -> the machine it is a test-only virtual machine on: that host's row in the test slots gets a "?" that says so
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
