@@ -599,6 +599,36 @@ echo "host-of-$1"
         fresh(lookup=None); C.CFG["agents_box"] = {"spare_hosts": ["host:spare", "box-d"]}
         check("...with no lookup the word is listed as written", bg() == ["host:spare", "box-d"], bg())
 
+        # ---- the disk cache: a later process takes the answer while every input is the same, and follows the holder at once when one changes
+        state = T / "hoststate"; state.mkdir()
+        C.CFG.setdefault("paths", {})["state"] = str(state)
+        inputs = [str(STUB), str(MODE)]                       # the stub's answer is what MODE says: MODE is the record of the holder
+        def new_process(mode=None, **hosts):
+            """What a process that just started knows: nothing in memory. The log is not cleared."""
+            forget(); CLOCK[0] += 1000
+            if mode is not None: MODE.write_text(mode)
+            C.CFG["hosts"] = {"lookup": f"{STUB} {{role}}", "timeout": 5, "cache_seconds": 30, "cache_inputs": inputs, "cache_skip_env": ["STUBHOST_*"], **hosts}
+            return quiet(lambda: C.host("host:web"))
+        LOG.write_text("")
+        got = [new_process("ok"), new_process(), new_process()]
+        kept = list(state.glob("host-lookup-*.json"))
+        check("disk cache: three processes, one lookup, one 0600 file", got == ["host-of-web"] * 3 and calls() == 1 and len(kept) == 1 and kept[0].stat().st_mode & 0o777 == 0o600, (got, calls(), kept))
+        check("disk cache: the holder changes and the next process has the new host, never the old one", new_process("moved") == "moved-web" and calls() == 2, (calls(),))
+        was = MODE.stat(); (T / "mode.new").write_text("multi"); os.utime(T / "mode.new", ns=(was.st_atime_ns, was.st_mtime_ns)); os.replace(T / "mode.new", MODE)
+        check("disk cache: a record replaced by one of the same size and time is a new inode, so it is looked up", new_process() == "host-of-web" and calls() == 3, (calls(),))
+        os.environ["STUBHOST_FILE"] = "elsewhere"
+        try:
+            new_process(); new_process()
+            check("disk cache: with a skip_env variable set every process runs the lookup", calls() == 5, calls())
+        finally:
+            del os.environ["STUBHOST_FILE"]
+        new_process(cache_inputs=inputs + [str(T / "not-there")]); new_process(cache_inputs=inputs + [str(T / "not-there")])
+        check("disk cache: a listed input that is missing means no cache", calls() == 7, calls())
+        check("disk cache: a failed lookup is not answered from disk after the inputs changed", new_process("fail") == "host:web" and new_process() == "host:web" and calls() == 9, calls())
+        new_process("ok"); kept = list(state.glob("host-lookup-*.json")); kept[0].write_text("{broken"); before = calls()
+        check("disk cache: an unreadable file is looked up again", new_process() == "host-of-web" and calls() == before + 1, (calls(), before))
+        check("disk cache: nothing but the cache file is left in the folder", sorted(state.iterdir()) == kept, list(state.iterdir()))
+
         # ---- reload and the command line
         C.reload(); forget(); LOG.write_text(""); MODE.write_text("ok"); CLOCK[0] += 1000
         check("after a reload the config is the file's", C.get("agents_box", "spare_hosts") == ["host-of-spare", "box-d", "host-of-spare"] and calls() == 1, (C.get("agents_box", "spare_hosts"), calls()))

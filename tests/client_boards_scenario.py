@@ -85,6 +85,11 @@ def fake_urlopen(req, timeout=0):
     if u.path in ("/client/item-record", "/client/answer"):
         if kn in HAS[u.hostname]: return _Resp(200, json.dumps({"id": key}))
         raise urllib.error.HTTPError(req.full_url, 404 if kn.startswith(("board#", "s", "g")) else 400, "x", {}, io.BytesIO((f"no item {key}" if key.startswith(("board#", "s", "g")) else "bad item id").encode()))
+    if u.path == "/client/open-records":
+        if u.hostname in BROKEN:
+            if not BROKEN[u.hostname]: raise urllib.error.URLError("connection refused")
+            raise urllib.error.HTTPError(req.full_url, BROKEN[u.hostname], "x", {}, io.BytesIO(b"the anchors file does not read"))
+        return _Resp(200, json.dumps({"session": key, "total": 1, "truncated": False, "unreadable": [], "items": [{"id": u.hostname}]}))
     if u.path == "/client/message": return _Resp(200, json.dumps({"result": "delivered"}))
     if u.path == "/client/question": return _Resp(200, json.dumps({"item": I("x", "1")}))
     if u.path in ("/client/job-ok", "/client/job-gap") and u.hostname in BROKEN:
@@ -466,6 +471,22 @@ check("question-close with --board alpha is that board only", rc == 0 and "no qu
 rc, out, err, c = run(*QC, "--board", "beta")
 check("question-close with --board beta is that board only", rc == 0 and out.strip() == "beta#55 closed" and went(c, "dev.invalid", DEV_TOK), (rc, out, c))
 QCLOSE.clear(); ROSTER["doc"] = {}
+
+# ---- open-records --board all: every board in one call; one board that does not answer fails the whole call
+rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
+check("open-records --board all with a board that cannot be called fails and names it, printing no rows", rc == 1 and out.startswith("[0] ") and "zeta-nocred" in out and '"items"' not in out, (rc, out, err))
+_real_boards = client._boards
+client._boards = lambda: (lambda m, a, o: (m, a, {"beta": o["beta"]}))(*_real_boards())
+BROKEN.clear()
+rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
+doc = json.loads(out) if rc == 0 else {}
+check("open-records --board all gives each board's answer under its name, and says which is the own one", doc.get("own") == "alpha" and {n: [i["id"] for i in d["items"]] for n, d in doc.get("boards", {}).items()} == {"alpha": ["main.invalid"], "beta": ["dev.invalid"]}, (rc, out, err))
+check("... asking each board at its own address with its own token", sorted((x["host"], x["auth"]) for x in c) == [("dev.invalid", "Bearer " + DEV_TOK), ("main.invalid", "Bearer " + MAIN_TOK)], c)
+for status in (503, 0):
+    BROKEN["dev.invalid"] = status
+    rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
+    check(f"one board answering {status} fails the whole call with no partial list", rc == 1 and out.startswith(f"[{status}] board beta:") and '"items"' not in out, (rc, out, err))
+BROKEN.clear(); client._boards = _real_boards
 
 # ---- no token is ever printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS, BPASS, GPASS)), None)
