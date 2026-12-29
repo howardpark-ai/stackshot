@@ -44,7 +44,7 @@ Each of the three also has `sign_in_ended`, `no_access` (the account), `cannot_c
 
 ## Slack posts
 
-The [`slack_post` tool](configuration-integrations.md#slack-posting-slack_post) writes one `slack_post` line for each send and each refusal, and one at start when `channels` leaves posting off: `actor` the agent signed in by its key (`?` for a caller that is none), `detail.channel` the channel's name in the settings, `outcome` `ok`, `refused`, `failed` or `unknown`, and `reason` (`off`, `no-channel`, `not-one-channel`, `not-a-direct-message`, `not-a-bot-token`, `caller`, `arguments`, `channel`, `thread`, `text`, `too-long`, `rate`, or what Slack or the connection answered). No line holds the message or the token.
+The [`slack_post` tool](configuration-integrations.md#slack-posting-slack_post) writes one `slack_post` line for each send and each refusal, and one at start when `channels` leaves posting off: `actor` the agent signed in by its key (`?` for a caller that is none), `detail.channel` the channel's name in the settings, `outcome` `ok`, `refused`, `failed` or `unknown`, and `reason` (`off`, `no-channel`, `not-one-channel`, `not-a-direct-message`, `not-a-bot-token`, `not-a-file`, `open-mode`, `caller`, `arguments`, `channel`, `thread`, `text`, `too-long`, `rate`, or what Slack or the connection answered). No line holds the message or the token.
 
 ## Item moves
 
