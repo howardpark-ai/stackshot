@@ -42,6 +42,7 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.websockets import WebSocket
 
+from stackshot.web import page_title as _pt
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_members as _door_members
 from stackshot.core import config as _cfg
@@ -178,7 +179,7 @@ def _label() -> str:
 
 
 def _page(body: str, status: int = 200) -> Response:
-    page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(_label())}</title></head>'
+    page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{_pt.head(_label())}</head>'
             f"<body>{body}</body></html>")
     # `origin`: the browser then sends the board's origin with the form, which `_enter` asks for (with `no-referrer` it would send `null`)
     return HTMLResponse(page, status_code=status, headers={**_NO_STORE, "Referrer-Policy": "origin"})

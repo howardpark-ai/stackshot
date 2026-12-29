@@ -86,6 +86,7 @@ from stackshot.anchors import anchors as _anc   # roles.json's live flag per ses
 # not. routes/board_pages.py serves a request whose ?v= is the version of the bytes it sends as immutable; any other, as before.
 # The icon and font files, their versions and addresses are the shared ones (render.py): static files at their root addresses, served once for both UIs.
 from stackshot.web.render import asset_version, ICON_V, icon_href, FONT_DIR, FONT_SLICES, font_href
+from stackshot.web import page_title as _pt
 from stackshot.core import timing as _timing
 
 
@@ -283,7 +284,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         the fingerprints _LIVE_JS reads."""
         TITLE = self.title
         conn = f'''<div id="conn" class="conn" role="status" aria-live="polite" hidden><span class="c-down">{_t("home.conn.down", as_of=as_of)}</span><span class="c-new">{_t("home.conn.new", btn=esc(_t("home.conn.reload")))}</span><span class="c-out">{_t("home.conn.out", link=f'<a href="{under("/")}" id="conn-signin">' + esc(_t("home.conn.signin")) + '</a>')}</span></div>\n'''
-        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><meta name="stackshot-rendered" content="{ts}"><meta name="stackshot-shell" content="{shell}"><meta name="stackshot-blocks" content="{blocks}"><title>{esc(TITLE)}</title><link rel="icon" href="{icon_href('favicon.svg')}" type="image/svg+xml">{_font_link}{_THEME_HEAD}{_FOLD_HEAD}{_APP_HEAD}{_brief.HEAD}<style>{css}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}
+        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><meta name="stackshot-rendered" content="{ts}"><meta name="stackshot-shell" content="{shell}"><meta name="stackshot-blocks" content="{blocks}">{_pt.head('', _pt.board_name())}{_font_link}{_THEME_HEAD}{_FOLD_HEAD}{_APP_HEAD}{_brief.HEAD}<style>{css}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}
 {self.page_header(counts=BL["counts"], h1=True, conn=conn, rstamp=rstamp)}
 {BL["status"]}
 {BL["your-move"]}

@@ -1,6 +1,6 @@
 """my_boards_links.py (web/routes): the addresses and the account slot of the `/` shell, the part of routes/my_boards.py that the page renderers and the other routes read.
 
-The address constants (`PATH`, `ROOT`, `LOGIN`, `LOGOUT`), `enabled()` (whether this server offers the shell), the account slot in a page's title (`acct_slot`, `account_title`, `with_account`), the Log out button, and the helpers that say where a board's
+The address constants (`PATH`, `ROOT`, `LOGIN`, `LOGOUT`), `enabled()` (whether this server offers the shell), the header's site title (`account_title`), a person's shown name (`account_name`), the Log out button, and the helpers that say where a board's
 views, items, canvases and Closed page are in the shell (`_scope_href`, `closed_href`, `own_view`, `item_at`, ...) and the one-hop redirects to them. Nothing here draws the all-boards page or answers `/`: that is routes/my_boards.py, which names every one of these again
 so `my_boards.enabled` and the rest keep working for their callers. This module reads only the front door's settings and members and the sign-in, so an edit to the page or to `root` does not reach the code that imports it."""
 from __future__ import annotations
@@ -18,7 +18,6 @@ from stackshot.core import behind_door_members as _door_members
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY
 from stackshot.service import canvas as _canvas
-from stackshot.web import i18n as _i18n
 from stackshot.web import ui as _ui
 from stackshot.web.auth import RENDER_COOKIE_MARK
 from stackshot.web.auth import signin as _signin
@@ -39,38 +38,18 @@ def enabled() -> bool:
     """Whether this server offers the page (and so the shell): its members are the front door's file, and its browser sign-in is its own to ask."""
     return bool(_door.settings().members_file) and not (_signin._ui_open() or _signin._auth_mode() == "off")
 
-ACCT = "\x00acct\x00"      # where the header and the tab title put the signed-in person's name: the page is drawn once for everyone, `with_account` fills it per request
-
-
-def acct_slot() -> str:
-    """The title's name slot as the page is drawn: `ACCT`, the neutral word in the page's language (what shows when no name is known for the person), `ACCT`. `with_account` swaps the whole slot."""
-    return ACCT + html.escape(_i18n.t("boards.account"), quote=True) + ACCT
-
-
 def account_title(src: str) -> str:
-    """The landing page's header title, '' when this server offers no sign-in: the logo and `stackshot: <display name>` in one link to `/` (the all-boards home), in the title's own colour like the title of every other
-    page. It is not a menu or a button; the way out is the sala app account popup. No board name and no address is in it; the name is the slot until `with_account` puts the person's in."""
+    """The landing page's header title, '' when this server offers no sign-in: the logo and `stackshot` in one link to `/` (the all-boards home), in the title's own colour like the title of every other
+    page. It is not a menu or a button; the way out is the sala app account popup. No board name, address or person's name is in it."""
     if not enabled():
         return ""
-    return (f'<p class="site acct-n"><a href="/"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true">'
-            f'stackshot: <span class="acct-e">{acct_slot()}</span></a></p>')
+    return f'<p class="site acct-n"><a href="/"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true">stackshot</a></p>'
 
 
 def account_name(who: str) -> str:
-    """The name the signed-in person `who` (a sign-in address) is shown by: '' when the file knows none (the caller's slot then shows its neutral word). Never an address: the member's `display_name`, else the
+    """The name the signed-in person `who` (a sign-in address) is shown by: '' when the file knows none (the caller then shows its neutral word). Never an address: the member's `display_name`, else the
     member's key when that is a name; a name that holds an `@` is dropped."""
     return _door_members.display_name_of(who) if who else ""
-
-
-_SLOT = re.compile(re.escape(ACCT) + "(.*?)" + re.escape(ACCT), re.S)
-
-
-def with_account(page: str, who: str) -> str:
-    """`page` with each name slot (the header's title and the tab's) replaced by the name of the signed-in person `who`, escaped, or by the slot's own neutral word when no name is known; nobody signed in leaves the neutral word."""
-    if ACCT not in page:
-        return page
-    name = html.escape(account_name(who), quote=True)
-    return _SLOT.sub(lambda m: name or m.group(1), page)
 
 
 def _scope_href(name: str, base: str = ROOT) -> str:

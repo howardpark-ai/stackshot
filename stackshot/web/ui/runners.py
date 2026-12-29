@@ -13,6 +13,7 @@ import re
 import urllib.parse
 from typing import Any
 
+from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.service import decision_figure as _figure
@@ -508,14 +509,12 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None, viewer: str |
     a server with no shell keeps the board's own header)."""
     from stackshot.web.ui import render as R
     font_css = str(_cfg.get("instance", "font_css") or "")
-    title = _e(_i18n.t("runners.title", site="\x01")).replace("\x01", board.account_site())      # the site slot is filled after the escape: account_site is escaped already
     heading = f'<h1>{_e(_i18n.t("runners.heading"))}</h1>'
     if not not_used_html(snap):      # a board with no runners has the one line of the body and nothing to explain
         about = _i18n.t("runners.sub", org=_org_phrase(snap)) + " " + _i18n.t("runners.live")
         heading = _xp.head(heading, _xp.explain("runners", about, _i18n.t("runners.heading")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
-            f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_i18n.t("runners.heading"))}' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
             + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}{_hosted_css()}</style></head>{R._frame_open()}{board.account_header()}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'
