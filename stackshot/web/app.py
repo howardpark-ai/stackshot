@@ -9,7 +9,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 from mcp_types import Icon as _Icon
-from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Match
 
 from stackshot import version as _version
@@ -299,6 +299,22 @@ async def _member_refusal(request, route: str):
     return PlainTextResponse(words, status_code=403, headers={"Cache-Control": "no-store"})
 
 
+def _vm_token_refusal(request, route: str):
+    """The 403 for a board-held machine token on a /client route not named for it (web/member_reach.py `VM_TOKEN_ROUTES`), else None. A pass of a key is not one: it opens its own verbs."""
+    if not route.startswith("/client/"):
+        return None
+    machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
+    if not machine or not _scope._board_only(_scope.MACHINE + machine):
+        return None
+    what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
+    method = "GET" if request.method == "HEAD" else request.method
+    if (method, what) in _reach.VM_TOKEN_ROUTES:
+        return None
+    said = what if route != "/client/{what}" or what in _reach.CLIENT_READS | _reach.CLIENT_WRITES else "{other}"      # a guessed name is the caller's words
+    _reach.log_client_refusal(_scope.MACHINE + machine, method.lower(), said)
+    return JSONResponse({"error": _reach.VM_TOKEN_CLOSED}, status_code=403, headers={"Cache-Control": "no-store"})
+
+
 async def _log_member_403(request, route: str, resp) -> None:
     """The log line of a 403 a route's own guard gave a member who is no admin of the instance. The client API's one-segment route writes its own (web/routes/client_api.py).
     A `GET /client/...` that takes a machine's token alone answers a member's key pass 401: that refusal leaves its line here."""
@@ -321,6 +337,8 @@ def _custom_route_ro(path, methods, **kw):
 
         @functools.wraps(fn)
         async def guarded(request):
+            if refused := _vm_token_refusal(request, route):
+                return refused
             if refused := await _member_refusal(request, route):
                 return refused
             path = request.url.path

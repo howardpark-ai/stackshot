@@ -13,8 +13,8 @@ its member's own alone (`_reach`), itself only when nothing else says which are 
 sends and a board with auth off.
 
 One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and the machine [vm_github] names on every call, to the
-board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. Such a token is no member's, so an agent the board's record or roster places here is one its machine may report and send as (one a
-`[[members]]` entry lists stays that member's).
+board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. A machine token held this way also opens only the client routes web/member_reach.py names (`VM_TOKEN_ROUTES`), polls, acks and has
+recorded only the session names `[vm_github] sessions` gives it (`_assigned`), and reads through service/vm_reads.py.
 
 A service module: imports point down only."""
 from __future__ import annotations
@@ -155,6 +155,18 @@ def _board_only(who: str) -> bool:
         return True
     vm = str(_cfg.get("vm_github", "machine") or "").strip()
     return bool(vm) and who.removeprefix(MACHINE) == vm and _cfg.web_client_api_under_name()
+
+
+def board_held() -> bool:
+    """Whether the caller of this write (`CALLER`) is a board-held machine token or key pass (`_board_only`)."""
+    return _board_only(CALLER.get())
+
+
+def _assigned(name: str, machine: str) -> bool:
+    """Whether [vm_github] `sessions` gives the session name `name` to `machine`, the machine [vm_github] names: the only names a board-held token polls, acks or has recorded. The list is the board's own
+    file, so no token writes it; a machine that is not that one is assigned none."""
+    names = _cfg.VM_GITHUB_SESSIONS.value()
+    return bool(name) and machine == str(_cfg.get("vm_github", "machine", default="") or "") and isinstance(names, list) and name in names
 
 
 def _runs_on(name: str, machine: str) -> bool:
@@ -558,6 +570,8 @@ def may_take(who: str, sid: str, name: str) -> bool:
     if not restricted(who):
         return True
     machine = who.removeprefix(MACHINE)
+    if _board_only(who) and not _assigned(name, machine):
+        return False
     return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
 
 
@@ -580,6 +594,8 @@ def may_report(who: str, sid: str, name: str, held: Held = held_names) -> bool:
         return False
     if not restricted(who):
         return True
+    if _board_only(who) and not _assigned(name, who.removeprefix(MACHINE)):
+        return False
     machine, sid = who.removeprefix(MACHINE), sid.strip().lower()
     p, rows = _token_person(machine), _clients.sessions_on(machine)
     if name and not (p is not None and any(_same(name, a) for a in p.agents)):
@@ -618,7 +634,7 @@ def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
     for sid, row in _clients.sessions_on(who.removeprefix(MACHINE)).items():
         name = str(row.get("name") or "")
         if may_take(who, sid, name):
-            refs |= {sid, name, _sr.resolve(sid) or "", *_sr.names_of(sid)}
+            refs |= {sid, name} if _board_only(who) else {sid, name, _sr.resolve(sid) or "", *_sr.names_of(sid)}      # a board-held token's: the assigned name, no other the registry gives the id
     refs.discard("")
     return [str(x["id"]) for x in lines if any(str(x.get(k) or "") in refs for k in ("to", "uuid", "pid"))]
 
