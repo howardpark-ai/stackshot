@@ -87,13 +87,13 @@ from stackshot.core import config as _cfg
 from stackshot.router import routing, router as _router, router_live as _live
 from stackshot.waits import held
 from stackshot.fleet import client, clients as _clients
-from stackshot.web import server, publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import server, publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import messaging as _messaging, telling, background_want as bw, handoff as handoff_svc
 from stackshot.projects import projects as _prj
 from fastmcp.exceptions import ToolError
 _env.no_publish(); pushes = _env.push_log(T)
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 handoff_svc.CLI_SESSIONS = T / "cli"
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 MACH = "home-test"
