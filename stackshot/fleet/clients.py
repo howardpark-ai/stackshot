@@ -271,6 +271,8 @@ def current(machine: str) -> dict[str, Any]:
     checkout's commit, and whether that machine's puller may update itself: [client] self_update (default true), and never the
     server box's own (its token is the hostname's, as client.py mint installs it: deploy.sh keeps that checkout). Since puller 10
     also `repo`, the repository's canonical address (repo_url; absent when unknown), which a clean, idle box takes for its origin.
+    A machine whose token name is in [client] self_update_live (and may update itself) also gets `live: true`: its puller does a
+    plain fast-forward without waiting for the box to be idle (puller 17); the key is absent for every other machine.
     The puller reports back with its poll's facts: `stackshot`, its checkout commit (kept on the machine's record like `claude`),
     and `updates`, its attempts [{what, from, to, ok, at, reason}], which the Machines panel keeps; the card judges the checkout
     from `stackshot` against this answer's commit, not from the attempts alone."""
@@ -279,6 +281,9 @@ def current(machine: str) -> dict[str, Any]:
     repo = repo_url()
     if repo:
         out["repo"] = repo
+    listed = _cfg.get("client", "self_update_live", default=[])
+    if on and isinstance(listed, list) and machine in listed:      # a string is no list: `in` would match a part of a name
+        out["live"] = True
     return out
 
 

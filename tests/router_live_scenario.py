@@ -1169,7 +1169,8 @@ real_run = subprocess.run(interp.resilient([DEAD, FAKE, "work-osprey", "stderr p
 check("17: the real fallback child runs with an empty stderr (no uv warning stored as a delivery error)", real_run.returncode == 0 and real_run.stderr == "" and real_run.stdout.strip() == "delivered → work-osprey", (real_run.returncode, real_run.stderr, real_run.stdout))
 
 # ---- 18. the hand-off path (handoff.py): a notice the router passes to a session, which hands the item on; the clock takes it to the builder
-(T / "cli").mkdir(exist_ok=True); handoff_svc.CLI_SESSIONS = T / "cli"        # the CLI's own registry on this box: nothing in it, so no turn-end rule fires
+from stackshot.service import handoff_read as hread_svc
+(T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"        # the CLI's own registry on this box: nothing in it, so no turn-end rule fires
 cfg(live=True); fake("good", "[]")
 item(40, "projects/alpha", A, next="work-osprey-docs: look at the quote")
 r18 = _messaging._message("projects/alpha", "the vendor's quote for a40 came in; someone should look at it", "home-beta")

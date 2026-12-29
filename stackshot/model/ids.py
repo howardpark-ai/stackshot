@@ -145,3 +145,11 @@ def item_head(base: str) -> str:
 def _item_url(gid: str) -> str:
     """An item's address, the one ghsync.item_link writes: <site root>/<board name>/items/<id>, the id an issue-numbered item's number, a temporary one's board-tmp-<machine>-<n> (ghsync.href_id)."""
     return _gh.item_link(_inst.BOARD_URL, gid)
+
+
+def notice_link(gid: str) -> str:
+    """the link a notice pushed to a session (and its routing-log line) carries to its item: the item's page, as the item
+    is shown (board#N → <board_url>/items/<n>, a temporary id → /items/board-tmp-<machine>-<n>, ghsync.href_id through
+    _item_url), never the board card's anchor (#task-g-7), which spells the store id. The id the notice names is
+    ghsync.shown(gid)."""
+    return _item_url(gid) or _gh.item_path(gid)

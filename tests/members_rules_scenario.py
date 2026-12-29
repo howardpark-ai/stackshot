@@ -384,13 +384,12 @@ would read differently with the name in its place keeps the line and is listed.
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-    from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route      # noqa: F401  — the server's import installs the hooks
     from stackshot.waits import watchers as WK_, stall as STALL, members_pass as PP; from stackshot.model import model as _model, nextlines as _nl, steps as _steps
     from stackshot.core import members as _members
     from stackshot.tools import members_migrate as PM; from stackshot.tools import stamp_phase as SP
-    from stackshot.service import stamp as stamp_svc
-    from stackshot.service import retire_passes as retire_svc
-    HOST = stamp_svc.PassHost(server, stamp_svc, retire_svc, wiring.PASS_NAMES)   # the `S` of the pass: the server module, then the stamp and retire modules that own the names it reads
+    from stackshot.service import migrations as migsvc
+    HOST = migsvc.pass_host()   # the `S` the server hands the pass (service/migrations.py)
     from stackshot.web.routes import client_api as _rt_client
     import stackshot.core.config as _cfg_
     from stackshot.web import publish as _web_publish
