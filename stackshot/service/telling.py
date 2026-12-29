@@ -40,7 +40,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
-from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, members as _members, store as _store, xlock as _xlock
+from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, lanes as _lanes, members as _members, store as _store, xlock as _xlock
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
@@ -72,8 +72,6 @@ class Hooks:
     have there without the leading underscore. web/wiring.py builds one and gives it to `install`. A hook that reads a value is a function with no argument."""
     admission_pick: Callable[..., Any]  # service/admission.py: pick_for (admission reads the telling, so the telling cannot import it)
     back_agent: Callable[..., Any]  # service/agent_names.py _back_agent
-    check_changed: Callable[..., Any]  # server lambda to checks.check_changed
-    check_lane_shown: Callable[..., Any]  # server lambda to checks.check_lane_shown
     debt_mover: Callable[..., Any]  # server._debt_mover
     front_handed_by_peer: Callable[..., Any]  # service/handoff.py: front_handed_by_peer
     grace_min: Callable[..., Any]  # server._grace_min
@@ -1085,8 +1083,8 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
                 parts.append("removed their next lines")
         if set(_needs_of(meta)) != set(_needs_list(before.get("needs"))):
             parts.append("changed needs: " + (", ".join(h.shown_needs(_needs_of(meta))) or "cleared"))
-        if h.check_changed(meta.get("check"), before.get("check")):
-            parts.append("changed check: " + (_clip_line(h.check_lane_shown(meta.get("check") or ""), 120) or "cleared"))
+        if _lanes.check_changed(meta.get("check"), before.get("check")):
+            parts.append("changed check: " + (_clip_line(_lanes.check_lane_shown(meta.get("check") or ""), 120) or "cleared"))
         if meta.get("after") != before.get("after"):
             parts.append("changed after: " + (", ".join(_gh.shown(x) for x in meta["after"]) if isinstance(meta.get("after"), list) and meta["after"] else "cleared"))
     if not parts:

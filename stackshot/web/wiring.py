@@ -28,7 +28,6 @@ from stackshot.service import wake_hooks as _wake_hooks
 from stackshot.service import handoff as _handoff
 from stackshot.service import handoff_hooks as _handoff_hooks
 from stackshot.service import stall_hooks as _stall_hooks
-from stackshot.service import checks as _checks
 from stackshot.service import released_live as _rlive
 from stackshot.service import checks_hooks as _checks_hooks
 from stackshot.service import fleet_events as _fleetev
@@ -207,12 +206,10 @@ def install_late() -> None:
     ))
 
     # What the telling reaches in web/ (service/telling.py tells the sessions a write concerns): the session ids, the page debt's marks, the outcome word and the time zone; and in the modules that import the telling,
-    # which it therefore cannot import (the hand-off record, the admission pick, the checks, the back agent). A hook leaves this table when its area moves under service/ and does not import the telling.
+    # which it therefore cannot import (the hand-off record, the admission pick, the back agent). A hook leaves this table when its area moves under service/ and does not import the telling.
     _telling.install(_telling.Hooks(
         admission_pick=_late_in(_admission, "pick_for"),
         back_agent=_late_in(_agent_names, "_back_agent"),
-        check_changed=lambda *a, **k: _checks.check_changed(*a, **k),
-        check_lane_shown=lambda *a, **k: _checks.check_lane_shown(*a, **k),
         debt_mover=_late_in(_pdebts, "_debt_mover"),
         front_handed_by_peer=lambda *a, **k: _handoff.front_handed_by_peer(*a, **k),
         grace_min=_late_in(_pdebts, "_grace_min"),
