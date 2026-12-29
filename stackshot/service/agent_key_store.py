@@ -288,7 +288,7 @@ def _stopped(entry: dict[str, Any]) -> bool:
 
 
 def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None, side: str | None = None, mark: str | None = None, vm_token: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `vm_token` (vm/keys.py) is the sha256 of the VM's machine token: the key works only while that token is on record. `member` marks the key as that
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `vm_token` (vm/keys.py) is the sha256 of the VM's machine token: the key works only while that token is on record; left out, the earlier key's tie and machine are kept, and a tie to a token no longer on record is a StoreError. `member` marks the key as that
     member's own agent (None: the member the earlier key recorded is kept); whether the board's personal brain is that member's is checked by the front door at each call. `side` ("front" or "back", vm/keys.py) is recorded as given and never kept from the earlier key.
     `mark` (ORDINARY or VM_HELD) must be given: it is never taken from the earlier key. Raises StoreError."""
     name = _check_name(agent)
@@ -311,8 +311,13 @@ def issue(agent: str, *, board: str | None = None, machine: str | None = None, s
             entry["waiting"] = True
     with _Locked():
         keys = _load()
-        if kept := member or (keys.get(name.casefold()) or {}).get("member"):
+        earlier = keys.get(name.casefold()) or {}
+        if kept := member or earlier.get("member"):
             entry["member"] = kept
+        if not vm_token and "vm_token" in earlier:      # a VM's key issued again by hand stays tied to the VM's token
+            if _vm_token_gone(earlier):
+                raise StoreError(f"the key of {name} is tied to a token of the VM {earlier.get('machine')} that is not on record: revoke the key first")
+            entry.update(machine=earlier["machine"], vm_token=earlier["vm_token"])
         if side in SIDES:
             entry["side"] = side
         keys[name.casefold()] = entry
