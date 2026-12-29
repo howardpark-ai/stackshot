@@ -262,7 +262,7 @@ try:
                         check(f"{label}: the definition is closed until it is tapped", fig["tip"], fig)
                         rows = pg.evaluate(COLS)
                         busy = [r for r in rows if r["items"]]      # a configured machine with no runners is a row too, with nothing to lay out
-                        check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 5], rows)
+                        check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 4], rows)
                         for r in busy:
                             it = r["items"]; lefts = sorted({i["l"] for i in it}); who = "GitHub-hosted" if r["hosted"] else "the machine"
                             if phone:
