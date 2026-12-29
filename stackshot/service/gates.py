@@ -836,26 +836,25 @@ class WaitsPlan:
 
 def waits_clash(names: list[str]) -> ToolError:
     """The refusal of a list passed beside single-wait parameters (one way to say a wait): the names passed, and what to do instead."""
-    return ToolError(f"Refused: waits is a wait on a list and does not go with {', '.join(names)}: put each thing waited on in a line of waits and the backstop day in until ({_wlw.FORM}); "
-                     "clear_wait=true ends a wait on its own")
+    return ToolError(_mg.gate_refusal("wait_list", {"names": ", ".join(names), "form": _wlw.FORM}, "single_waits"))
 
 
 def _line_refusal(i: int, e: ToolError) -> ToolError:
-    return ToolError(f"Refused: waits[{i}]: " + str(e).removeprefix("Refused: "))
+    return ToolError(_mg.gate_refusal("wait_list", {"i": i, "why": str(e).removeprefix("Refused: ")}, "line"))
 
 
 def _no_repeat(lines: list[dict[str, Any]], held: "Counter[tuple[str, ...]]") -> None:
     """Refuse a wait given twice in one list, naming both lines; a line the stored list holds that many times is not a repeat when the list is sent again."""
     dup = _wlw.duplicate(lines, held)
     if dup:
-        raise ToolError(f"Refused: waits[{dup[1]}] repeats waits[{dup[0]}] (the same {lines[dup[1] - 1]['kind']} line twice); give each wait once")
+        raise ToolError(_mg.gate_refusal("wait_list", {"again": dup[1], "first": dup[0], "kind": lines[dup[1] - 1]["kind"]}, "repeat"))
 
 
 def gate_time_lines(dated: list[tuple[int, str]], backstop: str) -> None:
     """Refuse a time line (its 1-based position in the list, its date) that falls later than the backstop day: it could never arrive before the item comes back."""
     for i, until in dated:
         if _wlw.time_before(backstop, until):
-            raise ToolError(f"Refused: waits[{i}] is a date ({until}) later than the backstop day {backstop}, so it could never arrive before the item comes back: give an earlier date or a later until")
+            raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "until": until, "backstop": backstop}, "after_backstop"))
 
 
 def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: bool, stored: dict[str, Any], backstop: str, others: dict[str, Any],
@@ -869,7 +868,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     mode_given = bool(_model.clean(wait_mode)) and _model.clean(wait_mode).lower() not in _ASK_NONE
     if not _wlw.passed(waits):
         if mode_given:
-            raise ToolError("Refused: wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "mode_without_waits"))
         return None
     clash = [k for k, v in others.items() if v]
     if clash:
@@ -881,7 +880,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     holds = _wl.valid(stored)
     if not lines:
         if mode_given:
-            raise ToolError("Refused: wait_mode does not go with a clear of the list (waits=[])")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "mode_with_clear"))
         return WaitsPlan("clear", []) if holds else None
     try:
         mode = _wlw.mode_of(wait_mode, stored)
@@ -912,9 +911,9 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
             try:
                 ln["until"] = str(_wakes.parse_wake(ln["until"]))
             except ToolError:
-                raise ToolError(f"Refused: waits[{i}]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({_cfg.tz_abbr()}), a real date (got {ln['until']!r})")
+                raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "tz": _cfg.tz_abbr(), "got": ln["until"]}, "time_form"))
             if _wl.line_key(ln) not in have and _wakes.wake_at(ln["until"]) <= _pages.zone_now():
-                raise ToolError(f"Refused: waits[{i}]: a time line's until must be in the future ({_cfg.tz_abbr()})")
+                raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "tz": _cfg.tz_abbr()}, "time_past"))
     _no_repeat(lines, held)
     lines = _wlw.carry_arrived(lines, stored)
     kind, why = _wlw.shape(lines, holds)
@@ -924,7 +923,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
         return WaitsPlan("clear", [], note="\n(the one line left had already arrived, so the wait is over and is cleared)")
     if kind == "list":
         if not backstop and not _faults.current().marked(_faults.UNTIL):
-            raise ToolError("Refused: a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "no_backstop_day"))
         gate_time_lines([(i, ln["until"]) for i, ln in enumerate(lines, 1) if ln["kind"] == "time"], backstop)      # a backstop day the call gave but the gate refused is "" here, which holds no time line (time_before is False for no date)
     note = ""
     for i, ln in enumerate(lines, 1):
@@ -2318,11 +2317,7 @@ def gate_cap(item: dict[str, Any], said_l: list[dict[str, Any]], what: str, show
         return why
     if basis:                                         # a real-world date the wait stands on (wait_basis, checked by the caller): it lifts the cap for this wake
         return _owner_words._BASIS_WORDS
-    raise ToolError(f"Refused: a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
-                    f"A longer one needs {_members.first_name()}'s words behind it: ask {_members.first_name()} to answer on the item (his answer there counts until the item moves again); "
-                    f"or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
-                    f"(checked against the transcript, a message from the last {cap:g} days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
-                    f"pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
+    raise ToolError(_mg.gate_refusal("wait_cap", {"cap": cap, "what": what, "shown": shown, "days": days, "member": _members.first_name()}))
 
 
 def basis_unneeded(item: dict[str, Any], wake: str, held: bool = False) -> float | None:
@@ -2346,30 +2341,24 @@ def gate_wait_basis(item: dict[str, Any], text: str, wake: str, held: bool = Fal
     these waits once a week (render.Board)."""
     t = " ".join(str(text or "").split())
     if is_completed(item):
-        raise ToolError("Refused: a completed item waits for nothing; wait_basis goes with an open item's wake")
+        raise ToolError(_mg.gate_refusal("wait_basis", {}, "completed"))
     if not wake:
-        raise ToolError("Refused: wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
-                        f"give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {_members.first_name()}'s words give) and the basis with it")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"member": _members.first_name()}, "no_wake"))
     cap = _wt.cap_days()
     days = (_wakes.wake_at(wake).timestamp() - time.time()) / 86400.0
     if not held and (not _wt.cap_needs_owner() or days <= cap):
-        raise ToolError(f"Refused: wait_basis is not needed: this wake ({wake}) is {max(days, 0):.0f} days out, within the {cap:g} days a wait may run "
-                        "([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"wake": wake, "days": max(days, 0), "cap": cap}, "not_needed"))
     if days > _wt.BASIS_MAX_WAKE_DAYS:
-        raise ToolError(f"Refused: wait_basis stands for a wake at most {_wt.BASIS_MAX_WAKE_DAYS} days from now, and this wake ({wake}) is {days:.0f} days out. "
-                        "A wait that long is not a basis for the cap but a date to set again nearer the time")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"most": _wt.BASIS_MAX_WAKE_DAYS, "wake": wake, "days": days}, "too_far"))
     if not 12 <= len(t) <= 300:
-        raise ToolError(f"Refused: wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got {len(t)}")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"got": len(t)}, "length"))
     wake_day = _wakes.wake_at(wake).date()
     why = _wt.basis_problem(t, wake_day)
     if why:
         day = wake_day.isoformat()
         base = t if why.startswith("it names no date") and len(t) + 11 <= 300 else "<what the wait stands on>"
-        raise ToolError(f"Refused: wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day ({day}) to "
-                        f"{_wt.BASIS_WINDOW_DAYS} days after it: {why}. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; "
-                        "a date years off, or one that is not on the calendar, is a way around the rule. "
-                        f"The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". "
-                        f"Send the same call again with wait_basis={json.dumps(f'{base} {day}', ensure_ascii=False)}, the date being the day the wait ends")
+        example = json.dumps(f'{base} {day}', ensure_ascii=False)
+        raise ToolError(_mg.gate_refusal("wait_basis", {"day": day, "window": _wt.BASIS_WINDOW_DAYS, "why": why, "example": example}, "date"))
     return t
 
 
