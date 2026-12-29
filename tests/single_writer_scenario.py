@@ -100,6 +100,16 @@ rc, out = verdict(repo, "--static")
 check("--static does not run the snapshot's check, and says on its last line that CI does",
       rc == 0 and "---" not in out and "not judged here" in out.strip().splitlines()[-1], (rc, out))
 
+# no generator check runs under --static: each is a script of the tree being judged
+for listed, script in (("docs/item-model.md", "tools/docs_parts.py"), ("stackshot.example.toml", "tools/example_toml_parts.py")):
+    repo = fresh(HEADER + listed + "\n")
+    ran_at = os.path.join(tmp, "ran-" + os.path.basename(script))
+    write(repo, script, f"open({ran_at!r}, 'w').close()\n"); write(repo, listed, "by hand\n")
+    rc, out = verdict(repo, "--static")
+    last = out.strip().splitlines()[-1]
+    check(f"--static does not run {script}, and names {listed} as not judged",
+          rc == 0 and not os.path.exists(ran_at) and listed in last and "not judged here" in last, (rc, out))
+
 repo = fresh(LISTED)
 write(repo, "source.txt", "two\n")
 rc, out = verdict(repo)

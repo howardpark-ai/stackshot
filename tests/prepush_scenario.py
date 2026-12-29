@@ -335,7 +335,7 @@ check("after the named command the push goes through, although main's copy has m
 git("update-ref", "refs/remotes/origin/main", base)
 
 # the tool-text checks read the branch's text and run none of its code: a VM builder may change anything under stackshot/, and this
-# runs on a host outside its VM. Every module the checks used to import writes to `ran` when it is imported.
+# runs on a host outside its VM. Every module and generator script the checks used to run writes to `ran` when it does.
 RAN = T / "ran"
 def planted(name):
     return f"with open({str(RAN)!r}, 'a') as f:\n    f.write('{name}\\n')\n"
@@ -347,8 +347,12 @@ for name in ("__init__", "server", "snapshot_dir"):
     path = R / f"stackshot/web/{name}.py"
     write(f"stackshot/web/{name}.py", planted(name) + (path.read_text() if path.exists() else ""))
 write("stackshot.example.toml", "".join(f'{k} = "x"\n' for k in ("repo", "store", "markdown", "brain", "state", "secrets", "project_touch", "timezone")))
-write(".github/single-writer-files", "tests/tool_text.snapshot/\n")
+write(".github/single-writer-files", "tests/tool_text.snapshot/\ndocs/item-model.md\nstackshot.example.toml\n")
 write("tests/tool_text.snapshot/_connector.json", '{"new": 1}\n')
+# the other generated files, each edited together with the script that would check it
+write("docs/item-model.md", "# edited\n")
+for name in ("docs_parts", "example_toml_parts"):
+    write(f"tools/{name}.py", planted(name))
 evil = commit()
 ENV["PYTHONPATH"] = str(T / "stub")
 rc, out = run()
