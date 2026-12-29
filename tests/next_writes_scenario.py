@@ -89,7 +89,6 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     from stackshot.web import render as _rmod
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
@@ -104,7 +103,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         if m_.get("next", "").startswith("home-agent:"):
             m_["next_by"] = [[AGENT, NL.key_of(m_["next"])]]; p_.write_text(json.dumps(j_))
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
@@ -464,7 +463,6 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     from stackshot.core import members as _own_members
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import handoff as handoff_svc
     from stackshot.web.tools import complete as _wt_complete
@@ -474,7 +472,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     from stackshot.service import telling
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture sessions the guards would judge; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     def create(next, sender=MAIN, **kw):

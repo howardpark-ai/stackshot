@@ -110,6 +110,8 @@ One file per item, `<state>/translations/ko/<id>.json`:
 
 `parked` is there only while a string is parked or given up.
 
+Each line of a stored item string is also kept by its own English (without its list or heading marker), and so is the text after each label of an ask, in a `lines` table of the same file with the role it was translated under (title, step, goal and so on). A later call sends only the lines that have no Korean; a string whose lines all have it is stored with no call, the cap spent or not. This also covers the same line in two strings, such as a step and its line of `next`. A string with a role takes only a line translated under that role, so it keeps the instructions of its role (a goal that a description states is still translated as a goal). A stored line is sent again when its Korean does not have the register or the form the new string asks for. An option, a string with a `{keep}` span and a canvas's text are not cut this way, and a string marked to be made again sends all its lines. A cache written before this keeps working: its one-line strings serve as lines at once, and a longer one is cut when it is next translated.
+
 The item file is never written: no new revision, nothing in History, nothing sent to GitHub. An edited string has a new hash and is translated again. Deleting `<state>/translations/` undoes everything. The folder is part of the state folder, so a [standby copy](standby-copy.md) carries it.
 
 ## Spend
