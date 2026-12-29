@@ -45,11 +45,10 @@ UNLAYERED = ("audit", "health", "frontdoor", "tools")   # reports, the front doo
 ROOT_OK = ("stackshot", "stackshot.paths", "stackshot.version")      # the root modules a layer below the surface may import: the package itself, paths.py and version.py (stdlib and paths.py only)
 
 # What points the wrong way today (measured Tue Nov 10th 2026): (importing file, module it imports) → (how many imported names, the structure change
-# that removes it). The two in core/config_notes.py and the one in projects/project_restore.py are lazy imports inside a function.
+# that removes it). The two in core/config_notes.py are lazy imports inside a function.
 ALLOWED_TODAY = {
     ("stackshot/core/config_notes.py", "stackshot.github.ghsync"): (1, "the passes move to service/: stall_item_answers, which reads an item through github/ghsync, leaves core/ with the stall pass for service/stall.py"),
     ("stackshot/core/config_notes.py", "stackshot.waits.stall"): (2, "the passes move to service/: stall_auth and stall_notes, which call waits/stall, leave core/ with the stall pass for service/stall.py"),
-    ("stackshot/projects/project_restore.py", "stackshot.web.whatschanged"): (1, "the domain moves: the day wording (web/whatschanged.day_words) moves down to core/ beside the clock"),
 }
 
 # Cycles already cut: (file, module it must not import again)
@@ -181,7 +180,7 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks", "stackshot.service.wake_hooks")
 def hook_tables(src, mods):
     """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` (the save's table is `Steps`) of a wiring source"""
     tree = ast.parse(src)
