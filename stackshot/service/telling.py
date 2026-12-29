@@ -68,10 +68,9 @@ _title = _anc.notice_title  # the one helper every notice line in this file name
 
 @dataclass(frozen=True)
 class Hooks:
-    """What the telling reaches in web/ (the session id, the page debt's marks, the outcome word, the time zone) and in the modules that import the telling (hand-off, admission, checks, agent names), in the names they
+    """What the telling reaches in web/ (the session id, the page debt's marks, the outcome word, the time zone) and in the modules that import the telling (hand-off, admission), in the names they
     have there without the leading underscore. web/wiring.py builds one and gives it to `install`. A hook that reads a value is a function with no argument."""
     admission_pick: Callable[..., Any]  # service/admission.py: pick_for (admission reads the telling, so the telling cannot import it)
-    back_agent: Callable[..., Any]  # service/agent_names.py _back_agent
     debt_mover: Callable[..., Any]  # server._debt_mover
     front_handed_by_peer: Callable[..., Any]  # service/handoff.py: front_handed_by_peer
     grace_min: Callable[..., Any]  # server._grace_min
@@ -1919,9 +1918,8 @@ def hold_notice(target: str, text: str, kind: str, *, gid: str = "", project: st
     (held.add whole=True); False is a status notice, one line cut at held.LINE_MAX. → True when the notice was held (the caller sends nothing). Never raises."""
     if gid and _owner_ok.held(gid):      # not kept for a later turn either
         return True
-    h = _hooks()
     try:
-        if not kind or not target or not _held.decide(kind, is_background=bool(h.back_agent(target)), text=text, owner_words=owner_words, asks=asks, target=target):
+        if not kind or not target or not _held.decide(kind, is_background=bool(_agents._back_agent(target)), text=text, owner_words=owner_words, asks=asks, target=target):
             return False
         if not _held.add(_held.key_of(target), kind, text, sender=sender or NAME, gid=gid, whole=whole):
             return False

@@ -382,7 +382,7 @@ check("4 the marks the services and gates read are on service/writes.py", isinst
 saved = telling._hooks_
 telling._hooks_ = None
 try:
-    got = [plain(lambda: telling.tell_needed("a1", it_back, [OTHER], BACK)), plain(lambda: telling.tell_check_closed("a1", it_back, "x")), plain(lambda: telling.hold_notice(BACK, "t", "closed"))]
+    got = [plain(lambda: telling.tell_needed("a1", it_back, [OTHER], BACK)), plain(lambda: telling.tell_check_closed("a1", it_back, "x"))]
 finally: telling._hooks_ = saved
 check("5 a notice that needs the hooks and finds none says so, and names the install (a telling that was never installed is a start-up fault, never a notice that goes missing)", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
 fields = [f.name for f in dataclasses.fields(telling.Hooks)]

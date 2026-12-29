@@ -206,10 +206,9 @@ def install_late() -> None:
     ))
 
     # What the telling reaches in web/ (service/telling.py tells the sessions a write concerns): the session ids, the page debt's marks, the outcome word and the time zone; and in the modules that import the telling,
-    # which it therefore cannot import (the hand-off record, the admission pick, the back agent). A hook leaves this table when its area moves under service/ and does not import the telling.
+    # which it therefore cannot import (the hand-off record, the admission pick). A hook leaves this table when its area moves under service/ and does not import the telling.
     _telling.install(_telling.Hooks(
         admission_pick=_late_in(_admission, "pick_for"),
-        back_agent=_late_in(_agent_names, "_back_agent"),
         debt_mover=_late_in(_pdebts, "_debt_mover"),
         front_handed_by_peer=lambda *a, **k: _handoff.front_handed_by_peer(*a, **k),
         grace_min=_late_in(_pdebts, "_grace_min"),
