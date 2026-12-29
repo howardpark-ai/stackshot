@@ -208,7 +208,7 @@ def same(r0: dict[str, Any], r1: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------- the server's side: the ops `until` and `ununtil` of the migration route
-# Every function takes `S`, the server module (the running server passes `stamp.PassHost`: the names moved to service/stamp.py and service/retire_passes.py resolve through it): the item lock, the file helpers and the refusal shape are the migration route's own (server.py). The pass is the stamp pass's shape (stamp._stamp_one): one item
+# Every function takes `S` (the running server passes service/migrations.py `pass_host()`: the names of service/stamp.py and service/retire_passes.py resolve through it): the item lock, the file helpers and the refusal shape are the migration route's own (server.py). The pass is the stamp pass's shape (stamp._stamp_one): one item
 # at a time under its lock, the file read and replaced whole with only the wait keys (and the History log) changed (stamp._stamp_write: no hand-off, no notice, no clock, no mover settled), a sha256
 # check so a writer that takes no lock is never overwritten, and an undo that puts back only what the pass left.
 def one(S: Any, gid: str, dry: bool = False) -> dict[str, Any]:

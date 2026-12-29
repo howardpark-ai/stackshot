@@ -89,12 +89,13 @@ from stackshot.waits import held
 from stackshot.fleet import client, clients as _clients
 from stackshot.web import server, publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-from stackshot.service import messaging as _messaging, telling, background_want as bw, handoff as handoff_svc
+from stackshot.service import messaging as _messaging, telling, background_want as bw
 from stackshot.projects import projects as _prj
 from fastmcp.exceptions import ToolError
 _env.no_publish(); pushes = _env.push_log(T)
 _env.no_owing_note()
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 MACH = "home-test"
 for n_, u_ in U.items(): _clients.register(MACH, {"uuid": u_, "name": n_}); held.mark_client(u_, n_)      # the rollout gate: every hook has fetched held lines

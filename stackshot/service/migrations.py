@@ -21,11 +21,13 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.anchors import event_log as _elog
 from stackshot.core import config as _cfg
 from stackshot.core import store as _store
 from stackshot.core.store import _item_files
@@ -52,9 +54,11 @@ from stackshot.service import answer_handover as _answer_handover
 from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service import merge_progress as _merge_progress
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
@@ -807,6 +811,13 @@ def migrate_send_wake(spec: dict[str, Any], by: str) -> dict[str, Any]:
     return {"op": "send_wake", "pass_id": pid, "owner": label, "sent": True, "items": len(gids), "at": ent["sent"]["at"]}
 
 
+def pass_host() -> Any:
+    """The `S` of model/last_activity_pass.py, waits/until_pass.py and waits/members_pass.py (service/stamp.py `PassHost`): the stamp, retire and merge passes, and last the few names none of them carries."""
+    from stackshot.service import retire_passes as _retire_passes, stamp as _stamp
+    rest = SimpleNamespace(_rmod=_hooks().renderer(), _elog=_elog, _merge_progress=_merge_progress, _store=_store, _wait_fixes=_wait_fixes)
+    return _stamp.PassHost(_stamp, _retire_passes, _merge_progress, rest)
+
+
 def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     """POST /client/migrate (the machine token's, behind migration_gate): `op` = begin | apply | end, and `sender` = the session that runs the pass.
       stamp / unstamp   the stamp pass (tools/stamp_phase.py): metadata.phase and metadata.waits_on written on the open items, and put back; no begin, no hold, nothing else written (_stamp_write_op)
@@ -840,11 +851,11 @@ def migrate_write(spec: dict[str, Any], machine: str) -> dict[str, Any]:
     if op in ("project_id", "unproject_id"):
         return _stamp._pid_write_op(spec, op, by)
     if op in ("until", "ununtil"):
-        return _until_pass.write_op(_hooks().pass_host(), spec, op, by)
+        return _until_pass.write_op(pass_host(), spec, op, by)
     if op in ("members", "unmembers"):
-        return _members_pass.write_op(_hooks().pass_host(), spec, op, by)
+        return _members_pass.write_op(pass_host(), spec, op, by)
     if op in ("lastact", "unlastact"):
-        return _lact_pass.write_op(_hooks().pass_host(), spec, op, by)
+        return _lact_pass.write_op(pass_host(), spec, op, by)
     if op == "wake_text":
         return migrate_wake_text(spec)
     if op == "send_wake":
