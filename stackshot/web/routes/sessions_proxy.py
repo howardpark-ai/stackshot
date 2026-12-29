@@ -14,7 +14,7 @@ How the request is passed on (what a strip-prefix reverse proxy does, and what t
 the connection goes to the address in `url` with the certificate name in `host` as the TLS server name and as `Host`, and the certificate is always checked; the caller's own cookies and
 authorization never leave this server (only a short list of request headers go: see FORWARD); a write's (POST, PUT, DELETE, PATCH) `Origin` is checked against the `Host` the browser used (a cross-site write is a 403) and
 then put in the manager's own name, which is what the manager compares it with; the answer is streamed as it arrives, so the live event stream is never held back; `Set-Cookie` and the
-connection headers of the answer are dropped. The app's sign-out (`/sessions/app-signin/signout`, a GET that changes state) is passed on only by `/ui/logout`'s rule: another site, a sister origin, a frame or an image is a 403. `/sessions/api/upload` (the page's attachment) and `/sessions/api/upload/chunked...` (its chunks: PUT, DELETE) are the exception to the 1 MiB cap: they go through the relay, the body streamed both ways and counted against the relay's cap.
+connection headers of the answer are dropped. The app's sign-out (`/sessions/app-signin/signout`, a GET that changes state) is passed on only by `/ui/logout`'s rule: another site, a sister origin, a frame or an image is a 403. The app's sign-in start (`/sessions/app-signin/start`) is passed on only for a browser's own sign-in: the app's cookie, and the session made for it, are a 403. `/sessions/api/upload` (the page's attachment) and `/sessions/api/upload/chunked...` (its chunks: PUT, DELETE) are the exception to the 1 MiB cap: they go through the relay, the body streamed both ways and counted against the relay's cap.
 
 The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any other address, its page by the HTTP route and its socket (`/sessions/tty/ws`) by `sessions_socket`. The socket, for the owner alone and checked before it is accepted:
   * an `Origin` that is missing, `null` or not the `Host` the browser used is refused (1008, which a browser sees as a 403 on the upgrade) before the manager is contacted, and so is a signed-out caller, a member who is no owner, a bad key file and a read-only standby copy
@@ -86,6 +86,8 @@ RECHECK_SECONDS = 5.0      # how often an open socket or answer asks whether its
 _NO_STORE = {"Cache-Control": "no-store"}
 SIGN_OUT = "/app-signin/signout"      # the app's sign-out: a GET that changes state there (it drops the owner's notifications), so it is passed on only by /ui/logout's rule
 SIGN_OUT_REFUSED = "not signed out: sign out from the app's own menu, or in a browser type this site's /ui/logout into the address bar"
+SIGN_IN_START = "/app-signin/start"      # hands out a code for a new app sign-in: for a browser's sign-in alone (signin._ui_browser_address), never the app's cookie
+SIGN_IN_START_REFUSED = "not signed in: the app's sign-in starts from this site's sign-in in a browser"
 FORWARD = ("accept", "accept-encoding", "accept-language", "cache-control", "content-type", "if-modified-since", "if-none-match", "if-range", "last-event-id", "pragma", "range", "user-agent")
 _DROP_ANSWER = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "set-cookie", "server"})
 KEY_HEADER = "X-Stackshot-Proxy-Key"
@@ -542,6 +544,9 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
         return _text(403, "cross-origin request refused")
     if unquote(path).rstrip("/") == SIGN_OUT and not _signin._ui_may_sign_out(request):      # decoded as the manager reads it; with a slash at the end it redirects to the address
         return _text(403, SIGN_OUT_REFUSED)
+    if unquote(path).rstrip("/") == SIGN_IN_START and not _signin._ui_browser_address(request):
+        log_refused("app_cookie_refused", request.url.path)
+        return _text(403, SIGN_IN_START_REFUSED)
     if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
         route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX), *_chat_root_headers(s), *forwarded_for(request)), own_origin=True, methods=METHODS)

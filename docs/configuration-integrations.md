@@ -331,7 +331,7 @@ A VM-held key may:
 - read (`get`, `brief`, `get_file`, `sessions`, `rules`, `autonomy`, and the reading actions of `canvas`);
 - `create` an item;
 - send a `message`, as itself;
-- `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there.
+- `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there. A step the member wrote a note on is with the agent that moves the item, so it does not count as open here, and the agent judges the note as any session does ([asks and answers](asks-and-answers.md), item 4).
 
 Who a message may go to is the member rules' to say, not the mark's: an agent recorded as a member's (both keys of a VM set up by `vm/keys.py` are) messages that member's own agents only, such as its cos back, and gets their reply. An agent recorded with no member messages any agent of its board.
 
