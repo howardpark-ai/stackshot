@@ -875,6 +875,9 @@ def has_wait_words(quote: Any) -> bool:
     return bool(q.strip()) and (_wt.park_words(q) or bool(_words_rx().search(q)))
 
 
+elsewhere: Callable[[str], str] = lambda _who: ""      # service/gates.py sets it: what a refusal says of a session that works on another board this server serves
+
+
 # ---------------------------------------------------------------------------------------------------------------- who can move an item
 class Ctx:
     """What a judgement reads that is not in the item: the clock, the shown form of an id and of a session, and a snapshot of the sessions and project pages (read once, on first
@@ -977,6 +980,8 @@ class Ctx:
         st = self.session_state(w)
         if st in ("live", "cloud", "blind"):
             return ""
+        if there := elsewhere(w):
+            return there
         return {"retired": "is a retired session", "gone": "is a session whose pane is gone", "unknown": "is no session the registry or the fleet knows"}.get(st, "is not a live session")
 
 

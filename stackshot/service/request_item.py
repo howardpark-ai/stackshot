@@ -39,6 +39,7 @@ from stackshot.model import model as _model
 from stackshot.model import title_label as _tl
 from stackshot.projects import roster_read as _roster_read
 from stackshot.router import router_live as _router_live
+from stackshot.service import member_scope as _scope
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import client_reads as _cr
 from stackshot.service import client_words as _words
@@ -184,6 +185,21 @@ def asker_board(sender: str) -> str:
         return ""
     home = next((b for b in (w.board_of(n.casefold()) for n in (sender, *w.names_of_id(sender))) if b is not None), "")
     return home if home and home.casefold() != w.board.casefold() else ""
+
+
+def works_on(name: str) -> str:
+    """The other board whose agent `name` is, for the words of a refusal about a session with no pane here; "" for this board's own, for a name no roster places, and for a caller held
+    to this board's own (member_scope.restricted), who is told no other board's name. Never raises."""
+    try:
+        return "" if _scope.restricted(_scope.CALLER.get()) else asker_board(name)
+    except Exception as e:  # noqa: BLE001 — the words are an extra: the refusal stands as it was
+        _log(f"the board of a session not read: {e.__class__.__name__}")
+        return ""
+
+
+def works_there(name: str, board: str) -> str:
+    """What a refusal says after the name of a session `name` that works on the board `board`."""
+    return f"works on the {board} board, so send the work there, as a message to that board (message(to={name!r}, board={board!r}, …))"
 
 
 def skipped_front(to: str, page: bool) -> str:

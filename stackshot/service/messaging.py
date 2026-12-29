@@ -335,15 +335,22 @@ def _dead_recipient(to: str, cands: list[dict[str, Any]], idx: dict[str, dict[st
         if not all(whys):
             return
         why = whys[0]
+    board = _request_item_svc.works_on(name)
+    if board:
+        why = f"it works on the {board} board"
     if name and idx.get(to) is cands[0] and any(r.get("name") == name and r is not cands[0] and _lv.running(r) for r in idx.values()):
         raise Refused("session-id-use-name", f"Refused: the session with id {to!r} cannot receive this ({why}), but a pane named {name!r} is running under another id: address it by name, to={name!r}.")
     proj = _project_of_name(name, roles, idx)
     if proj:
         refused = (f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive. "
                    f"Send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
+        if board:
+            refused = f"Refused: {name!r} {_request_item_svc.works_there(name, board)}."
         if _rr.takes_other(proj, name):
             raise _Retired(refused, name, proj, why)      # the router can pass it to another agent of the page: `_message` sends it there
         raise Refused("no-receiver", refused)                          # the page's only agent is this one: no receiver, the refusal goes back to the sender
+    if board:
+        raise Refused("dead-recipient", f"Refused: {name!r} {_request_item_svc.works_there(name, board)}.")
     live = sorted({str(r.get("name")) for r in idx.values() if r.get("name") and _lv.present(r)})
     near = difflib.get_close_matches(name, live, n=3, cutoff=0.6)
     raise Refused("dead-recipient", f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive, and no project page that reaches someone else could be told for it "
@@ -1531,8 +1538,10 @@ _FORWARDING: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_fo
 def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth: str, origin: str, fyi: bool) -> str:
     """A message to a retired session (or a name no pane has) goes to the project it belongs to, as a message to the page key (the router rules it); the sender's reply says so in front of the usual
     answer ("held for the router — the router rules notice <id> …"), so it knows the receiver is retired and where the message went."""
+    board = _request_item_svc.works_on(name)
+    gone = f"{name!r} {_request_item_svc.works_there(name, board)}" if board else f"{name!r} is retired ({why})"
     if _NO_REDIRECT.get():
-        raise Refused("reroute-to-retired", f"Refused: {name!r} is retired ({why})")
+        raise Refused("reroute-to-retired", f"Refused: {gone}")
     token = _FORWARDING.set(True)
     try:
         got = _message(project, raw, sender, auth, origin, fyi)
@@ -1541,7 +1550,7 @@ def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth
     seen = _REDIRECTED.get()
     if seen is not None:
         seen.append(name)          # a pass-on in progress (`_message_body`) learns that its agent was retired
-    return f"{name!r} is retired ({why}), so this went to its project {project!r} instead — {got}"
+    return f"{gone}, so this went to its project {project!r} instead — {got}"
 
 
 def _page_fold(key: str) -> str:
