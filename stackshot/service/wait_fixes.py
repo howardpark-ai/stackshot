@@ -511,7 +511,7 @@ def _hold_held_by(gid: str, meta: dict[str, Any]) -> list[str]:
 
 def _hold_set(meta: dict[str, Any], by: str, now: float | None = None) -> None:
     """Record who set a hold and when (metadata.hold_set), for the unexplained-holds report and the briefings."""
-    meta["hold_set"] = {"at": time.time() if now is None else now, "by": " ".join(str(by).split())[:80]}
+    meta["hold_set"] = {"at": time.time() if now is None else now, "by": one_line(str(by))[:80]}
 
 
 # The one `until` date of a wait (until_write.py). The old parameters wake, ask_by and hold are aliases of it: a write that passes one stores `until` (and no old field) and its reply names `until`.

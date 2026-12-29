@@ -8,12 +8,13 @@ The board has a second language (a ko.json of two box words, so a visitor reads 
 with "the value below", the command alone takes the page's words. A fourth item's step is a numbered list whose second line says "run the command below", with the command on a line of next of its own, as stored by older
 writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist. A fifth item's steps hand him values with a space in them (a name, a chat message) beside
 one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. A sixth item's step does not say how to do it, its brief does (a line with no label
-and a How to check part): the home row, the panel and the item page each draw both under the step, with nothing to open.
+and a How to check part): the home row, the panel and the item page each draw both under the step, with nothing to open. A seventh item has a stored Korean translation and a brief that repeats its step before
+saying how to check it: the home row and the item page, read in Korean, draw the step once.
 
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     STEP_COMMAND_SHOTS=<folder> saves a screenshot of each rendering there"""
-import json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
+import hashlib, json, logging, os, pathlib, re, socket, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
 import _scratch, _instance, _env
@@ -77,6 +78,16 @@ BRIEF = f"{HOW[0]}\nQuestion: Turn the spare box on\nRecommendation: do it on yo
     "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Turn the spare box on", "next": "Oliver: Turn the spare box on", "brief": BRIEF}}))
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
+STEP7, HOW7 = "Open the sign-in page and approve the spare laptop", "The device list shows the laptop as trusted"
+ko = lambda *words: " ".join("".join(map(chr, w)) for w in words)
+KO_STEP = ko((0xB85C, 0xADF8, 0xC778), (0xD654, 0xBA74, 0xC744), (0xC5F4, 0xACE0), (0xB178, 0xD2B8, 0xBD81, 0xC744), (0xC2B9, 0xC778, 0xD558, 0xC138, 0xC694))
+KO_HOW = ko((0xAE30, 0xAE30), (0xBAA9, 0xB85D, 0xC5D0), (0xC2E0, 0xB8B0, 0xB428, 0xC73C, 0xB85C), (0xBCF4, 0xC785, 0xB2C8, 0xB2E4))
+BRIEF7 = f"{STEP7}\nHow to check: {HOW7}"
+(T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[home] a spare laptop", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": STEP7, "next": f"Oliver: {STEP7}", "brief": BRIEF7}}))
+(T / "state/translations/ko").mkdir(parents=True)
+(T / "state/translations/ko/a7.json").write_text(json.dumps({"tries": {}, "strings":{hashlib.sha256(en.encode()).hexdigest(): said for en, said in
+    ((STEP7, KO_STEP), (f"Oliver: {STEP7}", f"Oliver: {KO_STEP}"), (HOW7, KO_HOW), (BRIEF7, f"{KO_STEP}\nHow to check: {KO_HOW}"))}}), encoding="utf-8")
 def git(*a): subprocess.run(["git", "-C", str(T / "store"), *a], check=True, capture_output=True)
 git("init", "-q"); git("config", "user.email", "t@example.org"); git("config", "user.name", "t"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 
@@ -162,6 +173,11 @@ try:
                 text = pg.evaluate("(sel) => document.querySelector(sel).innerText", sel)      # what a person reads: nothing inside a closed fold
                 if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a6-{width}.png"), full_page=True)
                 check(f"{name} at {width} px: how to do the step, written only in the brief, is read with the step, once", all(text.count(h) == 1 for h in HOW), text[:800])
+            for name, path, sel in (("home", "/", "li#task-a-7 .hnext"), ("item", "/items/a7", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                text = pg.evaluate("(sel) => document.querySelector(sel).innerText", sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a7-{width}.png"), full_page=True)
+                check(f"{name} at {width} px: a translated step that the brief repeats is read once, with how to check it", text.count(KO_STEP) == 1 and text.count(KO_HOW) == 1, text[:800])
             ctx.close()
         br.close()
 finally:

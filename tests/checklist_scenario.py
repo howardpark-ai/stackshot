@@ -91,14 +91,13 @@ from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
 def refused(name, f, *want, i=None):

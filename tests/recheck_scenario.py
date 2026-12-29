@@ -36,8 +36,6 @@ AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x": "bui
     "updated": 1, "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"work-osprey-x": AGENTS["work-osprey-x"]}}}}))
 _stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("100")
-push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered \u2192 ' + a[0])\n")
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 FAILS = []
@@ -60,7 +58,7 @@ from stackshot.web import publish as web_publish              # noqa: E402
 from stackshot.web.tools import anchors as wt_anchors, route as wt_route      # noqa: E402
 
 _env.no_publish()
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 for u, n in NAMES:
     clients.register("home-test", {"uuid": u, "name": n})
 
@@ -103,10 +101,6 @@ recheck.make_model = lambda s: MODEL
 def asked():
     got, MODEL.asked[:] = [line for line, _ in MODEL.asked], []
     return got
-
-
-def pushes():
-    return [json.loads(x) for x in push_log.read_text().splitlines()] if push_log.exists() else []
 
 
 def sent():

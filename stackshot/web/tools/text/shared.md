@@ -39,7 +39,8 @@ database, GitHub issue/PR, …/releases or a repo root
 the item's checklist: one step per line, in order, opening with who takes it (`<session>:`, `{{OWNER}}:` or the
 outside party's name; a role may follow the name, `my-x (builder):`; a space follows the colon); a line naming no one
 (`Status:`) is refused, and a `- ` line under a named step belongs to it. {{OWNER}}'s steps are made by the server
-from the ask and the step and ticked by his answer: never write or mark them. Mark your step done=[n] when it is done
+from the ask and the step and ticked by his answer: never write them, and mark one only when his note on it finishes
+it. Mark your step done=[n] when it is done
 and dropped=[n] when it is no longer wanted; never reword an open step to add progress, and a parked item still has
 the open step its date leads to. Results, PRs, commit ids and test counts go on the project page, never in next. A job of several stages has its plan on the
 project page under a `Plan` heading, one list line per stage that names the stage's own item as `<board name>#N` (one item per stage,
