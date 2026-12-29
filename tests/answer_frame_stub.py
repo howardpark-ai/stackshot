@@ -69,12 +69,11 @@ import uvicorn
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from stackshot.web import server, uiprefs
-from stackshot.web import page_debts
 from stackshot.web.auth import signin
 from stackshot.service import answer as answer_svc
 
 _env.no_publish()
-page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []      # nothing leaves this process
 uiprefs.set_frame_origins(PERSON, ["https://parent.example.invalid"])      # a person with no origin of their own has no frame at all

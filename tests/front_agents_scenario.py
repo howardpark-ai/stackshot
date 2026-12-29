@@ -408,13 +408,11 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
-    from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     OWNER = _own_members.first_name()
 

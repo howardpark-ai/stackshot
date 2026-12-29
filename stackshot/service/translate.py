@@ -3,7 +3,7 @@
 The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model on Amazon Bedrock;
 `stackshot translate --backfill` does the same for the items that were there before. Nothing here writes an item file. The result is one file per item, `<state>/translations/ko/<id>.json`:
 
-    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}}
+    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}, "lines": {<sha256 of a line>: {<role>: <its Korean>}}}
 
 so an edited string has a new key and is translated again, and deleting the folder undoes everything. What a model must not touch (code, links, ids, names) is swapped for placeholders before the call
 (`prepare`), and an answer that lost any of it is thrown away (`Prepared.restore`). Item text goes to the model as data in the user turn, as numbered lines.
@@ -45,15 +45,18 @@ from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_completed
+from stackshot.model.needs import _waits_decision
 
 LANG = "ko"
+RESERVE = Decimal("0.2")        # the part of the daily cap only the open decisions on the owner's move may spend
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
 MAX_TRIES = 3               # failed answers of one string in one round; after them the string is parked
 RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
 MAX_SPLIT = 12              # a multi-line string with more lines than this is not asked again one line a call
 MAX_CHARS = 20_000          # a longer field is not sent
-# the output budget of one call: a floor, then 2 tokens for each character sent, up to the most. The model thinks by default and its thinking is taken from this budget: with a budget of a short string's size the answer is cut off
-TOKENS_FLOOR, TOKENS_MOST = 4_096, 16_000
+# the output budget of one call: a floor, then 2 tokens for each character sent, up to the most. The model thinks by default and its thinking is taken from this budget: with a budget of a short string's size the answer is cut off,
+# and a floor of 4,096 was still cut off often enough to be a common rejection. Only the tokens a call writes are paid for, so a higher floor costs more only where the lower one would have cut the answer
+TOKENS_FLOOR, TOKENS_MOST = 8_192, 16_000
 LEGEND_CHARS = 80           # the longest code span a mark is explained with
 POLL_S = 3.0                # how often the thread looks for changed item files
 WAIT_S = 60.0               # the pause after a failed string, and while no call can be made (no cap, cap reached, service or library missing)
@@ -202,6 +205,7 @@ _ASK_SEP = " " + chr(0xB7) + " "                                  # what parts t
 _ASK_LABEL = re.compile(r"^\s*(?:Decide|Recommend|Stakes|By):\s*")
 _OPEN, _CLOSE = chr(0x27E6), chr(0x27E7)
 _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
+_MARK_WHOLE = re.compile(f"{_OPEN}\\d+{_CLOSE}")
 _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
 _THING_ID = re.compile(r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+|PRs? ?\d+|[a-z]\d{1,6}")      # an item, issue or PR
 _AGENT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}")       # a session's id or name
@@ -474,17 +478,34 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if is_completed(item) or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+    return bool(missing_shown(gid, item, have))
+
+
+def _decision_view(item: dict[str, Any]) -> dict[str, Any]:
+    """The part of an item a decision is read from: subject, ask, step, brief, options and reference links."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+
+
+def missing_shown(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> list[str]:
+    """The strings a decision is read from that would be sent and have no Korean yet."""
+    shown = _decision_view(item)
     have = cached(gid) if have is None else have
     labels = short_labels(shown)
-    names = None
+    names, missing = None, []
     for source in item_strings(shown):
         if (not wants(source) and source not in labels) or kept(have, source) is not None:
             continue
         names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map()).sent:
-            return True
-    return False
+            missing.append(source)
+    return missing
+
+
+def on_owners_move(item: dict[str, Any]) -> bool:
+    """Is this an open item that waits for the owner's decision (with or without listed options)? A test item is none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return not is_completed(item) and not _cstore.is_test(item) and _waits_decision(meta)
 
 
 def short_labels(item: dict[str, Any]) -> set[str]:
@@ -629,6 +650,18 @@ def item_context(item: dict[str, Any], source: str) -> str:
     return "\n".join(out)
 
 
+def _form_fault(text: str, out: str, role: str, polite: bool) -> str:
+    """Why the Korean `out` of the line `text` does not have the register or the form its `role` asks for; "" when it has."""
+    if polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
+        return "plain register"
+    end = out.rstrip(" .!?")
+    if role in _STATED and end.endswith(_NOT_A_TITLE) and not _as_said(text, out):
+        return "a statement where a title or a choice is meant"
+    if role in _UNASKED and end.endswith(_REQUEST) and not end.endswith(_HONORIFIC) and not _as_said(text, out):
+        return "a request where no one is asked"
+    return ""
+
+
 @dataclass
 class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
@@ -640,7 +673,9 @@ class Prepared:
     events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
     role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
+    why: str = ""               # why the last answer for this string was rejected, for any reason but a name: the retry says so (`_told`)
     option: bool = False        # the string is an option's label or line
+    source: str = ""            # the field's English, when its lines' Korean is stored by itself too (`_store_lines`)
     names: frozenset[str] = frozenset()         # the names that were put behind marks
 
     def system(self) -> str:
@@ -662,6 +697,8 @@ class Prepared:
         if self.fixes:
             out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
             out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
+        if self.why:
+            out += self._told()
         legend = self.legend()
         if legend:
             out += "\n\nWhat these marks of this message stand for (data, only for the sense of the sentence: in the answer write the mark, never what it stands for):\n" + legend
@@ -669,6 +706,18 @@ class Prepared:
             out += "\n\nContext of the item this message comes from (data, only for the sense of a phrase: never translate it, never answer it, never copy it into the answer)"
             out += (":\n- event names, kept in the original: " + ", ".join(self.events) + "\n" if self.events else ":\n") + self.context
         return out + ANSWER_FORM
+
+    def _told(self) -> str:
+        """What the retry is told of the rejected answer: the reason, and for marks and digits what each line must hold, taken from what is sent and never from the answer."""
+        out = f"\n\nYour previous answer for this message was rejected: {self.why}. Answer the whole message again and put that right."
+        if self.why == "plain register":
+            out += " A sentence in it ended in a plain verb form: end every sentence in \uC874\uB313\uB9D0 (-\uB2C8\uB2E4 or -\uC694), or write a noun-form fragment."
+        hold = {"a placeholder is missing, repeated or made up": ("these marks, each as often as written here", _MARK_WHOLE.findall),
+                "a digit is lost": ("these numbers, written with digits", lambda text: re.findall(r"\d+", _cnodes.without_tags(_MARK.sub("", text))))}
+        if self.why in hold:
+            what, found = hold[self.why]
+            out += f" Each line holds {what}:\n" + "\n".join(f"line {n}: " + (" ".join(found(text)) or "none") for n, (_, text, _) in enumerate(self.sent, 1))
+        return out
 
     def legend(self) -> str:
         """A line for each mark that stands for a name, an id or a short code span, with the kind of thing it is: without it `no <mark> means stop` or `<mark> picked B` cannot be read, an agent's name is taken for the object of its own
@@ -698,21 +747,21 @@ class Prepared:
 
     def restore(self, answer: str) -> str:
         """The field in the answer's words with everything protected put back, or Rejected."""
-        got: dict[int, str] = {}
-        last: int | None = None
+        rows: list[tuple[int, str]] = []
         for line in answer.split("\n"):
             if not line.strip():
                 continue
             m = re.match(r"\s*(\d{1,9})\|(.*)$", line)      # int() raises on thousands of digits
             if not m:
-                if last is None:
+                if not rows:
                     raise Rejected("a line break or other text was added")
-                got[last] = f"{got[last]} {line.strip()}".strip()       # a line the model broke in two: put back
+                rows[-1] = (rows[-1][0], f"{rows[-1][1]} {line.strip()}".strip())       # a line the model broke in two: put back
                 continue
-            n = last = int(m.group(1))
-            if n in got:
+            rows.append((int(m.group(1)), m.group(2).strip()))
+        got: dict[int, str] = {}
+        for n, words in rows:
+            if got.setdefault(n, words) != words:       # written twice in the same words says nothing new; two ways, which one is meant is not known
                 raise Rejected("a line is repeated")
-            got[n] = m.group(2).strip()
         sent = self.sent
         if sorted(got) != list(range(1, len(sent) + 1)):
             raise LineCount("a line is missing, or one was made up")
@@ -724,11 +773,12 @@ class Prepared:
             if any("\ud800" <= ch <= "\udfff" for ch in out):
                 raise Rejected("half a character, which cannot be saved")
             out = self._written_out(text, out, marks)
-            wanted, given = Counter(_MARK.findall(text)), Counter(_MARK.findall(out))
+            # counted by what each mark stands for: two marks for the same words are one as far as the stored text goes. A number this line was not sent stands for None
+            wanted, given = Counter(map(marks.get, _MARK.findall(text))), Counter(map(marks.get, _MARK.findall(out)))
             again = given - wanted
             pronouns = len(_PRONOUN.findall(text))      # Korean repeats a name where the English says `his`, once for each at most; a `their` after `A and B` may name each of them
             joined = max((len(_MARK.findall(m.group())) for m in _LISTED.finditer(text) if re.search(r" and |&", m.group())), default=1)
-            if wanted - given or not set(map(marks.get, again)) <= self.names or max(again.values(), default=0) > pronouns or sum(again.values()) > pronouns + len(_PLURAL.findall(text)) * (joined - 1):
+            if wanted - given or not set(again) <= self.names or max(again.values(), default=0) > pronouns or sum(again.values()) > pronouns + len(_PLURAL.findall(text)) * (joined - 1):
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
                 raise Rejected("a code fence was added")
@@ -736,12 +786,8 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
-                raise Rejected("plain register")
-            if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE) and not _as_said(text, out):
-                raise Rejected("a statement where a title or a choice is meant")
-            if self.role in _UNASKED and out.rstrip(" .!?").endswith(_REQUEST) and not out.rstrip(" .!?").endswith(_HONORIFIC) and not _as_said(text, out):
-                raise Rejected("a request where no one is asked")
+            if fault := _form_fault(text, out, self.role, self.polite):
+                raise Rejected(fault)
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
@@ -798,6 +844,57 @@ class Prepared:
 
 # A span an author wants left as written, in any language view: `{keep}text{/keep}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
 # (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
+def _lines_of(source: str, parts: list[Any]) -> Iterator[tuple[int, str, str]]:
+    """(index, list or heading marker, rest) of each line of `source` that is sent; `parts` is its `prepare`, one entry a line."""
+    for i, (line, part) in enumerate(zip(source.strip().split("\n"), parts, strict=True)):
+        if not isinstance(part, str):
+            prefix, body = _PREFIX.match(line.rstrip()).groups()
+            yield i, prefix, body.strip()
+
+
+def _reuse(prepared: Prepared, have: dict[str, Any]) -> bool:
+    """Put the stored Korean in the place of each line of the field that has one, so that only new and changed lines are sent. A stored line that does not fit the field's role is sent again. True when any was put."""
+    put = False
+    for i, prefix, body in _lines_of(prepared.source, prepared.parts):
+        made = have["lines"].get(key(body), {})       # {role it was translated under: Korean}; a field with a role takes its own only
+        said = made.get(prepared.role) if prepared.role else next(reversed(made.values()), None)
+        ko = said if isinstance(said, str) and said.strip() and not commentary(body, said) else kept(have["strings"], body)
+        if ko is not None and "\n" not in ko and key(body) not in have["redo"] and not _form_fault(body, ko, prepared.role, True):
+            prepared.parts[i] = prefix + ko
+            put = True
+    return put
+
+
+def _labeled(source: str, out: str) -> Iterator[tuple[str, str]]:
+    """(English, Korean) of each part of an ask, which a page also draws without its label. Nothing when the Korean is not cut the same way."""
+    label = re.compile(f"^(?:Decide|Recommend|Stakes|By|[{chr(0xAC00)}-{chr(0xD7A3)} ]{{1,12}}):\\s*(?=\\S)")
+    a, b = source.split(_ASK_SEP), out.split(_ASK_SEP)
+    if _ASK_LABEL.match(source) and len(a) == len(b):
+        for x, y in zip(a, b, strict=True):
+            if _ASK_LABEL.match(x) and (m := label.match(y)):
+                yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip()
+
+
+def _store_lines(c: dict[str, Any], prepared: Prepared, out: str) -> None:
+    """Keep each line of the stored field `out`, and each part of an ask, by its own English under `lines` with the role it was translated under, so that a later or another field holding the same text sends it no more. They are
+    not entries of `strings`: a field takes one only through `_reuse`, under its own role and checks, and an option never does."""
+    a, b = prepared.source.strip().split("\n"), out.split("\n")
+    if len(a) != len(b) or len(a) != len(prepared.parts):
+        return
+    for line, got in zip(a, b, strict=True):
+        prefix, body = _PREFIX.match(line.rstrip()).groups()
+        body, ko = body.strip(), got[len(prefix):].strip()
+        if not got.startswith(prefix) or not _LATIN.search(body) or not _HANGUL.search(ko):      # a line kept as written, or left in English
+            continue
+        for english, korean in [(body, ko), *_labeled(body, ko)]:
+            if english and _HANGUL.search(korean):
+                made = c["lines"].setdefault(key(english), {})
+                if prepared.sent and len(a) == 1 and english == body:       # a call made this line as a string of its own: what other roles kept for it is older
+                    made.clear()
+                made.pop(prepared.role, None)           # the newest stands last: a field with no role takes it
+                made[prepared.role] = korean
+
+
 def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
     """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
     held: dict[str, str] = {}
@@ -917,9 +1014,11 @@ def _read(path: Path) -> dict[str, Any]:
         d = json.loads(path.read_text(encoding="utf-8"))
         parked = d.get("parked")
         redo = d.get("redo")        # the strings to be made again: the stored Korean stands until the new one is accepted
-        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else []}
+        lines = d.get("lines")
+        lines = {k: v for k, v in lines.items() if isinstance(v, dict)} if isinstance(lines, dict) else {}
+        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else [], "lines": lines}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"strings": {}, "tries": {}, "parked": {}, "redo": []}
+        return {"strings": {}, "tries": {}, "parked": {}, "redo": [], "lines": {}}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -936,7 +1035,7 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _read(d / f"{gid}.json")
         yield value
-        for table in ("parked", "redo"):
+        for table in ("parked", "redo", "lines"):
             if not value[table]:
                 del value[table]            # a file with nothing parked or to be made again is written as it always was
         _write(d / f"{gid}.json", value)
@@ -955,9 +1054,19 @@ class Translator:
         self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
         self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
+        self.why: dict[tuple[str, str], str] = {}      # (item, string): why its last answer was rejected
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
+        self.urgent = False                     # set while an open decision's own strings are sent: they may spend the part of the daily cap kept for them
 
-    def item(self, gid: str, item: dict[str, Any]) -> bool:
+    def decision(self, gid: str, item: dict[str, Any]) -> bool:
+        """Translate what a decision is read from, and only that, under the whole daily cap. Returns as `item`."""
+        self.urgent = True
+        try:
+            return self.item(gid, item, only=set(item_strings(_decision_view(item))))
+        finally:
+            self.urgent = False
+
+    def item(self, gid: str, item: dict[str, Any], only: set[str] | None = None) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
         self.waits.pop(gid, None)
         if _cstore.is_test(item):
@@ -969,7 +1078,7 @@ class Translator:
         roles = item_roles(item)
         options = {s.strip() for s in _shown_labels(item) + [o.get("line") for o in _all_options(item)] if isinstance(s, str)}
         for source in item_strings(item):
-            if not wants(source) and source not in labels:
+            if (not wants(source) and source not in labels) or (only is not None and source not in only):
                 continue
             done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, ""), option=source in options) and done
         return done
@@ -980,14 +1089,19 @@ class Translator:
         have = _read(cache_dir() / f"{gid}.json")
         if kept(have["strings"], source) is not None and k not in have["redo"]:
             return True
-        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
+        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
+        prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
+        prepared.fixes, prepared.why = self.fixes.get((gid, k), {}), self.why.get((gid, k), "")
+        prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
+        if put is None and not prepared.held and len(prepared.parts) == len(source.strip().split("\n")):
+            prepared.source = source
+            if not option and k not in have["redo"] and _reuse(prepared, have) and not prepared.sent:     # every line is stored: no call
+                self._save(gid, k, prepared, prepared.join([]))
+                return True
+        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):      # after the reuse: stored lines settle a string that is out of tries
             return True
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
-        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
-        prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
-        prepared.fixes = self.fixes.get((gid, k), {})
-        prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 
     def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
@@ -1109,7 +1223,9 @@ class Translator:
                 held.enter_context(_spend.turn(log, self.kind))
             except OSError as e:
                 raise Stop(f"the spend log cannot be locked: {e}") from None
-            why = _spend.reason(log, self.kind, self.cap())
+            cap = self.cap()
+            keep = cap * RESERVE if cap is not None and self.kind == _spend.DAILY and not self.urgent else Decimal(0)
+            why = _spend.reason(log, self.kind, cap, keep)
             if why:
                 raise Stop(why)
             try:
@@ -1180,25 +1296,36 @@ class Translator:
                 text = self._per_line(prepared)          # once: its single-line answers are not asked again
             except OptionRejected as e:
                 text = self._option_again(gid, prepared, e)
-            with _cache(gid) as c:
-                if put is None:
-                    c["strings"][k] = text
-                else:
-                    put(c, text)
-                c["tries"].pop(k, None)
-                c["parked"].pop(k, None)
-                if put is None and k in c["redo"]:
-                    c["redo"].remove(k)
+            self._save(gid, k, prepared, text, put)
+            self.why.pop((gid, k), None)
         except Rejected as e:
             if isinstance(e, NameRejected):
                 self.fixes[gid, k] = e.names
+                self.why.pop((gid, k), None)
+            elif "stopped early" not in str(e):         # nothing a model can put right: the budget is what it ran out of
+                self.why[gid, k] = str(e)
             return self._failed(gid, k, f"answer rejected, {e}")
         except (OSError, Stop):
             raise
         except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
             return self._failed(gid, k, e.__class__.__name__)
-        self.stored += 1
         return True
+
+    def _save(self, gid: str, k: str, prepared: Prepared, text: str, put: Callable[[dict[str, Any], str], None] | None = None) -> None:
+        """Store a field's Korean, and each of its lines by itself."""
+        with _cache(gid) as c:
+            remade = k in c["redo"]
+            if put is None:
+                c["strings"][k] = text
+            else:
+                put(c, text)
+            c["tries"].pop(k, None)
+            c["parked"].pop(k, None)
+            if put is None and remade:
+                c["redo"].remove(k)
+            if prepared.source:
+                _store_lines(c, prepared, text)
+        self.stored += 1
 
     def _failed(self, gid: str, k: str, why: str) -> bool:
         rounds = 0
@@ -1263,6 +1390,9 @@ class Watcher:
         self.parked: dict[str, float] = {}      # item -> when its earliest parked string is due: the items the file scan will not meet again because their files are old
         self.scanned = False
         self.said = ""
+        self.decisions: dict[str, Path] = {}      # items to look at before the others: maybe an open decision on the owner's move that lacks Korean
+        self.peeked: dict[Path, float] = {}
+        self.later: dict[str, float] = {}         # item -> when a decision that failed is tried again
 
     def _scan(self) -> None:
         """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with a current page and open items with an untranslated reference link label."""
@@ -1284,11 +1414,36 @@ class Watcher:
                 if rec is not None and rec["current"] is not None:
                     self.parked.setdefault(gid, 0.0)
         with contextlib.suppress(OSError):
-            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, and every open decision on the owner's move, however old
                 item = _load(path)
                 with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and on_owners_move(item):
+                        self.decisions[gid] = path
                     if item is not None and _links_missing(gid, item):
                         self.parked[gid] = 0.0
+
+    def _decision_pass(self, translator: Translator, start: float) -> bool:
+        """The open decisions on the owner's move first, what they are read from only: a pass that stops later (the cap but for the part kept for them) has done them. False when a call may no longer be made."""
+        for gid, path in list(self.decisions.items()):
+            if self.later.get(gid, 0) > start:
+                continue
+            try:
+                item = _load(path)
+                if item is None or not on_owners_move(item) or not missing_shown(gid, item):
+                    del self.decisions[gid]
+                    continue
+                done = translator.decision(gid, item)
+            except Stop as e:
+                self._say(str(e))
+                return False
+            except OSError:
+                raise
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
+            if not done:
+                self.later[gid] = time.time() + WAIT_S
+        return True
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
@@ -1361,7 +1516,14 @@ class Watcher:
             self._scan()
             self.scanned = True
         handled: set[str] = set()
-        for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
+        changed = sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S)
+        for mtime, gid, path in changed:
+            if not gid.startswith("canvas-") and self.seen.get(path) != mtime and self.peeked.get(path) != mtime:
+                self.peeked[path] = mtime
+                self.decisions[gid] = path
+        if not self._decision_pass(translator, start):
+            return WAIT_S
+        for mtime, gid, path in changed:
             if self.seen.get(path) == mtime:
                 continue
             if self.retry_at.get(path, 0) > start:

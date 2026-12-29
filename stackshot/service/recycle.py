@@ -25,6 +25,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import machine_names as _mn
 from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
@@ -56,9 +57,11 @@ def _on_machine(machine: str):
     fleet's live heartbeat or by the sessions the client API holds for that machine."""
     nm, idx, fleet = _anc.names(), _sr._sessions_index(), _fleetev.fleet_names()
     here = set(_clients.sessions_on(machine))
+    table = _mn.renamed()
+    now = _mn.current_name(machine, table)          # a client token keeps the name it was minted with
     def on(owner: str) -> bool:
         rec = idx.get(owner.lower()) or idx.get(owner)
-        return (rec is not None and fleet.get(rec.get("machine"), rec.get("machine")) == machine) or owner.lower() in here
+        return (rec is not None and _mn.current_name(str(fleet.get(rec.get("machine"), rec.get("machine"))), table) == now) or owner.lower() in here
     return nm, on
 
 

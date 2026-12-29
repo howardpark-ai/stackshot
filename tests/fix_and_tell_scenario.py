@@ -123,7 +123,6 @@ def part_five_fixes():
     from stackshot.tools import refusal_report as RR
     from stackshot.web import middleware as _wmw
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import bullet_text as BT
     from stackshot.model import field_gates as _fg
@@ -135,7 +134,7 @@ def part_five_fixes():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -751,10 +750,9 @@ def part_fix_and_tell_more():
     from stackshot.core import call_log as CL; from stackshot.tools import refusal_report as RR; from stackshot.web import middleware as _wmw; from stackshot.service import gates; from stackshot.service import step_settle as SS
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def upd(i, **kw):
@@ -1089,7 +1087,7 @@ def part_fix_and_tell_more():
     check("10 find_by_quote: a line with no escape and without the word is still skipped, and the plain one is found", SAID.find_by_quote(tp, "Quasar Nebula is the plan") == uid(31) and SAID.find_by_quote(tp, "Zephyrine Quokka go") == "", None)
     tp.unlink()
     doc = (pathlib.Path(STACK) / "docs/item-model.md").read_text(encoding="utf-8")
-    check("10 the doc and the module say the server does not compare the quote with the step's words, and that it is the accepted trade-off", all("does not compare the quote with the step's words" in t and "accepted trade-off" in t for t in (doc, (pathlib.Path(STACK) / "stackshot/service/step_settle.py").read_text(encoding="utf-8"))), None)
+    check("10 the doc says the server does not compare the quote with the step's words, and that it is the accepted trade-off", "does not compare the quote with the step's words" in doc and "accepted trade-off" in doc, None)      # the module says it too: tests/importer_rules_scenario.py
 
     # ---- the plumbing
     def _unfix_probe():
@@ -1232,7 +1230,6 @@ def part_linkless_step_note():
     from stackshot.tools import refusal_report as RR
     from stackshot.web import middleware as _wmw
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import bullet_text as BT
     from stackshot.model import field_gates as _fg
@@ -1245,7 +1242,7 @@ def part_linkless_step_note():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"

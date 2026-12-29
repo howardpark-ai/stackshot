@@ -1,4 +1,4 @@
-"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot], [machines_panel], [portal], [close], [invites], [android_app_links], [health], [agent_state], [ui], [job_gap], [vm_github], [released], [front], [web] and [pages].
+"""Scenario test for the settings that config.py declares once: [runner], [wait_guard], [freshness], [steps], [registry_audit], [board_check], [items_api], [ladder], [answer_timeline], [presence], [locks], [ask], [background_agent], [green_pr], [waiting], [autospawn], [job_alert], [said], [terminal], [canvas], [for_you], [step_proof], [check], [stale_waits], [anchors], [caller_keys], [glossary], [idle], [registry_snapshot], [machines_panel], [portal], [close], [invites], [android_app_links], [health], [agent_state], [ui], [job_gap], [vm_github], [released], [front], [web], [pages], [crossing_report], [refusal_report], [rulebook_scan], [standby_copy], [page_rule], [page_gate], [project_scopes], [audit], [catch_report] and [registry_database].
 
 Pins what each accessor answers for the value a file holds (unset, well formed and malformed), over a config file in a scratch folder. No server, no network.
 Also: notes() names a key of one of those tables that no declaration holds.
@@ -25,6 +25,12 @@ from stackshot.core import drive_open as DO  # noqa: E402
 from stackshot.service import job_gap as JG, vm_github as VM  # noqa: E402
 from stackshot.service import front_turn as FT, released_live as RL, request_item as RI  # noqa: E402
 from stackshot.web import i18n as I18N  # noqa: E402
+from stackshot.tools import crossing_report as CR, refusal_report as RR, rulebook_scan as RB, standby_push as SP  # noqa: E402
+from stackshot.projects import pages as PG, projects as PRJ  # noqa: E402
+from stackshot.web import page_debts as PD  # noqa: E402
+from stackshot.model import title_label as TI  # noqa: E402
+from stackshot.tools import catch_report as CA  # noqa: E402
+from stackshot.registry import connect as RC  # noqa: E402
 
 fails = []; n = [0]
 def check(name, cond, got=None):
@@ -159,6 +165,110 @@ for key, accessor in (("result_turn_cap_per_hour", FT.result_turn_cap_per_hour),
 reads("front", "request_stand_in_page", RI.stand_in_page, [(UNSET, ""), ("  projects/a ", "projects/a")])
 C.CFG.update({table: value for table, value in kept.items() if value is not None})
 
+def tool(mod, name):
+    return lambda: mod.settings()[name]
+C.CFG.pop("audit", None)
+summary = C.audit_summary_to()
+for mod, table, sender in ((CR, "crossing_report", CR.SENDER), (RR, "refusal_report", RR.SENDER), (RB, "rulebook_scan", RB.SENDER)):
+    on = table == "crossing_report"
+    reads(table, "enabled", tool(mod, "enabled"), [(UNSET, on), (True, True), (" Yes ", True), ("on", False), (1, True), (False, False), ("off", False)])
+    reads(table, "sender", tool(mod, "sender"), [(UNSET, sender), ("", sender), (" s ", "s"), (0, sender), (5, "5"), ("host:primary", "host:primary")])
+for mod, table in ((CR, "crossing_report"), (RR, "refusal_report")):
+    reads(table, "to", tool(mod, "to"), [(UNSET, summary), ("", summary), (" projects/desk ", "projects/desk"), ("host:primary", "host:primary")])
+reads("refusal_report", "top", tool(RR, "top"), [(UNSET, 6), (1, 1), (20, 20), (True, True), (0, 6), (21, 6), ("7", 6), (2.0, 6)])
+for key, field, default in (("keeper", None, None), ("terms", "terms", RB.CHECKOUT / "tests/retired_terms.toml"), ("server", "server", RB.CHECKOUT / "stackshot/web/server.py")):
+    if field:
+        reads("rulebook_scan", key, tool(RB, field), [(UNSET, default), ("", default), (" /x/a ", pathlib.Path("/x/a")), ("a/b", RB.CHECKOUT / "a/b")])
+reads("rulebook_scan", "server", tool(RB, "server"), [("server.py", RB.CHECKOUT / "stackshot/web/server.py")])
+reads("rulebook_scan", "sala", tool(RB, "sala"), [(UNSET, "sala"), (" /x/s ", "/x/s"), (0, "sala")])
+reads("rulebook_scan", "sala_keeper", tool(RB, "sala_keeper"), [(UNSET, RB.SALA_KEEPER), (" k ", "k"), (0, RB.SALA_KEEPER)])
+reads("rulebook_scan", "sala_lib", tool(RB, "sala_lib"), [(UNSET, pathlib.Path(os.path.expanduser(RB.SALA_LIB))), (" /x/lib ", pathlib.Path("/x/lib"))])
+reads("rulebook_scan", "help_verbs", tool(RB, "help_verbs"), [(UNSET, ["op"]), ([], []), (["a", 5], ["a", "5"]), ("a", ["op"])])
+reads("rulebook_scan", "files", tool(RB, "files"), [(UNSET, []), ([], []), ([{"glob": " a ", "keeper": " k "}, {"glob": ""}, "x", {"glob": "b"}], [{"glob": "a", "keeper": "k"}, {"glob": "b", "keeper": RB.KEEPER}])])
+C.CFG["rulebook_scan"] = {"keeper": " mine ", "files": [{"glob": "b"}]}
+check("[rulebook_scan] keeper is the keeper of a set that names none", RB.settings()["files"] == [{"glob": "b", "keeper": "mine"}], RB.settings()["files"])
+C.CFG.pop("rulebook_scan")
+
+key_file = T / "push_key"; key_file.write_text("")
+push = {"push_to": "u@h", "push_key": str(key_file), "push_known_hosts": str(key_file)}
+for written, want in ((UNSET, 300.0), (5, 5.0), ("7", 7.0), (540, 540.0)):
+    C.CFG["standby_copy"] = dict(push, **({} if written is UNSET else {"push_timeout": written}))
+    got = SP.settings(C)
+    check(f"[standby_copy] push_timeout = {'unset' if written is UNSET else repr(written)} reads {want!r}", got == ("u@h", str(key_file), str(key_file), want), got)
+for name, written in (("push_to", ""), ("push_to", "-x"), ("push_key", ""), ("push_known_hosts", " "), ("push_timeout", 0), ("push_timeout", True), ("push_timeout", 541)):
+    C.CFG["standby_copy"] = dict(push, **{name: written})
+    try:
+        got = SP.settings(C)
+    except SP.Refused as e:
+        got = str(e)
+    check(f"[standby_copy] {name} = {written!r} is refused by name", isinstance(got, str) and f"[standby_copy] {name}" in got, got)
+C.CFG.pop("standby_copy")
+
+for accessor in (PG._slack, PD._page_slack):
+    reads("page_rule", "slack_seconds", accessor, [(UNSET, 300), (0, 300), (5, 5), ("7", 7), (2.9, 2)])
+for written, want in (({}, 30), ({"grace_minutes": 0}, 0), ({"grace_minutes": "7"}, 7)):
+    C.CFG["page_rule"] = written
+    check(f"[page_rule] {written!r} reads a grace of {want}", PD._grace_min() == want, PD._grace_min())
+C.CFG.pop("page_rule")
+os.environ.pop("KEEPER_CURRENCY", None)
+reads("page_gate", "keeper_currency", PG.currency, [(UNSET, "off"), (" keepers ", "keepers"), ("stewards", "keepers"), ("all", "all"), (["a", " "], {"a"}), ("a, b", {"a", "b"})])
+reads("project_scopes", "order", PRJ.scopes, [(UNSET, ["general"]), ([], ["general"]), (["work", "home"], ["work", "home"])])
+reads("project_scopes", "default", PRJ.default_scope, [(UNSET, "general"), ("", "general"), ("nope", "general")])
+reads("project_scopes", "retired_statuses", PRJ.retired_statuses, [(UNSET, set(PRJ._RETIRED)), ([" Gone "], {"gone"}), ([], set()), ("gone", set(PRJ._RETIRED))])
+C.CFG["project_scopes"] = {"order": ["work", "home"], "default": "home", "orgs": ["work"], "by_prefix": {"infra/": "work"}, "by_tag": {"w": "work"}}
+check("[project_scopes] default, by_prefix and by_tag and orgs are read", (PRJ.default_scope(), PRJ.display_name_for("infra/x"), PRJ._own_scope({"tags": ["w"]}), PRJ.page_front("projects/x", "X", "home", now=0)["org"]) == ("home", "work-x", "work", "home"))
+check("[project_scopes] order names the title tags", "[work] " in TI.prefixes() and "[home] " in TI.prefixes(), TI.prefixes())
+C.CFG.pop("project_scopes")
+
+for key in ("enabled",):
+    reads("audit", key, C.audit_enabled, [(UNSET, False), (True, True), (" YES ", True), ("1", True), ("on", False), (False, False)])
+reads("audit", "enabled", C.audit_registry_on, [(UNSET, True), (False, False), (0, True), ("false", True)])
+reads("audit", "agent", C.audit_agent, [(" a1 ", "a1")])
+reads("audit", "project", C.audit_project, [(UNSET, "demo/board"), ("", "demo/board"), (" a/b ", "a/b")])
+reads("audit", "at", C.audit_at, [(UNSET, ["05:00"]), ("7:30", ["07:30"]), (["20:00", "05:00", "05:00", "x"], ["05:00", "20:00"]), ("hourly", ["05:00"])])
+reads("audit", "at", C.audit_hourly, [(UNSET, False), (" Hourly ", True), (["05:00", "hourly"], True)])
+for key, fn, d, low in (("max_calls", C.audit_max_calls, 40, 0), ("max_minutes", C.audit_max_minutes, 100, 1), ("threshold", C.audit_threshold, 5, 1)):
+    reads("audit", key, fn, [(UNSET, d), (7, 7), ("8", 8), (-1, d), (True, d), (2.5, d), ("x", d), (low, low)])
+reads("audit", "max_minutes", C.audit_max_minutes, [(500, 110)])
+for key, fn, d in (("front_step_move_hours", C.audit_front_step_move_hours, 3.0), ("remind_hours", C.audit_remind_hours, 6.0), ("wait_end_settle_minutes", C.audit_wait_end_settle_minutes, 60.0)):
+    reads("audit", key, fn, [(UNSET, d), ("", d), (0, 0.0), ("2.5", 2.5), (True, d), (-1, d), ("x", d), (float("inf"), d), (float("nan"), d)])
+reads("audit", "mode", C.audit_mode, [(UNSET, "script"), (" Agent ", "agent"), ("x", "script")])
+reads("audit", "wait_end", C.audit_wait_end, [(UNSET, "fix"), (" ASK ", "ask"), ("off", "off"), (False, "fix")])
+reads("audit", "orphan_handover", C.audit_orphan_handover, [(UNSET, "report"), ("Apply", "apply"), ("off", "off"), ("x", "report")])
+reads("audit", "pattern_review", C.audit_pattern_review, [(UNSET, "off"), (" Shadow", "shadow"), ("x", "off")])
+for key, fn in (("hourly_line", C.audit_hourly_line), ("hand_idle", C.audit_hand_idle), ("mover_tell", C.audit_mover_tell), ("busy_tell", C.audit_busy_tell), ("balance", C.audit_balance)):
+    reads("audit", key, fn, [(UNSET, True), (True, True), (False, False), ("true", False), (1, False)])
+for key, fn, d in (("busy_tell_hours", C.audit_busy_tell_hours, 4.0), ("balance_minutes", C.audit_balance_minutes, 10.0)):
+    reads("audit", key, fn, [(UNSET, d), (7, 7.0), (0, 1.0), ("7", d), (True, d), (float("inf"), d), (float("nan"), d)])
+reads("audit", "builder", C.audit_builder, [(" b1 ", "b1")])
+reads("audit", "main", C.audit_main, [(" m1 ", "m1")])
+reads("audit", "stale_feed_project", C.audit_stale_feed_project, [(UNSET, ""), (" p ", "p"), (0, "")])
+reads("audit", "summary_to", C.audit_summary_to, [(UNSET, C.REPORT_TO), (" a/b ", "a/b"), ("a b", C.REPORT_TO), (5, C.REPORT_TO)])
+reads("audit", "model", C.audit_model, [(UNSET, ""), (" m ", "m")])
+reads("audit", "lane", C.audit_lane, [(UNSET, ""), (" bed-rock ", "bed-rock"), ("A b", "")])
+
+def whole(table, value, accessor):
+    C.CFG[table] = value
+    try: return accessor()
+    finally: C.CFG.pop(table, None)
+
+got = whole("catch_report", {}, CA.settings)
+check("[catch_report] unset reads its defaults", (got["enabled"], got["top"], got["sender"]) == (False, 5, CA.SENDER), got)
+got = whole("catch_report", {"enabled": "Yes", "to": "host:primary", "top": 20, "sender": " s "}, CA.settings)
+check("[catch_report] reads what is written, a host word as written", got == {"enabled": True, "to": "host:primary", "top": 20, "sender": "s"}, got)
+for top in (0, 21, "3", 2.0):
+    got = whole("catch_report", {"top": top}, CA.settings)
+    check(f"[catch_report] top = {top!r} reads 5", got["top"] == 5, got)
+
+reg = {"host": " ~/sock ", "password_file": " /x/pw ", "port": 5433, "dbname": " d ", "user": " u ", "connect_timeout_seconds": 2, "cache_seconds": 7}
+got = RC.settings({"registry_database": reg})
+check("[registry_database] reads what is written", got == RC.Settings(os.path.expanduser("~/sock"), 5433, "d", "u", "/x/pw", 2.0, 7.0), got)
+got = RC.settings({"registry_database": {"host": "h", "password_file": "/x/pw"}})
+check("[registry_database] unset reads its defaults", (got.port, got.dbname, got.user, got.timeout, got.cache) == (5432, "registry", "registry", RC.DEFAULT_TIMEOUT, RC.DEFAULT_CACHE), got)
+for bad in ({"port": 0}, {"port": True}, {"dbname": " "}, {"user": 5}, {"host": ""}):
+    check(f"[registry_database] {bad} is no database", RC.settings({"registry_database": {**reg, **bad}}) is None)
+
+
 def presence_notes(value):
     return [line for line in C.notes({"presence": {"minutes": value}}) if line.startswith("[presence] minutes")]
 check("notes: [presence] minutes is judged from the config passed in, not the loaded one",
@@ -182,6 +292,13 @@ COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios 
              ("invites", "admins"), ("invites", "mcp_url"), ("android_app_links", "package_name"), ("android_app_links", "sha256_cert_fingerprints"),   # optional tables, commented there
              ("ui", "locale_dir"), ("ui", "drive_scheme"), ("job_gap", "repos"),   # optional, commented there
              ("portal", "server_id"), ("portal", "token_file"),   # set to this instance's values there
+             *(("crossing_report", k) for k in ("to", "sender")), *(("refusal_report", k) for k in ("to", "top", "sender")),   # commented there
+             *(("rulebook_scan", k) for k in ("files", "keeper", "terms", "server", "sala", "help_verbs", "sender", "sala_lib", "sala_keeper")),
+             ("page_gate", "keeper_currency"),   # set there; unset reads "off"
+             *(("project_scopes", k) for k in ("order", "default", "orgs", "retired_statuses", "by_prefix", "by_tag")),   # their defaults are in projects/projects.py
+             *(("audit", k) for k in ("agent", "project", "at", "builder", "main")),   # set to an instance's values there
+             *(("catch_report", k) for k in ("to", "top", "sender")),   # commented there
+             *(("registry_database", k) for k in ("host", "password_file", "port", "dbname", "user", "connect_timeout_seconds", "cache_seconds")),   # the whole table is commented: a table there is the registry
              ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"),   # optional, commented there
              ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch")}
 for s in C.SETTINGS:
@@ -216,6 +333,12 @@ slice9 = ["released", "front", "web", "pages"]
 got = unused({table: {"no_such_key": 1} for table in slice9})
 check("notes: a misspelt key of the released, front, web and project page tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice9), got)
 check("notes: the retired [front] back and idle_peers_to_background get no unread-key line", unused({"front": {"back": "x", "idle_peers_to_background": True}}) == [], unused({"front": {"back": "x", "idle_peers_to_background": True}}))
+slice10 = ["crossing_report", "refusal_report", "rulebook_scan", "standby_copy", "page_rule", "page_gate", "project_scopes",
+          "audit", "catch_report", "registry_database"]
+got = unused({table: {"no_such_key": 1} for table in slice10})
+check("notes: a misspelt key of the report, standby copy, page, project scope, audit and registry database tables is named", sorted(line.split("]")[0][1:] for line in got) == sorted(slice10), got)
+retired = {"registry_database": {"read_from_database": True, "write_to_database": True}, "page_rule": {"mode": "x"}, "page_gate": {"mode": "x", "block_after": 1, "steward_currency": "all"}}
+check("notes: the retired [page_rule], [page_gate] and [registry_database] keys get no second line", unused(retired) == [], unused(retired))
 got = C.notes({"runner": {"enabled": True}})
 check("notes: the retired [runner] enabled keeps its own line and gets no second one", sum("[runner] enabled" in line for line in got) == 1 and unused({"runner": {"enabled": True}}) == [], got)
 check("notes: a table with no typed settings yet is not judged", unused({"router": {"no_such_key": 1}, "freshness": "soon"}) == [], unused({"router": {"no_such_key": 1}}))

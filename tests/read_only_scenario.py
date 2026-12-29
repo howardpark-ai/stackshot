@@ -17,6 +17,8 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _page_files, _scratch, _instance
 BOARD = "https://board.example.org"
 
+UNWRAPPED = ["/mcp", "/sessions/{rest:path}"]      # FastMCP's own, and a socket route (custom_route makes plain HTTP routes only)
+
 if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
     # A normal start (STACKSHOT_READ_ONLY unset) in a process of its own, over the folder the parent made: what the live instance is at start. Prints one JSON line.
     root = sys.argv[2]
@@ -24,10 +26,11 @@ if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
     os.environ.update(STACKSHOT_CONFIG=f"{root}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{root}/fleet")
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
     from stackshot.core import readonly, readonly_backstop; from stackshot.web import app as web_app
-    declared, register = {}, web_app._custom_route_ro
+    declared, register, wrapped = {}, web_app._custom_route_ro, set()
     def recording(path, methods, **kw):      # what each route file declares, before the wrapper may change it
         declared.setdefault(path, set()).update(methods)
-        return register(path, methods, **kw)
+        wrap = register(path, methods, **kw)
+        return lambda fn: (wrapped.add(fn), wrap(fn))[1]
     web_app._custom_route_ro = recording      # before server.py builds the app, which takes the wrapper from there
     from stackshot.web import server
     from starlette.testclient import TestClient
@@ -35,7 +38,8 @@ if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
     routes = {}
     for r in app.routes:
         if hasattr(getattr(r, "endpoint", None), "__wrapped__"): routes.setdefault(r.path, set()).update(r.methods)
-    out = {"ro": readonly.is_read_only(), "hooked": readonly_backstop._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()},
+    unwrapped = sorted(r.path for r in app.routes if getattr(getattr(r, "endpoint", None), "__wrapped__", None) not in wrapped)
+    out = {"ro": readonly.is_read_only(), "unwrapped": unwrapped, "hooked": readonly_backstop._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()},
            "declared": {k: sorted(v | ({"HEAD"} if "GET" in v else set())) for k, v in declared.items()}}      # Starlette adds HEAD to a GET route
     with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
         h = c.get("/")
@@ -406,6 +410,7 @@ if nm:
     check("a normal start: the switch is off and the file-write backstop was never installed (readonly_backstop._HOOKED is False)", nm["ro"] is False and nm["hooked"] is False, (nm["ro"], nm["hooked"]))
     expected = nm["declared"]
     check("the sweep records the declared methods of at least 20 routes as they are registered", len(expected) >= 20, len(expected))
+    check("a normal start: every route but the tool server's own and the session socket went through the wrapper (none is registered before it is put on)", nm["unwrapped"] == UNWRAPPED, nm["unwrapped"])
     check("a normal start: every custom route's methods are what its decorator declared (nothing widened)", nm["routes"] == expected,
           {k: (nm["routes"].get(k), expected.get(k)) for k in set(nm["routes"]) | set(expected) if nm["routes"].get(k) != expected.get(k)})
     check("a normal start: `/` is GET and HEAD only, `/items/{key}/answer` is POST only", nm["routes"].get("/") == ["GET", "HEAD"] and nm["routes"].get("/items/{key}/answer") == ["POST"],

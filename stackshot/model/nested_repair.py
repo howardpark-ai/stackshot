@@ -13,7 +13,7 @@ from stackshot.model import step_split as _ss
 from stackshot.model import steps as _steps
 
 RUN_MIN = 3                  # a lead-in and at least two lines after it
-FIELDS = ("next", "next_by", "steps", "step_lines", "step", "owner_step")      # what the repair can change on the metadata: an undo record keeps these as they were
+FIELDS = ("next", "next_by", "steps", "step_lines", "step", "owner_step", "owner_step_own")      # what the repair can change on the metadata: an undo record keeps these as they were
 _TAIL = re.compile(r"^(?P<head>.*?) \(\+(?P<n>\d+) more\)$", re.S)
 
 
@@ -104,6 +104,8 @@ def _summary(meta: dict[str, Any], rows: list[tuple[str, str]], removed: int, ed
         if at is None or not _os.same_line(rec, _os.line_of(step, meta)) or _steps.key(rec) in proofs or "\n" in rows[at][0].strip():
             return None
         edits[at] = _os.line_of(new, meta)
+        if _os.same_line(meta.get(_os.OWN_KEY), rec):
+            meta[_os.OWN_KEY] = edits[at]
         meta[_os.KEY] = edits[at]
         meta["step"] = new
         return at

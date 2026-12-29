@@ -873,6 +873,8 @@ request_item_senders = []                           # the agents whose hand-off 
 # token_file = "~/.config/stackshot/frontdoor-main.token"   #   the front door's own bearer for this backend, OR instead of it:
 # oauth = { client_id_file = "...", client_secret_file = "...", scopes = ["read", "write"] }   #   OAuth client credentials (one credential per backend, never both)
 
+# member_withheld_tools = []                       # a key of [frontdoor]: the tools no member who is not an admin is offered. Left out = the built-in list (docs/front-door.md, "What a member is held to"); [] = none. Restart-only
+
 # [frontdoor.members."kim"]                         # what one member is held to (docs/front-door.md, "What a member is held to"); the key is the member's key in the members file. Restart the front door and the sign-in service
 # withheld_tools = ["delete_page", "forget", "forget_fact"]   # tools not offered to them, on any connection
 # only_backends = ["main", "brain"]                 #   the backends a connection reaches unless its app is below
@@ -1357,3 +1359,4 @@ machine = ""                                        # the name of the one machin
 app_dir = ""                                        # the folder with app.json (app_id, installations = owner -> installation id) and the App's private key (*.pem)
 write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
 read = []                                           # ["owner/name"]: read only. One owner cannot be in both lists
+sessions = []                                       # the session names assigned to that machine. While web.client_api_under_name is on, its token polls and acks for these alone

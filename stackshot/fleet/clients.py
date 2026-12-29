@@ -280,6 +280,24 @@ def current(machine: str) -> dict[str, Any]:
     return out
 
 
+def _checked_in(m: dict[str, Any]) -> str:
+    """When the record's puller last checked in, "" never: one format (_iso), so text order is time order. Of two records of one machine the later one speaks for it."""
+    return str(m.get("puller") or "")
+
+
+def reporting(st: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Current name -> the record that speaks for the box: among its records that report a puller VERSION, the one whose puller checked in last (a box minted again under
+    a new name leaves its old record behind). A box whose letter is not drawn ([fleet] retired_letters) is left out."""
+    gone, table = _flt.not_drawn(), _flt.renamed()
+    out: dict[str, dict[str, Any]] = {}
+    for name, m in (st or load())["machines"].items():
+        if not m.get("puller_version") or m.get("letter") in gone: continue
+        now = _flt.current_name(str(m.get("fleet") or name), table)
+        if now not in out or _checked_in(m) > _checked_in(out[now]):
+            out[now] = m
+    return out
+
+
 def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     """(hostname, reported, current) for every box whose puller reports a VERSION behind this checkout's, sorted by hostname
     (a box can run version 2 while the host runs version 5, when nothing provisioned it after a bump; the fleet tool's
@@ -289,12 +307,11 @@ def puller_lag(st: dict[str, Any] | None = None) -> list[tuple[str, str, str]]:
     cur = puller_current()
     if not cur: return []
     out = []
-    gone = _flt.not_drawn()
-    for name, m in (st or load())["machines"].items():
-        rep = str(m.get("puller_version") or "")
-        if not rep or rep == cur or m.get("letter") in gone: continue
+    for name, m in reporting(st).items():
+        rep = str(m["puller_version"])
+        if rep == cur: continue
         behind = int(rep) < int(cur) if rep.isdigit() and cur.isdigit() else True
-        if behind: out.append((str(m.get("fleet") or name), rep, cur))
+        if behind: out.append((name, rep, cur))
     return sorted(out)
 
 
@@ -309,6 +326,9 @@ def names_table() -> dict[str, tuple[str, str]]:
                 out[c[0].lower()] = out[c[1].lower()] = (c[1], c[2])
     except Exception:
         pass
+    for name, now in _flt.renamed().items():          # a former or coming name finds its machine's row
+        if now.lower() in out:
+            out[name] = out[now.lower()]
     return out
 
 
@@ -404,7 +424,7 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     if held and _lv.running(held) and held.get("machine") not in (None, letter):
         # a transcript id lives on one machine. While the machine that holds it is online and reported it lately, another
         # machine's claim is not taken: its token must not be able to draw that session's lines to itself.
-        other = next((m for m in st["machines"].values() if m.get("letter") == held["machine"]), None)
+        other = max((m for m in st["machines"].values() if m.get("letter") == held["machine"]), key=_checked_in, default=None)
         if other and _lv.puller_online(other, now) and _lv.reported_lately(held.get("seen"), now):
             return None
     s = st["sessions"].get(uuid) or {"registered": _iso(now)}
@@ -822,7 +842,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
     links = session_links()
     asleep = sleeping_sessions(); sleep_name = sleeper_names()
     home = sleeper_homes(st, asleep)                      # a sleeper stored under a retired box's letter is read under the agents' machine's
-    for name, m in st["machines"].items():
+    for name, m in sorted(st["machines"].items(), key=lambda kv: _checked_in(kv[1])):      # one card per letter: the record that checked in last is written last
         L = m["letter"]; on = _lv.puller_online(m, now)
         rows = {}
         for u, s in st["sessions"].items():               # the puller's list, and what the hooks registered: the machine's truth
@@ -841,7 +861,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
                     r["name"] = nm
             r["url"] = links.get(u.strip().lower(), "")       # the fleet tool's link (the map's keys are lowercased) for this transcript id, whatever the bridge does; none → the plain name
             rows[u] = r
-        mj: dict[str, Any] = {"letter": L, "fleet": m.get("fleet") or name, "claude": m.get("claude") or "", "master": "", "master_session": "",
+        mj: dict[str, Any] = {"letter": L, "fleet": _flt.current_name(m.get("fleet") or name), "claude": m.get("claude") or "", "master": "", "master_session": "",
                               "checked": m.get("seen") or _iso(now)}
         if m.get("puller"):
             mj["online"] = {"ok": on, "since": m.get("online_since") if on else m["puller"]}

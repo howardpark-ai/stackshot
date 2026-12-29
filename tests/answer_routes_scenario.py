@@ -124,12 +124,11 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
     from stackshot.web.ui import render as ui_render
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.web.auth import signin as _signin
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []      # (item, the line)
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note)))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note))
@@ -754,22 +753,11 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     from stackshot.waits import held
     from stackshot.router import routing
     from stackshot.service import contacts as contacts_svc, github_events as ghev
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    PUSHLOG = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(PUSHLOG)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
-    telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-    THREADS = []
-    _real_tell = telling.tell_woken
-    def _tell(gid, who, note, tag="wake", result=None):
-        th = _real_tell(gid, who, note, tag)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        while THREADS: THREADS.pop(0).join(30)
-    def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
+    _env.no_owing_note()
+    pushes = _env.push_log(T)
+    drain = _env.follow_notices()
     handoff_svc.CLI_SESSIONS = T / "cli"
     def cli_row(who):
         """The CLI's own registry row of a pane on this box: an interactive pane with its sessionId."""
@@ -1392,14 +1380,14 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.github import ghsync as G
     from stackshot.service import answer as answer_svc
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, answers as _web_answers
+    from stackshot.web import publish as _web_publish, answers as _web_answers
     from stackshot.web.auth import signin as _signin
     from stackshot.web.ui import render as ui_render, answer_frame as ui_frame
     from stackshot.core import config as _cfg, readonly as _ro
     from stackshot.model import ids as _ids
     from starlette.testclient import TestClient
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices(lambda *a, **k: None)
     delivered = []
     answer_svc._answer_deliver = lambda *a, **k: delivered.append(a) or []

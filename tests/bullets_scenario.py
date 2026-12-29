@@ -138,7 +138,7 @@ check("_next_len: the characters after the prefix; a line with no prefix, or a l
 refused("a long line among short ones is refused", lambda: create(next="home-other: first\n- " + n_long), "a line of next is")
 passes("a link in next counts by its text", lambda: create(next=f"home-other: read {link} " + "w" * 150))
 passes("a long command beside the owner's words is not counted", lambda: create(next=f"{_own_members.first_name()}: restart the sync, `ssh build01 'echo " + "x " * 150 + "'`; good: it ends with ok"))
-r, g = create(next="ops-x: merged 0109c0de0, 12 tests passed")
+r, g = create(next="ops-x: PR #12 live, tell Kim")
 check("the report notes stay notes: the item is created and the reply carries the note", "next reads like a report" in r and _service_store._path(g).exists(), r)
 check("a line over 200 characters is no longer a note", _notes_tool._report_note("ops-x: " + "word " * 60) == "", _notes_tool._report_note("ops-x: " + "word " * 60))
 

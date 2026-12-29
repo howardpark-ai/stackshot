@@ -62,9 +62,9 @@ def fresh(list_text):
     git(repo, "checkout", "-q", "-b", "pr")
     return repo
 
-def verdict(repo, extra=None):
+def verdict(repo, *flags):
     git(repo, "add", "-A"); git(repo, "commit", "-q", "--allow-empty", "-m", "change")
-    r = subprocess.run([sys.executable, SCRIPT, "--repo", repo, "--base", "main", "--head", "pr"], env=ENV, cwd=repo, capture_output=True, timeout=120)
+    r = subprocess.run([sys.executable, SCRIPT, "--repo", repo, "--base", "main", "--head", "pr", *flags], env=ENV, cwd=repo, capture_output=True, timeout=120)
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
 
 HEADER = "# the files one step writes\n\n"
@@ -92,6 +92,23 @@ write(repo, SNAP, "snapshot of: one\nand a line by hand\n")
 rc, out = verdict(repo)
 check("the listed file edited by hand fails", rc == 1, (rc, out))
 check("the failure names the file and the refresh command", SNAP in out and "python3 tools/tool_text.py update" in out, out)
+
+repo = fresh(LISTED)
+write(repo, SNAP, "by hand\n")
+write(repo, "tools/tool_text.py", "raise SystemExit(1)\n")
+rc, out = verdict(repo, "--static")
+check("--static does not run the snapshot's check, and says on its last line that CI does",
+      rc == 0 and "---" not in out and "not judged here" in out.strip().splitlines()[-1], (rc, out))
+
+# no generator check runs under --static: each is a script of the tree being judged
+for listed, script in (("docs/item-model.md", "tools/docs_parts.py"), ("stackshot.example.toml", "tools/example_toml_parts.py")):
+    repo = fresh(HEADER + listed + "\n")
+    ran_at = os.path.join(tmp, "ran-" + os.path.basename(script))
+    write(repo, script, f"open({ran_at!r}, 'w').close()\n"); write(repo, listed, "by hand\n")
+    rc, out = verdict(repo, "--static")
+    last = out.strip().splitlines()[-1]
+    check(f"--static does not run {script}, and names {listed} as not judged",
+          rc == 0 and not os.path.exists(ran_at) and listed in last and "not judged here" in last, (rc, out))
 
 repo = fresh(LISTED)
 write(repo, "source.txt", "two\n")

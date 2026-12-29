@@ -222,7 +222,7 @@ def _selected_chips(root: Node) -> list[Node]:
 
 def settings_agree(root: Node, named: bool = True) -> list[str]:
     """[setting-agrees]: the header's title is `stackshot: <display name>` (`.acct-n`, a link to `/`), with no address anywhere in the header and no board name or tag: the chips are the page's one board
-    selector (`named` is kept for callers and read by nothing). Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
+    selector (`named` is kept for callers and read by nothing). A page whose header holds the left menu's button (a member without sala) draws no title: the menu has the icon and the name. Nothing in the header (a menu row, a check mark, an aria-current or aria-selected) marks a board when the chips are there."""
     out = []
     chips = root.first("nav.bchips")
     header = root.first("header.top")
@@ -233,7 +233,10 @@ def settings_agree(root: Node, named: bool = True) -> list[str]:
     title = vtext(acct) if acct is not None else ""
     if not labels:
         out.append(f"[setting-agrees] nav.bchips: no chip is marked (aria-current), so the page shows no selection ({[vtext(a) for a in chips.find('a')]})")
-    if not re.fullmatch(r"stackshot: [^@]+", title):
+    if header.first("#mm-show") is not None:
+        if acct is not None:
+            out.append(f"[setting-agrees] header .acct-n: the title says {title!r} beside the left menu's button, and that page's menu holds the name")
+    elif not re.fullmatch(r"stackshot: [^@]+", title):
         out.append(f"[setting-agrees] header .acct-n: the title says {title!r}, not `stackshot: <a name>`")
     addresses = re.findall(r"[^\s@:]+@[^\s@]+", vtext(header))
     if addresses:

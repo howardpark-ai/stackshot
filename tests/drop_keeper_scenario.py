@@ -59,7 +59,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
