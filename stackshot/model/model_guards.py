@@ -1464,7 +1464,7 @@ _SAY_NEXT_COMMAND = ("a next line is only a command: \"{line}\"{more}"
 _SAY_NEXT_NAMELESS = ("a line of next names no one: \"{line}\"{more}{hint}. One step is one action with one named actor: {fix}. "
                       "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
 _SAY_NEXT_HASH = ("a line of next carries the commit hash {hash}: \"{line}\"{more}. A step says what to do next, never where the work stands: put the hash and the results on the project page "
-                  "(Current state or a timeline line) and write the action without them; when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes")
+                  "(Current state or a timeline line) and write the action without them; a commit the step acts on follows its verb (`deliver <hash>`), and when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes")
 _SAY_NEXT_REPORT = ("a line of next reads like a report, {kind} (\"{words}\"): \"{line}\"{more}. A step says what to do next, never where the work stands: put the results on the project page "
                     "(Current state or a timeline line) and write the action only, e.g. `my-x: release PR 12`; a step that waits on a state says its condition first "
                     "(`my-x: tell the reviewer once PR 12 is live`)")
