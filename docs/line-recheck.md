@@ -58,5 +58,7 @@ daily_cap_usd = 0.10
 # region = "..."
 ```
 
+As in [item translation](item-translation.md), `via = "router"` sends the call through the [router](router.md) command instead of Amazon Bedrock.
+
 It takes effect when the board server and the board's runner unit, where it has one (`stackshot-minute-<board>.service`), next start, so the section can go in ahead of a restart already due. Restart both: each
 closes items with the config it loaded. What happened before the server's restart is not looked at.

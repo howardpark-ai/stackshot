@@ -1,6 +1,6 @@
 """translate.py: item text in Korean, translated once and kept beside the original (docs/item-translation.md). Off unless `[translate] enabled = true`.
 
-The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model on Amazon Bedrock;
+The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model, on Amazon Bedrock or, with `[translate] via = "router"`, through the router's command;
 `stackshot translate --backfill` does the same for the items that were there before. Nothing here writes an item file. The result is one file per item, `<state>/translations/ko/<id>.json`:
 
     {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}, "lines": {<sha256 of a line>: {<role>: <its Korean>}}}
@@ -342,6 +342,7 @@ class Settings:
     region: str
     model: str
     daily_cap: Decimal | None
+    via: str = ""             # "router" = the call goes through the [router] command; anything else = Amazon Bedrock
 
 
 def settings() -> Settings | None:
@@ -350,7 +351,7 @@ def settings() -> Settings | None:
     if not isinstance(t, dict) or t.get("enabled") is not True:
         return None
     word = lambda k: str(t.get(k) or "").strip()
-    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")))
+    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), word("via"))
 
 
 _NAMES_SAID: set[str] = set()      # the names files whose trouble has been said once
@@ -990,6 +991,38 @@ def bedrock_model(s: Settings, retries: int = 2) -> Model:
     return call
 
 
+_BEDROCK_PREFIX = re.compile(r"^(?:[a-z-]+\.)?anthropic\.")     # `global.anthropic.claude-x` is `claude-x` to the CLI
+CALL_S = 120.0              # the most one call through the router's command takes, as the Bedrock client's read timeout
+
+
+def router_model(s: Settings, retries: int = 2) -> Model:
+    """The model through the router's command ([router] command, such as a signed-in subscription lane), in place of Bedrock."""
+    from stackshot.router import router as _router  # noqa: PLC0415
+    name = _BEDROCK_PREFIX.sub("", s.model)
+
+    def call(system: str, user: str, max_tokens: int) -> Reply:
+        out = _router.run_call(user, system, model_name=name, timeout=CALL_S, env={"CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_tokens), "CLAUDE_CODE_MAX_RETRIES": str(retries)})
+        if out["status"] == "timeout":
+            raise TimeoutError(out["note"])                 # this text took too long: a failed try of it
+        count = lambda k: int(out["usage"].get(k) or 0)
+        # the CLI caches its prompt: a cache write costs twice an input token and a read a tenth, counted as input tokens of the same price
+        reply = Reply(out["text"], count("input_tokens") + 2 * count("cache_creation_input_tokens") + count("cache_read_input_tokens") // 10, count("output_tokens"), out["stop_reason"])
+        if out["status"] == "ok":
+            return reply
+        if "output token maximum" in out["text"]:
+            return reply._replace(stop_reason="max_tokens")          # paid for and cut off: a failed try, as on Bedrock
+        if "prompt is too long" in out["text"].lower():
+            raise ValueError("the text is too long for the model")
+        raise Unavailable(f"the router command gave no answer ({out['status']}): {out['note']}")
+
+    return call
+
+
+def model_of(s: Settings, retries: int = 2) -> Model:
+    """The model `s` names the way to: the router's command, else Amazon Bedrock."""
+    return (router_model if s.via == "router" else bedrock_model)(s, retries)
+
+
 # ---------------------------------------------------------------- the cache
 
 def cache_dir() -> Path:
@@ -1382,7 +1415,7 @@ class Watcher:
     """The server's side: translate the items whose files changed. `<state>/translations/ko/watch.since` holds the time up to which every change has been dealt with, so what was saved
     while the server was down is picked up, and the items older than the first run are left to the backfill."""
 
-    def __init__(self, make_model: Callable[[Settings], Model] = bedrock_model) -> None:
+    def __init__(self, make_model: Callable[[Settings], Model] = model_of) -> None:
         self.make_model = make_model
         self.built: tuple[Settings, Translator] | None = None
         self.seen: dict[Path, float] = {}
@@ -1661,7 +1694,7 @@ def regenerate(translator: Translator, gid: str) -> None:
     translator.item(gid, item)
 
 
-def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
+def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = model_of) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
     ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
     ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): translated again under the cap, its stored Korean standing until the new one is accepted; rerun it if it stops")

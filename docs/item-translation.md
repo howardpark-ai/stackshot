@@ -14,6 +14,8 @@ daily_cap_usd = 1               # unset means no call
 
 Then restart the server. The model is `global.anthropic.claude-haiku-5-5` unless `model` names another one. The call is Bedrock's Converse API, so the profile needs `bedrock:InvokeModel` on that model. boto3 comes with the server extra.
 
+With `via = "router"` the calls go through the [router](router.md) command instead (`[router] command`, such as a signed-in subscription lane): no AWS profile, region or boto3 is used. The model is the same one, named to the CLI without its Bedrock prefix, and the daily cap and every call limit hold, with each call priced at list price from the tokens the CLI reports. A command that cannot answer costs no string a try, so what was saved meanwhile is translated later.
+
 With no `[translate]` section, or `enabled` anything but `true`, no thread starts, nothing is sent anywhere and nothing is written.
 
 ## What happens

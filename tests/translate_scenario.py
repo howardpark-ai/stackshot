@@ -1854,5 +1854,44 @@ stored_as(t, "a36", f"- {X}\n- {Z}", AGAIN, role="step")
 got, sent_ = stored_as(t, "a36", f"* {X}\n* {Y}", KO)
 check("newer: a field with no role takes the Korean stored last", got == f"* {AGAIN} {X}\n* {KO} {Y}" and not sent_, (got, sent_))
 
+# ---------------------------------------------------------------- the router's command in place of Bedrock ([translate] via)
+reset()
+CLI, SEEN = T / "fake-claude", T / "fake-claude.seen"
+CLI.write_text(f"""#!{sys.executable}
+import json, os, re, sys
+user = sys.stdin.read()
+json.dump({{"argv": sys.argv[1:], "out": os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS"), "retries": os.environ.get("CLAUDE_CODE_MAX_RETRIES")}}, open({str(SEEN)!r}, "w"))
+mode = open({str(T / "fake-claude.mode")!r}).read()
+text = chr(10).join(m.group(1) + "| " + chr(0xD55C) + " " + m.group(2) for m in re.finditer(r"^([0-9]+)[|] (.*)$", user, re.M))
+if mode == "down":
+    text = "API Error: usage limit reached"
+if mode == "cut":
+    text = "API Error: Claude's response exceeded the 8192 output token maximum."
+print(json.dumps({{"result": text, "is_error": mode != "ok", "stop_reason": "end_turn" if mode == "ok" else "stop_sequence", "usage": {{"input_tokens": 2, "cache_creation_input_tokens": 600, "cache_read_input_tokens": 10, "output_tokens": 200}}}}))
+""", encoding="utf-8")
+CLI.chmod(0o755)
+cli_mode = (T / "fake-claude.mode").write_text
+had_router = cfg.CFG.get("router")
+cfg.CFG["router"] = {"command": [str(CLI)], "login_shell": False}
+configure(enabled=True, daily_cap_usd=1, via="router")
+path = put(1, "Write the release note for the new board")
+cli_mode("down")
+w = tr.Watcher()
+pauses = [w.run_once() for _ in range(4)]
+check("router: a command that gives no answer stores nothing and costs the string no try", all(p >= 60 for p in pauses) and not cache_of("a1").get("tries") and not cache_of("a1").get("strings"), (pauses, cache_of("a1")))
+cli_mode("ok")
+w.run_once()
+seen = json.loads(SEEN.read_text())
+check("router: the text saved while it gave none is translated once it answers", tr.kept(cache_of("a1")["strings"], "Write the release note for the new board") is not None, cache_of("a1"))
+check("router: the model is named as the CLI knows it, under the call's output budget and retry limit", seen["argv"][seen["argv"].index("--model") + 1] == "claude-haiku-5-5" and int(seen["out"]) >= tr.TOKENS_FLOOR and seen["retries"] == "2", seen)
+reply = tr.model_of(tr.settings())("system", "1| x", 100)
+check("router: the spend counts the cached prompt, a write twice and a read a tenth", (reply.input_tokens, reply.output_tokens) == (1203, 200), reply)
+cli_mode("cut")
+path = put(2, "Publish the second note for the whole team")
+t = translator(tr.model_of(tr.settings()))
+why = run(t, "a2", path)
+check("router: an answer past the output budget is a paid, failed try", why == "" and t.usd > 0 and list(cache_of("a2")["tries"].values()) == [1], (why, t.usd, cache_of("a2")))
+cfg.CFG["router"] = had_router or {}
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)
