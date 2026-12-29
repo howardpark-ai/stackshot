@@ -822,6 +822,34 @@ def part_front_digest():
     finally:
         _sp.run = real_run
 
+    # ---- 8b. the direct lane's notices (core.Hub.emit_direct → the real push.py → the inbox): each is something its one session has to read, so a waiting batch of them is a turn
+    from stackshot.anchors.anchorhub import core
+    hub = core.Hub(); hub.write_status = lambda: None
+    os.environ["PUSH_INBOX_WAIT"] = "0"
+    def notice(n):
+        hub.emit_direct(core.Event("slack:DFIXTURE", "slack", "DM Someone", "Someone", f"made-up line {n}", f"https://x.invalid/p{n}"), "home-front")
+    def poll():
+        return inbox.take({UID["home-front"]: "home-front"}, known={UID["home-front"]}, digest=HOOK)
+    machine = T / "fleet/a/machine.json"; was = machine.read_text()
+    machine.write_text(json.dumps({**json.loads(was), "online": {"ok": True}}))      # a puller checks in for the pane's machine: push.py puts its lines in the inbox
+    try:
+        for count in (2, 3):
+            reset()
+            for n in range(count): notice(n)
+            tk = poll()
+            check(f"8b {count} direct notices waiting for a front agent, he is away: one turn holding each once, nothing filed", len(tk) == 1 and len(tk[0]["ids"]) == count and all(tk[0]["text"].count(f"made-up line {n}") == 1 for n in range(count)) and held.count("home-front") == 0, (tk, held.count("home-front"), hub.status.get("last_notice")))
+            check(f"8b …the {count} are not offered again, before or after the puller confirms them", bool(tk) and poll() == [] and inbox.ack(tk[0]["ids"]) == count and poll() == [] and inbox.waiting() == {}, inbox.waiting())
+        reset(); notice(0); notice(1); first = poll()
+        notice(2)                                   # arrives while the turn of the first two is running (handed out, not yet confirmed)
+        second = poll()
+        check("8b a notice that arrives while a turn is running is handed out by itself, the running turn's lines are not handed out again", len(first) == 1 and len(second) == 1 and "made-up line 2" in second[0]["text"] and "made-up line 0" not in second[0]["text"] and "made-up line 1" not in second[0]["text"] and second[0]["ids"] != first[0]["ids"], (first, second))
+        inbox.ack([i for d in first + second for i in d["ids"]])
+        check("8b …then nothing is left, nothing was filed", poll() == [] and inbox.waiting() == {} and held.count("home-front") == 0, (inbox.waiting(), held.count("home-front")))
+        reset(); put("home-front", PLAIN[0], PLAIN[2])
+        check("8b control: two ordinary lines waiting are filed as fyi lines and start no turn, as before", take("home-front") == [] and held.count("home-front") == 2 and inbox.waiting() == {}, (inbox.waiting(), held.count("home-front")))
+    finally:
+        machine.write_text(was)
+
     # ---- 9. filing is no all-or-nothing, and a line is never delivered twice
     real_fyi = telling.front_fyi
     def fyi_failing_at(n, how="refuse"):
