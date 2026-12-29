@@ -26,6 +26,7 @@ DATA_SERIAL, DATA_LABEL = "stackshot-data", "stackshot-home"
 GUEST_DIR = "/etc/stackshot-vm"
 DISKS = ("os.qcow2", "data.qcow2", "seed.iso")      # what libvirt hands to the hypervisor's user while the guest runs
 LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one thing forwarded to it
+PEER_PORT = 22                            # ssh, the one thing a peer VM may call on a guest (`firewall --calls`)
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
 VIRSH = ["virsh", "-c", "qemu:///system"]
@@ -99,8 +100,8 @@ class Spec:
     dns: list
     account: str
     keys: bool = True      # False: the guest and the VM's folder get no certificate, TLS key or relay key; a record without it has them
-    calls: dict = field(default_factory=dict)       # {VM of this host: its index}: whose listener this guest may call (`firewall --calls`)
-    called_by: dict = field(default_factory=dict)   # {VM of this host: its index}: who may call this guest's listener (`firewall --called-by`)
+    calls: dict = field(default_factory=dict)       # {VM of this host: its index}: whose ssh this guest may call (`firewall --calls`)
+    called_by: dict = field(default_factory=dict)   # {VM of this host: its index}: who may call this guest's ssh (`firewall --called-by`)
 
     @property
     def subnet(self): return ipaddress.ip_network(f"10.231.{self.index}.0/24")
@@ -430,9 +431,9 @@ def network_xml(spec):
 def firewall(spec, linked):
     blocked = ", ".join(str(n) for n in ipaddress.collapse_addresses([*BLOCKED, *linked]))
     br, guest, server = spec.bridge, spec.guest, f"ip daddr {spec.server} tcp dport {spec.port}"
-    # one VM calling another's listener takes a rule at both ends; with neither, a guest reaches no VM and no VM reaches it
-    calls = f"\n        ip daddr {{ {guests(spec.calls)} }} tcp dport {LISTEN_PORT} accept" if spec.calls else ""
-    called = f"\n        ip saddr {{ {guests(spec.called_by)} }} ip daddr {guest} tcp dport {LISTEN_PORT} accept" if spec.called_by else ""
+    # one VM calling another's ssh takes a rule at both ends; with neither, a guest reaches no VM and no VM reaches it
+    calls = f"\n        ip daddr {{ {guests(spec.calls)} }} tcp dport {PEER_PORT} accept" if spec.calls else ""
+    called = f"\n        ip saddr {{ {guests(spec.called_by)} }} ip daddr {guest} tcp dport {PEER_PORT} accept" if spec.called_by else ""
     return f"""table inet {spec.table}
 delete table inet {spec.table}
 table inet {spec.table} {{
@@ -1221,8 +1222,8 @@ def parser():
     f.add_argument("--apply", action="store_true", help="do it (without this the plan is printed and nothing changes)")
     f.add_argument("--host-root", default="/", help=argparse.SUPPRESS)
     f.add_argument("--server", metavar="IP:PORT", help="the one address the guest may reach besides the internet, and the one forwarded to its listener")
-    f.add_argument("--calls", action="append", metavar="VM", help="a VM whose listener this guest may call (repeatable; replaces the list)")
-    f.add_argument("--called-by", action="append", metavar="VM", help="a VM that may call this guest's listener (repeatable; replaces the list)")
+    f.add_argument("--calls", action="append", metavar="VM", help="a VM whose port 22 this guest may call (repeatable; replaces the list)")
+    f.add_argument("--called-by", action="append", metavar="VM", help="a VM that may call this guest's port 22 (repeatable; replaces the list)")
     f.add_argument("--no-peers", action="store_true", help="no VM calls this guest and it calls none")
     c = sub.choices["create"]
     c.add_argument("--server", required=True, metavar="IP:PORT", help="the one address and port the guest may reach besides the internet")

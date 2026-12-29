@@ -254,7 +254,7 @@ check("the plan is the golden copy (UPDATE_GOLDEN=1 rewrites it)", got == want,
 # 1b. `firewall`: a new server address and peers, and the way back
 fw = host("fw")
 VM_NET = "10.231"      # create.py's VM_RANGE
-for name in ("alice", "bob"):
+for name in ("alice", "bob", "carol"):
     rc, out = run(fw, *create(name), "--apply")
     check(f"firewall: {name} is made", rc == 0, out)
 rules_of = lambda name: (fw / f"var/lib/stackshot-vm/{name}/firewall.nft").read_text()
@@ -268,11 +268,13 @@ rc2, out2 = run(fw, "firewall", "bob", "--called-by", "alice", "--apply")
 a, b = rules_of("alice"), rules_of("bob")
 # a guest's address follows its index in the VM's record
 guest_of = lambda name: f"{VM_NET}.{record_at(name)['index']}.2"
-call = f"ip daddr {{ {guest_of('bob')} }} tcp dport 8443 accept"
-let_in = f"ip saddr {{ {guest_of('alice')} }} ip daddr {guest_of('bob')} tcp dport 8443 accept"
-check("the caller may call the other guest's listener, ahead of the block on private addresses",
+call = f"ip daddr {{ {guest_of('bob')} }} tcp dport 22 accept"
+let_in = f"ip saddr {{ {guest_of('alice')} }} ip daddr {guest_of('bob')} tcp dport 22 accept"
+check("the caller may call the other guest's ssh, ahead of the block on private addresses",
       rc == 0 and 0 < a.find(call) < a.find("ip daddr @blocked4 drop"), (out, a))
 check("the called guest lets that one guest in", rc2 == 0 and let_in in b, (out2, b))
+check("port 22 is all a peer rule opens, and a VM nobody names has no rule",
+      a.count("dport 22 ") == 1 and b.count("dport 22 ") == 1 and "dport 22" not in rules_of("carol") and guest_of("carol") not in a + b, (a, b))
 check("the server address is replaced everywhere", "203.0.113.9 tcp dport 8743" in a and "ip saddr 203.0.113.9 " in a and before[1]["server"] not in a, a)
 rc, out = run(fw, "remove", "bob", "--apply")
 check("a VM another one names as a peer is not removed", rc == 1 and "as a peer" in out, out)

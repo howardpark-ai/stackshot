@@ -166,7 +166,7 @@ sudo vm/create.py firewall NAME [--server IP:PORT] [--calls VM]... [--called-by 
 ```
 
 It makes the VM's rules again and loads them; the guest is not restarted. `--server` replaces the one server address. No VM reaches
-another until both ends say so: `--calls B` on A lets A's guest call B's port 8443, and `--called-by A` on B lets that call in. Each
+another until both ends say so: `--calls B` on A lets A's guest call B's port 22 (ssh, nothing else), and `--called-by A` on B lets it in. Each
 option replaces its list, one that is not given leaves it as recorded, and `--no-peers` empties both. The way back is the same command
 with the old address and `--no-peers`. `remove` refuses a VM that another one still names, and `adopt` refuses a record with peers.
 A `--server-name` entry in the guest's `/etc/hosts` is not rewritten.
