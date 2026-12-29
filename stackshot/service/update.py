@@ -19,7 +19,6 @@ import datetime as dt
 import functools
 import inspect
 import json
-import re
 import sys
 import time
 from typing import Any
@@ -53,7 +52,6 @@ from stackshot.model import step_commands as _sc
 from stackshot.model import step_ledger as _ledger
 from stackshot.model import steps as _steps
 from stackshot.model import timeline as _timeline
-from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
 from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.bullet_text import _clip_line
@@ -83,7 +81,6 @@ from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service import row_text as _row_text
-from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
 from stackshot.service.complete_args import CompleteArgs
 from stackshot.service.update_args import UpdateArgs
