@@ -195,6 +195,54 @@ try:
                 got = can(token, action, JOBS[cls][0])
                 check(f"{token} {'may' if letter in want else 'may not'} {action} a {cls} job", got == (letter in want) and (got or stored() == before), got)
 
+    # ---------------------------------------------------------------- the walls whose sign-ins a person registers (registry/jobs.py `walls`), by the address they sign in with
+    sql("DELETE FROM jobs")
+    sql("DELETE FROM member_emails")
+    for who in ("Ann", "Bo", "Cy", "Di"):
+        sql("INSERT INTO member_emails (member_id, email, ord) SELECT id, %s, 0 FROM members WHERE name = %s", f"{who.lower()}@example.invalid", who)
+    for name, cls, change, machines in (
+            ("w-bo", "user", {"member": "Bo", "sign_ins": ["mail", "gh"]}, ("box", "lab")),
+            ("w-bo-off", "user", {"member": "Bo", "sign_ins": ["drive"]}, ("box",)),
+            ("w-bo-old", "user", {"member": "Bo", "sign_ins": ["old"]}, ("box",)),
+            ("w-bare", "user", {"member": "Di", "sign_ins": []}, ("box",)),
+            ("w-left", "user", {"member": "Ann", "sign_ins": ["left"]}, ("box",)),
+            ("w-ops", "operations", {"sign_ins": ["deploy"]}, ("box",)),
+            ("w-server", "server", {"sign_ins": ["host"]}, ("box",))):
+        insert(name, cls, **({} if cls == "server" else {"board": "crew"}), **({"runs_as": "crew-agent"} if cls == "user" else {}), **change)
+        for machine in machines:
+            sql("INSERT INTO job_machines (job, machine, account, enabled) VALUES (%s, %s, 'dev', %s)", name, machine, name != "w-bo-off")
+    sql("UPDATE jobs SET archived = now() WHERE name = 'w-bo-old'")
+    def walls(address):
+        with psycopg.connect(f"host={SOCK} port={PORT} dbname=registry user=postgres", autocommit=True) as c:
+            return [(w["machine"], w["board"], w["member"], w["sign_ins"]) for w in jobs.walls(c, address)]
+    for who, address, want in (
+            ("a member gets their own wall on each machine, with the names of switched-off jobs and not of archived ones", "bo@example.invalid",
+             [("box", "crew", "Bo", ["drive", "gh", "mail"]), ("lab", "crew", "Bo", ["gh", "mail"])]),
+            ("an address is matched whatever its case", "BO@Example.invalid", [("box", "crew", "Bo", ["drive", "gh", "mail"]), ("lab", "crew", "Bo", ["gh", "mail"])]),
+            ("a board's owner gets the operations wall and no member's", "cy@example.invalid", [("box", "crew", None, ["deploy"])]),
+            ("a member whose jobs name no sign-in gets no wall", "di@example.invalid", []),
+            ("the admin gets no wall of another's, and none for a job left in their name on a board they are not on", "ann@example.invalid", []),
+            ("an address no member has gets none", "nobody@example.invalid", [])):
+        got = walls(address)
+        check(f"walls: {who}", got == want, got)
+    # an earlier member lists a later member's name as an alias: each still gets their own walls alone
+    insert("w-di", "user", board="crew", member="Di", runs_as="crew-agent", sign_ins=["notes"])
+    sql("INSERT INTO job_machines (job, machine, account, enabled) VALUES ('w-di', 'box', 'dev', true)")
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'Di', 1 FROM members WHERE name = 'Bo'")
+    for who, address, want in (
+            ("the later member gets their own wall, not that of the one who lists their name", "di@example.invalid", [("box", "crew", "Di", ["notes"])]),
+            ("the one who lists the name gets none of that member's", "bo@example.invalid", [("box", "crew", "Bo", ["drive", "gh", "mail"]), ("lab", "crew", "Bo", ["gh", "mail"])])):
+        got = walls(address)
+        check(f"walls: {who}", got == want, got)
+    sql("DELETE FROM jobs WHERE name = 'w-di'")
+    sql("DELETE FROM member_aliases WHERE alias = 'Di'")
+    sql("UPDATE members SET name = 'Robert' WHERE name = 'Bo'")
+    sql("INSERT INTO member_aliases (member_id, alias, ord) SELECT id, 'Bo', 1 FROM members WHERE name = 'Robert'")
+    got = walls("bo@example.invalid")
+    check("walls: a renamed member keeps the walls of the jobs under their old name", [w[:3] for w in got] == [("box", "crew", "Bo"), ("lab", "crew", "Bo")], got)
+    sql("DELETE FROM member_aliases WHERE alias = 'Bo'")
+    sql("UPDATE members SET name = 'Bo' WHERE name = 'Robert'")
+
     fresh()
     before = stored()
     for what, token, body, why in (

@@ -59,7 +59,7 @@ ROUTES: frozenset[str] = frozenset({
     "/items/{key}/files-up/{token}", "/items/{key}/files/{id}/{name}", "/items/{key}/send-report", "/jobs", "/jobs/{name}", "/jobs/{name}/on/{machine}", "/join",
     "/keys/enroll", "/keys/pass", "/landed", "/landed/clear", "/landed/seen", "/landed/unclear", "/lane/{lane}", "/machines", "/new", "/not-set-up/{row}", "/open",
     "/open-counts.json", "/overview", "/prefs/frame-origins", "/prefs/lang", "/prefs/panel-open", "/prefs/panel-order", "/projects", "/render-stamp",
-    "/routing/{key:path}", "/runners", "/runners.json", "/runners/switch", "/s/{name}", "/search", "/search.json", "/sessions", "/sessions/{rest:path}", "/shell", "/side",
+    "/routing/{key:path}", "/runners", "/runners.json", "/runners/switch", "/s/{name}", "/search", "/search.json", "/sessions", "/sessions/{rest:path}", "/shell", "/side", "/signins",
     "/static/{name}", "/ui/callback", "/ui/login", "/ui/logout", "/usage", "/{name:path}",
 })
 

@@ -3,6 +3,7 @@
     put(conn, name, given, member, admins)              create the job, or change it (a field not given is kept), and its row on one machine -> (job, created, notes); Refused says why nothing was written
     remove(conn, name, machine, member, admins)         delete the job and every machine's row, or with `machine` (None: not named) that machine's row alone -> whether there was one
     rows(conn, machine, member, admins)                 the jobs the token may read, each with its machines and what no longer holds: member_now, member_left, runs_as_gone
+    walls(conn, address)                                the job walls whose sign-ins the person who signs in as `address` registers, with the names their jobs sign in with
     has_table(conn)
 
 The rules: a job's board is stored as its id, and a write may name it by its web name. A job has a class. `user`: a board, a member of it and an agent of it to run as. `operations`: a board, no member,
@@ -149,6 +150,13 @@ def _member_name(conn, value: str) -> str:
     row = conn.execute("SELECT m.name FROM members m WHERE lower(m.name) = lower(%s) OR EXISTS (SELECT 1 FROM member_aliases a WHERE a.member_id = m.id AND lower(a.alias) = lower(%s)) ORDER BY m.ord LIMIT 1",
                        (value, value)).fetchone()
     return "" if row is None else row[0]
+
+
+def _member_id(conn, value: str) -> int | None:
+    """The id of the member a stored name denotes: the one whose name it is, and only when it is nobody's name, the one who lists it as an alias (after a rename)."""
+    row = conn.execute("SELECT id FROM members WHERE lower(name) = lower(%s) ORDER BY ord LIMIT 1", (value,)).fetchone() or conn.execute(
+        "SELECT m.id FROM members m JOIN member_aliases a ON a.member_id = m.id WHERE lower(a.alias) = lower(%s) ORDER BY m.ord LIMIT 1", (value,)).fetchone()
+    return None if row is None else row[0]
 
 
 class Caller(NamedTuple):
@@ -420,3 +428,27 @@ def rows(conn, machine: str = "", member: str = "", admins: tuple[str, ...] = ()
                  runs_as_gone=r["runs_as"] is not None and (r["runs_as"].lower(), r["board"]) not in agents)
         out.append(r)
     return out
+
+
+def walls(conn, address: str) -> list[dict[str, Any]]:
+    """[{machine, board, member, sign_ins}], in that order: the walls whose sign-ins the person who signs in as `address` registers, each with the sign-in names that wall's jobs name
+    (a job switched off counts, an archived one does not; a wall whose jobs name none is left out). A wall of a user job is its member's, while that member is on the board, and `member`
+    is the name the record holds. A board's operations jobs share one wall on a machine, registered by the board's owner, and `member` is None. The admin gets no other wall than these, and
+    a server job has none."""
+    row = conn.execute("SELECT member_id FROM member_emails WHERE email = lower(%s)", (address,)).fetchone()
+    if row is None:
+        return []
+    me = row[0]      # the address names the member; their own name is not looked up again, where another member's alias could answer for it
+    roles = conn.execute("SELECT board, role FROM member_boards WHERE member_id = %s", (me,)).fetchall()
+    boards, owns = {b for b, _ in roles}, {b for b, role in roles if role == "owner"}
+    places = _machines(conn)
+    found: dict[tuple[str, str, str], set[str]] = {}
+    for name, cls, board, member, sign_ins in conn.execute("SELECT name, class, board, member, sign_ins FROM jobs WHERE class IN ('user', 'operations') AND archived IS NULL").fetchall():
+        if cls == "user":
+            mine = board in boards and _member_id(conn, member) == me
+        else:
+            mine, member = board in owns, ""
+        if mine:
+            for place in places.get(name, []):
+                found.setdefault((place["machine"], board, member), set()).update(sign_ins)
+    return [{"machine": machine, "board": board, "member": member or None, "sign_ins": sorted(names)} for (machine, board, member), names in sorted(found.items()) if names]

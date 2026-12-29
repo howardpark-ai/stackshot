@@ -78,6 +78,12 @@ request_item_senders = []                           # the agents whose hand-off 
 # read_timeout_seconds = 60                         # read limit of a call; a body that keeps moving has no total limit (above 0, up to 600). Default 60
 # origins = ["https://app.example.test"]              # the full origins (https, host, optional port) the app's pages post from, as their Origin (else Referer) header says: a write of the board's own pages (answer, Done, comment, files of a note) from one of them is accepted when the request also carries a valid sala app cookie (web/app_origin.py). Exact match, never taken from Host. Default none
 
+# [job_walls.store]                                 # the sign-in page GET /signins, where a signed-in member registers the sign-ins their scheduled jobs name; not served without this table, or with no
+                                                    # sign-in of the board's own ([auth] ui_open). One key per machine that runs walled jobs (its short name in the jobs record): the command that puts one value
+                                                    # in that machine's root-only store. It is run without a shell as `<command> --board <board> [--member <member>] <name>`, the value on stdin; exit 0 means
+                                                    # stored. It gets 30 seconds, its output is dropped and the value is kept nowhere else.
+# build = ["/usr/local/libexec/example/put-sign-in"]
+
 # [user_vms."person@example.com"]                   # a person's shell on their own machine (docs/front-door.md, "A person's own shell"): one table per person, keyed by their sign-in address. The instance's main config alone holds it. Read live; no table = no shell
 # origin = "https://person-shell.example.net"       # REQUIRED: the web address this person's shell is served from; no one else's, and never on the board's host (any port) or a sub-domain of it
 # url = "https://192.0.2.20:24001"                  # REQUIRED: their machine's private HTTPS listener (an https address, optional port, no path); no one else's
