@@ -62,6 +62,7 @@ from stackshot.model import item_project as _iproj      # an item's project by i
 from stackshot.core import boards as _boards      # the other boards' projects-own.json
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
 from stackshot.core import store as _cstore      # read_items: the recent items of a project
+from stackshot.core.text import one_line
 
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
@@ -689,11 +690,6 @@ def name_line(entry: dict) -> str:
     return s if s and not SESSION_ID_RX.match(s) else ""
 
 
-def _own_names(key: str, entry: dict, reg: dict, name: str) -> list:
-    """The project names that are this page's own: its slug, and the project name of its agents (`_name_prefixes`, without the name line's own value, which is the very session being asked about)."""
-    return [key.rsplit("/", 1)[-1]] + [p for p in _name_prefixes(key, entry, reg) if p != name]
-
-
 def agent_gap(key: str, entry: dict, reg: dict) -> dict | None:
     """Is this page a project with no one to take its items: `type: project`, active, no sub-page, and no front agent on its `agents:` map (agent_records)? → None when it has one, or when it is something else. Otherwise
     {"kind": "no-agents-map" | "no-front-agent"}: a project lists its agents, a one-session project lists its one session as its one front agent, and a page with none has no one to take its items. Sub-pages are the registry's:
@@ -853,7 +849,7 @@ def _yaml_scalar(v: str) -> str:
     string. Quoted: anything with a colon, hash, quote or backslash, one starting with a character YAML gives a meaning (-, ?, [, !, &, *, …),
     an empty one, and a plain one YAML would read as a bool or null (yes/no/true/false/on/off/y/n/null/~, any case), a number (integer, float,
     hex, octal, binary) or a date/timestamp (YYYY-MM-DD…)."""
-    v = " ".join(str(v).split())
+    v = one_line(str(v))
     plain = re.fullmatch(r"[A-Za-z0-9][^:#\"'\\]*", v) and not _YAML_NOT_A_STRING.fullmatch(v)
     return v if plain else json.dumps(v, ensure_ascii=False)
 
@@ -1283,8 +1279,9 @@ def _server_fields(x: str | None) -> tuple[int, object]:
     return 2, f"the server did not give the project record ([{status}] {body[:300]}); this box's copy may be behind it, so it is not read"
 
 
-def main(a: list) -> int:
+def main(argv: list[str] | None = None) -> int:
     """`projects rename <old> <new>`: a page was moved, its project id follows (rename_page.py does this itself). `projects fields <project> | --all`: the read-through."""
+    a = sys.argv[1:] if argv is None else argv
     if a[:1] in (["-h"], ["--help"]):
         print(USAGE); return 0
     if len(a) == 3 and a[0] == "rename":
@@ -1305,4 +1302,4 @@ def main(a: list) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

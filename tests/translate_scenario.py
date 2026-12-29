@@ -28,21 +28,19 @@
   25  reference link labels: an open decision is held in English until they are translated, and the watcher picks up those of open items that nobody changed
   31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
   33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
+  35  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all; an option and a field with a role of its own never take another's
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="translate-"); T = pathlib.Path(tmp)
 
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml, rulebook=False, timezone=None, rules=False)
 for d in ("store/a", "state", "secrets"): (T / d).mkdir(parents=True)
 
 from stackshot.core import config as cfg                     # noqa: E402
@@ -221,6 +219,86 @@ def run(t, gid, path):
         return str(e)
     return ""
 
+
+# ---------------------------------------------------------------- 35  lines that are stored are not sent again
+def labelled(user):
+    """`good`, with a `Goal:` or an ask's labels left in front of the Korean, as a model writes them."""
+    put = lambda t: " \u00b7 ".join(re.sub(r"^((?:Goal|Decide|Recommend|Stakes): )?", lambda m: f"{m.group(1) or ''}{KO} ", x) for x in t.split(" \u00b7 "))
+    return "\n".join(f"{n}| {put(t)}" for n, t in sent_lines(user))
+
+
+def bodies(fake):
+    return [t for _, u in fake.calls for _, t in sent_lines(u)]
+
+
+ONE, TWO_, NEW = "write the migration script for the store", "review the change before the release", "send the release note to the team"
+GOAL = "every saved page opens again for its readers"
+ASKED, ADVISED = "whether the old pages move this week", "move them after the release is checked"
+item = {"id": "40", "subject": "Move the saved pages to the new store", "status": "open",
+        "description": f"- Goal: {GOAL}\n- the pages live in the old store for now",
+        "metadata": {"goal": GOAL, "next": f"demo-agent: {ONE}\ndemo-agent: {TWO_}", "ask": f"Decide: {ASKED} \u00b7 Recommend: {ADVISED}",
+                     "steps": [{"text": f"demo-agent: {ONE}"}, {"text": f"demo-agent: {TWO_}"}]}}
+reset()
+fake = Fake(labelled)
+translator(fake).item("a40", item)
+have = cache_of("a40")["strings"]
+check("lines: every string of the item has its Korean", all(tr.kept(have, x) for x in tr.item_strings(item)), [x for x in tr.item_strings(item) if not tr.kept(have, x)])
+check("lines: one save calls once a field, not again for a step or an ask's part; the goal has its own call and instructions", len(fake.calls) == 5 and [u for s, u in fake.calls if tr.ROLES["goal"] in s] == [f"1| {GOAL}"], (len(fake.calls), bodies(fake)))
+check("lines: a step's Korean is its line of next", tr.kept(have, f"demo-agent: {ONE}") == f"demo-agent: {KO} {ONE}" and tr.kept(have, GOAL) == f"{KO} {GOAL}" and tr.kept(have, ADVISED) == f"{KO} {ADVISED}", have)
+
+item["metadata"]["next"] = f"demo-agent: {ONE}\ndemo-agent: {NEW}"
+again = Fake(labelled)
+translator(again).item("a40", item)
+check("lines: a field with one new line sends that line alone", len(again.calls) == 1 and bodies(again) == [NEW], bodies(again))
+check("lines: ... and is stored whole, its old line as it was", tr.kept(cache_of("a40")["strings"], item["metadata"]["next"]) == f"demo-agent: {KO} {ONE}\ndemo-agent: {KO} {NEW}", cache_of("a40"))
+
+item["metadata"]["next"] = f"demo-agent: {NEW}\ndemo-agent: {TWO_}\ndemo-agent: {ONE}"
+moved = Fake(labelled)
+translator(moved, cap=Decimal("0")).item("a40", item)
+check("lines: a field whose lines are all stored makes no call, the cap spent or not", not moved.calls and tr.kept(cache_of("a40")["strings"], item["metadata"]["next"]) == f"demo-agent: {KO} {NEW}\ndemo-agent: {KO} {TWO_}\ndemo-agent: {KO} {ONE}", (bodies(moved), cache_of("a40")))
+
+reset()      # a cache written before lines were stored: whole strings only
+(T / "state/translations/ko").mkdir(parents=True)
+(T / "state/translations/ko/a41.json").write_text(json.dumps({"strings": {tr.key(f"demo-agent: {ONE}"): f"demo-agent: {KO} {ONE}"}, "tries": {}}), encoding="utf-8")
+old = Fake()
+translator(old)._source("a41", f"demo-agent: {ONE}\ndemo-agent: {TWO_}", [], role="step")
+check("lines: an older cache's strings serve as lines", bodies(old) == [f"demo-agent: {TWO_}"], bodies(old))
+
+whole = f"- {ONE}\n- {TWO_}"
+reset()
+translator(Fake())._source("a42", whole, [])
+with tr._cache("a42") as c:
+    c["redo"].append(tr.key(whole))
+remade = Fake(lambda u: "\n".join(f"{n}| {KO}{KO} {t}" for n, t in sent_lines(u)))
+translator(remade)._source("a42", whole, [])
+later = Fake()
+translator(later)._source("a42", f"* {ONE}", [])
+check("lines: a field marked to be made again sends every line, and its lines take the new Korean", bodies(remade) == [ONE, TWO_] and not later.calls and tr.kept(cache_of("a42")["strings"], f"* {ONE}") == f"* {KO}{KO} {ONE}", (bodies(remade), cache_of("a42")))
+
+# an option's label or line never takes a stored part or line: not from the ask's Recommend part of the same save, nor from a description line of an earlier one
+PICK, DOES = "keep the old pages for now", "the old pages stay until the release is checked"
+choice = {"id": "44", "subject": "Move the saved pages to the new store", "status": "open", "description": f"- {DOES}\n- the pages live in the old store for now",
+          "metadata": {"needs": ["decision"], "ask": f"Decide: {ASKED} \u00b7 Recommend: {PICK}"}}
+reset()
+translator(Fake(labelled)).item("a44", choice)
+choice["metadata"]["options"] = [{"label": PICK, "line": DOES}, {"label": ADVISED, "line": GOAL}]
+opts = Fake(labelled)
+translator(opts).item("a44", choice)
+asked_as = {t: s for s, u in opts.calls for _, t in sent_lines(u)}
+check("lines: an option's line is sent with the option's instructions, though the same text is stored as a description line", "is an option of a decision" in asked_as.get(DOES, "") and tr.ROLES["line"] in asked_as[DOES], sorted(asked_as))
+reset()
+same = {"id": "45", "subject": "Move the saved pages to the new store", "status": "open",
+        "metadata": {"ask": f"Decide: {ASKED} \u00b7 Recommend: {PICK}", "options": [{"label": PICK, "line": DOES}]}}
+once = Fake(labelled)
+translator(once).item("a45", same)
+check("lines: ... and in one save, the label the ask recommends is still sent as a label", [s for s, u in once.calls if u.splitlines()[0] == f"1| {PICK}" and tr.ROLES["choice"] in s and "is an option of a decision" in s] != [], bodies(once))
+
+reset()
+with tr._cache("a43") as c:
+    c["strings"][tr.key(ONE)] = f"{KO} {ONE} \ud558\uc138\uc694"
+unfit = Fake()
+translator(unfit)._source("a43", f"- {ONE}\n- {TWO_}", [], role="goal")
+check("lines: a stored line that does not fit the field's role is sent again", bodies(unfit) == [ONE, TWO_], bodies(unfit))
 
 # ---------------------------------------------------------------- 2b  the register: a sentence for a reader is polite Korean, never plain (the Korean below is written as escapes)
 STEP = "Do the test-email check on your two Google Cloud contacts and write back what you see"
@@ -1660,6 +1738,47 @@ with contextlib.redirect_stderr(io.StringIO()):
     except tr.Stop as e:
         stopped = str(e)
 check("option retry: the second call is under the daily cap", len(first.calls) == 1 and stopped != "" and "a32" not in str(cache_of("a32")), (len(first.calls), stopped))
+
+# ---------------------------------------------------------------- 34  an open decision on the owner's move gets its Korean when other work has spent the day's cap
+LOG = T / "state" / spend.LOG_NAME
+ASKED = {"needs": ["decision"], "ask": "Decide: whether to ship the sample schema today · Recommend: Approve · Stakes: the demo waits · By: no date",
+         "options": [{"label": "Approve", "line": "Ship the sample schema now", "recommended": True}, {"label": "Decline", "line": "Wait another week for it", "recommended": False}]}
+spent_today = lambda: spend.spent(LOG, spend.DAILY)
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))                      # one call costs $0.01
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()                                     # sets the mark: what is written after it is the watcher's
+    spend.record(LOG, spend.DAILY, Decimal("0.75"))
+    for n in range(1, 31):
+        put(n, f"Please check the ordinary export number {n} today")
+    w.run_once()
+check("cap: ordinary text stops at the cap but for the part kept for open decisions", spent_today() == Decimal("0.80"), spent_today())
+asked = put(40, "Choose whether to ship the sample schema", **ASKED)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+check("cap: a decision on the owner's move then gets its Korean", not tr.held("a40", item_of(asked)) and not tr.missing_shown("a40", item_of(asked)), (tr.missing_shown("a40", item_of(asked)), spent_today()))
+check("cap: ... within the daily cap", Decimal("0.80") < spent_today() <= Decimal("1"), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+with contextlib.redirect_stderr(io.StringIO()):
+    tr.Watcher(make_model=lambda s: fake).run_once()
+    old = put(41, "Choose whether to keep the sample schema", **ASKED)
+    os.utime(old, (time.time() - 90_000, time.time() - 90_000))
+    spend.record(LOG, spend.DAILY, Decimal("0.80"))
+    tr.Watcher(make_model=lambda s: fake).run_once()
+check("cap: an open decision older than the watcher's mark is translated after a start", not tr.missing_shown("a41", item_of(old)), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+    spend.record(LOG, spend.DAILY, Decimal("1"))
+    full = put(42, "Choose whether to drop the sample schema", **ASKED)
+    w.run_once()
+check("cap: with the whole cap spent nothing is sent for a decision either", not fake.calls and tr.held("a42", item_of(full)), len(fake.calls))
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

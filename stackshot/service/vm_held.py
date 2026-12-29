@@ -19,6 +19,7 @@ from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model.item import is_open, meta_of
 from stackshot.service import agent_keys as _keys
+from stackshot.waits import parked_step as _parked_step
 
 RULE = "vm-held"      # the `reason` of the access-log line
 
@@ -79,8 +80,8 @@ def limit(agent: str, tool: str, args: Any) -> "contextvars.Token":
 
 
 def _member_open(item: dict[str, Any], mod: Any) -> bool:
-    """Whether a member's step or a decision stands open on the stored item."""
-    meta = meta_of(item)
+    """Whether a member's step or a decision stands open on the stored item. A step that carries the member's note does not count: they answered it, and the agent that moves the item judges the note."""
+    meta = _parked_step.beside_note(meta_of(item))
     return bool(_model.clean(meta.get("ask")) or "decision" in [str(n).lower() for n in _as_list(meta.get("needs"))] or _steps.open_members(meta) or mod.owner_moves
                 or (is_open(item) and _model.owner_state(meta, mod.today)))
 

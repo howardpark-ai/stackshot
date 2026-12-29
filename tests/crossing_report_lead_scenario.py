@@ -7,7 +7,7 @@ import datetime as dt, json, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _instance, _scratch, _stored_roles
+import _instance, _scratch, _stored_roles, _env
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="crossing-lead-"))       # locked while it runs, removed when the run ends (pass or fail)
 fails: list = []; ran: list = []
@@ -19,19 +19,14 @@ def check(name, cond, got=None):
 
 
 toml = _instance.apply(_instance.base_toml(), owner=True)
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md"), ("brain", T / "brain"), ("state", T / "state"),
-                 ("secrets", T / "secrets"), ("project_touch", T / "touch"), ("rules", T / "RULES.md"), ("timezone", "Asia/Seoul")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for d in ("store", "state", "brain/projects", "secrets", "touch", "home"): (T / d).mkdir(parents=True)
-(T / "stackshot.toml").write_text(toml + f'\n[behind_frontdoor]\nboard_name = "acme-dev"\n[board_create]\nboards_dir = "{T / "boards"}"\n', encoding="utf-8")
+_env.write(T, toml + f'\n[behind_frontdoor]\nboard_name = "acme-dev"\n[board_create]\nboards_dir = "{T / "boards"}"\n', rulebook=False, home=True, timezone="Asia/Seoul")
 (T / "store/next-id").write_text("10")
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/alpha": {"agents": {"alpha-front": "talks with the owner"}, "back_agents": {"alpha-lead": "leads", "alpha-builder": "builds"}},
     "projects/beta": {"back_agents": {"beta-builder": "builds"}},
     "projects/gamma": {"agents": {"gamma-front": "talks with the owner"}}}}), encoding="utf-8")
 _stored_roles.write(T / "store", {"projects/alpha": {"alpha-lead": "lead", "alpha-builder": "builder"}, "projects/beta": {"beta-builder": "builder"}, "projects/gamma": {}})
-os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), HOME=str(T / "home"))
 
 from stackshot.core import access_log, config as _cfg
 from stackshot.fleet import client
@@ -42,7 +37,7 @@ client.message = lambda to, text, sender, **kw: (sent.append((to, text, kw)), (2
 
 SEOUL = _cfg.tz()
 DAY, QUIET = dt.date(2026, 3, 2), dt.date(2026, 3, 4)
-access_log._now = lambda: dt.datetime.combine(DAY, dt.time(12), SEOUL).timestamp()
+_env.clock(lambda: dt.datetime.combine(DAY, dt.time(12), SEOUL).timestamp(), "access_log")
 access_log.event("cross_board_request", "ok", actor="visitor", board="main", tool="message", detail={"to": "mine", "from_board": "main"})
 access_log.event("agent_key_refused", "refused", actor="visitor", board="main", reason="other-board")
 

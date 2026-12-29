@@ -196,7 +196,18 @@ def part_machines():
           set(tbl) == {"host-n", "desk-n", "host-k", "desk-k", "host-m", "desk-m"} and tbl["host-k"] == ("desk-k", "k"), tbl)
     flt.own_hostname = lambda: "host-x"
     check("names table: a - row does not make its host this box", not flt.is_own_host("desk-x") and flt.own_names() == {"host-x"}, flt.own_names())
-    flt.own_hostname = own_was; NAMES.unlink(missing_ok=True)
+    flt.own_hostname = own_was
+    # ---- a machine list that still writes a renamed machine under its former name keeps that machine's card
+    from stackshot.web.ui import render_panel as _rpanel
+    NAMES.write_text("lab-b\tlab-b\td\t\t\tid-2\thost-b,box-b\n", encoding="utf-8")
+    view_was, listed = _rpanel._mpanel.view, {"name": "box-b", "hostname": "host-b", "retired": False, "reported": {}}
+    _rpanel._mpanel.view = lambda now: {"list": True, "age": 0.0, "stale": False, "received": now, "machines": [listed], "not_read": []}
+    try:
+        sec = panel()
+        check("renamed: a list entry under the former name draws the machine's card under its current name", names(sec) == ["lab-b"], names(sec))
+    finally:
+        _rpanel._mpanel.view = view_was
+    NAMES.unlink(missing_ok=True)
     return ran, fails
 
 

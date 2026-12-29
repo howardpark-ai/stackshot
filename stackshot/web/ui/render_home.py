@@ -1,5 +1,6 @@
 """ui/render_home.py — the home page's lists and rows: the decision, step, ask, wait and draft rows, the counts, the Closed and Landed pages. HomeMixin is one of the mixins of Board (render.py): its methods are moved here unchanged and read the module-level helpers this module imports."""
 import datetime
+import html
 import json
 import re
 import textwrap
@@ -14,7 +15,7 @@ from stackshot.core import config as _cfg, members as _members, passmemo as _pas
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
 from stackshot.model import line_forms as _forms
-from stackshot.model import (actor_names as _actors, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
+from stackshot.model import (actor_names as _actors, brief_text as _bt, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
 from stackshot.web.ui import groups as _grp, releasing as _rel, kit as _ui, explain as _xp, under
@@ -27,6 +28,13 @@ from stackshot.web.render import icon_href
 from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
 from stackshot.model.answer_code import AnswerKind
+
+_PART_LABEL = {      # the label of each part of an item's brief, in the page's language (a literal key each, so the catalog check finds it asked for)
+    "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "next": lambda: _t("brief.part.next"),
+    "risk": lambda: _t("brief.part.risk"), "searched": lambda: _t("brief.part.searched"), "now": lambda: _t("brief.part.now"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
+    "answer": lambda: _t("brief.part.answer"),
+}
+_NOT_ABOUT_A_STEP = ("searched", "now", "said")      # the parts of a brief that tell what led to the step, not how to do it
 
 
 class HomeMixin:
@@ -344,17 +352,38 @@ class HomeMixin:
         texts = [" ".join(t for t in (_sc.split_spans(x.text)[0] for x in it.all()) if t) for it in items]
         at = ([i for i, t in enumerate(texts) if _draft.names_text(t)] or [i for i, cs in enumerate(cmds) if not cs] or [len(items) - 1])[-1]
         return {at: draft(texts[at])}
-    def your_step_html(self, r, home=False, member=""):
+    def your_step_html(self, r, home=False, member="", about=True):
         """The inside of the Your step block, for the item page and the home row alike: his open steps as one numbered list (step_nexts_html), each said once, each command in its own box with Copy,
         the item's draft (the text to paste) inside the step that uses it. The one-line summary is not drawn beside them (it stays in the tab title and the Slack notice). An item with no step of his on
         the checklist (the step is the whole of what he does) draws the step field itself (step_block_html), its draft in it. "" for an item with no your-step. Drawn for `member` on a board of several members:
-        that member's steps alone, and the step field and the draft only for the member the step is asked of (steps.member_for)."""
+        that member's steps alone, and the step field and the draft only for the member the step is asked of (steps.member_for). `about`: with the item's brief under it (step_about_html)."""
         sb = _ip.step_block(r)
         if not sb: return ""
         held = not member or member == _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"])
         draft = (lambda text="": self.draft_html(r, self.draft_label(text), home)) if held else None
-        body = self.step_nexts_html(r, draft, member) or (self.step_block_html(r, sb=sb, home=home) if held else "")
-        return body + self.step_howto_html(r) if body and held else body
+        block = lambda: self.step_nexts_html(r, draft, member) or (self.step_block_html(r, sb=sb, home=home) if held else "")
+        body = block()
+        if not (body and held): return body
+        fold = ""
+        if about:
+            with _words.as_written():      # the fold leaves out what the step already says, and the brief it reads is as written
+                written = block() if _bt.kept(r) else body
+            fold = self.step_about_html(r, written)
+        return body + self.step_howto_html(r) + fold
+    def brief_part_html(self, gid, key, text, label=True):
+        """One part of the item's own brief (the text its mover wrote for him, model/brief_text.py; not the `brief` tool), under the label the page's language gives it, any other text as it is."""
+        head = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if label and key in _PART_LABEL else ""
+        lines = "<br>".join(self.md_line(line, gid) for line in text.split("\n"))      # the card's own text-to-HTML (question_html, md_line), so a link reads the same on both
+        return f'<div class="bpart{" bpart-" + key if key else ""}">{head}<div class="bpt">{lines}</div></div>'
+    def step_about_html(self, r, drawn):
+        """The item's brief under his open step, in a fold that starts open: a mover writes how to do the step there, and the home row and the item page draw no other part of it. A part whose words `drawn`
+        (the step block) already says is left out, as are the parts that tell what led to the step; "" when nothing is left. The panel draws the brief itself (ui/brief.py)."""
+        words = lambda s: " " + " ".join(re.findall(r"\w+", s.lower())) + " "
+        said = words(html.unescape(re.sub(r"<[^>]+>", " ", drawn)))
+        parts = [(k, v) for k, v in _bt.parts(_bt.kept(r)) if k not in _NOT_ABOUT_A_STEP and words(v) not in said]
+        if not parts: return ""
+        return (f'<details class="istepabout" open><summary>{esc(_t("item.step_about"))}</summary>'
+                + "".join(self.brief_part_html(r["gid"], k, v, label=k != "question") for k, v in parts) + "</details>")
     def step_howto_html(self, r):
         """The description's how-to bullets (step_howto.howto_bullets: a click path, an attach or upload with a link) as a closed fold (a count in its summary, the list inside) under his open step; "" with none. Drawn only from your_step_html, so only
         while the step is his and open. Reads the item and writes nothing."""

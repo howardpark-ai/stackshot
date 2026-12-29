@@ -155,7 +155,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `invites.admins` | none (off) | On the board the sign-in service asks: the members (their names in the front door's members file) who may invite a person by Google address and remove the registration with the `invite` tool ([Inviting a person](front-door.md#inviting-a-person)). Empty or no table: no tool, no setup page, no further redirect URI. Also needs `[auth] mode = "google"` with an https `base_url` and `behind_frontdoor` `members_file`, `board_name` and `verify_secret_file`; the config notes say what is missing. Inviting through the front door also needs `behind_frontdoor.identity_secret_file`, which the notes do not check. The board has to be able to write the members file. Restart-only. | if people are invited |
 | `board_create.boards_dir` | `~/.config/stackshot/boards` | `stackshot board-create` ([Creating a board](front-door.md#creating-a-board)): the folder that holds one folder per board. Also read by anchor-hub and `client.py released`, which look at every board here with a `stackshot.toml` (docs/router.md, "anchor-hub reads every board on its machine"). | |
 | `board_create.members_file` | `[frontdoor] members_file` | The front door's members file the command writes a new board's members to. It must exist. | |
-| `board_create.gbrain_program` | `gbrain` | The gbrain program the command runs once per new board (`init`, `apply-migrations`, `auth create --scopes read,write`) (as the admin login) to set the board's brain database up and make its token, and the path the brain's unit text runs. Not found = the token is `unknown` and `--yes` makes nothing. | |
+| `board_create.gbrain_program` | `gbrain` | The gbrain program the command runs once per new board (`init`, `apply-migrations`, `config set transcripts.archive.enabled off`, `notices mute entity_page_missing`, `auth create --scopes read,write`) (as the admin login) to set the board's brain database up and make its token, and the path the brain's unit text runs. Not found = the token is `unknown` and `--yes` makes nothing. | |
 | `board_create.voyage_env_file` | none | An env file private to its owner that holds the operator's `VOYAGE_API_KEY=` line; `board-create` copies that value into a new brain's `secrets/brain.env`, and refuses before making anything when the file gives none. None = the line is left empty. | |
 | `board_create.google_env_file` | none | An env file private to its owner that holds the operator's `STACKSHOT_GOOGLE_CLIENT_ID=` and `STACKSHOT_GOOGLE_CLIENT_SECRET=` lines; `board-create` copies them into a new board's `secrets/oauth.env`. None = placeholders to fill by hand. |
 | `board_create.personal_job` | `false` | `true`: `stackshot personal-boards` makes each due personal board with no hand step, and `install.sh units` installs its timer. |
@@ -248,9 +248,11 @@ A portal script is read, never run: `codemode.<entry>_<tool>(<args>)`, the entry
 the name. The args are read as a literal (object, array, string, number, true/false/null); any other value (a variable, a
 call, a template with ${…}) is `DYNAMIC`, a placeholder that is truthy and not a str. A script the reader cannot vouch for
 leaves `ok` false and says why: `codemode` used other than as `codemode.<name>(…)` (an alias, `codemode[…]`, a bare
-reference, a call inside a template), a spread or a computed key in the args, an argument that is not an object literal,
-`eval` / `Function`, or an entry the catalog does not know. The calls it did read are still returned, so a page hook can count
-them; a call to an unknown entry comes back with server `None`.
+reference, a call inside a template), `codemode` inside a regex literal, a spread or a computed key in the args, an argument
+that is not an object literal or is nested too deep (past 64 levels), `eval` / `Function`, or an entry the catalog does not
+know. Since a `/` can be taken for a regex by mistake, the script is also read with no regex literals: a call, or an
+argument, that only this second reading finds is returned as well and leaves `ok` false. The calls it did read are still
+returned, so a page hook can count them; a call to an unknown entry comes back with server `None`.
 
 ## Agent keys: `[agent_keys] mode`
 
@@ -331,7 +333,7 @@ A VM-held key may:
 - read (`get`, `brief`, `get_file`, `sessions`, `rules`, `autonomy`, and the reading actions of `canvas`);
 - `create` an item;
 - send a `message`, as itself;
-- `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there.
+- `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there. A step the member wrote a note on is with the agent that moves the item, so it does not count as open here, and the agent judges the note as any session does ([asks and answers](asks-and-answers.md), item 4).
 
 Who a message may go to is the member rules' to say, not the mark's: an agent recorded as a member's (both keys of a VM set up by `vm/keys.py` are) messages that member's own agents only, such as its cos back, and gets their reply. An agent recorded with no member messages any agent of its board.
 

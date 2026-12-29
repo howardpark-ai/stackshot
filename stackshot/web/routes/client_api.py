@@ -71,6 +71,7 @@ from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
 from stackshot.service import bare_id_write as _bare_id_write
 from stackshot.service import owner_words as _owner_words
+from stackshot.service import rebullet_write as _rebullet_svc
 from stackshot.service import page_debt as _pdsvc
 from stackshot.service import project_activity as _project_activity
 from stackshot.service import proofs as _proofs
@@ -641,7 +642,7 @@ _VERBS: dict[str, _Verb] = {
     "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
     "cap-words": _Verb(_tool(_cap_words), fleet_wide=True),
     "state": _Verb(_tool(lambda m, b: _owner_words._state_write(b, m))),         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
-    "rebullet": _Verb(_tool(lambda m, b: _owner_words._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
+    "rebullet": _Verb(_tool(lambda m, b: _rebullet_svc._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
     "bare-board-id": _Verb(_tool(lambda m, b: _bare_id_write.write(b, m))),   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
     "migrate": _Verb(_migrate),
     "register": _Verb(_register),

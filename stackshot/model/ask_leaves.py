@@ -1,23 +1,6 @@
 """ask_leaves.py — a wrong ask leaves the owner's move on its own, a dropped dependency reminds its author (a pure module, no config and no store).
 
-An ask that stands on an item is the owner's move. The server removes it from his move in ONE case: its author writes, alone, one plain sentence saying the ask is wrong or moot. A board item the ask
-waits on being dropped only reminds the author, on his next write to the item: a gate is a precondition, not the thing asked, so a dropped gate often makes the ask more live, and only the author can
-tell. Four things are read here, each from what the item already holds; the server's writes are in service/asks.py (`_ask_leave`, `_ask_after_write`).
-
-  the record of an ask   `metadata.ask_rec` = {by, at, text}: who wrote the ask, when, and its text. Stamped by `stamp` on every save that changes the ask (the author is the writing session; a
-                         server save has none); a new ask also drops `ask_left`, the record of the one taken off. It counts only while its text is the ask's, so a stale record is never read.
-  the author's word      `author_says_wrong(texts)`: the ENTIRE new text of a write by the ask's author (all its new lines, joined) is exactly one sentence of the closed shape, with at most one list bullet
-                         ("- ") before it and a full stop after it: "the|this|my ask is wrong|moot|stale|void|obsolete|no longer needed|no longer valid" or "this|my question is ...", with "now" or
-                         "anymore" at most after it. Any other new line or sentence in the write, a label ("Note:", "Fix:", "Pat's review:", "infra-reviewer:"), a quote, a hedge, a question or another
-                         language leaves the ask standing. Only text that is new in the write is read (`new_lines`): a line that is, whole, a line the item already held (compared line by line, never as a
-                         part of a longer line) is not the author's word again. The server acts on this and on nothing else a session writes.
-  the dependency         `depends_on(ask)`: the board ids the ask's text names after a gate form, "after|once|when|until|following board#N lands|is merged|is live|is done|...", "waiting for|on board#N to
-                         land|merge|finish|complete" or "depends on board#N landing|merging|finishing". `dropped_deps(ask, lookup, ask_at)`: those of them closed as DROPPED AFTER the ask was written (a
-                         superseded item continues in its replacement, so it counts only when the chain ends in a dropped item, which `lookup` follows; with no ask time nothing is found). Only a
-                         reminder reads them (`dropped_line`), never a removal.
-  the owner's notes      `notes_since(meta, since)`: his comments and notes on a step since a time, for the author to read at an ask-time check and in the reminder.
-
-The server only takes the ask off his move on the author's plain sentence (and keeps what he wrote as comments); it never writes an ask, closes an item or answers for him.
+The module note is in docs/model-modules.md. Warnings: an ask comes off the owner's move only when its author writes, alone, one plain sentence saying it is wrong or moot. A dropped dependency only reminds the author.
 """
 from __future__ import annotations
 
@@ -53,7 +36,7 @@ def author_says_wrong(texts: list[str]) -> str:
     """The sentence in which the author of a write says the ask is wrong or moot, "" when none does. `texts` is the NEW text of the write (see `new_lines`): all of it, taken together, must be exactly
     one sentence of the closed shape, "the|this|my ask is wrong|moot|stale|void|obsolete|no longer needed|no longer valid" or "this|my question is ..." (with "now" or "anymore" at most after it), with at
     most one list bullet ("- ") before it and a full stop after it. Any other new line or sentence, a label, a quote, a hedge, a question or another language leaves the ask standing."""
-    lines = [" ".join(ln.split()) for t in texts for ln in str(t or "").splitlines() if ln.strip()]
+    lines = [one_line(ln) for t in texts for ln in str(t or "").splitlines() if ln.strip()]
     if len(lines) != 1:
         return ""
     body = re.sub(r"^-\s+", "", lines[0])
@@ -131,7 +114,7 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
 
 def _draft_text(meta: dict[str, Any] | None) -> str:
     v = (meta or {}).get("draft")
-    return " ".join(v.split()) if isinstance(v, str) else ""
+    return one_line(v) if isinstance(v, str) else ""
 
 
 def _head_of(meta: dict[str, Any] | None) -> dict[str, Any] | None:

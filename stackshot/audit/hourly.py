@@ -17,6 +17,7 @@ from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 HOUR = 3600.0            # one hour: the On agent row turns red strictly past it; a tied pull request's event verifies an item within it; a log entry dated this far ahead of the clock is torn; the idle hand-over (audit/hand_idle.py) waits this long without activity
 FAST_GAP = 45 * 60.0     # …and the next line this long after the last (not an hour): the ten-minute tick lands it 50 minutes on (at most about 51 with a round up to a minute late), so the On agent row, which reads the line's time as the item's last activity and turns red strictly past an hour, never reads "idle over 1 h" between two lines
@@ -259,7 +260,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
             subs = [s for s in (subagents(mover) or []) if isinstance(s, dict)]
         except Exception as e:  # noqa: BLE001  (a read error is no proof that nothing runs)
             readable = False
-            unread = " ".join(str(e).split())[:200] or e.__class__.__name__
+            unread = one_line(str(e))[:200] or e.__class__.__name__
     anch = anchored or {}
     ties = ties_of(subs, [gid, *mine], anch)
     tied_here = readable and any(gid in t for t in ties)

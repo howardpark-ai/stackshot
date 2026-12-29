@@ -2249,7 +2249,9 @@ live_check_byhand() {   # $1 = the commit the release deployed, $2 = the commit 
     [ -n "$to" ] || to="$good"
     [ -z "$to" ] || [ -z "$dep" ] || case "$dep" in "$to"*) to="" ;; esac   # the record is the commit this release deployed: going back to it moves nothing
     if never_rollback "$to"; then no_rollback_words "$to"; return 0; fi
-    echo "by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=${to:-<the commit before ${dep:0:7}; none is recorded in $LAST_GOOD>} ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)"
+    to="${to:-<the commit before ${dep:0:7}; none is recorded in $LAST_GOOD>}"
+    if [ -n "$DEPLOY_REQUEST" ]; then rollback_by_hand "$to"; return 0; fi   # [release] deploy_request: a deploy.sh typed here would not reach the server
+    echo "by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=$to ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)"
 }
 lc_pause_file() {   # under the queue's lock: $1 = the words. The pause of an earlier failure keeps its own words
     trace "fn lc_pause_file"

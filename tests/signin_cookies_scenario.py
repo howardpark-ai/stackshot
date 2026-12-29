@@ -65,7 +65,7 @@ Covers:
     NAV = {"Sec-Fetch-Mode": "navigate"}
     T0 = 1_800_000_000.0
     CLOCK = [T0]
-    _signin._ui_now = lambda: CLOCK[0]
+    _env.clock(lambda: CLOCK[0], "signin")
     COOKIE_FILE = HOME / ".config/stackshot/render-cookie"
 
     class Tap(logging.Handler):
@@ -320,9 +320,9 @@ Covers:
 
     EMAIL, DAY = "you@example.com", 86400
     NAV, FETCH = {"Sec-Fetch-Mode": "navigate"}, {"Sec-Fetch-Mode": "cors"}
-    T0 = 1_800_000_000.0                                    # the test's clock: a fixed moment the sign-in code reads through _signin._ui_now
+    T0 = 1_800_000_000.0                                    # the test's clock: a fixed moment the sign-in code reads through _env.clock
     CLOCK = [T0]
-    _signin._ui_now = lambda: CLOCK[0]
+    _env.clock(lambda: CLOCK[0], "signin")
     DAYS = _signin._ui_days()
     def cookie(email=EMAIL, exp=None): return _signin._ui_sign(json.dumps({"email": email, "exp": (CLOCK[0] + DAYS * DAY) if exp is None else exp}))
     def set_cookies(r, name):

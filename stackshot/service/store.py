@@ -16,6 +16,7 @@ from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import filecache as _filecache
 from stackshot.core import store as _cstore
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
@@ -39,9 +40,14 @@ def _load(gid: str) -> dict[str, Any]:
         raise ToolError(f"no item {gid}")
     with open(p, encoding="utf-8") as f:
         it = json.load(f)
+    _as_current(it)
+    return it
+
+
+def _as_current(it: dict[str, Any]) -> None:
+    """An item as its file holds it, turned in place into what a reader is given."""
     _legacy_needs(it)                        # an old stored form (needs as a word, the linked agent in metadata.agent: closed items still hold it) reads as the current one
     _ip.read_through(it)                     # metadata.project is the page the item's project id points at now (a moved or renamed page keeps its items)
-    return it
 
 
 # The minute passes read every item file to find the few that are open (96% of a store is closed). A file read as not open is remembered by what the file system says about it
@@ -67,7 +73,8 @@ def _remember_closed(p: Path, st: os.stat_result) -> None:
 
 def _load_open(gid: str) -> dict[str, Any] | None:
     """`_load(gid)` when the item is open (a held one is open), None for any other status: the form of `it = _load(gid)` followed by `if it.get("status") != "open": continue`, which every
-    scan of the store makes. An item that cannot be read raises as `_load` does. A closed item whose file has not changed since a read that found it closed is answered None from its `stat` alone."""
+    scan of the store makes. An item that cannot be read raises as `_load` does. A closed item whose file has not changed since a read that found it closed is answered None from its `stat` alone,
+    and an open one that has not changed is not opened again (core/filecache.py `read_json_copy`): each call gives a new object."""
     p = _path(gid)
     try:
         st = os.stat(p)
@@ -75,7 +82,8 @@ def _load_open(gid: str) -> dict[str, Any] | None:
         return _load(gid)                    # absent or unreadable: `_load` says so, in its own words
     if _remembered_closed(p, st):
         return None
-    it = _load(gid)
+    it = _filecache.read_json_copy(p)
+    _as_current(it)
     if is_open(it):
         return it
     _remember_closed(p, st)

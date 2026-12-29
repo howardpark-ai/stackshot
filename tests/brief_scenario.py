@@ -495,7 +495,7 @@ def part_brief():
         early = fold_of(a29, "4 earlier")[1]
         check("an open item shows the newest row, the earlier ones folded", "firstrow" in early and "fifthrow" not in early and at(a29, "4 earlier", "fifthrow", '<li class="now">'), a29)
         bg = fold_of(a29, "Background")[1]
-        check("Now, How to check and First said go under Background, and nothing else does", all(w in bg for w in ("9 minutes", "briefcheck", "briefsaid")) and "briefq" not in bg and "replyword29" not in bg, a29)
+        check("Now and First said go under Background; How to check is in the box with his to-do", all(w in bg for w in ("9 minutes", "briefsaid")) and "briefcheck" in box and not any(w in bg for w in ("briefcheck", "briefq", "replyword29")), a29)
         check("a row from another day shows its date, today's its time", len(re.findall(r'<span class="tt">\d{1,2}/\d{1,2}</span>', a29)) >= 4, re.findall(r'<span class="tt">[^<]*</span>', a29))
         r30, d30 = brief("a30"); a30 = article(r30.text)
         check("an item with no steps and no outcome renders: the result box says none was recorded, no timeline label, no goal", r30.status_code == 200 and "no outcome recorded" in d30.shown()
@@ -579,9 +579,27 @@ def part_brief():
             t_ = a35_with(to="team-back", at=now - 3600)
             line = re.search(r'<p class="bstate">(.*?)</p>', t_)
             check("a hand-off not yet taken is still said, once, without the age the head has", line and re.sub(r"<[^>]+>", "", line.group(1)) == "handed over, not yet taken" and t_.count("handed over, not yet taken") == 1, t_)
-            t_ = a35_with(to="somebody-else", at=now - 120, taken_at=now - 100)
-            line = re.search(r'<p class="bstate">(.*?)</p>', t_)
-            check("a since that is not the head's age is still said", line and re.sub(r"<[^>]+>", "", line.group(1)).startswith("since "), t_)
+            def a35_steps(words, running=None, **handoff):
+                """The panel of a35 with these steps of an agent, a status line in progress on the step numbered `running`, under a taken hand-off (a since that is not the head's age)."""
+                d_ = json.loads(kept_)
+                d_["metadata"].update(handoff=handoff or {"to": "somebody-else", "at": now - 120, "taken_at": now - 100}, next="\n".join(f"team-back: {w}" for w in words))
+                if running is not None:
+                    d_["metadata"]["steps"] = [{"text": f"team-back: {words[running]}", "status": "open", "tag": {"text": "runningword", "state": "in progress", "ts": now - 60}}]
+                (STORE / "a/35.json").write_text(json.dumps(d_))
+                return article(brief("a35", "?sent=comment")[0].text)
+            def said_since(t_):
+                return [w for w in (re.sub(r"<[^>]+>", "", x) for x in re.findall(r'<p class="bstate[^"]*">(.*?)</p>', t_)) if w.startswith("since ")]
+            def next_row(t_):
+                return t_.split('<li class="nx">', 1)[-1].split("</li>", 1)[0] if '<li class="nx">' in t_ else ""
+            t_ = a35_steps([])
+            check("a since that is not the head's age is still said", len(said_since(t_)) == 1, t_)
+            t_ = a35_steps(["firstword", "secondword"])
+            check("a step with no status line says no since: the item's state time is not the step's", "firstword" in t_ and said_since(t_) == [], t_)
+            t_ = a35_steps(["firstword", "secondword", "thirdword"], running=1)
+            check("a step under way says since when", "runningword" in t_ and len(said_since(t_)) == 1, t_)
+            check("Next is the first open step after the one under way, not an earlier one", "thirdword" in next_row(t_) and "firstword" not in next_row(t_), next_row(t_))
+            t_ = a35_steps(["firstword", "secondword"], running=1)
+            check("with no open step after the one under way, Next is another open step", "firstword" in next_row(t_), next_row(t_))
         finally:
             (STORE / "a/35.json").write_bytes(kept_)
 

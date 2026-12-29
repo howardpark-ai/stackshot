@@ -649,7 +649,7 @@ translations written straight into the cache folder, no network, no model.
   4  `search`: subject and line in Korean where stored, the matching and the order as they were; an item with none stays English; another value is 400
 
     tests/run-suite korean_text  -> exit 0 / 1"""
-    import json, os, pathlib, re, shutil, sys, time
+    import json, os, pathlib, re, shutil, sys, time, types
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
@@ -731,6 +731,7 @@ translations written straight into the cache folder, no network, no model.
 
 
     # ---------------------------------------------------------------- 1  for-you
+    fy.time = types.SimpleNamespace(time=lambda: now)      # the read stamps `generated` to the second: a held clock keeps the byte comparisons below from depending on when they run
     fy.add(key="k1", kind="closed", gid="a4", item=gh.shown("a4"), what=f"closed by alpha-main (done): {E['title4']}", ts=now - 50)
     fy.add(key="k2", kind="decision", gid="a4", item=gh.shown("a4"), what="needs your decision: " + E["ask4"], ts=now - 40)
     fy.add(key="k3", kind="decision", gid="a5", item=gh.shown("a5"), what="needs your decision: " + E["ask5"], ts=now - 30)

@@ -1,32 +1,14 @@
 """contact.py — an item's contact: the front agent the person the board is for talks to about the item; where there is no front agent, it reads as the project's lead.
 
-An item stores it as `metadata.contact`, the session by its permanent id where the fleet registry resolves it (a rename then changes nothing stored), else by the name it was given.
-The item page's side column leads with it ("Owner"), linked to its session. It is a filing field: setting it moves no state clock, changes no mover and sends no notice (an update that sets it still moves `updated`, as any write does).
-
-Who is the contact:
-  - an item created by a front agent (a user-facing agent: the sessions the person talks to): that agent;
-  - an item created by a background agent: the front agent the creator names, one of the project's front agents (the server lists them with their mandates and refuses any other
-    name), else the project's -main agent;
-  - when the contact retires or turns background, or the item moves to another project, it falls to the project's -main agent, else the configured one front (service/contacts.py `_contact_fall_retired`,
-    `_contact_fall_background`, `_contact_after_move` in service/update.py);
-  - the configured one front (anchors.sole_front) may be named as the contact of an item of any project;
-  - where no front agent can be named (none of the project's, no configured or general one), nothing is stored and the contact READS as the project's lead (anchors.contact_lead, which passes over an agent
-    that is front on another page). It is worked out at each read and never written; a lead cannot be named in `contact`, and nothing is sent to it for being shown;
-  - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main).
-
-Why `contact` and not `owner`: `owner` is a retired term (tests/retired_terms.toml: it once meant the item's mover, then the keeper of record), `metadata.owner` is still the stored
-creator, and the deprecated `owner` parameter of create and update is accepted until [model] owner_param_until. A second meaning for the same key or the same word would make every old
-reader and every old session read the wrong thing. `contact` is free, and says what the person does with it.
-
-Pure rules here, no item store: the server (server.py) reads the registry and the sessions and calls these. Imports anchors.py (the page registry) and projects.py (agents only the
-record holds), both stdlib only."""
+The module note is in docs/model-modules.md. Warnings: `contact` is not `owner`, which is a retired term. With no front agent to name, nothing is stored and the contact is worked out at each read.
+"""
 from __future__ import annotations
 
-import re
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.model.item import is_open
+from stackshot.core.text import one_line
 
 MANDATE_MAX = 160
 KEY = "contact"
@@ -43,7 +25,7 @@ RULES = (RULE_CREATOR, RULE_MAIN, RULE_RETIRED, RULE_HAS, RULE_NO_MAIN, RULE_CLO
 
 
 def _one_line(text: Any, limit: int = MANDATE_MAX) -> str:
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
 
 

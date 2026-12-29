@@ -213,6 +213,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
         r = c.request(method, path, follow_redirects=False, **kw)
         return r, seen[n:]
 
+    # ------------------------------------------------------------ what a refusal writes
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said):
+        req("GET", "/sessions/api/sessions")
+        req("GET", "/sessions/s/private-name?at=query-value", who=BEA)
+    lines = [x.split(" time=")[0] for x in said.getvalue().splitlines() if x.startswith("sign-in refused:")]
+    check("a refusal is one line with the reason and the route, a part of the path that is not the board's own as *", lines == ["sign-in refused: reason=signed_out route=/sessions/api", "sign-in refused: reason=not_owner route=/sessions/s"], said.getvalue())
+    check("... and it names no address, no query and nothing the path named", not any(x in said.getvalue().split("sign-in refused:", 1)[-1] for x in (BEA, "private-name", "query-value")), said.getvalue())
+
     # ------------------------------------------------------------ who may
     r, got = req("GET", "/sessions/api/sessions")
     check("signed out, a browser: 302 to the sign-in that comes back here", r.status_code == 302 and r.headers["location"].startswith("/ui/login?next=%2Fsessions%2Fapi") and not got, (r.status_code, r.headers))
@@ -542,7 +551,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     _cfg.CFG["members"] = members
     check("a terminal whose account still stands stays open", kept == "open", kept)
     check("removing the account closes its open terminal, both sides", gone == 1008 and closed_with("removed") == 1008, (gone, ws_closed[-3:]))
-    check("the close is logged, once", log.getvalue().count("closed a terminal socket") == 1, log.getvalue())
+    check("the close is logged, once, as a refusal line with no address", log.getvalue().count("sign-in refused: reason=access_ended route=/sessions/tty time=") == 1 and ADA not in log.getvalue(), log.getvalue())
 
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
@@ -668,7 +677,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     r, got = req("GET", "/s/one", None, headers=JSON)
     check("on: signed out, a script: 401 and nothing sent", r.status_code == 401 and not got, (r.status_code, got))
     r, got = req("GET", "/chat", BEA)
-    check("on: a member who is no owner: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    check("on: a member who is no owner: their own not-set-up chat page at /chat and nothing sent", r.status_code == 200 and "Chat is not set up yet." in r.text and not got, (r.status_code, got, r.text[-300:]))
+    r, got = req("GET", "/s/one", BEA)
+    check("on: a member who is no owner, a session's address: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
     r, got = req("POST", "/chat", ADA, content=b"{}", headers={"origin": BOARD})
     check("on: a write to /chat is no page (405) and nothing is sent", r.status_code == 405 and not got, (r.status_code, got))
     setkey("short\n", bump=300)

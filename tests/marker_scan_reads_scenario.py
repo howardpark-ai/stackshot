@@ -48,14 +48,19 @@ from stackshot.service import caller_pass as CP
 from stackshot.service import consent_end as CE
 from stackshot.service import consent_twin as CT
 from stackshot.service import contacts as CO
+from stackshot.service import create as CR
 from stackshot.service import green_tick as GT
 from stackshot.service import handoff as HO
 from stackshot.service import item_open as IO
+from stackshot.service import item_sync as IS
+from stackshot.service import job_gap as JG
 from stackshot.service import request_item as RI
 from stackshot.service import sent_match as SM
 from stackshot.service import stall_alarm as SA
 from stackshot.service import stall_tick as ST
 from stackshot.service import stamp as SP
+from stackshot.service import store as SS
+from stackshot.service import telling as TE
 from stackshot.service import terminal_prompt as TP
 from stackshot.service.items import open_items
 from stackshot.service.store import _legacy_needs, _load
@@ -98,7 +103,13 @@ def board(v):
         12: item(12, needs="decision", agent="alpha-main", hold=True, next=f"alpha-main: waits for PR 1{v}"),
         14: item(14, note=f'names "caller_key" "item_open" "request" "terminal_prompt" "consent_twin" "your-step" v{v}'),
     }
+    out[14]["metadata"]["note"] += f' "job_gap" "item_sync" v{v}'
     out[14]["description"] = out[14]["metadata"]["note"]
+    for n, meta in {2: {"item_sync": f"sync{v}"}, 4: {"item_sync": f"gone{v}", "job_gap": "timer: code"},
+                    5: {"job_gap": "timer: code" if one == "a" else "timer: none"}, 6: {"job_gap": "timer: code" if other == "a" else "timer: none"}}.items():
+        out[n]["metadata"].update(meta)
+    for n in (4, 5 if one == "a" else 6):       # a closed item and one open item that names it
+        out[n]["description"] = f"after {CE._gh.shown('a4')} v{v}"
     return out
 
 
@@ -201,6 +212,47 @@ def old_twins():
         if is_open(it) and head == "shared" and tail:
             out.append(CE._gh.shown(gid))
     return out
+
+
+def old_job_gap():
+    return [g for g, it in old_marked("job_gap") if is_open(it) and str(meta_of(it).get("job_gap") or "") == "timer: code"]
+
+
+def old_item_sync():
+    return [(g, str(meta_of(it)["item_sync"]), str(meta_of(it).get("project") or "")) for g, it in old_marked("item_sync") if is_open(it) and str(meta_of(it).get("item_sync") or "")]
+
+
+def old_load_open():
+    return [[g, it if is_open(it) else None] for g, _p, it in old_all()]
+
+
+def similar_stored():
+    """The items the create reply's similar-items note is made from."""
+    seen = []
+    during([(CR._sim, "_similar_note", lambda gid, subject, project, stored, *a, **k: seen.extend(stored) or "")], lambda: CR.similar_note("a99", "wire the reader cache", PROJECT))
+    return plain(seen)
+
+
+def old_similar():
+    out = []
+    for g, p in CS._item_files():
+        try:
+            out.append([g, json.loads(p.read_text(encoding="utf-8"))])
+        except Exception:
+            continue
+    return out
+
+
+def mentions_seen():
+    """The open items a close of a4 finds naming it."""
+    seen = []
+    during([(TE._item_read, "_model_of", lambda it: seen.append(it["gid"]) or types.SimpleNamespace(mover="")), (TE, "notice_to", lambda m: [])],
+           lambda: TE.tell_close_mentions("a4", "done", "why", ""))
+    return seen
+
+
+def old_mentions():
+    return [g for g, _p, it in old_open() if g != "a4" and CE._gh.shown("a4") in str(it.get("description") or "")]
 
 
 def old_open_twin():
@@ -329,6 +381,11 @@ def marker_scans():
         "consent_end.end_twins": (consent_end_call, old_twins),
         "consent_twin._open_twin": (lambda: CT._open_twin("shared#1"), old_open_twin),
         "consent_twin._added_by_a_twin": (lambda: [CT._added_by_a_twin(ANCHOR.format(v), PROJECT) for v in (1, 2)], lambda: [old_added_by_a_twin(v) for v in (1, 2)]),
+        "job_gap._jobgap_open_items": (lambda: JG._jobgap_open_items("timer: code"), old_job_gap),
+        "item_sync._itemsync_open_items": (IS._itemsync_open_items, old_item_sync),
+        "store._load_open": (lambda: plain([[g, SS._load_open(g)] for g, _p in CS._item_files()]), lambda: plain(old_load_open())),
+        "create.similar_note": (similar_stored, old_similar),
+        "telling.tell_close_mentions": (mentions_seen, old_mentions),
         "consent_end._waits_on": (lambda: [CE._waits_on(ANCHOR.format(v), "a7") for v in (1, 2)], lambda: [old_waits_on(v) for v in (1, 2)]),
     }
 
@@ -385,6 +442,14 @@ check("the consent end's look for another waiter fails over a file it cannot rea
 v1 = read_all("a first read")
 check("…from kept files: the next read opens none", [g for g, _p, _i in open_items()] == ["a1", "a2", "a3", "a5", "a6", "a7", "a8", "a9", "a10", "a12", "a14"] and len(FC._DIRS[os.path.join(str(CS.STORE), "a")]) == 13,
       ([g for g, _p, _i in open_items()], {k: len(x) for k, x in FC._DIRS.items()}))
+opened = []
+for _ in range(2):
+    SS._CLOSED.clear()
+    during([(FC.json, "load", lambda f, _load_json=json.load: opened.append(f.name) or _load_json(f))], lambda: [SS._load_open(g) for g, _p in CS._item_files()])
+check("_load_open of a kept file opens it no more", not opened, opened[:3])
+one, two = SS._load_open("a1"), SS._load_open("a1")
+one["metadata"]["caller_key"] = "changed by the caller"
+check("_load_open gives each caller its own copy", one is not two and two["metadata"]["caller_key"] != one["metadata"]["caller_key"])
 empty = [name for name, got in v1.items() if not got]
 check("every reader has something to answer on this board", not empty, empty)
 
