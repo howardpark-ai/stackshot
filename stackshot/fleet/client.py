@@ -587,6 +587,8 @@ runs on every box.
                                 the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it, but without `pr_ref`), in one call:
                                 {"session", "total": how many open items it has, "truncated": true when the answer left some out (at most 300 records and about 4 MB), "unreadable": [ids of items whose file does not read], "items": [{id, shown, record, anchors}]}.
                                 A closed item is not in it. 400 a bad key, 503 an anchors file that does not read. Reads only.
+                                With `--board all`: one call for every board of this machine -> {"session", "own": this machine's board, "boards": {name: the answer above}}. A board that cannot be called or does not
+                                answer fails the whole call ([status] text naming it, exit 1): no partial answer is printed.
   client.py get consents <member>
                                 the items whose consent is state A for that member, which the member's personal board watches and tells a verdict (post consent-verdict): {"consents": [{item, anchor, condition, member, source}]},
                                 no text of the source. [] while `[consent] enforce_from` is unset, on a personal board and for a member with no `personal_board`. 400 no member. Reads only.
@@ -644,7 +646,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import concurrent.futures, datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
@@ -895,7 +897,7 @@ def get_of(name: str, what: str, key: str, timeout: float) -> tuple[int, str]:
 
 
 ALL_BOARDS = "all"      # `--board all`: every board this machine keeps (the own board and each of `[board_create] boards_dir`), for the calls of ALL_BOARD_CALLS
-ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("get", "holds"), ("post", "inbox-hold"), ("post", "inbox-release"), ("post", "agent-state"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
+ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("get", "holds"), ("get", "open-records"), ("post", "inbox-hold"), ("post", "inbox-release"), ("post", "agent-state"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
 
 
 def _every_board() -> list[tuple[str, object]]:
@@ -973,6 +975,23 @@ def holds_all() -> int:
     if not out: print(f"[{first[0]}] {first[1]}"); return 1
     if down: out.append("no answer from " + ", ".join(f"{n} ({why})" for n, why in down) + ": what is parked there is unknown, not nothing")
     print("\n".join(out)); return 0
+
+
+def open_records_all(key: str) -> int:
+    """`get open-records <session> --board all`: the read of every board, the requests side by side -> {"session", "own": this machine's board, "boards": {board: that board's answer}}. A caller judges what the session
+    holds, so any board that cannot be called, does not answer 200 or answers something else fails the whole call ([status] text, exit 1): a partial list is never printed."""
+    ready = _on_each_board(lambda: (200, _get_ready("open-records", key, 10.0)))
+    with concurrent.futures.ThreadPoolExecutor(len(ready) or 1) as ex:
+        answers = list(ex.map(lambda r: (r[0], *r[2]()) if r[1] == 200 else r, ready))
+    boards: dict[str, dict] = {}; down: list[tuple[str, int, str]] = []
+    for name, status, body in answers:
+        try: doc = json.loads(body) if status == 200 else None
+        except Exception: doc = None
+        if isinstance(doc, dict) and isinstance(doc.get("items"), list): boards[name] = doc
+        else: down.append((name, status, str(body)[:200]))
+    if down or not boards:
+        print(f"[{down[0][1] if down else 0}] " + ("; ".join(f"board {n}: {why}" for n, _, why in down) or "no board to ask")); return 1
+    print(json.dumps({"session": key, "own": _boards()[0], "boards": boards}, ensure_ascii=False)); return 0
 
 
 def _post_all(what: str, body: dict, verb: str, timeout: float) -> int:
@@ -1196,15 +1215,22 @@ def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool 
     """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
     machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `raw`: a 200 body comes back as its bytes (the event feed). `extra`: further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
+    return _get_ready(what, key, timeout, machine_token, raw, extra)()
+
+
+def _get_ready(what: str, key: str, timeout: float, machine_token: bool = False, raw: bool = False, extra: dict | None = None):
+    """get()'s request made now, for the board _CALL names, and returned as a function that sends it -> (status, body). Only the making reads _CALL, so the sends of several boards can run side by side."""
     pas, tok, why = _auth(machine_token)
-    if why: return 401, why
-    q = {**({"key": key} if key else {}), **{k: v for k, v in extra.items() if v}}
+    if why: return lambda: (401, why)
+    q = {**({"key": key} if key else {}), **{k: v for k, v in (extra or {}).items() if v}}
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
-    try:
-        with _local.urlopen(req, timeout=timeout) as r: return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
-    except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
-    except Exception as e: return 0, _fail(e, pas)
+    def send():
+        try:
+            with _local.urlopen(req, timeout=timeout) as r: return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
+        except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
+        except Exception as e: return 0, _fail(e, pas)
+    return send
 
 
 def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None):
@@ -2962,8 +2988,9 @@ def main(argv: list[str]) -> int:
         except Unreadable as e: print(e, file=sys.stderr); return 1
         for name, v in sorted(held.items()): print(f"{name}  since {str(v.get('created', ''))[:16]}" + ("  jobs-only" if v.get("jobs_only") else ""))
         return 0
-    if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only these two through)
+    if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only the reads of ALL_BOARD_CALLS through)
         if argv[2] == "holds": return holds_all()
+        if argv[2] == "open-records": return open_records_all(argv[3] if len(argv) > 3 else "")
         return (inbox_waiting_all if argv[2] == "inbox-waiting" else inbox_holds_all)(argv[3] if len(argv) > 3 else "")
     if cmd == "get" and len(argv) > 2:
         status, body = get(argv[2], argv[3] if len(argv) > 3 else "")

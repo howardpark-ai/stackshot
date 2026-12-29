@@ -76,6 +76,9 @@ copy_project_lines = true                           # the copy of a project's re
 # lookup = "/usr/local/bin/where-is {role}"         # a command, run WITHOUT a shell: split into words, each `~`-expanded, `{role}` replaced inside the word. It prints the host on its first line (one word of letters, digits and . _ @ -; at most 4096 bytes are read); anything else, or a non-zero exit, is a failure
 # timeout = 5                                       # seconds one lookup may take
 # cache_seconds = 30                                # an answer is trusted this long; a failed lookup keeps the last good answer and is tried again after 5 seconds
+# cache_inputs = ["/usr/local/bin/where-is", "/etc/where-is.toml"]   # every file the lookup reads, absolute paths, the command's own script included. Set = a good answer is also kept under [paths] state, and the next process takes it without
+                                                    # running the lookup while each listed file is the same (path, inode, size, modification time). Unset = every process runs the lookup. A file the lookup reads that is not listed leaves a stale answer standing
+# cache_skip_env = ["WHERE_IS_*"]                   # environment variable patterns that point the lookup at other files: with one set, the disk is neither read nor written
 
 [steps]                                             # where the owner runs the commands of a board step (the text of the create and update tools is built from this at start: restart-only)
 owner_shell = ""                                    # "powershell" = the owner runs a step's commands in PowerShell on a Windows machine: a command in a next line that starts "<owner>:" must say where it runs ("In PowerShell: ...")
