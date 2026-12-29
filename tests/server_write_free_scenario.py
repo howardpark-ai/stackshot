@@ -126,7 +126,7 @@ expected = set()
 check("3 no table captures a value at the install (a first one is a decision: say here why it cannot go stale)", set(captured) == expected, sorted(set(captured) ^ expected))
 
 # ---------------------------------------------------------------- 4. telling
-telling_public = {n.name for n in parse("service/telling.py").body if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")} - {"install"}
+telling_public = {n.name for n in parse("service/telling.py").body if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")} - {"install"} | {"notice_link"}      # the link is model/ids.py's, imported by the telling
 held = {}
 for rel in ("service/create.py", "service/gates.py", "service/update.py", "service/update_hooks.py", "service/runner.py", "service/wake_hooks.py", "service/handoff_hooks.py", "service/stall_hooks.py", "service/checks_hooks.py", "service/passes_hooks.py", "service/save_hooks.py"):
     for n in parse(rel).body:

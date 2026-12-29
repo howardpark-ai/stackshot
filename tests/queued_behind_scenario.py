@@ -426,7 +426,8 @@ def stall_rows():
         d = rd(i); d["metadata"]["last_activity"] = {"at": now0 - 20 * MIN - last * MIN + 20 * MIN, "kind": "step_done", "what": "step 1 done"}; (T / f"store/a/{i}.json").write_text(json.dumps(d))
     return B
 pushes = _env.push_log(T)
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 for (_m, _n), _f in REAL.items(): setattr(_m, _n, _f)
 _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}
 def cli_row(who, status, at): (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))

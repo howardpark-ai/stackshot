@@ -110,7 +110,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     from stackshot.service import messaging as _messaging
     from stackshot.service import telling
     from stackshot.service import front_turn
-    from stackshot.service import handoff as handoff_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
@@ -121,7 +120,8 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     held.mark_client("team-back")
     held.mark_client("solo-front")      # the front-only project's agent fetches held lines too, so a hold for it could be filed
     _env.no_publish(); pushes = _env.push_log(T)
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):
         """The CLI's own registry row of a pane on this box (an interactive pane, its sessionId): what presence reads to find the pane."""
@@ -643,9 +643,9 @@ def part_front_digest():
     from stackshot.service import messaging as _messaging
     from stackshot.service import telling
     from stackshot.service import front_turn
-    from stackshot.service import handoff as handoff_svc
     held.mark_client("home-front"); held.mark_client("team-back")      # the rollout gate: their hooks fetch held lines (home-lone's does not)
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": UID[who], "name": who, "status": "idle", "startedAt": int(STARTED * 1000)}))

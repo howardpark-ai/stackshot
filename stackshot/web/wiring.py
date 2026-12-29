@@ -206,19 +206,13 @@ def install_late() -> None:
     ))
 
     # What the telling reaches in web/ (service/telling.py tells the sessions a write concerns): the session ids, the page debt's marks, the outcome word and the time zone; and in the modules that import the telling,
-    # which it therefore cannot import (the hand-off record, the admission pick). A hook leaves this table when its area moves under service/ and does not import the telling.
+    # which it therefore cannot import (the outcome of a hand-off's push, the admission pick: what the telling reads of a hand-off is service/handoff_read.py's, which it imports). A hook leaves this table when its area moves under service/ and does not import the telling.
     _telling.install(_telling.Hooks(
         admission_pick=_late_in(_admission, "pick_for"),
         debt_mover=_late_in(_pdebts, "_debt_mover"),
-        front_handed_by_peer=lambda *a, **k: _handoff.front_handed_by_peer(*a, **k),
         grace_min=_late_in(_pdebts, "_grace_min"),
-        handoff_builder=lambda *a, **k: _handoff.handoff_builder(*a, **k),
-        handoff_on=lambda *a, **k: _handoff.handoff_on(*a, **k),
-        handoff_pane_row=lambda *a, **k: _handoff.handoff_pane_row(*a, **k),
         handoff_pushed=lambda *a, **k: _handoff.handoff_pushed(*a, **k),
-        handoff_text=lambda *a, **k: _handoff.handoff_text(*a, **k),
         handoff_told_text=lambda *a, **k: _handoff.handoff_told_text(*a, **k),
-        ho_same=lambda *a, **k: _handoff.ho_same(*a, **k),
         owed_mark=_late_in(_pdebts, "_owed_mark"),
         rmod_outcome_word=lambda *a, **k: _rmod.outcome_word(*a, **k),
         session_id=_late_in(_pdebts, "_session_id"),

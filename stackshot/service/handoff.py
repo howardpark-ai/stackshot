@@ -19,7 +19,6 @@ Imports point down only: this module imports the domain, core and the services b
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
 import sys
 import threading
@@ -42,12 +41,13 @@ from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID
 from stackshot.model import said as _said
-from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.projects import projects as _prj
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import handoff_cold as _hcold
+from stackshot.service.handoff_read import handoff_builder  # noqa: F401  — service/gates.py reads it here
+from stackshot.service.handoff_read import handoff_minutes, handoff_num, handoff_on, handoff_pane_row, handoff_peer, handoff_text, ho_same
 from stackshot.service import telling as _telling
 from stackshot.service import item_read as _item_read
 from stackshot.service import writes as _writes
@@ -66,14 +66,6 @@ from stackshot.model.item import is_open, meta_of
 _ho.STORE_REF = _store_ref      # the hand-off record names its `to` and `from` by the session's permanent id when the registry resolves one (a rename then leaves the record alone)
 
 
-CLI_SESSIONS = Path.home() / ".claude" / "sessions"    # the CLI's own registry of its panes on this box (push.py reads it too): status busy | idle | shell and when it changed
-
-
-def handoff_on() -> bool:
-    """[model] handoff (default true): the hand-off machinery. false: no record is written, no clock runs, no gone mover is looked for, no hand-off is refused for a dead pane."""
-    return bool(_cfg.get("model", "handoff", default=True))
-
-
 def handoff_paused() -> bool:
     """[model] pause (default false): the board-wide pause switch (design section 5): the clock and the gone-mover pass do nothing while it is true. The key is SHARED with the
     watchers (they own it and document it in stackshot.example.toml; this reads it with the same reader, `_cfg.get("model", "pause")`)."""
@@ -82,32 +74,6 @@ def handoff_paused() -> bool:
 
 def cold_call_on() -> bool:
     return bool(_cfg.get("model", "cold_call", default=True))
-
-
-def handoff_num(key: str, default: float) -> float:
-    try:
-        v = float(_cfg.get("model", key, default=default))
-        return v if v > 0 else default
-    except (TypeError, ValueError):
-        return default
-
-
-def ho_same(a: Any, b: Any) -> bool:
-    """Two references are one session: the same text, the same registry session, or the same canonical id (as the guards resolve sessions); the owner only with himself."""
-    a, b = str(a or "").strip(), str(b or "").strip()
-    if not a or not b:
-        return False
-    if a.casefold() == b.casefold():
-        return True
-    if _members.is_member(a) or _members.is_member(b):
-        return _members.is_member(a) and _members.is_member(b)
-    try:
-        s = _sr.same(a, b)
-        if s is not None:
-            return bool(s)
-    except Exception:  # noqa: BLE001
-        pass
-    return _hooks().session_id(a) == _hooks().session_id(b)
 
 
 def ho_ident(who: str) -> str:
@@ -151,26 +117,6 @@ def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
     return whys[0] if all(whys) else ""
 
 
-def handoff_registered(who: str, idx: dict[str, Any] | None = None) -> bool:
-    """Is there a row in the CLI's registry on this box for the session `who`, of any kind and of a live process (`liveness.registered`)? The names and ids are `handoff_pane_row`'s."""
-    w = str(who or "").strip()
-    idx = _sessions_index() if idx is None else idx
-    names = {x for x in (w, _session_label(w)) if x}
-    ids = {w, _hooks().session_id(w)} | {k for k, r in dict.items(idx) if isinstance(r, dict) and r.get("name") in names}
-    return _lv.registered(names, ids, CLI_SESSIONS)
-
-
-def handoff_pane_row(who: str, idx: dict[str, Any] | None = None) -> tuple[float, dict[str, Any]] | None:
-    """(the epoch second its status last changed, the row) of a pane on this box, from the CLI's own registry (~/.claude/sessions/<pid>.json; push.py reads the same): None for a
-    session this box does not run. Only an interactive pane's row counts (`kind` == "interactive": a headless `claude -p` of the same session is no pane that holds a notice), its
-    process must be alive, and the most recently updated row wins. The one place both `handoff_status` and `handoff_started` read, so the two never disagree about which row is the pane."""
-    w = str(who or "").strip()
-    idx = _sessions_index() if idx is None else idx
-    names = {x for x in (w, _session_label(w)) if x}
-    ids = {w, _hooks().session_id(w)} | {k for k, r in dict.items(idx) if isinstance(r, dict) and r.get("name") in names}
-    return _lv.pane_row(names, ids, CLI_SESSIONS)       # the shared engine reads the registry; CLI_SESSIONS is read at call time
-
-
 def handoff_status(who: str, idx: dict[str, Any] | None = None) -> tuple[str, float]:
     """(busy | idle | shell | "", the epoch second its status last changed) of a pane on this box, from the row `handoff_pane_row` picks: "" for a session this box does not run."""
     return _lv.status(handoff_pane_row(who, idx))
@@ -206,31 +152,10 @@ def handoff_admitted(project: str) -> list[str]:
     return _admission.order(project, [n for c, _o, n in handoff_ranked(project) if c < 2])
 
 
-def handoff_builder(project: str) -> list[str]:
-    """Where a hand-off nobody took falls first: the project's BUILDER alone (anchors.builder_of, which front_only reads too: the builder the roster stores for the
-    project or its hub; not every background agent on the page). A list of one, or none."""
-    return _anc.builder_of(project)
-
-
 def handoff_exempt(item: dict[str, Any], who: str) -> bool:
     """Never clocked: a front agent (a session the owner talks to: no item notice wakes one, so nothing was delivered to start a clock), except the peer case (`handoff_peer`): a hand-off to a front agent of a front-only project by a session some page lists is told by a notice and then has nothing else watching it, so it is clocked like a builder's."""
     m = meta_of(item)
     return _telling.front_keeper(who, str(m.get("project") or ""))[0] and not handoff_peer(item, who)
-
-
-def handoff_peer(item: dict[str, Any], who: str) -> bool:
-    """Is the open hand-off of `item` to the front agent `who` a peer's (front_handed_by_peer: a session some page lists handed the item to a live front agent of the item's own front-only project, so a project that lists a
-    background agent, another project's front agent, a sender no page lists and the owner never are), and does `who` have someone above it to ask? The project's -main agent does not (nor does a project with none): the ladder's last rung asks the -main agent, and
-    with none or with the quiet one being it the request would fall to the fleet's builder, so a hand-off there stays unclocked as before. The hander is never told anything; only `who` and, at the ladder's end, the -main agent are."""
-    try:
-        proj = str((meta_of(item)).get("project") or "")
-        r = _ho.record_of(item)
-        if not r or r.get("taken_at") or not (ho_same(r.get("to"), who) or ho_same(r.get("to_id"), who)) or not front_handed_by_peer(r, who, proj):
-            return False      # a taken hand-off is no one's to watch (the stall pass treats the item as any quiet one)
-        main = _anc.own_main(proj)      # the project's front/-main agent itself, not its back session: a front agent that is its own project's -main has no one above it (the ladder's last rung asks anchors.chore_main instead, pane_recovery._recovery_target: in a project with a background agent and no front that is its lead, which this does not count as someone above)
-        return bool(main) and not (ho_same(main, who) or _hooks().session_id(main) == (_hooks().session_id(who) or who))
-    except Exception:  # noqa: BLE001  — an extra: a failed read keeps the exemption
-        return False
 
 
 def handoff_peer_tried(item: dict[str, Any], quiet: str, gid: str = "", gone: bool = False) -> str:
@@ -310,10 +235,6 @@ def handoff_env(now: float) -> "_ho.Env":
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
                    exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
                    ladder=_laddersvc.ladder_on(), laddered=lambda g, w, at: _laddersvc.laddered(g, w, now, at))
-
-
-def handoff_minutes() -> float:
-    return handoff_num("handoff_minutes", _ho.MINUTES)
 
 
 # ---- recording: every real write
@@ -493,35 +414,6 @@ def handoff_told_text(to: str, text: str, outcome: str, err: str = "", link_only
             handoff_pushed(",".join(gids), to, outcome, err)
     except Exception as e:  # noqa: BLE001
         print(f"handoff: delivery of a push to {to} not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-
-
-def handoff_text(gid: str, item: dict[str, Any], r: dict[str, Any], again: bool = False) -> str:
-    """The notice a hand-off sends. `again`: the second one, after the pane was relaunched before the item was written to; it says so. A record whose mover was reminded
-    (`reminded_at`) words it as the reminder: the item was handed over, no work on it has started, start its subagent alongside the current work."""
-    meta = meta_of(item)
-    nxt = _clip_line((_steps.shown(meta.get("next")).strip().splitlines() or [""])[0], 160)
-    by = _session_label(str(r.get("from") or "")) or "a session"      # the sender as its current name, whatever the record holds (a permanent id, an old name)
-    if float(r.get("reminded_at") or 0) > float(r.get("resent_at") or 0):      # the later of the two is what this notice is (a reminder's retry stays a reminder; a resend after it is a resend)
-        if handoff_peer(item, str(r.get("to") or "")):      # a front agent has no subagent to start: it takes the item by working it, or hands it back
-            return (f"[stackshot] reminder: {_gh.shown(gid)} was handed to you by {by} and no work on it has started in {handoff_minutes():g} min: {_anc.notice_title(item)} ({meta.get('project') or ''})"
-                    + (f"; next: {nxt}" if nxt else "")
-                    + f". Take it by marking a step done, or by writing a work line set to in progress or done (a note does not count), or hand it back (sender={by!r}). → {_telling.notice_link(gid)}")
-        return (f"[stackshot] reminder: {_gh.shown(gid)} was handed to you by {by} and no work on it has started in {handoff_minutes():g} min: {_anc.notice_title(item)} ({meta.get('project') or ''})"
-                + (f"; next: {nxt}" if nxt else "")
-                + f". Start its subagent alongside the current work (or hand it back, sender={by!r}); starting work on it (a step marked done, a step status in progress) counts as taking it; a note does not. → {_telling.notice_link(gid)}")
-    words = _clip_line(str(r.get("words") or ""), 240)      # a front agent's hand-off to a sibling carries the owner's words that allowed it
-    return (f"[stackshot] {_gh.shown(gid)} is handed to you by {by}" + (f", on {_model.member_word()}'s words: \"{words}\"" if words else "") + (" (sent again: your pane restarted before the item was written to)" if again else "")
-            + f": {_anc.notice_title(item)} ({meta.get('project') or ''})" + (f"; next: {nxt}" if nxt else "")
-            + f". Do your part and close it or hand it back (sender={by!r}); starting work on it (a step marked done, a step status in progress) counts as taking it; a note does not. → {_telling.notice_link(gid)}")
-
-
-def front_handed_by_peer(rec: dict[str, Any], to: str, project: str) -> bool:
-    """Is the hand-off `rec` (to the front agent `to`) one a session that some project page lists made to a front agent of a front-only project (anchors.front_only; the case gates.fix_front_mover lets through)?"""
-    try:
-        _roles, key = _holders._role_of(to)
-        return bool(key) and _holders._front_handover_ok(str(rec.get("from") or ""), key, project)
-    except Exception:  # noqa: BLE001
-        return False
 
 
 # ---- delivery: every push about an item
