@@ -1071,6 +1071,8 @@ class Board:
         out = []
         base = _inst.BOARD_URL.rstrip("/")
         for r, _m in self.home_pairs()[_home.YOUR_MOVE]:
+            if isinstance((r.get("metadata") or {}).get("owner_ok"), dict):      # sala rings for every new ask this read carries; a held change is a card on the board alone
+                continue
             try: upd = float(r.get("updated") or 0) or r["_updated"].timestamp()
             except (TypeError, ValueError): upd = r["_updated"].timestamp()
             out.append({"shown": rid_full(r), "subject": _tl.bare(r.get("subject")), "url": _gh.item_link(base, r["gid"]) or id_href(r["gid"]), "ask": open_ask(r), "updated": upd, "scope": self.item_scope(r)})

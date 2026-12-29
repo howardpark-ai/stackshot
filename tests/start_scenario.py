@@ -152,7 +152,7 @@ def part_door():
                 unnamed = await fb.refusal(c, "start")
                 check("a member of two boards who names none is asked which", unnamed is not None and "board" in unnamed, unnamed)
                 m, b = await answer(c, "main"), await answer(c, "barn")
-                check("her main answer holds her main items alone, not another member's question that stores no mover", titles(m) == ["ALICE-TITLE venue", "Book the room", "Guest list"] and "BARN" not in json.dumps(m) and "CAROL-" not in json.dumps(m), m["waiting_on_you"])
+                check("her main answer holds her main items and a member's new item that waits for her OK, not another member's question that stores no mover", titles(m) == ["ALICE-TITLE venue", "Book the room", "Cake ordered", "Guest list"] and "BARN" not in json.dumps(m) and "CAROL-" not in json.dumps(m), m["waiting_on_you"])
                 check("her barn answer holds her barn item alone", titles(b) == ["BARN-ALICE title"] and not re.search(r"BARN-(BOB|CAROL|OUTSIDER)", json.dumps(b)), b["waiting_on_you"])
                 check("a long step is cut", all(len(s) <= 200 for i in m["waiting_on_you"]["items"] for s in i.get("your_steps", [])), m["waiting_on_you"])
                 check("a long rules file is cut and says so", len(b["your_rules"]) < 8100 and b["your_rules"].startswith("BARN-RULE-MARKER") and "[cut at 8000 characters]" in b["your_rules"], len(b["your_rules"]))

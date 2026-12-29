@@ -26,6 +26,7 @@ from stackshot.service import create as _create_svc
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service.items import open_items
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import terminal_prompt as _terminal
@@ -127,7 +128,7 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
         rec = recs[0]
     try:
         with _JOBGAP_LOCK:           # the look for an open item and the write that follows are one step, so two calls for one gap file one item
-            with _writes.script_write():      # the watcher's own detail is not judged for alarming words: a script's item must not be lost on a wording refusal (see _question); a script's notification: it owes no page, and a close tells no front agent (the builder is told at the create, by the needs notice)
+            with _writes.script_write(), _owner_ok.card_write():      # the watcher's own detail is not judged for alarming words: a script's item must not be lost on a wording refusal (see _question); a script's notification: it owes no page, and a close tells no front agent (the builder is told at the create, by the needs notice)
                 found = _jobgap_open_items(mark)
                 if action == "clear":
                     return 200, _jobgap_clear(_terminal._filed_here(found, machine), timer, code, sender, machine, by)

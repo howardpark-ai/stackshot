@@ -242,6 +242,18 @@ def held_member(who: str) -> bool:
     return p is None or not _runs_instance(p)
 
 
+def is_board_owner(who: str) -> bool:
+    """Whether the caller `who` is the board's first member, the person a bare `you` stands for: on a board of a member's own, that member, admin of the instance or not."""
+    if who.startswith(MACHINE):
+        member = _token_member(who.removeprefix(MACHINE))
+        p = _recorded(member) if member else None
+    else:
+        p = person(who) if who else None
+        if p is None and who.startswith(AGENT) and (member := _key_member(who)):
+            p = _recorded(member)
+    return p is not None and p.name == _members.first_name()
+
+
 def reach(who: str) -> list[str] | None:
     """For an agent whose key records a member who is held: the writings of that member's own sessions (itself, the agents whose keys record the member, and `_member_sessions`), which
     is all of the board's it may reach. None for every other caller: no narrower than the board's own."""
