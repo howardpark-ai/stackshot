@@ -67,6 +67,15 @@ def _agent_keys_notes(cfg: dict[str, Any] | None) -> list[str]:
     return out
 
 
+def _vm_sessions_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The line for `[vm_github] sessions` written as one list while `machine` names several: no name is assigned then (service/member_scope.py `_assigned`)."""
+    from stackshot.core import config as _c
+    tab = _c.get("vm_github", cfg=cfg)
+    if isinstance(tab, dict) and len(_c.VM_GITHUB_MACHINE.of(tab)) > 1 and isinstance(tab.get("sessions"), list) and tab["sessions"]:
+        return ["[vm_github] sessions is one list while machine names several, so no machine is assigned a session: write sessions = { <machine> = [names], ... }"]
+    return []
+
+
 def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
     """The line for `[consent] enforce_from`: a value that is not a real YYYY-MM-DD date (no shared item is asked for consent then, as with the key unset), or a table that is not one."""
     from stackshot.core import config as _c
@@ -134,6 +143,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)
     out += _agent_keys_notes(cfg)
+    out += _vm_sessions_notes(cfg)
     from stackshot.registry import connect as _registry
     if off := _registry.switched_off_note(cfg):
         out.append(off)

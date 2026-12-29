@@ -524,7 +524,7 @@ runs on every box.
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
                                 Exit 0 · 1 refused or not reached.
   client.py vm-github-tokens [--out <path>]
-                                on the one VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
+                                on a VM the server's [vm_github] names: fetch its GitHub tokens with this machine's token into one file (mode 0600, replaced whole; default
                                 <secrets>/github-tokens.json). A token lives one hour. On a failure the file is left as it was. Exit 0 written · 1 refused or not reached.
   client.py event --kind recycle|fleet_op [--machine M] [--verb V] [--sessions N] [--result R] [--text "<what happened>"]
                                 a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
@@ -587,8 +587,9 @@ runs on every box.
                                 the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it, but without `pr_ref`), in one call:
                                 {"session", "total": how many open items it has, "truncated": true when the answer left some out (at most 300 records and about 4 MB), "unreadable": [ids of items whose file does not read], "items": [{id, shown, record, anchors}]}.
                                 A closed item is not in it. 400 a bad key, 503 an anchors file that does not read. Reads only.
-                                With `--board all`: one call for every board of this machine -> {"session", "own": this machine's board, "boards": {name: the answer above}}. A board that cannot be called or does not
-                                answer fails the whole call ([status] text naming it, exit 1): no partial answer is printed.
+                                With `--board all`: one call for every board of this machine -> {"session", "own": this machine's board, "boards": {name: the answer above}}. The boards are asked side by side. A board that
+                                cannot be called or does not answer is not in "boards": the answer also has "unreachable": [names] and "note", and the exit is 1. What that board holds is unknown, never nothing: an item
+                                found on a board that answered is held, but "no item" cannot be said. No board answered: the [status] text naming each, exit 1.
   client.py get consents <member>
                                 the items whose consent is state A for that member, which the member's personal board watches and tells a verdict (post consent-verdict): {"consents": [{item, anchor, condition, member, source}]},
                                 no text of the source. [] while `[consent] enforce_from` is unset, on a personal board and for a member with no `personal_board`. 400 no member. Reads only.
@@ -942,11 +943,18 @@ def _fail_text(d: object) -> str:
     return str(d.get("error") if isinstance(d, dict) and d.get("error") else d)[:300]
 
 
+def _read_each_board(what: str, key: str, timeout: float = 10.0) -> list[tuple[str, int, object]]:
+    """One read on every board, the requests side by side so a slow board costs its own wait only → [(board, status, body)], the own board first."""
+    ready = _on_each_board(lambda: (200, _get_ready(what, key, timeout)))
+    with concurrent.futures.ThreadPoolExecutor(len(ready) or 1) as ex:
+        return list(ex.map(lambda r: (r[0], *r[2]()) if r[1] == 200 else r, ready))
+
+
 def _ask_all(what: str, key: str, timeout: float = 10.0) -> tuple[list[tuple[str, dict]], list[tuple[str, str]], int, str]:
     """One read on every board → (the boards that answered 200 with a JSON object, [(board, why)] of those that did not, the status and text of the first board's failure or 0 and "", the first failure's text).
     A board that did not answer is never read as an empty answer."""
     got: list[tuple[str, dict]] = []; down: list[tuple[str, str]] = []; first = (0, "")
-    for name, status, body in _on_each_board(lambda: get(what, key, timeout=timeout)):
+    for name, status, body in _read_each_board(what, key, timeout):
         try: doc = json.loads(body) if status == 200 and isinstance(body, str) else None
         except Exception: doc = None
         if isinstance(doc, dict): got.append((name, doc))
@@ -983,7 +991,7 @@ def inbox_holds_all(key: str) -> int:
 def holds_all() -> int:
     """`get holds --board all`: the open parked items of every board, each board's report under a line naming it; a board with no answer is named in a line (never read as nothing parked). Exit 0 when any board answered; no board answered: the single-board failure ([status] text, exit 1)."""
     out: list[str] = []; down: list[tuple[str, str]] = []; first = (0, "")
-    for name, status, body in _on_each_board(lambda: get("holds")):
+    for name, status, body in _read_each_board("holds", ""):
         if status == 200 and isinstance(body, str): out.append(f"board {name}:\n{body.rstrip()}")
         else:
             down.append((name, f"[{status}] {str(body)[:200]}"))
@@ -994,20 +1002,17 @@ def holds_all() -> int:
 
 
 def open_records_all(key: str) -> int:
-    """`get open-records <session> --board all`: the read of every board, the requests side by side -> {"session", "own": this machine's board, "boards": {board: that board's answer}}. A caller judges what the session
-    holds, so any board that cannot be called, does not answer 200 or answers something else fails the whole call ([status] text, exit 1): a partial list is never printed."""
-    ready = _on_each_board(lambda: (200, _get_ready("open-records", key, 10.0)))
-    with concurrent.futures.ThreadPoolExecutor(len(ready) or 1) as ex:
-        answers = list(ex.map(lambda r: (r[0], *r[2]()) if r[1] == 200 else r, ready))
+    """`get open-records <session> --board all`: the read of every board -> {"session", "own": this machine's board, "boards": {board: that board's answer}}. A board that cannot be called, does not answer 200 or answers
+    something else is not in `boards`: it is named in `unreachable` and `note`, and the exit is 1, so a caller that reads the exit status only never takes a part for the whole. No board answered: the failure text alone."""
     boards: dict[str, dict] = {}; down: list[tuple[str, int, str]] = []
-    for name, status, body in answers:
+    for name, status, body in _read_each_board("open-records", key):
         try: doc = json.loads(body) if status == 200 else None
         except Exception: doc = None
         if isinstance(doc, dict) and isinstance(doc.get("items"), list): boards[name] = doc
         else: down.append((name, status, str(body)[:200]))
-    if down or not boards:
+    if not boards:
         print(f"[{down[0][1] if down else 0}] " + ("; ".join(f"board {n}: {why}" for n, _, why in down) or "no board to ask")); return 1
-    print(json.dumps({"session": key, "own": _boards()[0], "boards": boards}, ensure_ascii=False)); return 0
+    print(json.dumps({"session": key, "own": _boards()[0], "boards": boards, **_unreachable_note([(n, f"[{st}] {why}") for n, st, why in down])}, ensure_ascii=False)); return 1 if down else 0
 
 
 def _post_all(what: str, body: dict, verb: str, timeout: float) -> int:
@@ -1026,13 +1031,14 @@ def _known_line() -> str:
     return f"known boards: {', '.join([main, *sorted(others)])}; the flag is {BOARD_FLAG} <name>"
 
 
-def _wrong_board(status: int) -> str:
+def _wrong_board(status: int, call: dict | None = None) -> str:
     """What a 400 or 404 of the command line says more when this machine holds more than one board: which board the call went to, and the flag that sends it to another. "" for any other call (a library caller's) and any other status."""
-    if not _CALL.get("cli") or status not in (400, 404): return ""
+    call = _CALL if call is None else call      # a request sent after _CALL moved to another board hands in the one it was made for
+    if not call.get("cli") or status not in (400, 404): return ""
     try: main, _alias, others = _boards()
     except Exception: return ""
     if not others: return ""
-    return f" [this call went to the board {_CALL.get('board') or main}; if the item or name is on another board, add {BOARD_FLAG} <{'|'.join([main, *sorted(others)])}>]"
+    return f" [this call went to the board {call.get('board') or main}; if the item or name is on another board, add {BOARD_FLAG} <{'|'.join([main, *sorted(others)])}>]"
 
 
 def _creds(b) -> tuple[dict, str]:
@@ -1288,6 +1294,7 @@ def _get_ready(what: str, key: str, timeout: float, machine_token: bool = False,
     """get()'s request made now, for the board _CALL names, and returned as a function that sends it -> (status, body). Only the making reads _CALL, so the sends of several boards can run side by side."""
     pas, tok, why = _auth(machine_token)
     if why: return lambda: (401, why)
+    call = dict(_CALL)
     q = {**({"key": key} if key else {}), **{k: v for k, v in (extra or {}).items() if v}}
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
     req = _request(url, {"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
@@ -1296,7 +1303,9 @@ def _get_ready(what: str, key: str, timeout: float, machine_token: bool = False,
             with _local.urlopen(req, timeout=timeout) as r:
                 if refused := _access_refusal(req, r.status, r): return 0, refused      # a sign-in page answered 200: the board was not reached
                 return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
-        except urllib.error.HTTPError as e: return e.code, _access_refusal(req, e.code, e) or _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
+        except urllib.error.HTTPError as e:
+            try: return e.code, _access_refusal(req, e.code, e) or _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code, call)
+            except Exception as cut: return e.code or 0, _fail(cut, pas)      # an error body cut off or stalled: this board's failure, never a crash of the whole read
         except Exception as e: return 0, _fail(e, pas)
     return send
 

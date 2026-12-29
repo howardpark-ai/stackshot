@@ -138,9 +138,10 @@ reads("agent_state", "shared_path", C.agent_state_shared_path, [(UNSET, ""), (""
 reads("ui", "drive_scheme", DO.scheme, [(UNSET, ""), (" Drive-Open ", "drive-open"), ("https", ""), (5, "")])
 reads("ui", "locale_dir", I18N._folder, [(UNSET, None), ("", None), ("/x/locale", pathlib.Path("/x/locale"))])
 reads("job_gap", "repos", JG._jobgap_repos, [(UNSET, {}), ("x", {}), ({"Acme/Alpha": " projects/alpha ", "acme/odd": 7, "acme/none": " "}, {"acme/alpha": "projects/alpha"})])
-for written, want in (("box-vm", "box-vm"), (" box-vm ", "box-vm"), ("host:primary", "host:primary"), (0, "")):
+for written, want in (("box-vm", ("box-vm",)), (" box-vm ", ("box-vm",)), ("host:primary", ("host:primary",)), (0, ()), ("", ()), ([], ()),
+                      (["box-vm", " two-vm ", "", "box-vm"], ("box-vm", "two-vm"))):
     C.CFG["vm_github"] = {"machine": written, "app_dir": "/x", "write": ["acme/site"]}
-    check(f"[vm_github] machine = {written!r} reads {want!r} beside an app folder and a repository", VM.machine() == want, VM.machine())
+    check(f"[vm_github] machine = {written!r} reads {want!r} beside an app folder and a repository", VM.machines() == want, VM.machines())
 C.CFG.pop("vm_github")
 reads("vm_github", "write", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/site"], ["site"]), ([], [])])
 reads("vm_github", "read", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/docs"], ["docs"])])

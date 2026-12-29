@@ -5,12 +5,13 @@
     vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--signins DIR] [--apply]
     vm/create.py remove  NAME [--moved] [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
+    vm/create.py firewall NAME [--server IP:PORT] [--calls VM]... [--called-by VM]... [--no-peers] [--apply]
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach.
 --signins DIR is the folder `vm/keys.py issue --machine NAME` made on the board's host: it goes into the guest and is deleted here.
 vm/datadisk.py, beside this file, backs a data disk up and restores it."""
 import argparse, contextlib, fcntl, hashlib, http.client, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time, urllib.error, urllib.request, uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ACCOUNT, MAINT = "member", "maint"        # the guest's two accounts: the one that runs everything (--account), and the operator's
@@ -25,6 +26,37 @@ DATA_SERIAL, DATA_LABEL = "stackshot-data", "stackshot-home"
 GUEST_DIR = "/etc/stackshot-vm"
 DISKS = ("os.qcow2", "data.qcow2", "seed.iso")      # what libvirt hands to the hypervisor's user while the guest runs
 LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one thing forwarded to it
+# what the member's agents run on (docs/user-vm.md): Ubuntu's own packages, and the two GUEST_SETUP downloads
+PACKAGES = ["tmux", "python3", "git", "caddy", "ttyd", "curl", "ca-certificates"]
+GUEST_SETUP_PATH = "/usr/local/sbin/stackshot-guest-setup"
+CLAUDE_VERSION, CLAUDE_KEY_SHA256 = "2.1.358-1", "bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6"
+UV_VERSION, UV_SHA256 = "0.14.0", "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+GUEST_SETUP = f"""#!/bin/bash
+# vm/create.py made this: cloud-init runs it as root on the first boot of a system disk. What it downloads is checked before it is used.
+set -euo pipefail
+account=$1
+# the packages start services of their own that nothing here uses: a web server on port 80, a terminal with a login prompt
+for unit in caddy.service ttyd.service; do systemctl disable --now "$unit" || echo "no $unit to disable"; done
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+# Claude Code, from Anthropic's apt repository: apt checks each package against this key, and the key is checked here
+curl -fsSL --retry 5 -o claude.asc https://downloads.claude.ai/keys/claude-code.asc
+echo "{CLAUDE_KEY_SHA256}  claude.asc" | sha256sum -c --quiet
+install -D -m 644 claude.asc /etc/apt/keyrings/claude-code.asc
+echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/latest latest main" >/etc/apt/sources.list.d/claude-code.list
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 install -y claude-code={CLAUDE_VERSION}
+# uv: the release's own archive
+curl -fsSL --retry 5 -o uv.tar.gz https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz
+echo "{UV_SHA256}  uv.tar.gz" | sha256sum -c --quiet
+tar -xzf uv.tar.gz
+install -m 755 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/
+# last: from here the account's units start at boot (a rebuild finds them on the data disk), and they need claude and uv
+loginctl enable-linger "$account"            # the agents run while nobody is logged in, and the account has no sudo to ask for it
+"""
+
+PEER_PORT = 22                            # ssh, the one thing a peer VM may call on a guest (`firewall --calls`)
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
 VIRSH = ["virsh", "-c", "qemu:///system"]
@@ -98,6 +130,8 @@ class Spec:
     dns: list
     account: str
     keys: bool = True      # False: the guest and the VM's folder get no certificate, TLS key or relay key; a record without it has them
+    calls: dict = field(default_factory=dict)       # {VM of this host: its index}: whose ssh this guest may call (`firewall --calls`)
+    called_by: dict = field(default_factory=dict)   # {VM of this host: its index}: who may call this guest's ssh (`firewall --called-by`)
 
     @property
     def subnet(self): return ipaddress.ip_network(f"10.231.{self.index}.0/24")
@@ -119,6 +153,10 @@ class Spec:
 
 def network_of(name): return f"ssvm-{name}"
 def unit_of(name): return f"stackshot-vm-{name}-firewall.service"
+
+
+def guests(peers):
+    return ", ".join(f"10.231.{index}.2" for index in sorted(peers.values()))
 
 
 def account_name(name):
@@ -383,6 +421,7 @@ def user_data(spec, cert, key, relay_key, signins=None):
 
     files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")] if spec.keys else []
     files += [secret(f"{SIGNINS}/{f}", line + "\n", "0600", spec.account) for f, line in (signins or {}).items()]
+    files.append({"path": GUEST_SETUP_PATH, "content": GUEST_SETUP, "permissions": "0755"})
     if spec.server_name:
         files.append({"path": "/etc/hosts", "content": f"{spec.server} {spec.server_name}\n", "append": True})
     data = {
@@ -398,6 +437,9 @@ def user_data(spec, cert, key, relay_key, signins=None):
         # No nofail: a disk that cannot be mounted fails the boot
         "mounts": [[f"LABEL={DATA_LABEL}", "/home", "ext4", "defaults", "0", "2"]],
         "write_files": files,
+        "package_update": True,
+        "packages": PACKAGES,
+        "runcmd": [[GUEST_SETUP_PATH, spec.account]],
     }
     return "#cloud-config\n" + json.dumps(data, indent=1) + "\n"
 
@@ -423,6 +465,9 @@ def network_xml(spec):
 def firewall(spec, linked):
     blocked = ", ".join(str(n) for n in ipaddress.collapse_addresses([*BLOCKED, *linked]))
     br, guest, server = spec.bridge, spec.guest, f"ip daddr {spec.server} tcp dport {spec.port}"
+    # one VM calling another's ssh takes a rule at both ends; with neither, a guest reaches no VM and no VM reaches it
+    calls = f"\n        ip daddr {{ {guests(spec.calls)} }} tcp dport {PEER_PORT} accept" if spec.calls else ""
+    called = f"\n        ip saddr {{ {guests(spec.called_by)} }} ip daddr {guest} tcp dport {PEER_PORT} accept" if spec.called_by else ""
     return f"""table inet {spec.table}
 delete table inet {spec.table}
 table inet {spec.table} {{
@@ -447,13 +492,13 @@ table inet {spec.table} {{
         meta nfproto != ipv4 drop
         ip saddr != {guest} drop
         ct state established,related accept
-        {server} accept
+        {server} accept{calls}
         ip daddr @blocked4 drop
         accept
     }}
     chain to_guest {{
         ct state established,related accept
-        ip saddr {spec.server} ip daddr {guest} tcp dport {LISTEN_PORT} ct status dnat accept
+        ip saddr {spec.server} ip daddr {guest} tcp dport {LISTEN_PORT} ct status dnat accept{called}
         drop
     }}
     chain prerouting {{
@@ -878,8 +923,8 @@ def data_disk_steps(spec, directory):
 
 
 def record_of(spec):
-    """vm.json: `keys` is written only when it is False, so a VM with keys has the record it always had"""
-    return {name: value for name, value in asdict(spec).items() if name != "keys" or not value}
+    """vm.json: `keys` is written only when it is False and the peers only when there are any, so another VM has the record it always had"""
+    return {name: value for name, value in asdict(spec).items() if (name != "keys" or not value) and (name not in ("calls", "called_by") or value)}
 
 
 def restored_disk_steps(directory, copy, manifest):
@@ -1035,6 +1080,19 @@ def not_written_over(host, name):
         raise Refused(f"{' and '.join(there)} would be written over: see what made it, and remove it if nothing here needs it")
 
 
+def server_of(text):
+    address, sep, port = text.rpartition(":")
+    try:
+        address, port = str(ipaddress.IPv4Address(address)), int(port)
+    except ValueError:
+        raise Refused("--server is IPV4-ADDRESS:PORT and --dns an IPv4 address") from None
+    if not 0 < port < 65536:
+        raise Refused("--server is IPV4-ADDRESS:PORT")
+    if ipaddress.ip_address(address) in ipaddress.ip_network(VM_RANGE):
+        raise Refused(f"--server is inside the range the VMs use ({VM_RANGE})")
+    return address, port
+
+
 def new_spec(host, a):
     account_name(a.account)
     here = f"{host.vm(a.name)} exists" if host.vm(a.name).exists() else here_already(a.name)
@@ -1046,16 +1104,11 @@ def new_spec(host, a):
     index = a.index if a.index is not None else next((i for i in range(1, 255) if i not in taken), None)
     if index is None or not 1 <= index <= 254 or index in taken:
         raise Refused(f"index {index} is not free (1 to 254, one for each VM)")
-    address, sep, port = a.server.rpartition(":")
+    address, port = server_of(a.server)
     try:
-        address, port = str(ipaddress.IPv4Address(address)), int(port)
         dns = [str(ipaddress.IPv4Address(d)) for d in (a.dns or ["1.1.1.1", "9.9.9.9"])]
     except ValueError:
         raise Refused("--server is IPV4-ADDRESS:PORT and --dns an IPv4 address") from None
-    if not 0 < port < 65536:
-        raise Refused("--server is IPV4-ADDRESS:PORT")
-    if ipaddress.ip_address(address) in ipaddress.ip_network(VM_RANGE):
-        raise Refused(f"--server is inside the range the VMs use ({VM_RANGE})")
     if a.server_name and not re.fullmatch(r"[A-Za-z0-9.-]+", a.server_name):
         raise Refused("--server-name is a host name")
     try:
@@ -1133,6 +1186,8 @@ def moved_spec(host, name):
     if host.vm(name).exists():
         roots_folder(host, host.vm(name))
     spec = load(host, name)
+    if spec.calls or spec.called_by:       # a peer is an index on the host it was recorded on
+        raise Refused(f"{name} records peers on another host: run `firewall {name} --no-peers --apply` there before the folder is copied")
     here = here_already(name)
     if here:
         raise Refused(f"{name} is on this host already: {here}")
@@ -1150,6 +1205,29 @@ def moved_spec(host, name):
     if any(n.overlaps(spec.subnet) for n in linked):
         raise Refused(f"the host is already on a network that overlaps {spec.subnet}, the VM's own")
     return spec, linked
+
+
+def others_of(host, name):
+    return [load(host, p.name) for p in sorted(host.state.glob("*")) if p.name != name and (p / "vm.json").is_file()]
+
+
+def firewall_plan(host, a):
+    """this VM's rules made again with a new server address or peers, and loaded. What an option does not name stays as recorded"""
+    spec = load(host, a.name)
+    if a.server:
+        spec.server, spec.port = server_of(a.server)
+    if a.no_peers:
+        spec.calls, spec.called_by = {}, {}
+    for attr in ("calls", "called_by"):
+        if names := getattr(a, attr):
+            if a.name in names:
+                raise Refused(f"{a.name} cannot be its own peer")
+            setattr(spec, attr, {name: load(host, name).index for name in names})
+    rules = host.vm(spec.name) / "firewall.nft"
+    return spec, [*ruled(spec),
+                  Step("write", rules, firewall(spec, linked_subnets()), 0o600),
+                  Step("run", ["systemctl", "reload", spec.unit]),     # nft loads the whole table or keeps the old one
+                  Step("write", host.record(spec.name), json.dumps(record_of(spec), indent=1) + "\n", 0o600)]
 
 
 def image_of(a):
@@ -1173,6 +1251,14 @@ def parser():
             s.add_argument("--moved", action="store_true", help="the VM goes on on another host: remove this copy and leave its sign-ins live")
         if verb == "rebuild":
             s.add_argument("--shutdown-wait", type=int, default=180, metavar="SECONDS", help="how long the guest gets to stop (180)")
+    f = sub.add_parser("firewall")
+    f.add_argument("name")
+    f.add_argument("--apply", action="store_true", help="do it (without this the plan is printed and nothing changes)")
+    f.add_argument("--host-root", default="/", help=argparse.SUPPRESS)
+    f.add_argument("--server", metavar="IP:PORT", help="the one address the guest may reach besides the internet, and the one forwarded to its listener")
+    f.add_argument("--calls", action="append", metavar="VM", help="a VM whose port 22 this guest may call (repeatable; replaces the list)")
+    f.add_argument("--called-by", action="append", metavar="VM", help="a VM that may call this guest's port 22 (repeatable; replaces the list)")
+    f.add_argument("--no-peers", action="store_true", help="no VM calls this guest and it calls none")
     c = sub.choices["create"]
     c.add_argument("--server", required=True, metavar="IP:PORT", help="the one address and port the guest may reach besides the internet")
     c.add_argument("--server-name", help="a host name the guest resolves to the server's address")
@@ -1227,11 +1313,11 @@ def command(host, a):
         os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
         catch_kills()
     tools = ["virsh", "systemctl"]
-    if a.verb != "remove":
+    if a.verb not in ("remove", "firewall"):
         tools += ["chmod"]
     if a.verb in ("create", "rebuild"):
         tools += ["qemu-img", "genisoimage"]
-    if a.verb == "rebuild":
+    if a.verb in ("rebuild", "firewall"):
         tools += ["nft"]
     signins = bundle_of(a.signins) if getattr(a, "signins", None) else None
     needs, notes = [], []            # needs: (what the plan says, the check), all passed before anything is changed
@@ -1261,6 +1347,8 @@ def command(host, a):
         if old and old != (signins or {}).get("client.token"):      # the same token: a rebuild that was cut short, run again
             needs.append((f"the server to refuse the sign-ins {a.name} holds now", lambda: signins_ended(a.name, host.vm(a.name), old)))
         steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=any(os.path.lexists(host.vm(a.name) / f) for f in SIGNIN_FILES))
+    elif a.verb == "firewall":
+        spec, steps = firewall_plan(host, a)
     elif a.verb == "adopt":
         spec, linked = moved_spec(host, a.name)
         d = host.vm(spec.name)
@@ -1272,6 +1360,8 @@ def command(host, a):
         tools += ["virt-install", "nft", "chown"]
     else:
         spec = load(host, a.name)
+        if named := [o.name for o in others_of(host, a.name) if a.name in o.calls or a.name in o.called_by]:
+            raise Refused(f"{', '.join(named)} still names {a.name} as a peer, and the next VM at its address would inherit that: set their peers with `firewall` first")
         steps = remove_plan(host, spec, keep=True)
         if a.moved:
             notes.append(f"the sign-ins of {a.name} stay live, for the copy that was moved")

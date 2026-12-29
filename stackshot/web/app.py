@@ -24,6 +24,7 @@ from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _sign
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.ui import search as _ui_search
+from stackshot.web import home_rows as _home_rows
 from stackshot.web.board_home import _board_home_drop, use_links_open as _use_links_open, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
@@ -42,6 +43,7 @@ from stackshot.web.tools import rules as _tool_rules
 from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
+from stackshot.web.tools import slack_post as _tool_slack_post
 from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
@@ -342,6 +344,7 @@ def _custom_route_ro(path, methods, **kw):
             if refused := await _member_refusal(request, route):
                 return refused
             path = request.url.path
+            persons = request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report")      # a write from a page of the board
             _timing.page(fn.__name__)
             if not _ro.is_read_only():
                 grant = await _app_root.grant_for(request)      # None for nearly every request: the sala app's cookie at the root, for the owner (web/app_root_session.py)
@@ -353,9 +356,11 @@ def _custom_route_ro(path, methods, **kw):
                         await _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
+                    if persons:      # the person's next read of the rows shows it, so none drawn before is served (web/home_rows.py); however the handler ended
+                        _home_rows.clear()
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
                     resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp))))))), request, grant, cookie)))
-                if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
+                if persons:      # the home is drawn again on its next read
                     _board_home_drop()
                 return resp
             if request.method not in ("GET", "HEAD", "OPTIONS") or path in _RO_REFUSED_PATHS:
@@ -713,6 +718,7 @@ def build(
     _tool_invite.register(mcp)      # the `invite` tool, only on a board whose [invites] names an admin (web/tools/invite.py)
     _tool_autonomy.register(mcp)      # the `autonomy` tool: a person's row of the autonomy profile, read only (web/tools/autonomy.py)
     _tool_start.register(mcp)      # the `start` tool: what a member's own chat app reads first, its role, the member's rules and what waits on them (web/tools/start.py)
+    _tool_slack_post.register(mcp)      # the `slack_post` tool, only on a board whose [slack_post] names an agent; it posts nothing yet (web/tools/slack_post.py)
     _signin.register(mcp)
     _routes_door_verify.register(mcp)      # `GET /frontdoor/verify` for the sign-in service, only on a board whose [behind_frontdoor] names a verify_secret_file (web/routes/door_verify.py)
     _routes_door_home.register(mcp)      # `GET /frontdoor/home-rows`: one board's home rows for one member, the read of the all-boards view at the address root (web/routes/door_home.py); only on a board that checks a front door's identity

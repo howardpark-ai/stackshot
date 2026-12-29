@@ -50,7 +50,7 @@ PARTS = ("client", "caller_keys")
 
 # ================================================================ part client: the client API, step (a) of the client contract
 def part_client():
-    import hashlib, json, os, re, socket, stat, sys, pathlib, tempfile, logging, time
+    import hashlib, json, os, re, socket, stat, sys, pathlib, tempfile, logging, threading, time
     import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="clienttest-"); T = pathlib.Path(tmp)
@@ -999,6 +999,20 @@ def part_client():
         finally:
             cr._ask_named._client_asks_named = _real_an
         check("http: asks-named is answered from the threadpool, not the event loop (it reads the message log and the board)", r.status_code == 200 and _loop_seen == [False], (r.status_code, r.text[:100], _loop_seen))
+        # a slow read holds only its own reply. The stand-in blocks until the second read has its answer (5 s at most): a read run on the event loop keeps that answer back until then
+        _real_ir = cr._client_item_record; _entered, _release, _left = threading.Event(), threading.Event(), threading.Event()
+        def _slow_ir(k):
+            _entered.set(); _release.wait(5); _left.set()
+            return _real_ir(k)
+        cr._client_item_record = _slow_ir
+        _slow_got = []
+        _slow = threading.Thread(target=lambda: _slow_got.append(c.get("/client/item-record", params={"key": "a2"}, headers=H)))
+        try:
+            _slow.start(); _entered.wait(5)
+            r = c.get("/client/roster", headers=H); _held_back = _left.is_set()
+        finally:
+            _release.set(); _slow.join(30); cr._client_item_record = _real_ir
+        check("http: a slow read does not delay another reply", r.status_code == 200 and not _held_back and [x.status_code for x in _slow_got] == [200], (r.status_code, _held_back, [x.status_code for x in _slow_got]))
         r = c.get("/client/open-records", params={"key": "a\nb"}, headers=H); check("http: open-records with a bad key → 400", r.status_code == 400, (r.status_code, r.text[:100]))
         r = c.get("/client/item-record", headers=H); check("http: item-record with no key → 400", r.status_code == 400, (r.status_code, r.text[:100]))
         other = open(client.mint("box-other")).read().strip()

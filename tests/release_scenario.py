@@ -1843,6 +1843,8 @@ s = fast("unit-fwd", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff
 check("deploy_request: one request (the merge, the last good commit to go back to), the unit started and its result read; no deploy.sh and no record copy over ssh",
       s["rc"] == 0 and unit_log(s) == [f"write {MERGE} {GOOD}", "result " + "ab" * 20] and [l for l in ssh_all(s) if "release_running" not in l] == [START, RESULT] and s["deploys"] == [] and s["lastgood"] == MERGE, (s["rc"], unit_log(s), ssh_all(s), s["log"][-600:]))
 check("deploy_request: the request is written from the released checkout, not from where the script is", (s["dir"] / "unit.checkout").read_text().splitlines() == [str(s["dir"] / "box")], (s["dir"] / "unit.checkout").read_text())
+s = fast("unit-lock-wait", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", hold="until-waiting", extra={"DEPLOY_LOCK_WAIT": "1"})
+check("deploy_request: the deploy lock is waited for 1500 s longer, what the unit may wait for GitHub's hourly reads", "waiting up to 25 min (1501 s)" in s["log"] and s["rc"] == 0, (s["rc"], s["log"][-900:]))
 s = fast("unit-off", merge="ok", deploy_ssh=SSHH, localdiff="docs/x.md")
 check("deploy_request off (the default): deploy.sh over ssh as before, no request", s["rc"] == 0 and unit_log(s) == [] and ssh_calls(s) == [SSH_FWD], (s["rc"], ssh_calls(s)))
 s = fast("unit-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"})

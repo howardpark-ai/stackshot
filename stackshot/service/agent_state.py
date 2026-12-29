@@ -226,6 +226,7 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
     snap, why = validate(body)
     if snap is None:
         return 400, {"error": why}
+    snap["machine"] = machine      # who said it: its word on a pane covers that machine alone (fleet_events.awake)
     with _LOCK:
         if _newer_stored(snap["written"]):
             return 200, {"ok": True, "ignored": "older"}

@@ -782,6 +782,28 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     for p in ("/sessions/static/app.js", "/sessions/sw.js", "/sessions/manifest.webmanifest", "/sessions/terminal", "/sessions/api/jobs"):
         r, got = req("GET", p, ADA)
         check(f"on: {p} stays under /sessions/", r.status_code == 200 and len(got) == 1 and got[0]["path"] == p[len("/sessions"):], (r.status_code, got))
+    # the terminal page at /shell?arg= : the same answer as /sessions/terminal to everyone, the query kept; a bare /shell stays a person's own machine
+    r, got = req("GET", "/shell?arg=a%20b&x=1", ADA)
+    check("on: /shell?arg= is passed on as /shell with its query and the shell header", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/shell?arg=a%20b&x=1" and got[0]["headers"].get("x-forwarded-shell") == "1", (r.status_code, got))
+    r, got = req("GET", "/sessions/terminal?arg=demo", ADA, headers={"x-forwarded-shell": "0"})
+    check("on: the terminal's address of before is passed on with the shell header, never the browser's", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/terminal?arg=demo" and got[0]["headers"].get("x-forwarded-shell") == "1", (r.status_code, got))
+    r, got = req("GET", "/sessions/shell?arg=demo", ADA)
+    check("on: /sessions/shell?arg= is a 301 to /shell", r.status_code == 301 and r.headers["location"] == "/shell?arg=demo" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/sessions/shell", ADA)
+    check("on: /sessions/shell with no arg is passed on as it is", r.status_code == 200 and got and got[0]["path"] == "/shell", (r.status_code, got))
+    r, got = req("GET", "/shell", ADA)
+    check("on: a bare /shell is the person's own machine's page, nothing is sent to the manager", r.status_code == 404 and not got, (r.status_code, got))
+    for label, who, kw in (("a member who is no owner", BEA, {}), ("a member's browser", BEA, {"headers": DOC}), ("signed out, a script", None, {}), ("signed out, a browser", None, {"headers": DOC})):
+        old, got_old = req("GET", "/sessions/terminal?arg=demo", who, **kw)
+        new, got_new = req("GET", "/shell?arg=demo", who, **kw)
+        check(f"on: {label}: /shell is refused as /sessions/terminal is, nothing sent", old.status_code == new.status_code and old.status_code in (401, 403, 302) and not got_old and not got_new
+              and new.headers.get("location", "").replace("%2Fshell", "%2Fsessions%2Fterminal") == old.headers.get("location", ""), (old.status_code, new.status_code, old.headers.get("location"), new.headers.get("location")))
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": False}
+    r, got = req("GET", "/shell?arg=demo", ADA)
+    check("off: /shell?arg= is what a bare /shell is", r.status_code == 404 and not got, (r.status_code, got))
+    r, got = req("GET", "/sessions/terminal?arg=demo", ADA)
+    check("off: no shell header", got and "x-forwarded-shell" not in got[0]["headers"], got)
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
     r, got = req("GET", "/jobs", BEA)
     check("on: a member who is no owner gets no manager page", r.status_code == 403 and not got, (r.status_code, got))
     r, got = req("GET", "/board", BEA)
@@ -1022,6 +1044,60 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
             r, got = req(method, "/", headers=LIVE)
             check(f"chat_at_root {'on' if flag else 'off'}: {method} / with the render cookie is the board, not a redirect", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location"), got))
     check("the render cookie used is this board's own", _rc.standing(rid, time.time()) == "", _rc.standing(rid, time.time()))
+
+    # /shell?arg= has no way in for anyone but the instance owner, whatever the form of the address or the proof sent
+    from stackshot.core import members as _members
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    for method in ("GET", "HEAD"):
+        r, got = req(method, "/shell?arg=demo", headers=LIVE)
+        check(f"shell: {method} with the render cookie is 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    FORGED_KEY = {"authorization": "Bearer made-up", "x-stackshot-agent-key": "made-up-agent-key", "x-forwarded-user": ADA, "x-stackshot-proxy-key": KEY1,
+                  "x-forwarded-shell": "1", "x-forwarded-chat-root": "1", "x-forwarded-prefix": "/sessions"}
+    r, got = req("GET", "/shell?arg=demo", headers=FORGED_KEY)
+    check("shell: a bearer agent key with forged owner and proxy-key headers is sent to the sign-in, nothing sent",
+          (r.status_code == 401 or (r.status_code == 302 and r.headers["location"].startswith("/ui/login"))) and not got, (r.status_code, got))
+    FORMS = ("/shell?arg=demo", "/shell?arg=", "/shell?arg", "/shell?arg=a&arg=b", "/shell?%61rg=demo", "/shell/?arg=demo", "//shell?arg=demo", "/%73hell?arg=demo")
+    named_shell = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)
+    callers = (("a member who is no owner", BEA, {}), ("signed out", None, {}), ("the render cookie", None, LIVE), ("an agent key with forged headers", None, FORGED_KEY))
+    for label, who, headers in callers:
+        for client, path in [(c, p) for p in FORMS] + [(named_shell, "/xyz/shell?arg=demo")]:
+            client.cookies.clear()
+            if who:
+                client.cookies.set(_signin._UI_COOKIE, COOKIE[who])
+            n = len(seen)
+            r = client.request("GET", BOARD + path if path.startswith("//") else path, headers=headers, follow_redirects=False)
+            check(f"shell: {label}: {path} does not reach the manager", r.status_code != 200 and not seen[n:], (r.status_code, seen[n:]))
+
+    def upgrade(path, **kw):
+        n = len(ws_seen)
+        try:
+            with c.websocket_connect(path, **wsargs(**kw)) as w:
+                w.send_text("hello"); w.receive_text()
+            return "accepted", len(ws_seen) - n
+        except Exception as e:  # noqa: BLE001  (a refusal: the client raises)
+            return type(e).__name__, len(ws_seen) - n
+
+    _cfg.CFG["sessions_proxy"] = {**WSTABLE, "chat_at_root": True}
+    control = upgrade("/sessions/tty/ws?arg=demo")
+    check("shell: the control: the owner's terminal socket under /sessions/tty/ is accepted", control == ("accepted", 1), control)
+    for label, kw in (("the owner", {}), ("a member", {"who": BEA}), ("signed out", {"who": None}), ("an agent key with forged headers", {"who": None, "extra": FORGED_KEY})):
+        said, sent = upgrade("/shell?arg=demo", **kw)
+        check(f"shell: {label}: a socket upgrade on /shell?arg= is refused, nothing sent", said != "accepted" and sent == 0, (said, sent))
+
+    # a board admin who does not run the instance
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    was = _members.instance_admins, _members.is_admin_email
+    _cfg.CFG.instance = object()
+    _members.instance_admins = lambda: [type("P", (), {"emails": [ADA]})()]
+    _members.is_admin_email = lambda a: str(a) in (ADA, BEA)
+    try:
+        check("shell: the test's board admin is an admin and no owner", _members.is_admin_email(BEA) and not _sp.is_owner(BEA))
+        for method in ("GET", "HEAD"):
+            r, got = req(method, "/shell?arg=demo", BEA)
+            check(f"shell: {method} by a board admin who is not the owner is 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    finally:
+        _members.instance_admins, _members.is_admin_email = was
+        del _cfg.CFG.instance
 
     # a board that has an address of its own: /<name>/ stays its home, the pages answer under it, and with the switch off the words are other boards' names as before
     named = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)

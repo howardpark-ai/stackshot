@@ -131,7 +131,7 @@ check("no --board: the own board only, and the line on gamma is not seen", rc ==
 rc, out, err, c = run("get", "inbox-waiting", SESSION, "--board", "all")
 d = js(out)
 check("all: a line only on the last board is waiting", rc == 0 and d and d["waiting"] is True and d["msg"] == 1 and d["hub"] == 0, (rc, out, err))
-check("all: every board was asked once, the own board first, each with its own token", [(x["board"], x["auth"]) for x in c] == [(n, "Bearer " + TOK[n]) for n in ("alpha", "beta", "gamma")], c)
+check("all: every board was asked once, each with its own token", sorted((x["board"], x["auth"]) for x in c) == [(n, "Bearer " + TOK[n]) for n in ("alpha", "beta", "gamma")], c)
 check("all: boards carries each answer", d and set(d["boards"]) == {"alpha", "beta", "gamma"} and d["boards"]["gamma"]["waiting"] is True and d["boards"]["alpha"]["waiting"] is False, d)
 check("all: nothing unreachable is said when every board answered", d and "unreachable" not in d and "note" not in d, d)
 rc, out, err, c = run("--board", "all", "get", "inbox-waiting", SESSION + ",00000000-0000-4000-8000-000000000000")
@@ -149,7 +149,7 @@ check("all: nothing waiting anywhere is false, exit 0", rc == 0 and js(out)["wai
 make_board("zeta"); WAIT["zeta"][SESSION] = {"msg": 1}
 rc, out, err, c = run("get", "inbox-waiting", SESSION, "--board", "all")
 d = js(out)
-check("a board made later, with a line only there, is found", rc == 0 and d["waiting"] is True and "zeta" in d["boards"] and [x["board"] for x in c][-1] == "zeta", (rc, out))
+check("a board made later, with a line only there, is found", rc == 0 and d["waiting"] is True and "zeta" in d["boards"] and [x["board"] for x in c].count("zeta") == 1, (rc, out))
 WAIT["zeta"].clear()
 
 # ---- unreachable is no answer, never nothing
