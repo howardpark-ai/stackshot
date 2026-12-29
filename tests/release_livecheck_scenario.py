@@ -48,7 +48,7 @@ sys.exit(int(os.environ.get("RT_LC_RC", "0")))
 '''
 DRIVER = '''set -uo pipefail
 D="$RT_DIR"; HERE="$RT_DIR/co"; cd "$HERE"
-LOCK_FILE="$D/deploy.lock"; LAST_GOOD="$D/last-good"; LOGDIR="$D/releases"; QUEUE="$LOGDIR/queue"; REPORT_TO=projects/example
+LOCK_FILE="$D/deploy.lock"; LOCK_WAIT=900; LAST_GOOD="$D/last-good"; LOGDIR="$D/releases"; QUEUE="$LOGDIR/queue"; REPORT_TO=projects/example
 trace() { :; }
 DEPLOY_REQUEST="${RT_REQUEST:-}"; DEPLOY_SSH="${RT_SSH:-}"; REQUEST_FLAG=--no-ask-password; REQUEST_UNIT=example-deploy.service; ROLLBACK_CMD=""; DEPLOY_ENV=()
 OTHER="${RT_OTHER:-}"; ENGINE="${RT_ENGINE:-$D/co}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
