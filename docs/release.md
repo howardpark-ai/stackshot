@@ -134,7 +134,7 @@ While it waits (3a) it also runs tools/sweep_queue_runs.py: at most every 3 min 
 
 ### Step 4. The deploy lock
 
-the deploy lock: the deploy runs under an exclusive flock on \<paths.state>/releases/deploy.lock, waited for up to 15 min (DEPLOY_LOCK_WAIT, seconds); past that the release fails "deploy lock": merged, not deployed (./deploy.sh by hand once it is free). Two releases never deploy at once, and the waits for GitHub happen before and outside the lock, so no release waits for another one's CI. The lock is released when deploy.sh returns; fd 9 is closed for every child (a service a deploy leaves behind never inherits it). Only release.sh takes it: a deploy.sh run by hand does not;
+the deploy lock: the deploy runs under an exclusive flock on \<paths.state>/releases/deploy.lock, waited for up to 15 min (DEPLOY_LOCK_WAIT, seconds); past that the release fails "deploy lock": merged, not deployed (./deploy.sh by hand once it is free; with [release] deploy_ssh, this and every other by-hand deploy or rollback line holds the command that reaches that box, by the route the release takes, a deploy request included). Two releases never deploy at once, and the waits for GitHub happen before and outside the lock, so no release waits for another one's CI. The lock is released when deploy.sh returns; fd 9 is closed for every child (a service a deploy leaves behind never inherits it). Only release.sh takes it: a deploy.sh run by hand does not;
 
 ### Step 4a. ALREADY LIVE
 
