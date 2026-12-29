@@ -1,29 +1,7 @@
 """front_step.py: a step held by a front agent that stays stuck moves to the item's mover, by the system, with nobody asking.
 
-A stuck-elsewhere finding about a front agent's step (or a retired session's) goes to the project's page key, never to the front agent (audit_run.recipient), and is sent once; nothing in it
-changes the board, so such a step could stay open for as long as the item does. The ten-minute filing pass (audit_run.front_step_pass) now keeps a clock for it and, past the threshold,
-rewords the step so it opens with the item's mover. This module is the part that reads and decides; the item is written by the server (service/wait_gates.py `_front_step_mark`, `_front_step_move`),
-which the pass reaches through two members of audit_run.Env, so a run without the server (the command line) changes nothing.
-
-  hours()                           [audit] front_step_move_hours (default 3; 0 = off)
-  step_hash(text)                   what identifies a step for the clock: a short hash of the step as the checklist compares it (steps.key)
-  front_opener(name, roles)         is the step's opener a front agent (role front or keeper) or a retired session, by the role map
-  is_peer(name, item, roles, front_only)   a live front agent of the item's own project in a front-only project: its step is no front agent's step here (the write check passes it behind an open step, the step hand-over moves the item to it, the monthly count leaves it out); the reword below does not read it
-  candidates(findings, items, by_shown, roles)   the stuck-elsewhere findings the rule covers, each with its step, its hash and who it moves to
-  reopen(text, name)                the step with its first line opening with `name` (the rest of the text as it was); "" when its first line has no opener
-  clock(meta, h, mover), moved_before(meta, h)   the item's clock record for the step with hash h under that mover (the epoch it was first seen stuck), and whether that step moved already
-  still_holds(gid, item, load, mover, now)   the server's recheck under its lock: the same opener, the same mover and the finding still holding
-  fix_text(mover, due_at)           the finding's fix line for such a step: what will happen and when
-  landed_at(meta, step, mover)      when the step was moved to `mover`, while it is still the item's first open step and still the mover's; None otherwise
-  held(text, mover, is_front, same)  the front agent a step opens with when the write check refuses it: the item's mover is another session (service/gates.py gate_front_step; the same test counts the open ones in month_count)
-  month_count(items, roles, now)    the monthly number: front-held steps closed in the last 30 days, how many by someone else, and how many open ones the write check would refuse now
-
-The clock is `metadata.stuck_since = {"step": <hash>, "mover": <the item's mover>, "at": <epoch>}`: the first pass that sees the finding for a step stores it, a pass that no longer sees the finding for it (the
-step is done, dropped, reworded, the opener changed) drops it, a new mover gets a clock of its own (the old one reads as none), and a write to the item by anyone does not touch it. `metadata.stuck_moved` lists the hashes of the steps already moved (the last five), so a step
-the owner or a session worded back to the front agent is not moved a second time. Both are the server's bookkeeping: they are no write by a session and move no clock of the item.
-`metadata.stuck_landed = {"step": <hash of the reworded step>, "mover": <the mover>, "at": <epoch of the move>}` is what the move leaves: the step is now the mover's and is chased again if the mover does not act (see
-landed_at, which the quiet-time clock reads, `silence.clock`: the mover is given its time from the move).
-Stdlib plus the repo's modules."""
+The module note is in docs/audit-modules.md. Warning: `metadata.stuck_since`, `stuck_moved` and `stuck_landed` are the server's bookkeeping: no write by a session, and they move no clock of the item.
+"""
 from __future__ import annotations
 
 import datetime as dt

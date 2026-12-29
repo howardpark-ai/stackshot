@@ -30,6 +30,7 @@ from stackshot.web import live as _live
 from stackshot.web import i18n as _i18n
 from stackshot.web.auth.signin import _ui_guard
 from stackshot.web.ui import canvas as _ui_canvas, under
+from stackshot.web.ui import item_words as _item_words
 
 _METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]      # every one answered here, so a refusal says why
 NOT_YET = "refused: canvases are not created or edited through the board before the cutover; this address reads them"
@@ -70,11 +71,11 @@ def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[st
     return data if out == text else out.encode("utf-8")
 
 
-def in_korean(data: bytes, number: int, entry: dict[str, Any]) -> bytes:
-    """The Korean copy of a page that the translator has finished (service/translate.py `canvas_page`), else the stored bytes: a page with no copy yet, or not UTF-8 text, is served as it is."""
+def in_language(data: bytes, number: int, entry: dict[str, Any], lang: str) -> bytes:
+    """The `lang` copy of a page that the translator has finished (service/translate.py `canvas_page`), else the stored bytes: a page with no copy yet, or not UTF-8 text, is served as it is."""
     try:
         text = data.decode("utf-8")
-        ko = _translate.canvas_page(number, entry["sha256"], text)
+        ko = _translate.canvas_page(number, entry["sha256"], text, lang)
     except (UnicodeDecodeError, OSError):
         return data
     return data if ko is None else ko.encode("utf-8")
@@ -95,9 +96,9 @@ def client_payload(number: str, locale: str = "en") -> tuple[int, dict[str, Any]
         return 500, {"error": f"canvas {n} cannot be read: {e.__class__.__name__}"}
     if rec is None or entry is None or data is None:
         return 404, {"error": f"no canvas {n}: the store has none, or it has no current page"}
-    ko = locale == _translate.LANG
-    return 200, {"number": int(n), "title": _translate.canvas_title(int(n), rec["title"]) if ko else rec["title"],
-                 "html": _with_defaults(in_korean(data, int(n), entry) if ko else data).decode("utf-8", errors="replace")}
+    said = locale in _translate.LANGS
+    return 200, {"number": int(n), "title": _translate.canvas_title(int(n), rec["title"], locale) if said else rec["title"],
+                 "html": _with_defaults(in_language(data, int(n), entry, locale) if said else data).decode("utf-8", errors="replace")}
 
 
 def _not_found() -> Response:
@@ -118,7 +119,8 @@ async def canvas_shell(request: Request):
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
     if (shell := _mb.canvas_redirect(request, got[0]["number"], got[1])) is not None:      # `/<board>/canvas/<n>` is `/?board=<board>&canvas=<n>` in the `/` shell, for a canvas the store has
         return shell
-    return HTMLResponse(_ui_canvas.shell(got[0], got[1]))
+    with _item_words.reading(request.cookies):      # an item switched to its original takes its canvas with it
+        return HTMLResponse(_ui_canvas.shell(got[0], got[1]))
 
 
 async def canvas_list(request: Request):
@@ -150,8 +152,9 @@ async def canvas_raw(request: Request):
         return _not_found()
     theme = str(request.query_params.get("theme") or "")      # the board's theme, dark or light, when the page is drawn inside the board; anything else is the device's
     fit = request.query_params.get("fit") == "1"      # the board's panel asks for it; the shell's frame and the bare page do not
-    if request.query_params.get("lang") != "en" and _i18n.current() == _translate.LANG:      # a Korean reader gets the Korean copy where there is one; `?lang=en` is the original
-        data = in_korean(data, got[0]["number"], got[2])
+    asked, lang = request.query_params.get("lang"), _i18n.current()
+    if asked != "original" and not (asked == "en" and lang == _translate.LANG):      # a reader gets the copy in their language where there is one; `?lang=original` (for a Korean reader also `?lang=en`) is the page as stored
+        data = in_language(data, got[0]["number"], got[2], lang)
     decide = fit and got[1] is None and request.query_params.get("decide") == "1"      # the newest canvas of an item, current page, in the board's panel or item page: the only place a block decides
     return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None), headers={"Content-Type": "text/html; charset=utf-8", "Vary": "Cookie", "Cache-Control": "no-store"})
 

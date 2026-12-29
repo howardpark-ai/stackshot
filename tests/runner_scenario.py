@@ -317,8 +317,6 @@ from stackshot.service import stamp as stamp_svc
 from stackshot.service import checks as checks_svc, proofs as proofs_svc
 from stackshot.service import answer as answer_svc
 from stackshot.web.tools import rules as _wt_rules
-from stackshot.web.tools import anchors as _wt_anchors
-from stackshot.web.tools import route as _wt_route
 from stackshot.service import telling
 _env.no_publish()
 ticks = runner_svc.ticks()
@@ -472,6 +470,7 @@ for label, section in (("no retired key", None), ("enabled = true", {"enabled": 
     if section is not None:
         check(f"4 start with {label}: …config.notes() says once that the retired key can go", len([n for n in _cfg.notes() if "[runner] enabled is retired" in n]) == 1, _cfg.notes())
 names_, targets, runners_, err = start_mode({"enabled": True})
+check("4 the purge of the all-boards view's saved rows starts once the server answers", any(getattr(f, "__module__", "") == "stackshot.web.kept_rows" and f.__name__ == "start" for f in server._stopping.AFTER_START))
 first_runner = runners_[0]
 FakeThread.made.clear()
 threading.Thread = FakeThread
@@ -559,7 +558,7 @@ finally:
 
 # the publish step
 published = []
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: published.append(1)
+_env.publishes(lambda: published.append(1))
 fleet_file = T / "fleet/a/machine.json"
 runner_svc.MINUTE_STAMP[0] = None
 runner_svc.fleet_publish()
@@ -576,7 +575,7 @@ check("5 fleet publish: a runner takes the stamp when it is made, so its first l
 # a publish that raises: tried once per change of the stamp, not every round; the stamp is never lowered
 tries = []
 def bad_publish(): tries.append(1); raise RuntimeError("publish broke")
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = bad_publish
+_env.publishes(bad_publish)
 runner_svc.MINUTE_STAMP[0] = None
 runner_svc.fleet_publish()
 os.utime(fleet_file, (time.time() + 200, time.time() + 200))
@@ -593,10 +592,9 @@ os.utime(fleet_file, (time.time() + 400, time.time() + 400))
 try: runner_svc.fleet_publish()
 except RuntimeError: pass
 check("5 fleet publish: …and the next real change is tried once again", len(tries) == 2 and runner_svc.MINUTE_STAMP[0] > high, (tries, runner_svc.MINUTE_STAMP))
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: published.append("p")
 
 # the watchers' pass wrapper
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: published.append("p")
+_env.publishes(lambda: published.append("p"))
 woke = []; published.clear()
 real_nw, real_wp, real_ap = wakes_svc.next_wake, wakes_svc.wake_pass, wakes_svc.anchor_pass
 ZONE_TZ = _pages.zone_now().tzinfo

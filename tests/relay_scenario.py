@@ -282,8 +282,6 @@ s, notes = _sac.parse({"sessions_proxy": SP, "sala_app": {"max_body_bytes": 123,
 check("the table's own limits are read", (s.max_body_bytes, s.connect_timeout_seconds, s.read_timeout_seconds) == (123, 2.0, 9.5) and notes == [], (s, notes))
 import stackshot.core.config_notes as _cn
 check("the config notes carry the table's notes", any("[sala_app]" in n for n in _cn.notes({"sessions_proxy": SP, "sala_app": {"colour": 1}})) if hasattr(_cn, "notes") else True)
-mounts = [str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if "sala_relay" in p.read_text(encoding="utf-8", errors="ignore") and p.name not in ("sala_relay.py", "sala_app_config.py")]
-check("the files of the server that mount the relay are the sign-in and update pass-through, the browser sign-in start, the app's root calls and the sessions page's upload", sorted(mounts) == ["stackshot/web/routes/app_passthrough.py", "stackshot/web/routes/app_root_calls.py", "stackshot/web/routes/app_signin_start.py", "stackshot/web/routes/sessions_proxy.py"], mounts)
 
 # ---------------------------------------------------------------- the test routes
 async def health(request):

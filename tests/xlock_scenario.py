@@ -46,7 +46,7 @@ surface the callers and the suites use and adds a flock on `<state>/<name>.lock`
     tests/run-suite xlock        -> exit 0 / 1"""
 import ast, contextlib, errno, fcntl, io, json, os, re, signal, subprocess, sys, pathlib, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 CHILD = len(sys.argv) > 1 and sys.argv[1] == "child"
 if CHILD:
@@ -54,18 +54,12 @@ if CHILD:
 else:
     tmp = _scratch.mkdtemp(prefix="xlocktest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, transcripts=("no-such-root", "transcripts"), rulebook=False, home=True, timezone=None)
     for d in ("store/a", "fleet/a", "state/one", "brain/projects", "transcripts/-home-x", "home"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("500"); (T / "store/anchors.json").write_text("{}")
     (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[home] one item", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
                                                     "updated": time.time(), "state_updated": time.time(), "confirmed": time.time(), "metadata": {"project": "projects/none", "next": "do the thing"}}))
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=f"{tmp}/home", XLOCK_TEST_TMP=tmp)
-    os.environ.pop("STACKSHOT_URL", None)
+    os.environ.update(XLOCK_TEST_TMP=tmp)
 
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -527,6 +521,7 @@ try:
 
     # ---- 15. every save is under the item lock
     LOCKED_BY_CALLER = {     # (file, function): why its writes.save has no `with ITEM_LOCK` of its own
+        ("service/answer.py", "_rule_held"): "its caller (answer._answer) holds the item lock and the answers lock",
         ("service/answer.py", "_record_told"): "its caller (the answer's ack) holds the item lock",
         ("service/answer.py", "_consent_answer"): "its one caller, answer._answer, holds the item lock",
         ("service/answer.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",
@@ -1395,7 +1390,7 @@ try:
         swap(ghsync, "_xlock", types.SimpleNamespace(XLock=lambda name: HookLock2(xlock.XLock(name)) if name == "item" else xlock.XLock(name)))
         if on_scan_end:
             (store / "a/6.json").unlink()       # not there for the first scan
-            swap(ghsync, "json", JsonProxy())
+            swap(ghsync._statefile, "json", JsonProxy())
         elif hasattr(ghsync, "_REKEY_SCANS"): swap(ghsync, "_REKEY_SCANS", 1)      # one scan only: the id lookup alone has to find the item
         try: new = ghsync.rekey(store, "a8", 99); err = None
         except Exception as e: new, err = None, f"{type(e).__name__}: {e}"

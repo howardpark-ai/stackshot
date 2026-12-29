@@ -1,18 +1,8 @@
 """hourly.py: the hourly audit line: an item on an agent that has had no write for 45 minutes gets one short line saying what the audit verified, so the line lands inside the hour.
 Handing an idle item on is audit/hand_idle.py. On by default (`[audit] hourly_line`).
 
-When a line is owed, what counts as verified, and the idle and unknown lines: docs/stall-and-ladder/17-the-hourly-audit-line.md.
-Also: an item that waits for a release, or is queued behind its mover's other item (`[model] queued_behind`, model/queued.py), is left alone, and a verdict whose outcome is FAIL is no
-verified work: the line is idle and names it, `verdict FAIL on PR n, not verified`; a newer event of any kind takes its place.
-
-  enabled()                                    `[audit] hourly_line`, on unless a TOML false
-  due(items, gid, now, env, pane, same, subagents, anchored, queue, wait_hint, merging)   the line an item is owed now, None when none: {"text", "verified", "kind"}
-  pass_(items, now, env, pane, same, subagents, anchored)      [(gid, line)] of every open item that is owed one; reads only
-  last_line(meta)                              the newest audit line on an item (its log entry), None when it has none
-  unread_run(meta)                             how many of its newest lines in a row said "the mover's subagents could not be read" (the audit's fault), and whether the run was told
-  stamp_signal(line, now)                      the `audit` signal a line that verified something stamps as the item's last_activity, None for one that did not
-
-Pure: no server import, no file, no clock read but the zone for the hour and minute in the line. Stdlib plus the repo's modules."""
+The module note is in docs/audit-modules.md. Pure: no server import, no file, no clock read but the zone for the hour and minute in the line.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -27,6 +17,7 @@ from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
 from stackshot.waits import handoff as _ho
 from stackshot.waits import waiting as _wt
+from stackshot.core.text import one_line
 
 HOUR = 3600.0            # one hour: the On agent row turns red strictly past it; a tied pull request's event verifies an item within it; a log entry dated this far ahead of the clock is torn; the idle hand-over (audit/hand_idle.py) waits this long without activity
 FAST_GAP = 45 * 60.0     # …and the next line this long after the last (not an hour): the ten-minute tick lands it 50 minutes on (at most about 51 with a round up to a minute late), so the On agent row, which reads the line's time as the item's last activity and turns red strictly past an hour, never reads "idle over 1 h" between two lines
@@ -269,7 +260,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
             subs = [s for s in (subagents(mover) or []) if isinstance(s, dict)]
         except Exception as e:  # noqa: BLE001  (a read error is no proof that nothing runs)
             readable = False
-            unread = " ".join(str(e).split())[:200] or e.__class__.__name__
+            unread = one_line(str(e))[:200] or e.__class__.__name__
     anch = anchored or {}
     ties = ties_of(subs, [gid, *mine], anch)
     tied_here = readable and any(gid in t for t in ties)

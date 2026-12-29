@@ -450,7 +450,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
     from stackshot.web import server, wiring
     from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
-    from stackshot.service import handoff as handoff_svc, telling
+    from stackshot.service import handoff as handoff_svc
     from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
@@ -463,7 +463,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     except ImportError:
         FO = None
     _env.no_publish()
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_push()
     class _Clock:
         t = None
         def __getattr__(self, n): return getattr(time, n)
@@ -473,7 +473,7 @@ Every rule that a guard decides is a probe that returns whether the rule held, r
     _cfg.CFG["audit"]["mode"] = "script"
     sent = []
     def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-    telling.tell_woken = fake_tell
+    _env.notices(fake_tell)
     _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
     fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
     handoff_svc.handoff_status = lambda who, idx=None: ("idle", now0 - 3600)
@@ -682,12 +682,8 @@ on stdout; an item file that cannot be parsed exits 3 with the count on stderr a
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    toml = _env.write(tmp, toml, person=True, rulebook=False)
+    os.environ.pop("STACKSHOT_FLEET_DIR", None)
     (T / "store/a").mkdir(parents=True)
     (T / "empty").mkdir()
 

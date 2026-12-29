@@ -21,7 +21,7 @@ from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model 
 from stackshot.web.i18n import t as _t
 from stackshot.model import consent_step as _cstep, step_commands as _scmd
 from stackshot.web.ui.render_state import (one_read, _vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
-    needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
+    needs_of, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, esc_dq, md_block
@@ -32,16 +32,22 @@ from stackshot.core import timing as _timing
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.model.answer_code import AnswerKind
 
 
 class ItemMixin:
     """The item page: Board's methods, moved here unchanged (render.py)."""
-    def item(self, gid):
-        """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
+    def _index(self):
         kept = getattr(self, "_by_gid", None)
         if kept is None or kept[0] is not self.rows:      # one index serves every lookup of the draw; reversed: of two rows with one id, the first
             kept = self._by_gid = (self.rows, {r["gid"]: r for r in reversed(self.rows)})
-        return kept[1][str(gid)]
+        return kept[1]
+    def item(self, gid):
+        """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
+        return self._index()[str(gid)]
+    def admit(self, row):
+        """`item()` finds `row` for the rest of the draw, though no row list holds it (a test item on its own page)."""
+        self._index()[row["gid"]] = row
     def item_versions(self, r):
         """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
         it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).
@@ -104,7 +110,7 @@ class ItemMixin:
     def decision_made(prev, v):
         """The decision answer (metadata.answers entry, kind decision) that version v added to the one before it, None when v added none."""
         pa, na = answers_of(prev), answers_of(v)
-        return next((a for a in (na[len(pa):] if na[:len(pa)] == pa else []) if a.get("kind") == "decision" and a.get("via") != "github"), None)
+        return next((a for a in (na[len(pa):] if na[:len(pa)] == pa else []) if a.get("kind") == AnswerKind.DECISION and a.get("via") != "github"), None)
     def item_events(self, r):
         """The item's history as (ts, kind, html) tuples, one per change, newest first (item_log without the merge, the author and the plain text); → ([(ts, kind, html)], n_more)."""
         with _i18n.use(_i18n.DEFAULT):          # English whatever the viewer reads: the search index and the migration comment are not a page
@@ -121,7 +127,7 @@ class ItemMixin:
     @staticmethod
     def is_comment_answer(a) -> bool:
         """A record of metadata.answers that is a person's comment: typed in the board's box, or written on GitHub."""
-        return a.get("kind") == "comment" or a.get("via") == "github"
+        return a.get("kind") == AnswerKind.COMMENT or a.get("via") == "github"
     def comment_said(self, r, a) -> str:
         """A comment's line: GitHub's cut short beside its link, the board box's whole with its files."""
         e = esc
@@ -286,7 +292,7 @@ class ItemMixin:
                         if ch: ch = _ww.label(str(a.get("ask") or ""), ch)
                         if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])      # the letter the answer box drew beside the option
                         ev.append(("answer", _t("item.log.answer_via", owner=e(_members.recorded_by(a)), via=e(a.get('via') or _t("item.log.via_board"))) + (f"<b>{e(ch)}</b>" if ch else "") + (" — " if ch and tx else "")
-                                   + e(tx) + (f' <span class="dim">{_t("item.log.tag_comment")}</span>' if a.get("kind") == "comment" else f' <span class="dim">{_t("item.log.tag_step_note")}</span>' if a.get("kind") == "step-reply" else "") + self.files_html(r["gid"], a.get("files"))))
+                                   + e(tx) + (f' <span class="dim">{_t("item.log.tag_comment")}</span>' if a.get("kind") == AnswerKind.COMMENT else f' <span class="dim">{_t("item.log.tag_step_note")}</span>' if a.get("kind") == AnswerKind.STEPREPLY else "") + self.files_html(r["gid"], a.get("files"))))
                 for w in _work.legacy_changes(pm, m): ev.append(("work", e(w)))   # a line of the old work list added, moved, reassigned or removed, one line each (an item the migration has not reached)
                 new_said = _said.new_entries(pm, m)                          # the trailers: his words recorded by this version, a tag each
                 if new_said: ev.append(("said", e(_said.recorded_words([x for _n, x in new_said])) + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in new_said)))
@@ -402,7 +408,7 @@ class ItemMixin:
             except (TypeError, ValueError): continue
             drawn = self.files_html(r["gid"], a.get("files"))
             if at and drawn:
-                words = "" if a.get("kind") == "decision" else _one_line(a.get("text"))
+                words = "" if a.get("kind") == AnswerKind.DECISION else _one_line(a.get("text"))
                 out.append((at, _ptl.Raw(f'{esc(_members.recorded_by(a))}: ' + (esc(words) + " " if words else "") + drawn)))
         return out
 
@@ -497,7 +503,7 @@ class ItemMixin:
         wwords = {} if done else _wt.words_of(m)
         if waiting and w_:
             reason = wbasis or (wwords.get("quote") or "")
-            wtext = _ip.wait_what(w_, shown=shown, party=str(m.get("party") or ""), words=_words.tr(reason), mode=_ip.list_mode_words(mod))
+            wtext = _ip.wait_what(w_, shown=shown, words=_words.tr(reason), mode=_ip.list_mode_words(mod))
             wlab = _ip.wait_end_label(w_) if (w_.until or w_.backstop) else _t("wait.end.until")
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
@@ -590,14 +596,14 @@ class ItemMixin:
         member = str((answer or {}).get("member") or "")      # the signed-in member of a board of several members: the step block is their part of the step, drawn only when they have one
         step_here = bool(his and not asked and _ip.step_block(r)) and (not member or _steps.takes_part(m, member))
         if step_here and answer:       # a your-step item: the step, directly under the state line, then the note box with its arrow and the Done chip
-            sb_html = (f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, member=member)}</div></div>'
+            sb_html = (f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, member=member, about=parts is None)}</div></div>'
                        f'<form class="ianswer" data-step method="post" action="{e(answer["action"])}"><input type="hidden" name="token" value="{e(answer["token"])}">'
                        f'<label class="avh" for="atext">{_t("home.step_note_aria")}</label>'
                        + _abox(f'<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
                                f'<div class="abtns">{self.where_tip(r, answer, parts is not None)}{_send_btn("note", " data-needs-text")}</div>') +
                        '<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"]) + '</form>')
         elif step_here:                 # signed out (or no token): the step is still the page's
-            sb_html = f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r)}</div></div>'
+            sb_html = f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, about=parts is None)}</div></div>'
         others_draft = bool(member and _ip.step_block(r)) and member != _steps.member_for(m.get("step"), m)      # the draft of a step asked of another member is theirs to post
         draft_html = "" if sb_html or others_draft else self.draft_alone_html(r)      # a draft on an item that is not in the Your step block (stored before the step, or a step that is not his) is still on the page, under the state line
         others = bool(member) and not _mgates.may_answer(m, member)      # the item asks another member: a note box, which answers nothing
@@ -666,17 +672,28 @@ class ItemMixin:
         cline_html = f"<p>{cline}</p>" if cline and "askcanvas-link" not in drawn else ""
         if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next
             gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
-            nline = next((_actors.text(_steps.first_line(x["text"])) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
             until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
+            # what is being done now, and since when: the newest status line in progress, else (an item on an agent, or one with no wait to show) the first open step that is not his. Only a status line says since when. Next is the first open step after it in list order, else another one (`after_now`); `nline` stays for a box that asks, which draws no step under way.
+            steps_ = [x for x in opens if not _steps.is_his(x["text"])]      # a line that names nobody counts as his
+            running = None if done else max(_work.in_progress(m), key=lambda l: l["ts"], default=None)
+            first = steps_[0] if steps_ and not done and running is None and (kind_ == _ui.AGENT or not (until or wtext)) else None
+            at = running.get("step") if running else _steps.first_line(first["text"]) if first else None
+            moved = first and any(x and same_ref(_steps.opener(at), x) for x in (mod.mover, m.get("mover")))      # the line opens with the item's mover, which a board with no registry cannot tell is a session
+            current = running["text"] if running else (_steps.strip_opener(at) if moved else _actors.text(at)) if first else ""      # the box names no session
+            current_since = running["ts"] if running else 0
+            cut = next((i for i, x in enumerate(opens) if _steps.first_line(x["text"]) == at), -1)
+            following = [x for x in opens[cut + 1:] + opens[:max(cut, 0)] if not _steps.is_his(x["text"]) and _steps.first_line(x["text"]) != at]
+            nline, after_now = (_actors.text(_steps.first_line(xs[0]["text"])) if xs else "" for xs in (steps_, following))
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             if sb_html:
                 with _words.as_written():      # the panel asks whether the step repeats the brief's question, both as written
-                    parts.update(step_written=self.your_step_html(r, member=member))
-            parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
+                    parts.update(step_written=self.your_step_html(r, member=member, about=False))
+            parts.update(now=self.md_line(current, r["gid"]) if current else "", now_since=current_since,
+                         goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
                          rows=_ptl.with_files(_ptl.rows(checklist, m, answers_of(r)), self.file_rows(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
-                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(_actors.label(who_text(mod.then))) if mod.then else "",
+                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", after_now=self.md_line(after_now, r["gid"]) if after_now else "", then=e(_actors.label(who_text(mod.then))) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
                          r=r, mod=mod, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))

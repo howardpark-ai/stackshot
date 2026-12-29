@@ -11,7 +11,7 @@ makes its folders and config, `wire("personal")` its people and kind, and its ro
         TB.tree(sh.dir / "store")                  # a hash of a folder: what a refusal must not change
 
 A scenario that imports this module builds the personal board (`TB.build("personal", tmp, port)`) before it imports any stackshot module; the child does the same for the shared one."""
-import hashlib, json, os, pathlib, re, subprocess, sys, time
+import hashlib, json, os, pathlib, re, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -28,17 +28,11 @@ def build(role, tmp, port, items=2):
     T = pathlib.Path(tmp)
     url = f"http://127.0.0.1:{port}"
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "member-a")
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{url}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{url}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false'), (r'(?m)^port = \d+', f'port = {port}')):
         toml = re.sub(pat, rep, toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    _env.write(tmp, toml)
     for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True, exist_ok=True)
     now = time.time()
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
@@ -63,10 +57,10 @@ def wire(role):
     """The modules, with the board's people and kind; the notifications that would leave the process are stubbed."""
     from stackshot.core import config as _cfg
     from stackshot.service import telling
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
@@ -102,23 +96,31 @@ class Shared:
 
     def __init__(self, tmp, items=2):
         self.dir = pathlib.Path(tmp) / "shared"; self.dir.mkdir(parents=True, exist_ok=True)
-        self.port, self.items, self.proc = free_port(), items, None
+        self.sock = socket.socket(); self.sock.bind(("127.0.0.1", 0))      # bound, not listening: handed to the child, so no other server can take the port
+        self.port, self.items, self.proc = self.sock.getsockname()[1], items, None
         self.tokfile = self.dir / "token.path"
 
     def __enter__(self):
-        self.proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--shared", str(self.dir), str(self.port), str(self.tokfile), str(self.items)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--shared", str(self.dir), str(self.port), str(self.tokfile), str(self.items), str(self.sock.fileno())],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, pass_fds=[self.sock.fileno()])
         import httpx
         for _ in range(150):
             if self.proc.poll() is not None: break
             if self.tokfile.exists() and self.tokfile.read_text().strip():
                 self.token, self.token_far = self.tokfile.read_text().split()[:2]
                 try:
-                    if httpx.get(self.url + "/client/consents", params={"member": "member-a"}, headers=self.h(), timeout=3).status_code == 200: return self
+                    if httpx.get(self.url + "/client/consents", params={"member": "member-a"}, headers=self.h(), timeout=3).status_code == 200:
+                        self.sock.close()      # the child has its own handle and listens on it
+                        return self
                 except Exception: pass
             time.sleep(0.2)
-        raise RuntimeError("the shared board did not start: " + (self.proc.stderr.read()[-800:].decode(errors="replace") if self.proc.poll() is not None else "not serving"))
+        if self.proc.poll() is None: self.proc.kill()      # hung: stopped before its error output is read
+        err = self.proc.stderr.read()[-2000:].decode(errors="replace")
+        self.__exit__()
+        raise RuntimeError("the shared board did not start: " + err)
 
     def __exit__(self, *exc):
+        self.sock.close()
         if self.proc is not None and self.proc.poll() is None:      # this child only: its own pid, never a name
             self.proc.terminate()
             try: self.proc.wait(timeout=10)
@@ -155,4 +157,4 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--shared":  
     wire("shared")
     pathlib.Path(_tokfile).write_text(open(_client.mint("box-a")).read().strip() + " " + open(_client.mint("box-far")).read().strip() + "\n")
     import uvicorn
-    uvicorn.run(server.mcp.http_app(), host="127.0.0.1", port=_port, log_level="warning", lifespan="on")
+    uvicorn.Server(uvicorn.Config(server.mcp.http_app(), log_level="warning", lifespan="on")).run(sockets=[socket.socket(fileno=int(sys.argv[6]))])

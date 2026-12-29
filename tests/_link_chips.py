@@ -38,22 +38,15 @@ class Env:
 def start() -> Env:
     env = Env(); env._stops = []
     tmp = _scratch.mkdtemp(prefix="linkchips-"); T = pathlib.Path(tmp)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]      # held and handed to the server: no other server can take the port
     env.base = f"http://127.0.0.1:{port}"
     toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{env.base}"'),
                      (r'(?m)^base_url = "[^"]*"', f'base_url = "{env.base}"'), (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{PERSON}"]'),
                      (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, person=True, rulebook=False)
     (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
     for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True, exist_ok=True)
     OWNER = "00000000-0000-4000-8000-000000000001"
     now = time.time()
@@ -79,8 +72,8 @@ def start() -> Env:
     from stackshot.web import server, publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=port, log_level="critical", lifespan="on"))
-    th = threading.Thread(target=srv.run, daemon=True); th.start()
+    srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), log_level="critical", lifespan="on"))
+    th = threading.Thread(target=srv.run, kwargs={"sockets": [sock]}, daemon=True); th.start()
     for _ in range(200):
         if srv.started: break
         time.sleep(0.05)

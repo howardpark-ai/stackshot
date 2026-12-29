@@ -67,7 +67,6 @@ def part_refusal_report():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.core import call_log as CL; from stackshot.tools import refusal_report as RR; from stackshot.core import config as CFG; from stackshot.model import ids as _model_ids; from stackshot.service import create as create_svc
     from stackshot.service import update as _update_svc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.web import middleware as _wmw
     from stackshot.web.tools import complete as _wt_complete
@@ -76,7 +75,7 @@ def part_refusal_report():
     from stackshot.service import telling
     from fastmcp.exceptions import ToolError
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     telling.front_sender = lambda who: False
     CALLS = T / "state/calls"
     def lines(month=None):
@@ -116,6 +115,8 @@ def part_refusal_report():
         "Refused: the subject is 91 characters and the limit is 80": "a subject over its limit",
         "Refused: metadata.wake must be YYYY-MM-DD or YYYY-MM-DDTHH:MM (+04) — got 'x'": "a wake in the wrong form",
         "bad item id '12' — ids read board#<n>": "an item id in the wrong form",
+        "Refused: next still lists 'w: build it', which this call marks done or dropped; next holds the open steps only": "a step marked done or dropped that next still lists",
+        "Refused: the item's brief was written for an earlier step, and this write changes the step": "a step changed over the brief written for the earlier one",
         "Refused: outcome_text bullet is 190 characters, the limit is 120": "an outcome_text bullet over its limit",
         "Refused: ask must read as a question": "an ask in the wrong form",
         # the self-wait refusal names wait_basis as the other way to park, and its own kind comes first
@@ -210,7 +211,8 @@ def part_refusal_report():
     out, err = run_mw("update", {"item_id": "12", "sender": "team-back"}, fixing)
     note = out.content[0].text.split(f"updated {BID(12)}", 1)[1]
     check("2 middleware: a write that went through with corrections carries one reply line naming each once and how to keep a field as written",
-          note.startswith(f"\n(fixed for you: wake 2026-11-09T08:00:00Z read as 2026-11-09T12:00 +04; read 12 as {BID(12)}. To keep the wake as you wrote it, write that field again") and "the item id" not in note and note.count("fixed for you") == 1 and "; again" not in note, note)
+          note == f"\n(fixed for you: wake 2026-11-09T08:00:00Z read as 2026-11-09T12:00 +04; read 12 as {BID(12)}.)", note)
+    check("2 reply note: beside a fix that invites no resend, the closing line names only the other field", "To keep the subject as you wrote it, write that field again" in CL.reply_note([("subject-prefix", "x"), ("wake", "y")]), CL.reply_note([("subject-prefix", "x"), ("wake", "y")]))
     check("2 middleware: …the structured result carries the same line, and nothing goes to stderr", out.structured_content["result"] == out.content[0].text and err == "", (out.structured_content, err))
     r = lines()
     check("2 middleware: …and the call is logged ok with the fix kinds, once each", len(r) == 1 and r[0]["ok"] is True and r[0]["fix"] == ["wake", "item-id"], r)
@@ -506,6 +508,12 @@ def part_refusal_report():
     check("5 middleware: …the reply is as the tool made it (a bounce-back adds no line), and the fix is closed: a second write is not counted again", out.content[0].text == "updated " + BID(12), out.content[0].text)
     out, err = run_mw("update", {"item_id": BID(12), "sender": "team-back", "wake": "2026-11-14"}, lambda: reply("updated " + BID(12)))
     check("5 middleware: …closed means once", "bounce" not in lines()[-1], lines()[-1])
+    out, err = run_mw("update", {"item_id": BID(12), "sender": "team-back", "wake": "2026-11-09T08:00:00Z"}, wake_fix)
+    def again():
+        CL.fixed("wake", "wake 2026-11-16T08:00:00Z read as 2026-11-16T12:00 +04", fields=["wake", "until"], stored="2026-11-16T12:00", sent="2026-11-16T08:00:00Z")
+        return reply("updated " + BID(12))
+    out, err = run_mw("update", {"item_id": BID(12), "sender": "team-back", "wake": "2026-11-16T08:00:00Z"}, again)
+    check("5 middleware: a later write the server puts right the same way again took nothing back: no bounce-back", "bounce" not in lines()[-1] and lines()[-1].get("fix") == ["wake"], lines()[-1])
     t0 = 1_700_000_000
     CL.remember("g1", "s", {"wake": {"fields": ["wake"], "stored": H("a")}}, now=t0)
     check("5 window: a write inside the window is asked, one after it is not", CL.bounces("g1", "s", {"wake": "b"}, now=t0 + CL.OPEN_WINDOW + 1) == [] and CL.bounces("g1", "s", {"wake": "b"}, now=t0 + 5) == ["wake"], None)
@@ -751,12 +759,12 @@ def part_refusal_report():
 
     # the reply: a combined reply never asks for the whole write again
     n_desc = ("description-bullet", "1 description bullet over 120 characters was split at the end of a sentence into shorter bullets, no word changed")
-    n_wake = ("wake", "wake 2026-11-09T08:00:00Z read as 2026-11-09T12:00 +04")
-    only_desc, only_wake, both = CL.reply_note([n_desc]), CL.reply_note([n_wake]), CL.reply_note([n_desc, n_wake])
-    check("8 reply: a description split alone invites no resend, a wake fix alone does", "send it again" not in only_desc and "send it again as you want it" in only_wake, (only_desc, only_wake))
+    n_subj = ("subject-prefix", "prefix put")
+    only_desc, only_subj, both = CL.reply_note([n_desc]), CL.reply_note([n_subj]), CL.reply_note([n_desc, n_subj])
+    check("8 reply: a description split alone invites no resend, a subject fix alone does", "send it again" not in only_desc and "send it again as you want it" in only_subj, (only_desc, only_subj))
     check("8 reply: a split beside another fix never ends 'send it again as you want it' (that would put the whole write back): it names the field that can be kept and says the rest is complete",
-          "send it again" not in both and "the wake" in both and "the rest is complete as stored" in both and both.startswith("\n(fixed for you: 1 description bullet"), both)
-    check("8 reply: two fixes that both invite a resend keep the one general line", CL.reply_note([n_wake, ("subject-prefix", "prefix put")]).endswith("send it again as you want it.)"), None)
+          "send it again" not in both and "the subject" in both and "the rest is complete as stored" in both and both.startswith("\n(fixed for you: 1 description bullet"), both)
+    check("8 reply: two fixes that both invite a resend keep the one general line", CL.reply_note([n_subj, ("another-fix", "a value read")]).endswith("send it again as you want it.)"), None)
     check("8 reply: a step-none and a split, neither inviting a resend, close plainly", "send it again" not in CL.reply_note([n_desc, ("step-none", "step=\"none\" changed nothing")]) and "write that field" not in CL.reply_note([n_desc, ("step-none", "x")]), None)
 
     # ================================================================ 9. message calls: the row of a refused message, and the report's lines on them
@@ -1360,16 +1368,10 @@ def part_catch_report():
     import _scratch, _instance, _stored_roles
     tmp = _scratch.mkdtemp(prefix="catchrep-"); T = pathlib.Path(tmp)          # removed and locked by _scratch while the suite runs, whatever ends it
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = ""', f'session_links = "{tmp}/links"', 1); assert f'session_links = "{tmp}/links"' in toml   # the fixture registry, never the host's store
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)       # the person the tools speak of
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    # the fixture registry, never the host's store
+    # the person the tools speak of
+    _env.write(tmp, toml, prefixes=True, person=True, home=True, sessions="links")
     (T / "home").mkdir()
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=str(T / "home")); os.environ.pop("STACKSHOT_URL", None)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "links/a", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))

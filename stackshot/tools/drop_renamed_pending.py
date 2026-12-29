@@ -29,6 +29,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
+from stackshot.core import atomic as _atomic
 
 HERE = Path(__file__).resolve().parents[2]
 DEFAULT_RUN = Path.home() / ".local" / "share" / "stackshot-runs" / "pending-run"
@@ -38,11 +39,7 @@ def write_atomic(path: Path, obj: Any) -> None:
     """The file written whole and fsynced, then moved into place, and the folder fsynced: what is on disk when this returns is complete."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        f.write(json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    _atomic.write_text(path, json.dumps(obj, indent=1, ensure_ascii=False) + "\n", tmp=tmp, fsync=True)
     fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -70,7 +67,8 @@ def plan(names: list[str]) -> list[tuple[str, str, str, dict[str, Any]]]:
     return [(pid, str(d["ids"].get(pid) or pid), n, dict(a)) for pid, m in sorted(d["pending_agents"].items()) for n, a in m.items() if str(n).casefold() in want]
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     ap = argparse.ArgumentParser(description="Take named agents out of the project record's pending agents. Dry run unless --apply; --undo puts them back.")
     ap.add_argument("--name", action="append", default=[], help="an agent name to drop (repeat for each); compared case-folded")
     ap.add_argument("--apply", action="store_true", help="write the undo file, then drop the entries")
@@ -141,4 +139,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

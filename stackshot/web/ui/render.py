@@ -4,79 +4,39 @@ under() (ui/__init__.py: the board is at the root address). The markdown and the
 Board is built here from its loader (__init__), the page entry points (render, html, _page) and five mixins, one module each: render_lookup (names and lookups), render_item (the item page),
 render_brief (brief, board.md, stylesheet), render_home (the home lists and rows, Closed, Landed) and render_panel (the project page, Projects, audits, the summary panel). The tables and small helpers
 they share are render_parts; the names those modules took out of this one that are still read through it are imported back here."""
-import json, os, sys, glob, datetime, re, subprocess, hashlib, html as H
-from pathlib import Path
-from urllib.parse import quote, urlsplit
+import json, os, datetime, subprocess
 from stackshot.web.ui import PREFIX, under   # the (empty) root prefix: every address this page writes goes through under()
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
-from stackshot.web.ui import groups as _grp   # rows in one foldable subsection per scope: home's four lists and the Closed page (groups.py)
-from stackshot.web.ui import explain as _xp   # the "?" control that holds a page's explainer text (explain.py)
-from stackshot.web.ui import canvas as _ui_canvas   # the item's canvases, drawn on its page and in its brief (canvas.py)
 from stackshot.web.ui.render_css import _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _ABOX_CSS, _RUN_CSS   # the page CSS constants (render_css.py), under the names this module always had
 from stackshot.web.ui.render_js import (_THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS,
     _STAMP_JS, _COPY_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
     _PANEL_DOCK_PX)   # the page scripts and head blocks (render_js.py), under the names this module always had
-from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
+from stackshot.core.store import is_test, load_dir   # a test item is read by no list; a letter folder's items by id, through the cached reader
 from stackshot.web.ui.render_text import (next_steps, sentences, nested_html, when_words, age_words, link_label, dur, ago, landed_ago, esc, esc_dq, _update_word,
-    _cmd_block, _cmd_blocks, _code, _a_html, linkify, _md, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
-from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, num, due_of, sort_key, needs_of, needs_sessions, needs_kind, shown_ref,
-    same_ref, after_of, state_words, answers_of, after_open, is_parked, is_verifying, waits_on_end, anchor, is_held, wake_of, wake_key, HOLD_WHY, hold_whys, hold_at,
+    _cmd_block, _cmd_blocks, linkify, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
+from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, sort_key, needs_of, needs_sessions, needs_kind,
+    same_ref, after_of, state_words, answers_of, after_open, is_parked, is_verifying, is_held, wake_of, wake_key, HOLD_WHY, hold_whys, hold_at,
     provision_lag, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE, parse_ask,
     OPTION_LABEL_MAX, OPTION_LINE_MAX, options_of, open_options, yesno_options, option_lines, confirmed_at, freshness, open_ask, mockup_url, ref_links, mockup_link,
     canvas_line, stale_tip, id_href, item_href, shown_full, shown, rid, issue_url, rid_full, proj_key, proj_top, NO_OUTCOME, outcome_word, one_read)   # the item and row state helpers (the render_state.py module), under the names this module always had
-from stackshot.web.ui.render_chrome import (_PANEL_BTN, _PANEL_BTN_CLOSED, _FAB_PAIR, new_head, state_fold, _viewer_is_admin, _landing, _view, _at, _audit_js,
-    _rendered_line, _panel_frame, _AUDIT_PACES, _AUDIT_MODES, _PANEL_MOVES, _PSEC_RX, apply_panel_order, _scoped, _frame_open, _PANEL_BODY, _PANEL_BODY_CLOSED,
+from stackshot.web.ui.render_chrome import (_PANEL_BTN, _PANEL_BTN_CLOSED, _FAB_PAIR, _viewer_is_admin, _landing, _at,
+    _rendered_line, _panel_frame, _AUDIT_PACES, _AUDIT_MODES, _PANEL_MOVES, _PSEC_RX, apply_panel_order, _frame_open, _PANEL_BODY, _PANEL_BODY_CLOSED,
     apply_panel_open, apply_lang, _SEND_ICON, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had
 from stackshot.web.ui import attach as _attach   # the files of a note: the attachment module in the note box (attach.py)
-from stackshot.service import memo_files as _memo_files   # the files of a note: the size words and the id check the History uses
-from stackshot.web.ui import releasing as _rel   # which pull requests are in the release script's queue (an item anchored to one is Queued for release)
-from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
-from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
-from stackshot.model import ask_ref as _askref  # the reference of an open question, a hidden field of the forms that answer it (ask_ref.py)
-from stackshot.core import store as _cstore   # is_test: a test item is read by no list
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
-from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import members as _members
 from stackshot.core import behind_door_members as _bdm   # the name this board is shown under: the header's and the tab's title
-from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
-from stackshot.router import routing as _routing   # the routing log: what came in per project and how it was ruled (the pilot)
-from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
-from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
-from stackshot.model import work as _work   # a step's status line, what is in motion on an item (a row's "engineer: migrating", the item page's Next and History)
-from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
-from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
-from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
-from stackshot.anchors import receiver_health as _rh   # when a receiver's last check is too old to call it healthy (receiver_health.py)
-from stackshot.web import itempage as _ip   # the item page's words on the item model: since, next lines
-from stackshot.model import step_commands as _sc   # the step of a your-step item: numbered list, commands to copy (step_commands.py)
-from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
-from stackshot.model import owner_steps as _os   # the step the server makes on the checklist for his your-step or decision (owner_steps.py)
-from stackshot.model import member_gates as _mgates   # on a board of several members, whom an item asks: only they get its answer form (member_gates.py)
-from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
-from stackshot.waits import stall as _stall   # the steps of the stall pass written on an item (History lines)
-from stackshot.waits import quiet as _quiet   # what a front agent was or was not told of an item, one History line each
-from stackshot.waits import handoff as _hand   # a hand-off not yet taken
-from stackshot.web import wait_words as _ww   # the server's own wait question and its buttons, drawn in the reader's language
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web.i18n import t as _t
-from stackshot.service import landed as _ldsvc  # the Landed list's file: the closes of agents that the owner did not make, and which he has cleared (service/landed.py)
-from stackshot.notify import landed as _ld  # the Landed list's rules: its outcomes, its keys and how long a record is kept (notify/landed.py)
-from stackshot.model import item_project as _iproj   # an item's project by its permanent id: the page key read through the id (item_project.py)
 from stackshot.projects import projects as _prj   # the project record: an agent registered there whose page line is still owed (with_pending)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
 from stackshot.model import last_activity as _lastact   # the item's last-activity record: the On agent rows and the item page show it (act_parts)
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py)
-from stackshot.waits import handoff as _ho   # "handed to X, not yet taken" on an On agent row (handoff.py)
-from stackshot.waits import watchers as _watch   # a relay's subject and the chases logged on a wait (watchers.py)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
-from stackshot.core import ghbudget as _gb   # the hour's GitHub calls, drawn as a card in the side panel's Audit section
-from stackshot.web.ui import search as _search   # the search box every page's header draws, and its style (search.py)
 from stackshot.web.ui import brief_assets as _brief   # the item brief's style, and the panel and script the home page opens it in (brief_assets.py)
-from stackshot.web.ui import colortool as _ct   # the shared color tool's settings and script blocks (ui/colortool.py, shared/colortool.js)
-from stackshot.web import runners as _runners   # the side panel's Runners section: the last snapshot, never a build (runners.peek)
 from stackshot.web.ui.render_parts import (fleet_names, _BOARD_MENTION, _AFLAG, _ROLE_TIP, _PANEL_PX, _PANEL_TOP_PX, _PANEL_RESERVE_PX, _ITEM_PIN_STRIP_PX, question_ref,
     row_scripts, _VOLATILE, _fp, _blk_fp, NO_AGENT, WATCH, HISTORY_CAP, HIST_NEXT_CLIP, _SENT_KEYS, _SENT, _SENT_SHARED)   # the shared tables and helpers (render_parts.py), under the names this module always had
 from stackshot.web.ui.render_lookup import LookupMixin   # the board's names and small lookups: the movers and sessions, the mentions and the Markdown lines, a project's labels and anchors, the History's tags
@@ -138,8 +98,30 @@ from stackshot.core import timing as _timing
 
 
 
+def _row(L: str, t: dict, zone) -> dict:
+    """An item as its file holds it, made into a board row (in place): its letter and board id, its owner and its own clock."""
+    t["metadata"] = t.get("metadata") or {}
+    if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
+    t["L"] = L; t["gid"] = f"{L}{t['id']}"
+    t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
+    t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), zone)   # item clock first, file mtime for legacy items
+    return t
+
+
 class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
+    def admit_test_item(self, gid: str) -> None:
+        """For a page drawn by the item's own address (its item page and brief): make the test item `gid` one that `item()` finds. It joins no row, so no list, count or panel holds it. Any other id changes nothing."""
+        L, key = gid[:1], gid[1:]
+        t = load_dir(os.path.join(self.data_dir, L), test=True).get(key) if L.isalpha() else None
+        if t is None or not is_test(t) or t.get("status") == "deleted":
+            return
+        _row(L, t, _cfg.tz())
+        open_ids = {r["gid"] for r in self.rows if r.get("status") != "completed"}
+        t["_after"] = [g for g in after_of(t) if g in open_ids] if t.get("status") != "completed" else []
+        t["_fresh"], t["_age"] = freshness(t, self.now)
+        self.admit(t)
+
     @_timing.timed("load", cpu=True)
     @one_read()
     def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):
@@ -182,12 +164,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
             merged = load_dir(d, skip_status="completed" if open_only else "")
             for t in merged.values():
                 if t.get("status") == "deleted": continue
-                t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status, until the server's start-time migration rewrites the file
-                t["L"] = L; t["gid"] = f"{L}{t['id']}"
-                t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
-                t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
-                rows.append(t)
+                rows.append(_row(L, t, ZONE))
         open_ids = {r["gid"] for r in rows if r.get("status") != "completed"}
         for t in rows:
             t["_after"] = [g for g in after_of(t) if g in open_ids and g != t["gid"]] if t.get("status") != "completed" else []   # the open items it waits on

@@ -71,7 +71,7 @@ for module in ("service/gates", "service/telling"):
     check(f"{module}.py imports nothing inside a function: every import is at the top", not nested, nested)
 
 # ---- the modules moved out of service/update.py never import it back
-for module in ("service/update_hooks", "service/update_close", "service/update_waits", "service/update_notes", "service/update_reply_notes", "service/update_input"):
+for module in ("service/update_hooks", "service/update_close", "service/update_waits", "service/update_notes", "service/update_reply_notes", "service/update_input", "service/update_attached", "service/update_ask_checks", "service/update_tell"):
     bad = [n for n, _, _ in read(module) if under(n, ("stackshot.service.update",))]
     check(f"{module}.py never imports service/update.py, which imports it", not bad, bad)
 

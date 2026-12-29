@@ -39,6 +39,7 @@ if not __package__:   # started as a script: the checkout must be importable
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import passmemo as _passmemo  # noqa: E402
+from stackshot.core.text import one_line
 
 LOG_NAME = "queue-msg-retired.jsonl"
 ARCHIVE_DIR = "archive"
@@ -217,7 +218,7 @@ def _sender_session(sender: str, view: tuple[Any, dict[str, Any]] | None) -> str
 
 
 def _first(text: str, n: int = 160) -> str:
-    return " ".join(str(text).split())[:n]
+    return one_line(str(text))[:n]
 
 
 def _told(name: str, why: str, text: str) -> str:

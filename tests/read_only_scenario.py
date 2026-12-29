@@ -17,19 +17,30 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _page_files, _scratch, _instance
 BOARD = "https://board.example.org"
 
+UNWRAPPED = ["/mcp", "/sessions/{rest:path}"]      # FastMCP's own, and a socket route (custom_route makes plain HTTP routes only)
+
 if len(sys.argv) > 2 and sys.argv[1] == "--normal-child":
     # A normal start (STACKSHOT_READ_ONLY unset) in a process of its own, over the folder the parent made: what the live instance is at start. Prints one JSON line.
     root = sys.argv[2]
     os.environ.pop("STACKSHOT_READ_ONLY", None); os.environ.pop("STACKSHOT_URL", None)
     os.environ.update(STACKSHOT_CONFIG=f"{root}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{root}/fleet")
     sys.path.insert(0, STACK); logging.disable(logging.CRITICAL)
-    from stackshot.core import readonly, readonly_backstop; from stackshot.web import server
+    from stackshot.core import readonly, readonly_backstop; from stackshot.web import app as web_app
+    declared, register, wrapped = {}, web_app._custom_route_ro, set()
+    def recording(path, methods, **kw):      # what each route file declares, before the wrapper may change it
+        declared.setdefault(path, set()).update(methods)
+        wrap = register(path, methods, **kw)
+        return lambda fn: (wrapped.add(fn), wrap(fn))[1]
+    web_app._custom_route_ro = recording      # before server.py builds the app, which takes the wrapper from there
+    from stackshot.web import server
     from starlette.testclient import TestClient
     app = server.mcp.http_app()
     routes = {}
     for r in app.routes:
         if hasattr(getattr(r, "endpoint", None), "__wrapped__"): routes.setdefault(r.path, set()).update(r.methods)
-    out = {"ro": readonly.is_read_only(), "hooked": readonly_backstop._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()}}
+    unwrapped = sorted(r.path for r in app.routes if getattr(getattr(r, "endpoint", None), "__wrapped__", None) not in wrapped)
+    out = {"ro": readonly.is_read_only(), "unwrapped": unwrapped, "hooked": readonly_backstop._HOOKED, "routes": {k: sorted(v) for k, v in routes.items()},
+           "declared": {k: sorted(v | ({"HEAD"} if "GET" in v else set())) for k, v in declared.items()}}      # Starlette adds HEAD to a GET route
     with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
         h = c.get("/")
         out["home"] = [h.status_code, h.text]
@@ -359,6 +370,15 @@ with _page_files.whole(TestClient(app, base_url=BOARD)) as c:
     hj = c.get("/healthz?format=json").json()
     check("normal mode: /healthz?format=json says read_only false", hj["ok"] is True and hj["read_only"] is False, hj)
     check("normal mode: /healthz?format=json carries a version key", "version" in hj and "commit" in hj, hj)
+    from stackshot import version
+    real_head = version.head_short
+    version.head_short = lambda *_: "fffffff"      # a deploy moves the checkout under the running server
+    try:
+        moved = c.get("/healthz?format=json").json()
+    finally:
+        version.head_short = real_head
+    check("running_commit is read once, when the server loads: a checkout that moves changes commit, not running_commit",
+          hj["running_commit"] and moved["commit"] == "fffffff" and moved["running_commit"] == hj["running_commit"], (hj, moved))
     resp = c.post("/items/a1/answer", data={"choice": "Ship"}, headers={"Origin": BOARD})
     check("normal mode: a POST reaches its handler (not the standby's 503)", REFUSAL not in resp.text and resp.status_code != 503, (resp.status_code, resp.text[:200]))
     pg = c.get("/items/a1")
@@ -367,29 +387,12 @@ err, text = run("anchors", project="projects/alpha")
 check("normal mode: the tool middleware lets a call through (a listing works)", not err and REFUSAL not in text, text[:200])
 
 # ---- 6b. a normal start, in a process of its own: STACKSHOT_READ_ONLY unset, so nothing of the switch was ever applied (the flip above reuses a read-only start)
-import ast, shutil
+import shutil
 N = T / "normal"
 for d in ("fleet", "brain", "secrets"): (N / d).mkdir(parents=True, exist_ok=True)
 shutil.copytree(T / "inst", N / "inst"); shutil.copytree(T / "fleet", N / "fleet", dirs_exist_ok=True); shutil.copytree(T / "brain", N / "brain", dirs_exist_ok=True)
 shutil.copy(T / "RULES.md", N / "RULES.md")
 write_toml("stackshot.toml", root=str(N))
-src = pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8")
-declared = {}
-signin_src = pathlib.Path(STACK, "stackshot/web/auth/signin.py").read_text(encoding="utf-8")      # the sign-in's three routes are registered there, by signin.register(mcp)
-routes_src = "\n".join(f.read_text(encoding="utf-8") for f in sorted(pathlib.Path(STACK, "stackshot/web/routes").glob("*.py")) + [pathlib.Path(STACK, "stackshot/web/page_assets.py")])      # the rest of the routes are registered by the modules of web/routes/, each by its register(mcp)
-for path, m in re.findall(r'(?m)^@mcp\.custom_route\("([^"]+)",\s*methods=(\[[^\]]*\]|\w+)\)', src) + re.findall(r'(?m)^    mcp\.custom_route\("([^"]+)",\s*methods=(\[[^\]]*\]|\w+)\)\(', signin_src + "\n" + routes_src):
-    if not m.startswith("["):
-        m = re.search(rf'(?m)^{m} = (\[.*\])\s*$', src + "\n" + routes_src).group(1)
-    declared.setdefault(path, set()).update(ast.literal_eval(m))
-canvas_src = pathlib.Path(STACK, "stackshot/web/routes/canvas.py").read_text(encoding="utf-8")      # the canvas routes are built on the one constant of their address, so no literal path is there to read
-canvas_at = re.search(r'(?m)^PATH = "([^"]+)"', pathlib.Path(STACK, "stackshot/service/canvas.py").read_text(encoding="utf-8")).group(1)
-for one in (canvas_at + "/{n}", canvas_at + "/{n}/versions/{id}"):
-    for path in (one, one + "/raw") + ((one + "/revision",) if "versions" not in one else ()): declared[path] = set(ast.literal_eval(re.search(r'(?m)^_METHODS = (\[[^\]]*\])', canvas_src).group(1)))
-declared[canvas_at] = set(declared[canvas_at + "/{n}"])      # the list of canvases takes the methods of one canvas's page
-declared[re.search(r'(?m)^ROUTES_PATH = "([^"]+)"', pathlib.Path(STACK, "stackshot/web/ui/fragment.py").read_text(encoding="utf-8")).group(1)] = {"GET"}      # the route list is built on the one constant of its address (ui/fragment.py)
-open_src = pathlib.Path(STACK, "stackshot/web/ui/open_items.py").read_text(encoding="utf-8")      # the Open items page and its count feed are built on two constants of their addresses (ui/open_items.py)
-for const in ("ROUTE", "COUNTS_PATH"): declared[re.search(rf'(?m)^{const} = "([^"]+)"', open_src).group(1)] = {"GET"}
-expected = {k:sorted(v | ({"HEAD"} if "GET" in v else set())) for k, v in declared.items()}      # Starlette adds HEAD to a GET route
 cenv = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_READ_ONLY", "STACKSHOT_URL")}
 cenv.update(HOME=str(N), PYTHONDONTWRITEBYTECODE="1")
 cerr = open(T / "normal.err", "w")
@@ -405,7 +408,9 @@ except Exception: nm = None
 check("a normal start in its own process runs (exit 0, one JSON line)", cp.returncode == 0 and nm is not None, (cp.returncode, (T / "normal.err").read_text()[-600:]))
 if nm:
     check("a normal start: the switch is off and the file-write backstop was never installed (readonly_backstop._HOOKED is False)", nm["ro"] is False and nm["hooked"] is False, (nm["ro"], nm["hooked"]))
-    check("the sweep reads the declared methods of at least 20 routes from the decorators", len(declared) >= 20, len(declared))
+    expected = nm["declared"]
+    check("the sweep records the declared methods of at least 20 routes as they are registered", len(expected) >= 20, len(expected))
+    check("a normal start: every route but the tool server's own and the session socket went through the wrapper (none is registered before it is put on)", nm["unwrapped"] == UNWRAPPED, nm["unwrapped"])
     check("a normal start: every custom route's methods are what its decorator declared (nothing widened)", nm["routes"] == expected,
           {k: (nm["routes"].get(k), expected.get(k)) for k in set(nm["routes"]) | set(expected) if nm["routes"].get(k) != expected.get(k)})
     check("a normal start: `/` is GET and HEAD only, `/items/{key}/answer` is POST only", nm["routes"].get("/") == ["GET", "HEAD"] and nm["routes"].get("/items/{key}/answer") == ["POST"],

@@ -7,20 +7,16 @@ Three real board apps (FastMCP's bearer middleware and `GET /frontdoor/verify`),
   4  outage   a board that does not answer: a held key of another board still signs in with no line, a key nobody reached holds is 503
 
     tests/run-suite agent_key_boards         -> exit 0 / 1"""
-import asyncio, json, os, pathlib, re, sys, types
+import asyncio, json, os, pathlib, sys, types
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-import _scratch, _instance
+import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="agentkeyboards-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 toml = _instance.set_emails(_instance.apply(_instance.base_toml()), ["pat@example.org"])
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+_env.write(tmp, toml, rulebook=False, timezone=None, rules=False, sessions="sala")
 os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"
 for d in ("store/a", "fleet", "state", "brain/projects", "secrets"): (T / d).mkdir(parents=True, exist_ok=True)
 os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.example.test", STACKSHOT_GOOGLE_CLIENT_SECRET="not-a-real-secret-for-the-test", FASTMCP_HOME=str(T / "fastmcp"))
@@ -49,8 +45,8 @@ ks.path = lambda: T / "state" / current[0] / ks.FILE      # each board its own s
 ks.board_name = lambda: current[0]
 KEYS = {}
 for b in NAMES:
-    (T / "state" / b).mkdir(); current[0] = b; KEYS[b] = ks.issue(f"{b}-front")
-current[0] = "second"; REVOKED = ks.issue("gone-bot"); ks.revoke("gone-bot")
+    (T / "state" / b).mkdir(); current[0] = b; KEYS[b] = ks.issue(f"{b}-front", mark=ks.ORDINARY)
+current[0] = "second"; REVOKED = ks.issue("gone-bot", mark=ks.ORDINARY); ks.revoke("gone-bot")
 UNKNOWN = "ssk_" + "x" * 43
 
 def app_of():

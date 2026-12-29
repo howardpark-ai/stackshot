@@ -7,6 +7,7 @@ from pydantic import Field
 
 from stackshot.core import config as _cfg
 from stackshot.service import update as _update_svc
+from stackshot.service.complete_args import CompleteArgs
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _SENDER_MIRROR, _sender_required
 from stackshot.web.tools.text import _HAPPENED_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _REASON_PARAM, _SAID_PARAM, _lead, load_text, _CHANGES
@@ -30,10 +31,11 @@ def stackshot_complete(item_id: str, outcome: _OUTCOME_PARAM = "", reason: _REAS
                        outcome_text: _OUTCOME_TEXT_PARAM = "", happened: _HAPPENED_PARAM = "") -> str:
     """Close an item with how it ended; its description is _COMPLETE_DESC. The fields default to empty so that a pane with
     an older cached schema gets the refusal that says what is missing and how to close through the portal, not a schema error."""
+    call = CompleteArgs.from_names(locals())      # the tool's parameters as it was handed them, before any local of its own
     _oauth._who()
     _sender_required(sender)
     _sender_not_owner(sender)
-    return _update_svc.complete_item(item_id, outcome=outcome, reason=reason, description=description, superseded_by=superseded_by, sender=sender, said=said, outcome_text=outcome_text, happened=happened)
+    return _update_svc.complete_item(call)
 
 
 def stackshot_confirm(item_id: str, sender: str = "") -> str:

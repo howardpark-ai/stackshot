@@ -53,6 +53,14 @@ def quoted(names: list[str]) -> str:
     return q[0] if len(q) == 1 else ", ".join(q[:-1]) + " or " + q[-1]
 
 
+def board_required(mine: list[str]) -> str:
+    return f"board required: you are on {len(mine)} boards ({', '.join(mine)}); pass board={quoted(mine)} on this call."
+
+
+def not_your_board(board: str, mine: list[str]) -> str:
+    return f"board '{board}' is not one of your boards. You are on: {', '.join(mine)}."
+
+
 async def over_http(door: Any, board: str, user: str, item: str | None, to: str | None) -> dict[str, Any] | None:
     """The answer of `GET /frontdoor/owns` of the board `board` for `user`; None when there is none (a board down, slow or refusing, or an answer that is no JSON object holding a true or false for each key asked)."""
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
@@ -95,7 +103,6 @@ def conflict(item_board: str, to_board: str, shown: list[str]) -> str:
 
 async def infer(door: Any, user: str | None, mine: list[str], args: dict[str, Any]) -> str:
     """The board id of a call with no `board` whose caller is on the boards `mine` (two or more), or the ToolError a client shows as it is."""
-    from stackshot.frontdoor.provider import board_required, not_your_board      # provider imports this module
     shown = [door.name_of(n) for n in mine]
     item = args.get(ITEM_ARG) if isinstance(args.get(ITEM_ARG), str) else ""
     to = args.get(RECIPIENT_ARG) if isinstance(args.get(RECIPIENT_ARG), str) else ""

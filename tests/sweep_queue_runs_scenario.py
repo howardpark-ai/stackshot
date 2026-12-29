@@ -13,13 +13,15 @@ Checked with a fake `gh` first on PATH in a scratch folder (no network, no real 
   j  an empty live ref list that gh answered cancels nothing when unfinished queue runs exist, and says so in one line
   k  the cancel is the force-cancel endpoint, never the plain one; the run list is capped at the 100 the docs name
   h  release.sh's sweep_queue is soft: a sweep that fails, hangs up or prints nothing returns 0 and logs one line; one that cancels logs the summary;
-     an empty RELEASE_SWEEP_QUEUE runs nothing
+     an empty RELEASE_SWEEP_QUEUE runs nothing; a release waiting on the merge queue starts the checkout's sweep, or the program RELEASE_SWEEP_QUEUE names
 
     tests/run-suite sweep_queue_runs      -> exit 0 / 1"""
-import datetime, json, os, pathlib, subprocess, sys
+import datetime, json, os, pathlib, shutil, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+os.environ["RELEASE_SUITE_PAR"] = "1"   # the release harness starts no run ahead: this suite is not a list of its calls
 import _scratch
+from _release_harness import dirs, scenario
 
 T = pathlib.Path(_scratch.mkdtemp(prefix="sweepq-"))
 TOOL = os.path.join(STACK, "tools", "sweep_queue_runs.py")
@@ -176,7 +178,6 @@ check("g: a failed cancel is exit 1, the others are cancelled", r.returncode == 
 src = pathlib.Path(STACK, "release.sh").read_text()
 a = src.index("sweep_queue() {"); b = src.index("\n}\n", a) + 3
 fn = src[a:b]
-check("h: release.sh calls sweep_queue inside wait_merged", "sweep_queue" in src[src.index("wait_merged() {"):] and 'SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$ENGINE/tools/sweep_queue_runs.py}"' in src)
 LOG = T / "say.log"
 
 
@@ -191,6 +192,64 @@ def sweep(script_body, env_extra=None):
     return r, (LOG.read_text().splitlines() if LOG.exists() else [])
 
 
+# the wiring, on whole releases through the release harness: which program a release starts as its sweep while it waits on GitHub's merge queue
+SWEPT = 'import os, sys\nopen(os.environ["RT_DIR"] + "/swept", "a").write("{name} " + " ".join(sys.argv[1:]) + "\\n")\nprint("cancel 2 b")\nprint("sweep_queue_runs: {name} ran, cancelled 1")\n'
+(T / "unset.sh").write_text("unset RELEASE_SWEEP_QUEUE\n")   # the harness sets it empty (off); bash reads BASH_ENV before the script, so the release starts with it unset
+(T / "other.py").write_text(SWEPT.format(name="other"))
+
+
+def release_sweeps(name, extra):
+    s = scenario(name, merge="ok", gq="queued,queued,merged", files={"box/tools/sweep_queue_runs.py": SWEPT.format(name="default")}, extra=extra)
+    ran_as = (s["dir"] / "swept").read_text().splitlines() if (s["dir"] / "swept").exists() else []
+    return s, ran_as
+
+
+s, got = release_sweeps("sweep-default", {"BASH_ENV": str(T / "unset.sh")})
+check("h: with RELEASE_SWEEP_QUEUE unset, a release waiting on the merge queue runs the checkout's tools/sweep_queue_runs.py for its repository, and logs what it says, before the PR is merged",
+      s["rc"] == 0 and got and set(got) == {"default --repo example-owner/stackshot"} and "queue sweep: sweep_queue_runs: default ran" in s["log"] and s["log"].index("default ran") < s["log"].index("merged by the merge queue"), (s["rc"], got, s["log"][-1500:]))
+s, got = release_sweeps("sweep-named", {"RELEASE_SWEEP_QUEUE": str(T / "other.py")})
+check("h: RELEASE_SWEEP_QUEUE names another program, which runs in place of it", s["rc"] == 0 and got and set(got) == {"other --repo example-owner/stackshot"}, (s["rc"], got))
+s, got = release_sweeps("sweep-off", {})
+check("h: RELEASE_SWEEP_QUEUE empty turns the sweep off", s["rc"] == 0 and got == [], (s["rc"], got))
+# one sweep per box every 3 min: release.sh's sweep_due against the stamp another release on the box left
+a = src.index("sweep_due() {"); due_fn = src[a:src.index("\n}\n", a) + 3]
+STAMP = T / "sweep.stamp"
+
+
+def due(age=None, text=None):
+    STAMP.unlink(missing_ok=True)
+    if age is not None:
+        text = f"{int(time.time()) - age}\n"
+    if text is not None:
+        STAMP.write_text(text)
+    harness = f'set -u\nSWEEP_EVERY=180\nSWEEP_STAMP={STAMP}\n{due_fn}\nsweep_due; echo "first=$?"; sweep_due; echo "second=$?"\n'
+    return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60).stdout.split()
+
+
+for label, got, want in (("no stamp: the first release takes the turn, the next does not", due(), ["first=0", "second=1"]),
+                         ("a sweep 60 s ago: not due", due(age=60), ["first=1", "second=1"]),
+                         ("a sweep 200 s ago: due again, once", due(age=200), ["first=0", "second=1"]),
+                         ("a stamp that is no number does not stop the sweep", due(text="junk\n"), ["first=0", "second=1"]),
+                         ("a stamp from the future does not stop the sweep", due(age=-900), ["first=0", "second=1"])):
+    check(f"h: {label}", got == want, got)
+
+
+# the shared turn cannot be taken or recorded: the release still sweeps, on its own SWEEP_EVERY timer. A link into a missing folder fails to open for every user
+def alone(stamp, hold=False):
+    held = f'exec 8>>{stamp}.lock; flock -n 8\n' if hold else ""
+    harness = (f'set -u\nSWEEP_EVERY=180\nSWEEP_STAMP={stamp}\nsweep_at=0\n{due_fn}\n{held}sweep_due; echo "first=$?"; sweep_due; echo "second=$?"\n'
+               'sweep_at=$(($(date +%s) - 200)); sweep_due; echo "later=$?"\n')
+    return subprocess.run(["bash", "-c", harness], capture_output=True, text=True, timeout=60).stdout.split()
+
+
+(T / "no-stamp").symlink_to(T / "missing" / "x")
+(T / "no-lock.lock").symlink_to(T / "missing" / "x")
+(T / "dir-stamp").mkdir()
+for label, name in (("a stamp that cannot be written", "no-stamp"), ("a lock that cannot be written", "no-lock"), ("a stamp path that is a directory", "dir-stamp")):
+    got = alone(T / name)
+    check(f"h: {label}: the release sweeps on its own timer, once per turn", got == ["first=0", "second=1", "later=0"], got)
+got = alone(T / "held", hold=True)
+check("h: a lock another release holds is no turn, and the release's own timer does not take one", got == ["first=1", "second=1", "later=1"], got)
 r, say = sweep("#!/bin/sh\necho 'sweep_queue_runs: gh run failed' >&2\nexit 1\n")
 check("h: a sweep that exits 1 is rc 0 and one log line", "rc=0" in r.stdout and len(say) == 1 and "queue sweep: exit 1" in say[0] and "release goes on" in say[0], (r.stdout, say))
 r, say = sweep("#!/bin/sh\nkill -9 $$\n")
@@ -205,6 +264,7 @@ r, say = sweep("#!/bin/sh\necho ran >> " + str(T / "ran.txt") + "\n", {"SWEEP_QU
 check("h: an empty RELEASE_SWEEP_QUEUE runs nothing", "rc=0" in r.stdout and not (T / "ran.txt").exists() and say == [], (r.stdout, say))
 
 check("the tool is executable", os.access(TOOL, os.X_OK))
+for d in dirs: shutil.rmtree(d, ignore_errors=True)
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

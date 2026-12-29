@@ -18,7 +18,6 @@ import json
 import os
 import re
 import socket
-import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -58,7 +57,6 @@ _DAYS_MAX = 400
 _NAME_MAX = 100                     # bytes of a name minted here: its token file and temporary file take more, and a file name holds 255
 _INSTANCE_WIDE = ("boards", "brains")
 ACCESS = ("keys-approve", "client-mint")      # the writes that hand out access
-_MINTING = threading.Lock()         # clients.json is read, checked and rewritten as one step
 _LIVE = re.compile(r"PR (?:(\S+?)#|#)?(\d+) live \d\d:\d\d \(")
 _PULL = re.compile(r"https://github\.com/([^/]+/[^/]+)/pull/(\d+)")
 
@@ -312,7 +310,7 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
     name = str(body.get("name") or "").strip()
     if name in (".", "..") or len(name.encode(errors="replace")) > _NAME_MAX:      # before anything is written: a name whose token file cannot be made would stay taken
         raise _No(400, f"name = its fleet name, at most {_NAME_MAX} bytes, and not . or ..", "bad_name")
-    with _MINTING:
+    with _client.RECORD_LOCK:      # the name is still free when `mint` writes
         try:
             held = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -325,6 +323,8 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
             raise _No(409, "that is the server's own name: its token is not replaced over the API", "server_name", {"name": name})
         try:
             path = _client.mint(name)
+        except _client.FormerName as e:
+            raise _No(409, str(e), "former_name", {"name": name}) from None
         except ValueError as e:
             raise _No(400, str(e), "bad_name") from None
         with open(path, encoding="utf-8") as f:

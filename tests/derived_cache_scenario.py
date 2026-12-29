@@ -38,6 +38,12 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 PARTS = ("derived_cache", "idle_scan", "item_reads")
 
 
+def moment_after(path):
+    """Hold `time.time_ns` at 1 ms after `path` was written, so the rules for a file just written see one however long the machine stalls between the write and the read."""
+    from unittest import mock
+    return mock.patch("time.time_ns", return_value=os.stat(path).st_mtime_ns + 1_000_000)
+
+
 # ================================================================ part derived_cache: what the server works out from files and keeps while they are as they were
 def part_derived_cache():
     import contextlib, copy, json, os, sys, pathlib, time, logging
@@ -183,7 +189,8 @@ def part_derived_cache():
     # ================================================================ 5. never kept when it could be wrong
     reset()
     put(REG, text(title="aaaaa"), old=False)                                   # written just now
-    n, _ = calls(lambda: [_anc.registry() for _ in range(3)])
+    with moment_after(REG):
+        n, _ = calls(lambda: [_anc.registry() for _ in range(3)])
     check("5 safe: a file younger than the cache's window is not kept (each call works it out)", n == 3, n)
     reset(text(title="aaaaa"))
     def _apply_that_writes(reg, *a, **kw):
@@ -247,9 +254,10 @@ def part_derived_cache():
         return _real_sessions()
     _fleet.sessions = _counting_sessions
     try:
-        got = [_anc.names() for _ in range(5)]
-        check("7 index: the sessions asked five times are read once", cnt[0] == 1, cnt[0])
-        wn, wb = uncached_names()
+        with mock.patch("time.time", return_value=NOW):       # one instant for both readings: the row just inside the grace leaves it less than a second after NOW
+            got = [_anc.names() for _ in range(5)]
+            check("7 index: the sessions asked five times are read once", cnt[0] == 1, cnt[0])
+            wn, wb = uncached_names()
         check("7 index: names() equals the uncached work, byte for byte (the uuid names and the names by present session)", json.dumps(dict(got[0])) == json.dumps(wn) and got[0].by_name == wb, (len(got[0]), len(wn)))
         got[0].by_name["x"] = "y"; got[0]["x"] = "y"
         again = _anc.names()
@@ -268,7 +276,8 @@ def part_derived_cache():
     put(SESS, json.dumps(ROWS), old=False)
     cnt[0] = 0; _fleet.sessions = _counting_sessions
     try:
-        [_anc.names() for _ in range(3)]
+        with moment_after(SESS):
+            [_anc.names() for _ in range(3)]
         check("7 index: a sessions file written a moment ago is not kept", cnt[0] == 3, cnt[0])
     finally:
         _fleet.sessions = _real_sessions
@@ -365,14 +374,14 @@ def part_idle_scan():
 
     try:
         from stackshot.web import server, wiring           # noqa: F401  — wires the hooks the passes call
-        from stackshot.core import store as cstore
+        from stackshot.core import filecache, store as cstore
         from stackshot.service import store as svcstore, wakes, stamp, merge_progress, sent_match, checks, stall_tick, stall as stall_svc, event_waits, watching, proofs
 
         # ---- 1  the scans of the store
         N_CLOSED, OPEN = 60, (1, 2, 3, 4)
         for i in OPEN: item_file(i, "open")
         for i in range(10, 10 + N_CLOSED): item_file(i, "completed")
-        item_file(9, "on_hold")                                                    # an old stored form of a hold: read as an open item
+        item_file(9, "open", hold=True)                                            # a held item is an open one
         scans = {
             "anchor_pass": lambda: wakes.anchor_pass(),
             "sent_match._views": lambda: sent_match._views(),
@@ -390,7 +399,9 @@ def part_idle_scan():
             "stall_tick": lambda: (stall_svc.STALL_LAST.__setitem__(0, 0.0), stall_tick.stall_tick())[1],
         }
         n_open = len(OPEN) + 1
+        time.sleep(2 * filecache.FRESH_NS / 1e9)                                  # the cached reader keeps no file whose change time is this young (os.utime cannot set it back)
         for name, run in scans.items():
+            filecache.forget()                                                   # each scan starts with nothing kept, by either reader
             for k in list(svcstore._CLOSED): svcstore._CLOSED.pop(k)
             with Parsed() as first:
                 try: run()
@@ -427,7 +438,8 @@ def part_idle_scan():
         check("a replaced file of the same size and time shows the item again (the inode is part of what is remembered)", same_size_and_time and (svcstore._load_open("a21") or {}).get("status") == "open", same_size_and_time)
         svcstore._CLOSED.clear()
         pr = item_file(22, "completed", mtime=time.time())                                # written just now
-        check("a file written within the last moments is never remembered", svcstore._load_open("a22") is None and not svcstore._CLOSED, list(svcstore._CLOSED))
+        with moment_after(pr):
+            check("a file written within the last moments is never remembered", svcstore._load_open("a22") is None and not svcstore._CLOSED, list(svcstore._CLOSED))
         st = pr.stat(); body = json.loads(pr.read_text()); body["status"] = "open"; txt = json.dumps(body)
         txt = txt + " " * (st.st_size - len(txt)) if st.st_size >= len(txt) else txt
         pr.write_text(txt); os.utime(pr, ns=(st.st_atime_ns, st.st_mtime_ns))     # the same size, the same time, the same inode: a second write in one clock tick
@@ -551,7 +563,7 @@ def part_item_reads():
         tmpf = p.with_name(f".{p.name}.new")
         tmpf.write_text(json.dumps({"id": ref[1:], "subject": f"item {ref}", "status": status, "metadata": {"project": "projects/alpha", **meta}}), encoding="utf-8")
         os.replace(tmpf, p)
-    put("a1"); put("a2", needs="decision", agent="alpha-main"); put("a3", "on_hold"); put("a4", "completed", outcome="done"); put("a10")
+    put("a1"); put("a2", needs="decision", agent="alpha-main"); put("a3", hold=True); put("a4", "completed", outcome="done"); put("a10")
     put("a11", test=True); put("a12", test="true"); put("b7"); put("g3", "completed")
     (T / "store/a/13.json").write_text("{"); (T / "store/a/14.json").write_bytes(b'{"subject": "\xff"}'); (T / "store/a/15.json").write_text("[1]"); (T / "store/a/16.json").write_text("null")
     (T / "store/a/9.json").mkdir()
@@ -561,7 +573,7 @@ def part_item_reads():
     try:
         from stackshot.core import store as CS
         from stackshot.model import item_project as _ip
-        from stackshot.service.store import _legacy_hold, _legacy_needs
+        from stackshot.service.store import _legacy_needs
         from stackshot.tools import next_report as NR
         from stackshot.tools import model_guard_report as MG
 
@@ -589,7 +601,7 @@ def part_item_reads():
                 except Exception:
                     continue
                 if not isinstance(it, dict): continue
-                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+                _legacy_needs(it); _ip.read_through(it)
                 if it.get("status") == "open": out.append((gid, p, it))
             return out
 
@@ -631,6 +643,40 @@ def part_item_reads():
         check("a write between two reads is seen: the files written are the ones opened", opens(NR.load_all) == sorted(["a1", "a17", "a18", *BAD]), opens(NR.load_all))
         same("after a replace, an add, a removal and a write through a link")
         check("…and by the scan of the open items", SI.open_items() == old_open(), [g for g, _p, _i in SI.open_items()])
+
+        # the client's word search (web/client_search.py): the items it may list
+        from stackshot.web import client_search as CQ
+
+        def old_rows():      # its own walk before the shared reader, as it was (without the parse it kept)
+            out = []
+            for gid, p in CS._item_files():
+                try:
+                    mtime = p.stat().st_mtime
+                    d = json.loads(p.read_bytes())
+                    status, updated = str(d.get("status") or ""), float(d.get("updated") or mtime)
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue
+                if status != "deleted": out.append({"gid": gid, "_path": str(p), "status": status, "updated": updated})
+            return out
+
+        extra = {"8": {"status": "deleted"}, "9": {"status": "open", "updated": "no time"}, "10": {"updated": 5}}
+        for name, rec in extra.items(): (T / "store/b" / f"{name}.json").write_text(json.dumps(rec))
+        want, got = old_rows(), CQ._item_rows()
+        check("the search lists the old walk's rows, in its order", got == want and [r["gid"] for r in got] == ["a1", "a2", "a3", "a4", "a12", "a17", "a18", "b7", "b10", "g3"], got)
+        for name in extra: (T / "store/b" / f"{name}.json").unlink()
+        time.sleep(0.3); NR.load_all()
+        check("the search opens no item file another read of the board has kept", opens(CQ._item_rows) == BAD, opens(CQ._item_rows))
+        put("a2", "completed")
+        check("…and sees a write: the file written is the one it opens", opens(CQ._item_rows) == sorted(["a2", *BAD]) and [r["status"] for r in CQ._item_rows() if r["gid"] == "a2"] == ["completed"], CQ._item_rows())
+        put("a2", needs="decision", agent="alpha-main")
+        store_at, CS.STORE = CS.STORE, T / "no-store"
+        try:
+            CQ._item_rows(); raised = ""
+        except OSError as e:
+            raised = type(e).__name__
+        finally:
+            CS.STORE = store_at
+        check("a store that cannot be listed fails the search, not an empty answer", raised == "FileNotFoundError", raised)
 
         # the anchors' read of every board and the renderer's read of one letter folder
         import glob
@@ -739,10 +785,10 @@ def part_item_reads():
         def read_as_load():
             out = {}
             for gid, it in stored():
-                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it); out[gid] = it
+                _legacy_needs(it); _ip.read_through(it); out[gid] = it
             return out
         put("a1", answers=[{"ts": now - 50, "via": "board"}, {"ts": now - 5, "via": "mail"}], consent="x"); put("a2", "completed", answers=[{"ts": now - 20, "via": "github"}])
-        put("a3", "on_hold", consent="x"); put("a10", hold=True, consent="x", handoff={"to": "alpha-main", "from": "x", "at": now}); put("g3", "completed", hold=True)
+        put("a3", hold=True, consent="x"); put("a10", hold=True, consent="x", handoff={"to": "alpha-main", "from": "x", "at": now}); put("g3", "completed", hold=True)
         (T / "store/a/13.json").write_text("{"); (T / "store/a/15.json").write_text("[1]")
         def want_answers():
             out = {}
@@ -763,7 +809,7 @@ def part_item_reads():
             for ref in ("a1", "a3", "a10", "a2"):
                 f = T / "store/a" / f"{ref[1:]}.json"; d = json.loads(f.read_text()); d["metadata"]["_of"] = ref; f.write_text(json.dumps(d))
             want = [CL._gh.shown(g) for g, it in stored() if it.get("status") == "open" and it["metadata"].get("_of")]
-            check("the consent list holds the open items in the store's order", [r["item"] for r in CL.rows("m")] == want == [CL._gh.shown(g) for g in ("a1", "a10")], (CL.rows("m"), want))
+            check("the consent list holds the open items in the store's order", [r["item"] for r in CL.rows("m")] == want == [CL._gh.shown(g) for g in ("a1", "a3", "a10")], (CL.rows("m"), want))
             check("the owner's answer times are the old walk's, closed items included", PA.answer_times(now) == want_answers() != {}, (PA.answer_times(now), want_answers()))
             while swapped:      # the holds and guard reports read the real members
                 mod, name, value = swapped.pop(); setattr(mod, name, value)
@@ -794,7 +840,7 @@ def part_item_reads():
             (T / "store/a/13.json").write_text("{")
             drawn.clear()
             check("the hand-off brief says nothing over an item file it cannot read, not answering with part of the board", HO.handoff_brief() == "" and drawn == {}, drawn)
-            check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a10")] and "a13" not in NT._model_report(0))
+            check("…while the other reports leave that file out", [r["item"] for r in CL.rows("m")] == [CL._gh.shown(g) for g in ("a1", "a3", "a10")] and "a13" not in NT._model_report(0))
         finally:
             for mod, name, value in reversed(swapped): setattr(mod, name, value)
     except Exception:

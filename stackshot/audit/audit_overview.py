@@ -1,24 +1,7 @@
 """audit_overview.py — what the board's Audits page (GET /audits) and the side panel's Audit card say about the audits.
 
-The audits run at three paces (every minute, every ten minutes, and the scheduled runs at each time of `[audit] at` plus the board's Audit now). This module lists them in groups and counts what
-each group found in the last 24 hours, from the data the audits already write; it runs no audit and changes none.
-
-    GROUPS                  the catalog: each group's name, a short description, whether its audits keep a findings log, and its audits as (name, pace, mode key)
-    catalog()               the catalog with each audit's mode read from the configuration ("on", or "shadow", "off", ...)
-    group_of(source, kind)  the group a findings-log row belongs to, None for a kind that no group lists
-    day_rows(now)           the findings log's rows of the last 24 hours, read once
-    card(now, rows)         the side panel card's rows: [{"name", "audits", "found"}] and a note on the dashes (found is None for a group that keeps no log: the card draws a dash, never a zero)
-    overview(now, runner, rows)   everything the page draws: paces, groups, the latest findings, the recent runs
-  card, counts and overview take the day_rows a request has read already (`rows`), so one request reads the log once and its numbers agree.
-
-Where the numbers come from:
-  * the findings log, `<paths.state>/audit/findings-log.jsonl` (audit_run.log_findings): one row per appearance of a finding, with its time, the pass that made it (`source`), its kind and its item.
-    It is kept for 14 days, whatever `[audit] pattern_review` says (a file append, no model call): the review reads it, but its mode does not decide whether it is written.
-  * the run records, `<paths.state>/audit/run-*.json` (audit.runs): when a run started and took, how many items it read, its findings and its model calls.
-  * the runner's record (service/runner.py status, passed in): when each tick last ran. Absent when the page is drawn without a server (a test), and the page then leaves "last" out.
-
-A group whose audits keep no findings log (Fleet and services, Text and rules: they report to a machine or to CI, not to an item) has found None everywhere, whatever the log holds.
-Standard library plus the repo's config and audit modules."""
+The module note is in docs/audit-modules.md. Warning: it runs no audit and changes none.
+"""
 from __future__ import annotations
 
 import json
@@ -43,7 +26,7 @@ GROUPS: tuple[dict[str, Any], ...] = (
         ("the one ladder", "with the passes", "ladder"), ("unmoved digest", EACH_RUN, None), ("threshold message", EACH_RUN, None))},
     {"key": "filing", "name": "Filing", "desc": "an item's state is wrong", "log": True, "audits": (
         ("filing pass", EVERY_TEN, None), ("wait-loop walk", EVERY_MIN, None), ("stuck-elsewhere", EVERY_TEN, None), ("mover-no-session", EVERY_TEN, None), ("arbitrary-hold", EVERY_TEN, None), ("mislabeled-state", EVERY_TEN, None),
-        ("reads-as-wait", EVERY_TEN, None), ("wait-end", EVERY_TEN, "wait_end"), ("step-handover", EVERY_TEN, None), ("ask-options", EVERY_TEN, None), ("ask-edited", EVERY_TEN, None), ("title-cut", EVERY_TEN, None), ("pr-ended", EVERY_TEN, None), ("check-unread", EVERY_TEN, None), ("step-time-passed", EVERY_TEN, None), ("why-not-now (code)", EVERY_TEN, None),
+        ("reads-as-wait", EVERY_TEN, None), ("wait-end", EVERY_TEN, "wait_end"), ("step-handover", EVERY_TEN, None), ("ask-options", EVERY_TEN, None), ("ask-edited", EVERY_TEN, None), ("title-cut", EVERY_TEN, None), ("owner-english", EVERY_TEN, None), ("pr-ended", EVERY_TEN, None), ("check-unread", EVERY_TEN, None), ("step-time-passed", EVERY_TEN, None), ("why-not-now (code)", EVERY_TEN, None),
         ("wrong-needs (model)", EACH_RUN, None))},
     {"key": "wording", "name": "Wording", "desc": "next steps and asks", "log": True, "audits": (
         ("ask-missing", EACH_RUN, None), *((f"next rules N{n}", EACH_RUN, None) for n in range(1, 8)),
@@ -67,7 +50,7 @@ GROUPS: tuple[dict[str, Any], ...] = (
 # the row's source, the pass that appended it, tells them apart (an old row keeps its "silence" source and group).
 # `wait-loop` (items that wait on each other, found by the minute walk) is filed here too, and so is `mover-no-session` (an item whose mover is a name no session carries).
 # `wait-end` (a next line waits in words for something nothing tells the item has happened) and `event-missing` (the same rule found a wait that no event type reports) are the filing pass's waits, beside reads-as-wait.
-_FILING = {"stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "wait-end", "wait-loop", "event-missing", "step-handover", "ask-options", "ask-edited", "why-not-now", "wrong-needs", "obsolete-wait", "title-cut", "pr-ended", "check-unread", "step-time-passed"}
+_FILING = {"stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "wait-end", "wait-loop", "event-missing", "step-handover", "ask-options", "ask-edited", "why-not-now", "wrong-needs", "obsolete-wait", "title-cut", "owner-english", "pr-ended", "check-unread", "step-time-passed"}
 _WORDING = {"ask-missing", "next rules", "next-done", "goal-unclear", "unneeded-escalation"}
 _BY_KIND = {**{k: "filing" for k in _FILING}, **{k: "wording" for k in _WORDING}, "proof-wait": "proof", "older-than-page": "pages", "mover-load": "silence", "no-operator": "silence", "brain-mark": "silence"}
 NOTE_UNLOGGED = "\u2013 keeps no findings log"      # the status answer's note for a dash; the card draws a "?" for it, not these words

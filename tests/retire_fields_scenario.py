@@ -1,15 +1,15 @@
 """Scenario test for the retire pass: the stored state words and their carry fields taken out of the open items (retire_fields.py, retire_svc._retire_one / _unretire_one, the retire and unretire ops of the
 migration route) — fixture data, no live store written, no network, no server socket.
 
-An open item once stored one of seven state words and the fields a state carried (party, chase, end, proof, supplies, step). The readers already derive the word from the item's other fields, and the carry fields
-already have homes (party → wait_event, chase → ask_by, end → wake). The pass moves the values to those homes and drops the old keys; the server refuses (and leaves as it is) an item whose phase, kind of wait or
+An open item once stored one of seven state words and the fields a state carried (party, chase, end, proof, supplies, step). The readers already derive the word from the item's other fields. The pass drops the word,
+moves a supplies line into the description and drops the retired keys; party, chase, end and proof are left where they are (nothing reads them). The server refuses (and leaves as it is) an item whose phase, kind of wait or
 mover would read differently. The pass is the stamp pass's shape: one item at a time under its lock, nothing else in the file changes, an undo file written before the first write.
 
-  1  plan_pure               retire_fields.plan_for: the keys dropped and the homes written for each case; a your-step item, a step with no home and a proof outside a verifying item are held; queued and wait_kind stay
+  1  plan_pure               retire_fields.plan_for: the keys dropped for each case; a your-step item and a step with no home are held; queued, wait_kind, party, chase, end and proof stay
   2  reading_same            for every case the phase, the kind of the wait, the list and the mover are the same before and after, apart from the old state word
   3  only_the_keys_move      each file differs from the original in the keys the plan names (and the description for supplies), nothing else; the activity clock, updated and written_by are untouched
-  4  home_not_overwritten    a party beside a wait_event keeps the wait_event; a supplies already said in the description adds no line
-  5  verifying_keeps_waiting a verifying item reads waiting on its end day after, with the proof as the text of the wait
+  4  description_kept        a supplies already said in the description adds no line
+  5  movers_stay             waiting.mover_for answers the same before and after; a verifying item with no wake is refused (without the word it would read alive)
   6  dry_and_idempotent      a dry run writes nothing; a second pass answers `same` and rewrites no file
   7  refused_when_it_changes an item whose reading would change is refused and left byte for byte
   8  undo_roundtrip          apply then undo gives the same values in every file (a restored key goes last in the file); twice is a no-op; a key a later save changed is `kept`
@@ -63,11 +63,10 @@ from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
 from stackshot.waits import watchers as _watch
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 telling.front_sender = lambda who: False
 (T / "state/waiting.json").write_text(json.dumps({"baseline": now0 - 100 * DAY, "seen": {}, "reported": []}))
@@ -99,7 +98,6 @@ def reading(i):
         return [list(_model.shown_pair(shown)), client_reads_svc._item_list(it), shown.mover if shown.state == _model.ALIVE else ""]
 
 BASIS_DAY = day(12)
-END_WAKE = BASIS_DAY + "T23:59"
 put(31, needs=[BACK], state="doing")
 # (id, what it is, the metadata)
 CASES = [
@@ -125,31 +123,25 @@ put(16, needs=[BACK], state="queued")
 OPEN = [i for i in [c[0] for c in CASES] + [11, 12, 13, 14, 16]]
 
 # ---- 1. the plan, pure
-P = {i: RF.plan_for(mt(i), raw(i)["description"], 1000.0) for i in OPEN}
+P = {i: RF.plan_for(mt(i), raw(i)["description"]) for i in OPEN}
 check("1 doing: only the state word is dropped", P[1]["edits"] == {"state": None} and P[1]["description"] is None and P[1]["held"] == [], P[1])
 check("1 your-call: only the state word is dropped", P[2]["edits"] == {"state": None}, P[2])
-check("1 outside: party and chase go to wait_event and ask_by, then are dropped with the state", P[3]["edits"] == {"state": None, "wait_event": "Acme legal", "party": None, "ask_by": day(5), "chase": None} and P[3]["moved"] == {"wait_event": "Acme legal", "ask_by": day(5)}, P[3])
-check("1 outside beside a wait_event that names the party and an ask_by that is another day: the party goes (the wait_event says it), the chase day is held (ask_by would lose it)", P[4]["edits"] == {"state": None, "party": None} and P[4]["moved"] == {} and [f for f, _w in P[4]["held"]] == ["chase"], P[4])
-P23 = RF.plan_for({"state": "outside", "needs": ["external"], "party": "Beta", "wait_event": "a reply", "ask_by": day(6), "chase": day(6)}, DESC, 1000.0)
-check("1 …a party the wait_event does not name is held (the relay's text 'a reply from Beta' would read 'a reply'); a chase the ask_by starts with goes", P23["edits"] == {"state": None, "chase": None} and [f for f, _w in P23["held"]] == ["party"], P23)
-P24 = RF.plan_for({"state": "outside", "needs": ["external"], "party": "beta  Legal", "wait_event": "A reply from Beta Legal"}, DESC, 1000.0)
-check("1 …a wait_event that names the party (apart from case and spacing) lets it go", P24["edits"] == {"state": None, "party": None} and P24["held"] == [], P24)
+check("1 outside: only the state word goes; party and chase stay where they are, nothing is copied", P[3]["edits"] == {"state": None} and P[3]["held"] == [], P[3])
+check("1 …the same beside a wait_event and an ask_by", P[4]["edits"] == {"state": None} and P[4]["held"] == [], P[4])
 check("1 blocked: supplies becomes a Needs bullet at the end of the description and the field is dropped", P[5]["edits"] == {"state": None, "supplies": None} and P[5]["description"] == DESC + "\n- Needs: its output feeds the build", P[5])
 check("1 …a supplies the description already says adds nothing", P[14]["edits"] == {"state": None, "supplies": None} and P[14]["description"] is None, P[14])
 check("1 parked: only the state word is dropped", P[6]["edits"] == {"state": None}, P[6])
-check("1 verifying: the end day goes to the wake as the END of that day (23:59), the proof becomes the text of a wait_basis on it", P[7]["edits"]["wake"] == END_WAKE and P[7]["edits"]["end"] is None and P[7]["edits"]["proof"] is None and P[7]["edits"]["wait_basis"] == {"text": "the nightly run is green", "wake": END_WAKE, "by": "migration", "at": 1000.0}, P[7])
-P25 = RF.plan_for({"state": "blocked", "needs": [BACK], "supplies": "y" * 120}, DESC, 1000.0, lambda t: "a bullet of 129 characters, the limit is 120" if max(len(x) for x in t.splitlines()) > 120 else "")
+check("1 verifying: only the state word goes from the plan; end and proof stay (the server's reading decides whether it may go)", P[7]["edits"] == {"state": None} and P[7]["held"] == [], P[7])
+P25 = RF.plan_for({"state": "blocked", "needs": [BACK], "supplies": "y" * 120}, DESC, lambda t: "a bullet of 129 characters, the limit is 120" if max(len(x) for x in t.splitlines()) > 120 else "")
 check("1 supplies whose Needs bullet would break the line limit are held, the field and the description stay", P25["description"] is None and "supplies" not in P25["edits"] and [f for f, _w in P25["held"]] == ["supplies"] and P25["edits"] == {"state": None}, P25)
 FULL = "\n".join(f"- line {n}" for n in range(8))
-P26 = RF.plan_for({"state": "blocked", "needs": [BACK], "supplies": "its output"}, FULL, 1000.0, lambda t: "9 lines, the limit is 8" if len(t.splitlines()) > 8 else "")
+P26 = RF.plan_for({"state": "blocked", "needs": [BACK], "supplies": "its output"}, FULL, lambda t: "9 lines, the limit is 8" if len(t.splitlines()) > 8 else "")
 check("1 …and so are supplies that would make a ninth line", P26["description"] is None and [f for f, _w in P26["held"]] == ["supplies"], P26)
 check("1 expected_by and expected_reason (retired) are dropped", P[8]["edits"] == {"state": None, "expected_by": None, "expected_reason": None}, P[8])
 check("1 an item with no stored state has nothing to retire", P[9]["edits"] == {} and P[9]["description"] is None, P[9])
-check("1 wait_kind is never touched; on a watched item the party and a chase with no ask_by are held, nothing is copied", "wait_kind" not in P[10]["edits"] and mt(10)["wait_kind"] == "relay" and P[10]["edits"] == {"state": None} and [f for f, _w in P[10]["held"]] == ["party", "chase"] and P[10]["moved"] == {}, P[10])
-P22 = RF.plan_for({"state": "outside", "needs": ["external"], "party": "Beta", "chase": day(7), "wait_kind": "relay", "ask_by": day(8), "wait_event": "a reply"}, DESC, 1000.0)
-check("1 …a chase beside an ask_by of another day is held on a watched item as on any other, and the party the wait_event does not name too", P22["edits"] == {"state": None} and [f for f, _w in P22["held"]] == ["party", "chase"], P22)
+check("1 wait_kind, party and chase are never touched on a watched item", P[10]["edits"] == {"state": None} and P[10]["held"] == [], P[10])
 check("1 your-step is held back whole: its state and step stay", P[11]["edits"] == {} and [f for f, _w in P[11]["held"]] == ["step"], P[11])
-check("1 a step on another item and a proof outside a verifying item are held, the state word still goes", [f for f, _w in P[12]["held"]] == ["step"] and P[12]["edits"] == {"state": None} and [f for f, _w in P[13]["held"]] == ["proof"] and "proof" not in P[13]["edits"], (P[12], P[13]))
+check("1 a step on another item is held, the state word still goes; a proof on a doing item stays", [f for f, _w in P[12]["held"]] == ["step"] and P[12]["edits"] == {"state": None} and P[13]["held"] == [] and P[13]["edits"] == {"state": None}, (P[12], P[13]))
 check("1 queued (the rank queue's word) stays", P[16]["edits"] == {}, P[16])
 
 # ---- 2/3. the readings are the same, and only the planned keys moved
@@ -168,28 +160,24 @@ call = lambda machine="box-a", **body: _rt_client._client_post(machine, "migrate
 st_, d_ = call(op="retire", items=[f"g{i}" for i in OPEN], dry=True)
 dry = {int(r["item"].split("#")[1]): r for r in d_["results"]} if st_ == 200 else {}
 check("6 a dry run answers what each item would get and writes no file", st_ == 200 and snapshot() == snap0 and dry[3]["action"] == "would_set" and dry[9]["action"] == "same" and dry[11]["action"] == "same" and dry[11]["held"] == ["step"], (st_, d_))
-check("6 …its before and after name the keys the plan touches", dry[3]["before"] == {"state": "outside", "wait_event": None, "party": "Acme legal", "ask_by": None, "chase": day(5)} and dry[3]["after"] == {"state": None, "wait_event": "Acme legal", "party": None, "ask_by": day(5), "chase": None}, dry[3])
+check("6 …its before and after name the keys the plan touches", dry[3]["before"] == {"state": "outside"} and dry[3]["after"] == {"state": None}, dry[3])
 st_, d_ = call(op="retire", items=[f"g{i}" for i in OPEN], pass_id="20260101-000000-abcdef")
 res = {int(r["item"].split("#")[1]): r for r in d_["results"]} if st_ == 200 else {}
-check("3 the pass sets every item with something to retire and leaves the rest (an item in hand, a stored state doing with a session as mover, is held whole)", st_ == 200 and {i for i, r in res.items() if r["action"] == "set"} == {2, 3, 4, 5, 6, 7, 10, 14} and {i for i, r in res.items() if r["action"] == "same"} == {1, 8, 9, 11, 12, 13, 16} and [res[i]["held"] for i in (1, 8, 12, 13)] == [["state"], ["state"], ["state"], ["state"]], {i: r["action"] for i, r in res.items()})
+check("3 the pass sets every item with something to retire and leaves the rest (an item in hand, a stored state doing with a session as mover, is held whole)", st_ == 200 and {i for i, r in res.items() if r["action"] == "set"} == {2, 3, 4, 5, 6, 10, 14} and {i for i, r in res.items() if r["action"] == "same"} == {1, 8, 9, 11, 12, 13, 16} and res[7]["action"] == "refused" and [res[i]["held"] for i in (1, 8, 12, 13)] == [["state"], ["state"], ["state"], ["state"]], {i: r["action"] for i, r in res.items()})
 check("2 the phase, kind, list and mover of every item are the same after the pass", all(reading(i) == before_r[i] for i in OPEN), [i for i in OPEN if reading(i) != before_r[i]])
 def only(i, keys):
     a, b = copy.deepcopy(orig[i]), raw(i)
     for k in keys:
         a["metadata"].pop(k, None); b["metadata"].pop(k, None)
     return a == b
-check("3 each file differs from the original in the planned keys only (no updated, no activity clock, no written_by)", only(1, []) and only(3, ["state", "party", "chase", "wait_event", "ask_by"]) and only(7, ["state", "end", "proof", "wake", "wait_basis"]) and only(8, []) and only(10, ["state"]), None)
-check("3 …no state word and no carry field is left on an item the pass set, and wait_kind stays", all("state" not in mt(i) for i in (2, 3, 4, 5, 6, 7, 10, 14)) and all(mt(i)["state"] == "doing" for i in (1, 8, 12, 13)) and not any(k in mt(3) for k in ("party", "chase")) and mt(10)["wait_kind"] == "relay" and mt(10)["party"] == "Beta" and mt(10)["chase"] == day(7) and "wait_event" not in mt(10) and "ask_by" not in mt(10), mt(10))
+check("3 each file differs from the original in the planned keys only (no updated, no activity clock, no written_by)", only(1, []) and only(3, ["state"]) and only(7, []) and only(8, []) and only(10, ["state"]), None)
+check("3 …no state word is left on an item the pass set; party, chase and wait_kind stay, and nothing is copied", all("state" not in mt(i) for i in (2, 3, 4, 5, 6, 10, 14)) and all(mt(i)["state"] == "doing" for i in (1, 8, 12, 13)) and mt(3)["party"] == "Acme legal" and mt(3)["chase"] == day(5) and "wait_event" not in mt(3) and mt(10)["wait_kind"] == "relay" and mt(10)["party"] == "Beta" and "ask_by" not in mt(10), (mt(3), mt(10)))
 check("3 …your-step, queued and the item with no state are byte for byte what they were", bytes_of(11) == json.dumps(orig[11], ensure_ascii=False, indent=1).encode() and mt(11)["state"] == "your-step" and mt(16)["state"] == "queued", None)
 check("3 …the closed item is untouched and refused", call(op="retire", items=["g15"])[1]["results"][0]["action"] == "refused", None)
 check("3 …no side effect: the state folder is the same and the phase and waits_on stored agree with the fields", state_listing() == listing0 or all(not n.startswith("state/") for n in set(state_listing()) - set(listing0)), set(state_listing()) ^ set(listing0))
-check("4 a party beside a wait_event keeps the wait_event; a supplies the description said adds no line", mt(4)["wait_event"] == "Acme legal replies" and mt(4)["ask_by"] == day(6) and raw(14)["description"] == orig[14]["description"], (mt(4), raw(14)["description"]))
+check("4 a supplies the description said adds no line", raw(14)["description"] == orig[14]["description"], raw(14)["description"])
 check("4 the supplies line is the last bullet of the description", raw(5)["description"] == DESC + "\n- Needs: its output feeds the build", raw(5)["description"])
-it7 = dict(raw(7), gid="g7")
-m7 = _model.view(it7, _item_read._model_of(it7), None, lambda i_: _item_read._after_open(i_.get("metadata") or {}), check=False)
-check("5 the verifying item reads waiting on its end day, with the proof as the text of the wait", m7.state == _model.WAITING and W.basis_of(mt(7)) == "the nightly run is green" and mt(7)["wake"] == END_WAKE, (m7.state, mt(7)))
-check("5 …and it waits to the end of that day, as the verifying state read it (its end is now its wake, and whose move it is stays the same)",
-      W.wake_epoch(mt(7)["wake"]) is not None and wc(7) == wait_before[7], (wait_before[7], wc(7), mt(7)))
+check("5 a verifying item with no wake keeps its word, end and proof: without the word it would read alive", "differently" in res[7]["why"] and mt(7) == orig[7]["metadata"], (res[7], mt(7)))
 check("5 waiting.mover_for: the stored-doing items (a session as mover, nothing waited on) are a session's move, before and after the pass",
       all(wait_before[i]["kind"] == "session" and wc(i) == wait_before[i] for i in (1, 8, 12, 31)), [(i, wait_before[i], wc(i)) for i in (1, 8, 12, 31)])
 st_, d_ = call(op="retire", items=["g31"])
@@ -199,7 +187,8 @@ check("5 …a doing item is held whole, so the items that wait after it (g5, g14
 put(31, needs=[BACK], state="doing")      # the blocker as it was, for the undo below
 snap1 = snapshot()
 st_, d_ = call(op="retire", items=[f"g{i}" for i in OPEN])
-check("6 a second pass answers same for every item and rewrites no file", st_ == 200 and {r["action"] for r in d_["results"]} == {"same"} and snapshot() == snap1, (st_, {r["action"] for r in d_["results"]}))
+again = {int(r["item"].split("#")[1]): r["action"] for r in d_["results"] if r["action"] != "same"}
+check("6 a second pass answers same for every item it could set, refuses the verifying one again and rewrites no file", st_ == 200 and again == {7: "refused"} and snapshot() == snap1, (st_, again))
 
 # ---- 7. an item whose reading would change is refused
 put(21, needs=[BACK], state="parked")                                    # stored parked with no hold: it reads waiting; without the word it would read alive
@@ -223,17 +212,17 @@ for _i in (22, 23, 24, 25, 26): (T / f"store/g/{_i}.json").unlink(missing_ok=Tru
 
 # ---- 8. undo
 uf = migsvc.pass_load("20260101-000000-abcdef")
-check("8 the pass kept its results on the server (every item, set or same)", len(uf.get("items") or []) == len(OPEN) and sum(1 for r in uf["items"] if r["action"] == "set") == 8, len(uf.get("items") or []))
+check("8 the pass kept its results on the server (every item, set or same)", len(uf.get("items") or []) == len(OPEN) and sum(1 for r in uf["items"] if r["action"] == "set") == 7, len(uf.get("items") or []))
 undo_entries = [{"item": r["item"], "before": r["before"], "after": r["after"]} for r in uf.get("items") or [] if r["action"] == "set"]
 st_, d_ = call(op="unretire", items=undo_entries)
 check("8 undo puts every file back value for value (a restored key goes last in the file)", st_ == 200 and same_values(snapshot(), snap0 | {k: v for k, v in snapshot().items() if k in ("21.json",)}) and all(r["action"] == "set" for r in d_["results"]), (st_, [r["action"] for r in d_["results"]], [k for k in snap0 if snap0[k] != snapshot().get(k)]))
 st_, d_ = call(op="unretire", items=undo_entries)
 check("8 …undo twice is a no-op (every answer is same)", {r["action"] for r in d_["results"]} == {"same"}, d_)
 call(op="retire", items=["g3", "g5"])
-_update_svc._update("g3", sender="home-front", ask_by=day(9))                  # a session changes a key the pass wrote
+_update_svc._update("g5", sender="home-front", description=DESC + "\n- One more fact")                  # a session changes a key the pass wrote
 st_, d_ = call(op="unretire", items=[e for e in undo_entries if e["item"] in ("board#3", "board#5")])
 acts = {r["item"]: r["action"] for r in d_["results"]}
-check("8 a key a later save changed makes the entry `kept` (left as the session saved it); the others are put back", acts.get("board#3") == "kept" and acts.get("board#5") == "set" and mt(3).get("until") == day(9) and mt(5).get("supplies") == "its output feeds the build" and raw(5)["description"] == DESC, (acts, mt(3), raw(5)["description"]))
+check("8 a key a later save changed makes the entry `kept` (left as the session saved it); the others are put back", acts.get("board#5") == "kept" and acts.get("board#3") == "set" and raw(5)["description"] == DESC + "\n- One more fact" and mt(3).get("state") == "outside", (acts, mt(3), raw(5)["description"]))
 
 # ---- 9. the gate
 put(41, needs=["external"], state="outside")

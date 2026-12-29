@@ -954,12 +954,27 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
                | ({"id": ids[n]} if ids and n in ids else {})
             for n, (_rank, r, k) in sorted(best.items())}
     have = {n.casefold() for n in out}
+    for role, n in _board_pair():       # the board's front and back agents answer with no project where no page or record lists them
+        final = renamed_final(n, ren)
+        if n and n.casefold() not in have and not (final and final.casefold() in have):
+            out[n] = ({"role": role, "project": "", "board_agent": True}
+                      | ({"keeper": True} if n in marked else {})
+                      | ({"live": n in live} if live is not None else {})
+                      | ({"renamed_to": ren[n.casefold()]} if n.casefold() in ren else {})
+                      | ({"id": ids[n]} if ids and n in ids else {}))
+            have.add(n.casefold())
     for old, e in sorted(out.items()):          # a session renamed by hand: the page or record still lists the old name, so the new name gets the old entry's role (never over an entry of its own)
         new = renamed_final(old, ren)
         if new and new.casefold() not in have:
             out[new] = {k: v for k, v in e.items() if k not in ("renamed_to", "id")} | ({"live": new in live} if live is not None else {}) | ({"id": ids[new]} if ids and new in ids else {})
             have.add(new.casefold())
     return out
+
+
+def _board_pair() -> "tuple[tuple[str, str], ...]":
+    """((role, name), …) of the board's own front and back agents (core/board_fields.py `front` and `back`); an unset one has the name ""."""
+    from stackshot.core import board_fields as _bf
+    return tuple(zip(("front", "back"), _bf.pair(), strict=True))
 
 
 def renamed_final(name: str, ren: dict[str, str], limit: int = 8) -> str:
@@ -1186,7 +1201,7 @@ def _front_names() -> "frozenset[str]":
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None, retired_too: bool = False) -> list[str]:
     """[the roster's lead or builder of `project`], [] where it stores none. A page that reads through a hub asks the roster for its own key, then its hub's,
     and a stored holder is passed over when it is a retired session (unless `retired_too`) or `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice.
-    `worded()`, the mandate wording's answer, stands only for no project key and for a retired project, which the roster does not list."""
+    `worded()`, the mandate wording's answer, stands only for no project key and for a retired project, which the roster does not list. A project that lists no agent at all answers the board's back agent (_board_stand_in)."""
     key = str(project or "").strip().strip("/")
     if not key:
         return worded()
@@ -1200,7 +1215,30 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     def usable(n: str) -> bool:
         return n not in scoped and not (gone and gone(n)) and (retired_too or not _sr.retired(n)) and n not in _front_names()
     got = _roster_read.role_of(key, role, reader, usable=usable, load=_roster, then=hub if hub != key else "")
+    got = got or [n for n in _board_stand_in(key, hub, reg) if usable(n)]
     return got if got or not laid_from_other_board(key, reg) else worded()      # as roster_fronts: where the roster does not answer for agents laid from another board's record, that record's page answers
+
+
+def _board_stand_in(key: str, hub: str, reg: dict[str, dict[str, Any]]) -> list[str]:
+    """[the board's back agent] for a project with a page that lists no agent at all: none on the pages whose hub is its hub (the roster's memberships), none on its own page, its top-level page or their hubs. [] for a key with no page, with no
+    `back` field, or when the roster cannot be read."""
+    from stackshot.core import board_fields as _bf
+    back = _bf.get(_bf.BACK)
+    if not back or key not in reg or any((reg.get(p) or {}).get("agents") for p in front_pages(key, reg)):
+        return []
+    try:
+        listed = _pm.once("hubs_with_agents", lambda: frozenset(hub_of(m.project, reg) for e in _roster().entries.values() for m in e.projects), _roles_stamp)
+    except Exception as exc:  # noqa: BLE001
+        _roster_read.emit(f"roster unread: board back {key}: {type(exc).__name__}")
+        return []
+    return [] if hub in listed else [back]
+
+
+def stood_in(project: str) -> bool:
+    """Is the project's only builder the board's back agent standing in for it (_board_stand_in): it lists no agent of its own? A caller that checks a name against the page's own lists asks this."""
+    key = str(project or "").strip().strip("/")
+    reg = registry()
+    return bool(key) and bool(_board_stand_in(key, hub_of(key, reg), reg))
 
 
 def _roster_background(project: str, reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
@@ -1390,7 +1428,7 @@ def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bo
 def front_value() -> str:
     """The board's one front agent as sole_front reads it: `[front] agent` while the settings still name one, else the front the board's record stores (core/board_fields.py, `project.py board-set front NAME`). "" when neither."""
     from stackshot.core import board_fields as _bf
-    return str(_cfg.get("front", "agent") or "").strip() or _bf.get(_bf.FRONT)
+    return str(_cfg.FRONT_AGENT.raw() or "").strip() or _bf.get(_bf.FRONT)
 
 
 def _general_value(scope: str) -> str:
@@ -1533,7 +1571,7 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
         return ""
     reg = registry() if reg is None else reg
     got = _general_resolve(value, reg)[0]
-    if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.get("front", "agent") or "").strip():
+    if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.FRONT_AGENT.raw() or "").strip():
         got = _board_agent(value, reg, False, any_board=True)[0]      # the explicit setting stands though the roster files the agent under another board (a board run as its own server)
         got = got or _door_front_elsewhere(value)
     return got

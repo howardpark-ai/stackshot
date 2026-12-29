@@ -70,7 +70,6 @@ from stackshot.fleet import liveness as _lv
 from stackshot.core import config as _cfg
 from stackshot.service import store as _service_store
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import watching as watching_svc, event_waits as evwaits_svc
 from stackshot.web.tools import text as _wt_text
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -78,7 +77,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 SENT: list[tuple[str, str, str, str]] = []
 _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
 NOTES: list[tuple[str, str]] = []
@@ -219,11 +218,137 @@ item(24, wait_kind="event", wait_event="box_online box-a", ask_by=day(5), mover=
 reset()
 check("pass: an open wait whose machine is online turns on the next pass (the refusal is at the write only)", evwaits_svc.evwait_poll(time.time()) == ["a24"] and mt(24).get("mover") == BACK, mt(24))
 
+# ================================================================ a session of a member who is no admin of the instance is told of no machine
+from stackshot.anchors import machine_anchor as MA
+from stackshot.service import wait_fixes as wait_fixes_svc
+from stackshot.waits import wait_end as WE
+from stackshot.service import agent_key_store as _agent_key_store, member_scope as _scope
+_cfg.CFG["members"] = [{"name": "Pat Example", "emails": ["owner@example.test"], "admin": True},
+                       {"name": "Sam Example", "emails": ["second@example.test"], "agents": ["home-other"]}]
+THEIRS, UT = "home-other", U["home-other"]
+write_state()
+item(40, owner=UT, wait_kind="event", wait_event="box_online box-a", ask_by=day(5), mover=THEIRS, needs=[], subject="[home] a member's session waits for a machine")
+reset()
+evwaits_svc.evwait_poll(time.time() + 400)
+told = " ".join(x[2] for x in sent() if x[1] == UT)
+check("member: the wait still ends and the member's session is told", "a40" in {g for x in sent() for g in x[0].split(",")} and "online again" in told, sent())
+check("member: ...without the machine's name", told and "box-a" not in told, told)
+
+item(41, owner=UT, mover=THEIRS, next="home-other: run the test", subject="[home] a member's item under a machine anchor")
+item(42, owner=UB, mover=BACK, next="team-back: run the test", subject="[home] an admin's item under a machine anchor")
+MA.save({"projects/alpha": [{"machine": "box-a", "items": ["a41", "a42"], "added": now0, "by": "team-back"}]})
+MA.seen_save({"box-a": 0.0})
+reset()
+evwaits_svc.machine_anchor_poll(time.time(), set())
+to = lambda sid: " ".join(x[2] for x in sent() if x[1] == sid)
+check("member: a machine anchor still tells the member's session about its item", "a41" in {g for x in sent() for g in x[0].split(",")} and to(UT), sent())
+check("member: ...without the machine's name", to(UT) and "box-a" not in to(UT), to(UT))
+check("admin: the same anchor names the machine to the admin's session", "box-a checked in" in to(UB), to(UB))
+
+facts = wait_fixes_svc._wait_end_facts()
+def gaps(gid, who, text):
+    return WE.item_gaps(gid, {"next": f"{who}: {text}", "project": "projects/alpha"}, who, "alive", facts, lambda ref: "", lambda a, b: a == b, now0)
+for text, secret in (("wait for box-a to come online", ("online now",)), ("wait for box-b to come online", ("box_online box-b",)), ("wait for box-zz9 to come online", ("box-a", "box-c", "known"))):
+    mine = gaps("a41", THEIRS, text)
+    said = " ".join(f"{g.evidence} {g.plan} {g.entity}" for g in mine)
+    check(f"member: the wait-end rule on {text!r} says a wait is missing and nothing about the fleet", len(mine) == 1 and not mine[0].plan and not any(w in said for w in secret), mine)
+check("admin: the wait-end rule names the machine and its state", "online now" in gaps("a42", BACK, "wait for box-a to come online")[0].evidence
+      and gaps("a42", BACK, "wait for box-b to come online")[0].entity == "box-b")
+KEYED = "home-keyed"      # Sam's by the record of its agent key alone: no [[members]] line, no project record, no machine
+_agent_key_store.issue(KEYED, member="Sam Example", mark=_agent_key_store.ORDINARY)
+check("member: an agent known only by its key is a member's session", _scope.members_session(KEYED))
+mine = gaps("a41", KEYED, "wait for box-a to come online")
+check("member: ...so the wait-end rule says nothing of the fleet to it", len(mine) == 1 and not mine[0].plan and "box-a" not in f"{mine[0].evidence} {mine[0].entity}", mine)
+asked: list[str] = []
+facts = facts._replace(machines_closed=lambda mover: not asked.append(mover))
+gaps("a41", KEYED, "run the test")
+check("wait-end: an item with no machine line does not ask whose the mover is", not asked, asked)
+_cfg.CFG.pop("members")
+
 # ================================================================ the tool text
 tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
 check("tool text: create and update name box_online in the wait_event parameter and in the description (what it is for; an online or unknown machine is refused)",
       all("box_online <machine>" in tools[n].parameters["properties"]["wait_event"]["description"] and "box_online <machine>" in tools[n].description for n in ("create", "update"))
       and "unknown name is refused" in tools["update"].description, None)
+
+# ================================================================ a renamed machine
+# The table's id column (6th) and its other names (7th): box-b is now lab-b. The stored records, anchors and waits still say box-b.
+from stackshot.anchors import machine_anchor as MA
+from stackshot.core import machine_names as MN
+from stackshot.fleet import clients as _clients
+from stackshot.fleet import fleet as _fl
+(T / "names.tsv").write_text("host-a\tbox-a\ta\nlab-b\tlab-b\tb\t\t\tid-2\thost-b,box-b\nhost-c\tbox-c\tc\n")
+(T / "fleet/b").mkdir()
+(T / "fleet/b/machine.json").write_text(json.dumps({"letter": "b", "fleet": "box-b"}))
+_cfg.CFG["paths"]["fleet_names"] = str(T / "names.tsv")
+_fl.FLEET_DIR = T / "fleet"
+write_state()
+check("renamed: the fleet's names give the current one, though the machine's own file still says the old one", _fl.names().get("b") == "lab-b", _fl.names())
+check("renamed: a former name and the hostname it had find the machine's row, so a box under a new name takes no new letter",
+      all(_clients.names_table().get(n) == ("lab-b", "b") for n in ("box-b", "host-b", "lab-b")), _clients.names_table())
+boxes = evwaits_svc.evw_boxes()
+check("renamed: every name of the machine is one box, shown under the current name", [boxes.get(n, ("", None))[0] for n in ("box-b", "host-b", "lab-b")] == ["lab-b"] * 3, {k: v[0] for k, v in boxes.items()})
+check("renamed: a stored box_online wait reads under the current name", EW.parse("box_online box-b").machine == "lab-b" and EW.words("box_online host-b") == "lab-b coming online", EW.parse("box_online box-b"))
+check("renamed: a wait turns on an event under any name of the machine",
+      EW.matches(EW.parse("box_online box-b"), EW.event(EW.BOX_ONLINE, machine="lab-b")) and EW.matches(EW.parse("box_online lab-b"), EW.event(EW.BOX_ONLINE, machine="box-b")), None)
+check("renamed: a recycle wait that names the old name matches the new one, and no other machine",
+      EW.matches(EW.parse("recycle box-b"), EW.event(EW.RECYCLE, machine="host-b")) and not EW.matches(EW.parse("recycle box-b"), EW.event(EW.RECYCLE, machine="box-a")), None)
+MA.save({"projects/alpha": [{"machine": "box-b", "items": None, "added": now0, "by": BACK}]})
+check("renamed: a stored machine anchor is one of the machine's current name", [e["machine"] for e in MA.load().get("projects/alpha", [])] == ["lab-b"], MA.load())
+MA.seen_save({"box-b": 7.0, "lab-b": 5.0})
+check("renamed: the check-ins already told carry over, the latest of them", MA.seen_load() == {"lab-b": 7.0}, MA.seen_load())
+(T / "state/machines-list.json").write_text(json.dumps({"machines": [{"name": "lab-b", "hostname": "lab-b"}, {"name": "box-a"}]}))
+check("renamed: a step naming a former name still names the machine", MN.groups()[0] == ("lab-b", "host-b", "box-b") and MN.groups()[1] == ("box-a",), MN.groups())
+_own = _fl.own_hostname
+_fl.own_hostname = lambda: "host-b"
+check("renamed: this box answers to its former and current names", all(_fl.is_own_host(n) for n in ("box-b", "host-b", "lab-b")) and not _fl.is_own_host("box-a"), _fl.own_names())
+_fl.own_hostname = _own
+from stackshot.service import recycle as _recycle
+from stackshot.web.ui import state_shared as _shared
+_had = _recycle._fleetev.fleet_names, _recycle._sr._sessions_index
+_recycle._fleetev.fleet_names, _recycle._sr._sessions_index = (lambda: {"b": "lab-b"}), (lambda: {"s-b": {"machine": "b"}})
+check("renamed: a session of the machine is still on it for a client token minted under the former name", _recycle._on_machine("box-b")[1]("s-b") and not _recycle._on_machine("box-a")[1]("s-b"), None)
+_recycle._fleetev.fleet_names, _recycle._sr._sessions_index = _had
+_st = json.loads((T / "state/clients/state.json").read_text())
+_st["machines"]["host-b"].update(puller_version="1", puller=iso(time.time()))
+(T / "state/clients/state.json").write_text(json.dumps(_st))
+_lag = _shared.provision_lag(datetime.datetime.now(datetime.timezone.utc))
+check("renamed: a machine behind on its puller is listed under the current name, and as online", _lag == [("lab-b", True)], _lag)
+# the machine was minted again under its new name and the old record is still there: the record that checked in last speaks for it
+def _records(**by_name):
+    st = json.loads((T / "state/clients/state.json").read_text())
+    st["machines"] = {n.replace("_", "-"): {"letter": "b", "fleet": f, "puller_version": v, "puller": iso(time.time() - ago)} for n, (f, v, ago) in by_name.items()}
+    (T / "state/clients/state.json").write_text(json.dumps(st))
+    return _shared.provision_lag(datetime.datetime.now(datetime.timezone.utc))
+_cur = _clients.puller_current()
+_lag = _records(lab_b=("lab-b", _cur, 0), host_b=("box-b", "1", 86400))
+check("renamed, two records: a current machine that checked in is not listed for the stale record under its old name", _lag == [], _lag)
+_lag = _records(lab_b=("lab-b", "1", 0), host_b=("box-b", "1", 86400))
+check("renamed, two records: a machine behind is listed once, online as its newest record says", _lag == [("lab-b", True)], _lag)
+_lag = _records(host_b=("box-b", "1", 86400), lab_b=("lab-b", "1", 0))
+check("renamed, two records: the order of the records does not matter", _lag == [("lab-b", True)], _lag)
+def _card(): return _clients._view(_clients.load(), time.time())["b"][0]["online"]["ok"]
+_records(lab_b=("lab-b", "1", 0), host_b=("box-b", "1", 86400))
+check("renamed, two records: the machine's card is online as its newest record says, the stale one sorting last", _card() is True, _clients.load()["machines"])
+_records(host_b=("box-b", "1", 86400), lab_b=("lab-b", "1", 0))
+check("renamed, two records: ...and in the other order", _card() is True, _clients.load()["machines"])
+def _claim(*records):
+    """Machine "a" reports a session that machine "b" holds and reported just now; `records` are b's, as (name, seconds since its puller). True when the report is taken."""
+    now, u = time.time(), "0f0f0f0f-0000-4000-8000-000000000001"
+    st = {"machines": {n: {"letter": "b", "puller": iso(now - ago)} for n, ago in records}, "sessions": {u: {"machine": "b", "name": "held", "seen": iso(now)}}}
+    return _clients._upsert(st, "a", {"uuid": u, "name": "held"}, "hook", now) is not None
+check("renamed, two records: the holder is online by its newest record, the stale one first", not _claim(("host-b", 86400), ("lab-b", 0)), None)
+check("renamed, two records: ...and in the other order", not _claim(("lab-b", 0), ("host-b", 86400)), None)
+check("renamed, two records: a holder with no record checked in lately does not keep the session", _claim(("host-b", 86400), ("lab-b", 3600)), None)
+# a name that two ids claim names neither machine
+_good = (T / "names.tsv").read_text()
+(T / "names.tsv").write_text("lab-b\tlab-b\tb\t\t\tid-2\tshared,box-b\nlab-c\tlab-c\tc\t\t\tid-3\tShared\n")
+check("renamed: a name claimed by two machine ids renames nothing, and the other names still do",
+      MN.current_name("shared") == "shared" and MN.current_name("box-b") == "lab-b" and "shared" not in MN.renamed(), MN.renamed())
+(T / "names.tsv").write_text(_good)
+write_state()
+(T / "names.tsv").write_text("host-a\tbox-a\ta\nhost-b\tbox-b\tb\nhost-c\tbox-c\tc\n")
+check("renamed: a table with no id column renames nothing", _fl.names().get("b") == "box-b" and EW.parse("box_online host-b").machine == "host-b" and "lab-b" not in _clients.names_table(), _fl.names())
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

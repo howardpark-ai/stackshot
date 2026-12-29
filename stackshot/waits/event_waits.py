@@ -25,11 +25,14 @@ A bare #n or n names a pull request of this repository. A box_online wait names 
 online now: there would be nothing to wait for. It turns on the first pass after the machine's puller checks in again. The wait needs a backstop date beside the event (ask_by or a wake) that is after now (a day falls due at 00:00 in the instance timezone): the day the item comes back anyway if the event never came.
 Live today (`live`): the PR kinds, box_online, recycle, every fleet_op form (any verb, `any`, `many`: the fleet tool reports the end of every op with `client.py event --kind fleet_op`) and job_ok (the job-ok report of a failed job's next green run). A job_run wait is not live: nothing reports a job's run, so it turns only on its backstop; `job_ok <name>` is the one to wait on.
 
-Pure functions of strings and dicts: no server import, no clock read, so the server, the guards, the renderer and the tests share one copy of what an event is."""
+Functions of strings and dicts: no server import, no clock read, so the server, the guards, the renderer and the tests share one copy of what an event is. The one file read is the names table's ids
+(core/machine_names.renamed), so a renamed machine is the same machine under either name."""
 from __future__ import annotations
 
 import re
 from typing import Any, NamedTuple
+from stackshot.core import machine_names as _mn
+from stackshot.core.text import one_line
 
 PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK, ITEM_ANSWERED = "pr_released", "pr_merged", "recycle", "fleet_op", "job_run", "box_online", "job_ok", "item_answered"
 KINDS = (PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK, ITEM_ANSWERED)
@@ -60,7 +63,7 @@ class Spec(NamedTuple):
 
 def parse(text: Any) -> Spec:
     """A phrase ("pr_released #7", "recycle box-1", "fleet_op many", "job_ok nightly") → the Spec; EventWaitError with the forms otherwise."""
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     if not s:
         raise EventWaitError(f"an event wait names its event in wait_event: {FORMS}")
     kind, _, arg = s.partition(" ")
@@ -82,15 +85,15 @@ def parse(text: Any) -> Spec:
     if kind == BOX_ONLINE:
         if len(parts) != 1 or not _NAME.fullmatch(parts[0]):
             raise EventWaitError(f"box_online names the machine to wait for: box_online <machine>; got {arg[:60]!r}")
-        return Spec(kind, "", parts[0])
+        return Spec(kind, "", _mn.current_name(parts[0]))
     if kind == RECYCLE:
         if len(parts) > 1 or (parts and not _NAME.fullmatch(parts[0])):
             raise EventWaitError(f"recycle takes at most a machine: recycle [<machine>]; got {arg[:60]!r}")
-        return Spec(kind, "", parts[0] if parts else "")
+        return Spec(kind, "", _mn.current_name(parts[0]) if parts else "")
     if kind == FLEET_OP:
         if not 1 <= len(parts) <= 2 or not _VERB.fullmatch(parts[0].lower()) or (len(parts) == 2 and not _NAME.fullmatch(parts[1])):
             raise EventWaitError(f"fleet_op takes the op and at most a machine: fleet_op <verb | any | many> [<machine>] (any = every op, many = every op over more than one session); got {arg[:60]!r}")
-        return Spec(kind, parts[0].lower(), parts[1] if len(parts) == 2 else "")
+        return Spec(kind, parts[0].lower(), _mn.current_name(parts[1]) if len(parts) == 2 else "")
     if len(parts) != 1 or not _NAME.fullmatch(parts[0]):         # job_ok, job_run
         raise EventWaitError(f"{kind} takes the job's name: {kind} <name>; got {arg[:60]!r}" + (f". {JOB_RUN_NOTE}" if kind == JOB_RUN else ""))
     return Spec(kind, parts[0])
@@ -136,7 +139,7 @@ def words(phrase: Any) -> str:
     try:
         sp = parse(phrase)
     except EventWaitError:
-        return " ".join(str(phrase or "").split())
+        return one_line(phrase)
     if sp.kind in PR_KINDS:
         return f"PR {sp.key if sp.key.startswith('#') else '#' + sp.key.rpartition('#')[2]} " + ("live" if sp.kind == PR_RELEASED else "merged") + ("" if sp.key.startswith("#") else f" ({sp.key.rpartition('#')[0]})")
     if sp.kind == RECYCLE:
@@ -167,10 +170,10 @@ def matches(spec: Spec, ev: dict[str, Any]) -> bool:
     if spec.kind in PR_KINDS:
         return ev.get("key") == spec.key
     if spec.kind == BOX_ONLINE:
-        return str(ev.get("machine") or "").lower() == spec.machine.lower()
+        return _mn.current_name(str(ev.get("machine") or "")).lower() == spec.machine.lower()
     if spec.kind == ITEM_ANSWERED:
         return ev.get("key") == spec.key
-    if spec.machine and ev.get("machine") != spec.machine:
+    if spec.machine and _mn.current_name(ev.get("machine") or "") != spec.machine:
         return False
     if spec.kind == RECYCLE:
         return True
@@ -194,7 +197,7 @@ def unit_stem(name: str) -> str:
 def arrival(ev: dict[str, Any]) -> str:
     """What the mover is told arrived: the event's own words when it carries them, else a plain line built from it."""
     if ev.get("what"):
-        return " ".join(str(ev["what"]).split())
+        return one_line(str(ev["what"]))
     k = ev.get("kind")
     if k in PR_KINDS:
         n = str(ev.get("key") or "").rpartition("#")[2]
@@ -236,4 +239,4 @@ def event_from_report(body: dict[str, Any]) -> dict[str, Any]:
             raise EventWaitError("sessions is a whole number")
         if sessions < 0:
             raise EventWaitError("sessions is a whole number")
-    return event(kind, "", machine, verb if kind == FLEET_OP else "", name if kind == JOB_RUN else "", sessions, " ".join(str(body.get("result") or "").split())[:80], " ".join(str(body.get("text") or "").split())[:240])
+    return event(kind, "", machine, verb if kind == FLEET_OP else "", name if kind == JOB_RUN else "", sessions, one_line(body.get("result"))[:80], one_line(body.get("text"))[:240])

@@ -29,7 +29,7 @@ Covers:
 
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     sys.path.insert(0, SCR); sys.path.insert(0, STACK)
-    import _scratch
+    import _env, _scratch
     import _frontdoor_brains as fb
     import httpx
     from stackshot.core import access_log, frontdoor_signin_config as sc
@@ -45,7 +45,7 @@ Covers:
 
     CLOCK = [1_800_000_000.0]
     FILE = T / "access" / "log.jsonl"
-    access_log._now = lambda: CLOCK[0]
+    _env.clock(lambda: CLOCK[0], "access_log")
     access_log._mono = lambda: CLOCK[0]
     from stackshot.core import frontdoor_identity as ident
     access_log._file = lambda ts: FILE

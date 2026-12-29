@@ -63,11 +63,10 @@ def check(name, cond, got=None):
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 
 from stackshot.core import config as _cfg; from stackshot.service import landed as ld; from stackshot.notify import landed as ld_rules
-from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web import render; from stackshot.web import search; from stackshot.web import runners
+from stackshot.web import server; from stackshot.web import render; from stackshot.web import search; from stackshot.web import runners
 from stackshot.web import answers as _web_answers
 from stackshot.waits import watchers as _watch
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import watching as watching_svc
 from stackshot.web import app as _wapp
 from stackshot.web.tools import complete as _wt_complete
@@ -79,10 +78,9 @@ from stackshot.web import board_home as _web_board_home
 from stackshot.web import ui as ui_pkg
 from stackshot.web.ui import render as r2, search as s2, runners as n2
 from starlette.testclient import TestClient
-from stackshot.web.routes import ui_api as _rt_ui
-pub = [0]; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = _rt_answers._publish = _rt_ui._publish = lambda: pub.__setitem__(0, pub[0] + 1)      # the routes (web/routes/) look the publish up on their own modules
+pub = [0]; _web_publish.PUBLISHER = lambda: pub.__setitem__(0, pub[0] + 1)      # the routes (web/routes/) look the publish up on their own modules
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 NEWD = "- The thing works and is in use"
 for i, who in ((3, "alpha-x"), (4, "alpha-x"), (5, "beta-x")):

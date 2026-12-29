@@ -142,6 +142,8 @@ allow = [
     "owner is going away",
     "owner parameter",
     "owner, the old name of mover",
+    # service/vm_held.py ALLOWED: the argument names `update` takes, one of them the old name of mover: names a call sends, not text a session reads.
+    "outcome outcome_text owner owner_name",
     # whatschanged.py SEED: the two hand-written brief lines of Tue Oct 27th (the two releases) say what the word was replaced by. Delete them, and the SEED, after Tue Nov 3rd 2026.
     "never owner",
     "owner is accepted with a note",

@@ -14,13 +14,11 @@ EMAIL = "oliver@example.org"
 BOARD = "https://stackshot.test"
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
 toml = _instance.apply(_instance.base_toml())
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                 ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai"), ("base_url", BOARD), ("board_url", BOARD)):
+for key, val in (("base_url", BOARD), ("board_url", BOARD)):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_emails(_instance.set_person(toml), [EMAIL])
 toml, n = re.subn(r"(?m)^ui_open = true", "ui_open = false", toml); assert n == 1
-(T / "stackshot.toml").write_text(toml + '\n[web]\npath_prefix = "atlas"\n', encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+_env.write(tmp, toml + '\n[web]\npath_prefix = "atlas"\n', rulebook=False, rules=False)
 for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")

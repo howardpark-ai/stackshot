@@ -688,6 +688,28 @@ try:
     status2, d = post("guest-again", action="put", name="guest-job", description="back again")
     check("a token made for them afterwards still reaches nothing of the board: the membership decides", (status, rows) == (200, []) and status2 == 400 and d.get("error") == jobs.HIDDEN, (rows, d))
 
+    # a renamed machine: the rows written under its former name are read, changed and removed under either name
+    table = T / "names.tsv"
+    from stackshot.core import config as _cfg
+    had = _cfg.CFG["paths"].get("fleet_names")
+    try:
+        post("admin-box", action="put", **{**NEW, "name": "moved"})
+        post("admin-box", action="put", name="moved", machine="other", account="dev", here=HERE)
+        table.write_text("crate\tcrate\ta\t\t\tid-1\tbox\n")
+        _cfg.CFG["paths"]["fleet_names"] = str(table)
+        status, rows = listed("crate", token="admin-box")
+        got = [(r["name"], [m["machine"] for m in r["machines"]]) for r in rows if r["name"] == "moved"] if status == 200 else rows
+        check("renamed: a read under the new name holds the job recorded under the old, shown under the new", got == [("moved", ["crate"])], (status, got))
+        status, d = post("admin-box", action="put", name="moved", machine="crate", account="ops", here=HERE)
+        check("renamed: a put under the new name changes that row and adds none", status == 200 and sorted((m["machine"], m["account"]) for m in d["job"]["machines"]) == [("crate", "ops"), ("other", "dev")], (status, d))
+        status, d = post("admin-box", action="remove", name="moved", machine="crate")
+        check("renamed: a remove under the new name takes that row", (status, d) == (200, {"removed": True}), (status, d))
+        status, d = post("admin-box", action="remove", name="moved", machine="other")
+        check("renamed: ...and the last row is still never removed alone", status == 400 and "only machine" in d["error"], (status, d))
+    finally:
+        _cfg.CFG["paths"]["fleet_names"] = had
+        post("admin-box", action="remove", name="moved")
+
     pg_ctl("-m", "immediate", "stop"); started = False
     rc, out, err = cli("get", "job-drift")
     check("a record that cannot be read is exit 1, never no drift", rc == 1 and "not checked" in err and "0 drift" not in out, (rc, out, err))

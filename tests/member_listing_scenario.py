@@ -6,7 +6,7 @@ refuses. Every other name stays refused. The fleet view is the one the server wr
 (no STACKSHOT_FLEET_DIR), so a report is seen here as in service.
 
     tests/run-suite member_listing        -> exit 0 / 1"""
-import asyncio, contextlib, json, logging, os, pathlib, re, sys
+import asyncio, contextlib, json, logging, os, pathlib, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 
@@ -14,15 +14,9 @@ tmp = _scratch.mkdtemp(prefix="memberlisting-"); T = pathlib.Path(tmp)
 OWNER, MEMBER, THIRD = "owner@example.test", "second@example.test", "third@example.test"
 SAM = "Sam Example"      # the listing member
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = (_instance.drop_members(toml) + f'\n[[members]]\nname = "Pat Example"\nadmin = true\nemails = ["{OWNER}"]\n'
         f'\n[[members]]\nname = "{SAM}"\nemails = ["{MEMBER}"]\nagents = ["sam-helper"]\n\n[[members]]\nname = "Kim Example"\nemails = ["{THIRD}"]\n')
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(HOME=f"{tmp}/home", STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+_env.write(tmp, toml, home=True, timezone=None, sessions="sala")
 for name in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
     os.environ.pop(name, None)
 for d in ("store/a", "sala/a", "brain/projects", "secrets", "state", "home"):
@@ -139,7 +133,7 @@ except Exception as e:      # noqa: BLE001
     res = str(e)
 caller[0] = ""
 meta = json.loads((T / "store/a/2.json").read_text())["metadata"]
-check("... and the member then makes it an item's mover", meta.get("mover") == "home-tern-main", (res, meta))
+check("... and the member then makes it an item's mover, which waits for the owner's OK with the step", (meta.get("owner_ok") or {}).get("moved", {}).get("mover") == "home-tern-main", (res, meta))
 TEAL = made("home-teal")
 check("sambox polls", polled("sambox", [{"uuid": uid(1), "name": "home-tern-main"}, {"uuid": uid(2), "name": "home-teal-main"}]) == 200)
 listed("a session the member's machine polled", TEAL, "home-teal-main")

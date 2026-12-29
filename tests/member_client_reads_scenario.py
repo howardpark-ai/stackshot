@@ -4,20 +4,16 @@ Two boards on one machine: this one and `side-board` (a folder of boards_dir wit
 token, with the instance admin's, and with one that records no member. The member's answers name nothing of the other board and no session that is no agent of this board; the other two are answered as ever.
 
     tests/run-suite member_client_reads        -> exit 0 / 1"""
-import datetime, hashlib, json, logging, os, pathlib, re, sys, time
+import datetime, hashlib, json, logging, os, pathlib, re, socket, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance, _stored_roles
+import _scratch, _instance, _stored_roles, _env
 
 tmp = _scratch.mkdtemp(prefix="memberclient-"); T = pathlib.Path(tmp)
 SIDE = T / "boards/side-board"
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'
 toml += '\n[[members]]\nname = "Pat Example"\nemails = ["owner@example.test"]\nadmin = true\n\n[[members]]\nname = "Sam Example"\nemails = ["second@example.test"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False, timezone=None, home=True, sessions="sala")
 for d in ("store/a", "secrets", "brain/projects", "state/site", "state/clients", "home", "sala/a", "fleet/a", "fleet/b"):
     (T / d).mkdir(parents=True, exist_ok=True)
 for d in ("store", "state"):
@@ -25,7 +21,6 @@ for d in ("store", "state"):
 TOKENS = {name: hashlib.sha256(name.encode()).hexdigest() for name in ("sambox", "patbox", "plainbox")}
 MEMBERS = {"sambox": {"member": "Sam Example"}, "patbox": {"member": "Pat Example"}, "plainbox": {}}
 (T / "secrets/clients.json").write_text(json.dumps({n: {**v, "sha256": hashlib.sha256(TOKENS[n].encode()).hexdigest()} for n, v in MEMBERS.items()}))
-os.environ.update(HOME=f"{tmp}/home", STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
 
 SEEN = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -128,8 +123,12 @@ with TestClient(app) as web:
     state = json.loads(get("sambox", "state-files")[1])
     check("member: state-files keeps this board's sessions", sorted(r["name"] for r in state["fleet"]["a"]["sessions"].values()) == sorted([OWN, SHARED]), state["fleet"])
     check("member: state-files gives no machine that runs none of them", sorted(state["fleet"]) == ["a"], sorted(state["fleet"]))
-    check("member: state-files gives of a machine its name and whether it is up, no version or setup record", not {"claude", "setup", "updates", "stackshot"} & set(state["fleet"]["a"]["machine"])
-          and state["fleet"]["a"]["machine"]["online"] is True, state["fleet"]["a"]["machine"])
+    check("member: state-files gives of another machine its letter alone", state["fleet"]["a"]["machine"] == {"letter": "a"}, state["fleet"]["a"]["machine"])
+    check("member: state-files does not name the server's host", state["host"] and state["host"] != socket.gethostname(), state["host"])
+    (T / "state/clients/state.json").write_text(json.dumps({"machines": {"sambox": {"letter": "a", "fleet": "hostbox"}}, "sessions": {}}))
+    own = json.loads(get("sambox", "state-files")[1])["fleet"]["a"]["machine"]
+    check("member: state-files gives of the member's own machine its name and whether it is up, no version or setup record", own.get("fleet") == "hostbox" and own.get("online") is True
+          and not {"claude", "setup", "updates", "stackshot"} & set(own), own)
     check("member: state-files keeps this board's projects", "projects/alpha" in (state["projects"] or {}).get("by_key", {}), state["projects"])
     roles = json.loads(get("sambox", "roles")[1])
     check("member: roles keeps this board's agents", {OWN, SHARED} <= set(roles["sessions"]), roles)
@@ -144,6 +143,7 @@ with TestClient(app) as web:
     # ---------------------------------------------------------------- the admin's machine and one that records no member lose nothing
     for machine in ("patbox", "plainbox"):
         state = json.loads(get(machine, "state-files")[1])
+        check(f"{machine}: state-files names the server's host and every machine", state["host"] == socket.gethostname() and state["fleet"]["b"]["machine"]["fleet"] == "ferrybox", (state["host"], state["fleet"]["b"]["machine"]))
         check(f"{machine}: state-files carries every machine and session", sorted(state["fleet"]) == ["a", "b"] and len(state["fleet"]["a"]["sessions"]) == 4 and state["fleet"]["a"]["machine"]["master_session"] == PRIVATE, state["fleet"])
         check(f"{machine}: state-files carries the versions", (state["versions"] or {}).get("packages"), state["versions"])
         check(f"{machine}: state-files carries the other board's projects", "projects/ferry" in state["projects"]["by_key"], state["projects"])

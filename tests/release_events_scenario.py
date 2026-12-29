@@ -5,6 +5,7 @@ release.sh is run by the release suites' harness beside its stubs: no network, n
   2  a write that cannot happen (a folder stands where the file goes): the same exit status, deploy, messages and decision trace, and nothing printed about it
   3  a group release: each PR has its own events, up to deployed
   4  stage_event itself: quotes, backslashes, control characters and a long detail still make one JSON line; no stage is null; a FIFO at the path or a write that stalls holds nothing
+  5  the import direction: web/ui/releasing.py reads release.sh's files through core/release_stage.py, never through audit/
 
     tests/run-suite release_events        -> exit 0 / 1"""
 from _release_harness import BASE, GOOD, STACK, _norm, check, fast, finish, json, os, pathlib, re, red, shutil, subprocess, sys, tempfile, time

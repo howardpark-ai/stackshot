@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The job for vm/test/testvm.sh that plays the VM host: libvirt is installed in the throwaway VM, vm/create.py makes two small
 # guests there, and the job checks what they reach, a reboot and a power cut of the host, who owns a stopped guest's disks, a rebuild of a
-# system disk, rebuilds that must be refused, the files' modes, a move by `adopt`, the removal, and creates and removals that fail or are killed.
+# system disk, rebuilds that must be refused, the files' modes, a move by `adopt`, a backup and a restore of a data disk, the removal (which
+# keeps the data disks), and creates and removals that fail or are killed.
 # Its `verify` step (a held or imported VM of a passed run) makes the two guests again, checks what they reach and removes them.
 # Every address it uses is a stand-in made here. It changes the machine it runs on, so it refuses to run outside the test VM.
 #
@@ -137,8 +138,9 @@ snapshot() {
       && echo '# nft tables' && timeout 60 nft list tables | sort \
       && echo '# links' && timeout 60 ip -br link | awk '$1 !~ /^v-/ {print $1}' | sort \
       && echo '# units' && find /etc/systemd/system | sort; } >"$1" || fail "the list of what the host holds could not be read ($1)"
-    # these folders may not be there
-    { echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu /var/lib/libvirt/qemu/save /etc/libvirt/hooks /etc/tmpfiles.d 2>/dev/null | sort; } >>"$1"
+    # these folders may not be there. The data disks that `remove` keeps are left out, and the state folder itself, which holds them
+    { echo '# state'; find /var/lib/stackshot-vm /var/log/libvirt/qemu /var/lib/libvirt/qemu/save /etc/libvirt/hooks /etc/tmpfiles.d 2>/dev/null \
+        | grep -v -e '^/var/lib/stackshot-vm$' -e '^/var/lib/stackshot-vm/\.kept' | sort; } >>"$1"
 }
 
 # the snapshot shows each thing create makes, so two equal snapshots mean something
@@ -264,6 +266,49 @@ move_and_adopt() {
     wait_guest $ONE
     marker "after adopt: the marker in /home is there, still the account's"
     private_files "after adopt"
+}
+
+# copies of the data disk with the real virsh and qemu-img: of a running guest, put back into it, and into a new VM after `remove`
+data_copies() {
+    local d=/var/lib/stackshot-vm/one kept=/var/lib/stackshot-vm/.kept/one.2 copy=$WORK/data-copy sign_in=made-up-sign-in-7f3a9c
+    local data=(python3 "$REPO/vm/datadisk.py")
+    expect ok "data: the first guest is started" V start one
+    wait_guest $ONE
+    expect ok "data: a file and a made-up sign-in are in the account's home" \
+        G $ONE "echo before | sudo -u $ACC tee ~$ACC/state && sudo -u $ACC mkdir -p ~$ACC/.claude && echo $sign_in | sudo -u $ACC tee ~$ACC/.claude/.credentials.json && sync"
+    "${data[@]}" backup one --to "$copy" --apply >"$WORK/backup.log" 2>&1 && pass "backup of a running guest" || { fail "backup of a running guest"; tail -20 "$WORK/backup.log"; }
+    expect ok "the guest runs on after the backup" test "$(V domstate one)" = running
+    expect ok "... and takes a write" G $ONE "echo after | sudo -u $ACC tee ~$ACC/state && sync"
+    expect ok "the copy is checked" "${data[@]}" check "$copy"
+    qemu-img convert -U -O raw "$d/data.qcow2" "$WORK/now.raw"
+    expect ok "control: the VM's disk holds the sign-in" grep -qaF "$sign_in" "$WORK/now.raw"
+    qemu-img convert -O raw "$copy/data.qcow2" "$WORK/copy.raw"
+    expect ok "control: the copy holds the user's file, as it was at the backup" test "$(debugfs -R "cat /$ACC/state" "$WORK/copy.raw" 2>/dev/null)" = before
+    expect 1 "the copy holds no byte of the sign-in" grep -qaF "$sign_in" "$WORK/copy.raw"
+    rm -f "$WORK/now.raw" "$WORK/copy.raw"
+    refusal "is running" "restore under a running guest is refused" "${data[@]}" restore one --from "$copy" --apply
+
+    V shutdown one >/dev/null
+    is_off one "before the restore"
+    "${data[@]}" restore one --from "$copy" --apply >"$WORK/restore.log" 2>&1 && pass "restore" || { fail "restore"; tail -20 "$WORK/restore.log"; }
+    expect ok "the disk it had is set aside, root's alone" test "$(stat -c %U:%a "$d/data-before-restore-1.qcow2")" = root:600
+    expect ok "the guest starts from the restored disk" V start one
+    wait_guest $ONE
+    expect ok "after restore: the file is as it was at the backup" G $ONE "sudo grep -qx before ~$ACC/state"
+    expect 1 "after restore: the sign-in is not there" G $ONE "sudo test -e ~$ACC/.claude/.credentials.json"
+    marker "after restore: the marker in /home is there, still the account's"
+
+    expect ok "remove of a VM with data disks" "${CREATE[@]}" remove one --apply
+    expect ok "... keeps the disk and the one set aside, root's alone" test "$(stat -c %U:%a "$kept/data.qcow2" "$kept/data-before-restore-1.qcow2" | sort -u)" = root:600
+    refusal "not of 'three'" "a copy of one VM is not given to another" "${CREATE[@]}" create three "${args[@]}" --account "$ACC" --restore-from "$copy" --apply
+    "${CREATE[@]}" create one "${args[@]}" --account "$ACC" --restore-from "$copy" --apply >"$WORK/create-restored.log" 2>&1 \
+        && pass "create from the copy" || { fail "create from the copy"; tail -20 "$WORK/create-restored.log"; }
+    wait_guest $ONE
+    expect ok "in the new VM: the file is as it was at the backup" G $ONE "sudo grep -qx before ~$ACC/state"
+    expect 1 "in the new VM: the sign-in is not there" G $ONE "sudo test -e ~$ACC/.claude/.credentials.json"
+    marker "in the new VM: the marker in /home is there, still the account's"
+    V shutdown one >/dev/null
+    is_off one "after the copies"
 }
 
 # shim TOOL MATCH THEN: a TOOL on the path that does its work and then, where its arguments hold MATCH, THEN
@@ -441,6 +486,7 @@ shuts_itself_down one $ONE "after adopt"
 expect ok "the host's own hook is as it was" cmp /etc/libvirt/hooks/qemu "$WORK/own-hook"
 expect ok "... and was called for the guest" grep -qx "one release" "$WORK/own-hook.log"
 rm -f /etc/libvirt/hooks/qemu
+data_copies
 expect ok "the second guest is saved with its memory" V managedsave two
 
 # one is off and two is saved with its memory; `verify` removes two that run

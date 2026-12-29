@@ -101,7 +101,7 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
     No call names a state any more: an item stores alive or waiting directly, and a state word an older item still holds is only read (states.py). A step passed sets your-step and supplies blocked
     (`st`, from gates.gate_state_args), each needing what its state carries in the item as it is stored once this write is applied; the carry fields of the state it replaces go. A write that
     leaves a stored state alone and touches a field the state stands on (`touched`, against states.STANDS_ON) so that the item can no longer stand in it drops the state (the item reads from its
-    fields, as a hold always did), never refuses: no call can move or clear it. The fields of the retired inputs (party, chase, end, proof) are left as they are: readers still take them.
+    fields, as a hold always did), never refuses: no call can move or clear it. The fields of the retired inputs (party, chase, end, proof) are left as they are: only a close drops them.
     `withdraw` (step="none"): the item's stored step goes, and the your-step state with it; the mover he held goes back to `then` (_owner_state_mover) and his open step line leaves the checklist
     (_owner_steps_on_save), both on the same save. A closed item has no state."""
     was = meta.get("state") if isinstance(meta.get("state"), str) and meta.get("state") in _states.STATES else ""
@@ -112,6 +112,9 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
             meta.pop(k, None)
         return ""
     if withdraw:
+        if was != "your-step" and not meta.get("step") and _parked_step.unjudged(meta) >= 0:      # his step that carries a note not judged yet: the item stores no step, the open line is what is left of it
+            _parked_step.forget(meta)
+            return "\n(step withdrawn: the line that carries the note is dropped)"
         if was != "your-step" and not meta.get("step"):      # nothing to withdraw: the item already reads as the writer wants it, and the rest of the call goes through, the state check below included
             _calls.fixed("step-none", "step=\"none\" changed nothing: this item stores no step (its state is " + (was or "not stored") + ")")
         else:
@@ -121,7 +124,7 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
     today = _pages.zone_now().date()
     new = st or was
     if not new:
-        for k in _states.CARRY_FIELDS:                    # a leftover field with no state to own it (the retired inputs' fields stay for the readers)
+        for k in _states.CARRY_FIELDS:                    # a leftover field with no state to own it (not the retired inputs' fields)
             if k not in _states.RETIRED_INPUT_FIELDS:
                 meta.pop(k, None)
         return ""
@@ -139,7 +142,7 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
     if probs:
         if st:
             raise ToolError(f"Refused: {'step' if st == 'your-step' else 'supplies'} needs {'; '.join(probs)}. Add {'it' if len(probs) == 1 else 'them'} to this write")
-        for k in ("state", *[x for x in own if x not in _states.RETIRED_INPUT_FIELDS]):      # party, chase, end and proof stay for the readers
+        for k in ("state", *[x for x in own if x not in _states.RETIRED_INPUT_FIELDS]):      # party, chase, end and proof stay stored
             meta.pop(k, None)
         return f"\n(stored state {new} dropped: the item no longer stands on {_holders._STATE_STANDS_ON[new] or 'what it was written for'}; it reads from its fields)"
     if new != was:
@@ -331,11 +334,14 @@ def _eff_state(item: dict[str, Any]) -> str:
 
 
 def _state_check_notes(item: dict[str, Any]) -> list[str]:
-    """The lines get, the brief and a write's reply carry for an open item (the owner-step and stale-next checks): next names the owner while the state is an agent's; next may be stale."""
+    """The lines get, the brief and a write's reply carry for an open item (the owner-step and stale-next checks): his note on a step is not judged yet; next names the owner while the state is an agent's; next may be stale."""
     if not is_open(item):
         return []
-    m = meta_of(item)
+    stored = meta_of(item)
+    m = _parked_step.beside_note(stored)
     out = []
+    if (noted := _parked_step.unjudged(stored) + 1):
+        out.append(f"note: {stored[_parked_step.KEY].get('who')}'s note on step {noted} is not judged yet: pass done=[{noted}] when it finishes the step, else answer it and hand the step back (step=…)")
     who = _states.next_names_owner(m.get("next"), _model.item_name(m))
     if who:
         s = _eff_state(item)

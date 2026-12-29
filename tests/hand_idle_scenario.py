@@ -100,8 +100,8 @@ from stackshot.audit import hourly as HR, hand_idle as HI, silence as SL, agent_
 from stackshot.waits import stall as ST, handoff as HO
 from stackshot.audit import hourly_log as HL
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_owing_note()
+_env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
     t = None
@@ -112,7 +112,7 @@ _cfg.CFG["audit"]["pattern_review"] = "off"
 _cfg.CFG["audit"]["mode"] = "script"
 sent = []                                                          # every notice the server was asked to send: (items, recipient's id, text, tag)
 def fake_tell(gid, owner, note, tag="wake", result=None): sent.append((gid, owner, note, tag)); return None
-telling.tell_woken = fake_tell
+_env.notices(fake_tell)
 _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (sent.append(("message", to, text, "message")), "delivered to " + to)[1]
 fleetev.inbox_flag_send = lambda *a, **k: sent.append(("flag", "", "", "flag"))
 panes = {}; dead = {}                                              # a name -> its pane's registry status; a name -> why it has no pane
@@ -1178,12 +1178,11 @@ def simulate(free_from, front_from=6000.0, hours=8):
     panes["team-aux"] = "busy"
     isf, nobody = (lambda m, p: m == "home-main"), (lambda w: False)
     msgs, went = [], None
-    real_tell = telling.tell_woken
     def delivering(gid, owner, note, tag="wake", result=None):      # a delivery that works, as the real push does (a failed one would be tried again every half hour)
         sent.append((gid, owner, note, tag))
         if result is not None: result.update(ok=True, why="")
         th = threading.Thread(target=lambda: None); th.start(); return th
-    telling.tell_woken = delivering
+    restore_tell = _env.notices(delivering)
     def run(fn, at, **kw):
         n0 = len(sent); CLK.t = at
         try: fn(now=at, **kw)
@@ -1202,7 +1201,7 @@ def simulate(free_from, front_from=6000.0, hours=8):
         run(audit_ticks_svc._mover_tell_tick, t + 3, skip=acted)
         run(REAL_BT, t + 4)
         if went is None and mover_of(1) != "home-main": went = t - now0
-    telling.tell_woken = real_tell
+    restore_tell()
     return msgs, went
 def spaced(msgs): return all(b[0] - a[0] >= 3590 for a, b in zip(msgs, msgs[1:]))
 def probe_sim_builder_free():

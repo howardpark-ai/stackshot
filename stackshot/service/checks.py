@@ -5,7 +5,7 @@ item, when it can no longer pass (a pull request closed unmerged) it records the
 of each kind (`pr_merged`, `unit_active`, `lane_on`), the pass's own state in <state>/checks.json (`checks_load`) and the pass itself (`check_tick`, with `check_close`, `check_fail` and `check_wait`). The readers of
 a pull request's merged state are shared with the step proofs (service/proofs.py) and the event waits (service/event_waits.py): one record per pull request, one GitHub read.
 
-What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py, looked up when it runs, so a suite that replaces one on its owner module is the one called. A suite that replaces a function or a
+What it still reaches in web/ (the page publish, the session ids and the renderer's answer for whose move it is) comes through `Hooks` in service/checks_hooks.py, looked up when it runs, so a suite that replaces one on its owner module is the one called. A suite that replaces a function or a
 clock of this module sets it here (and `time` here, since this module reads its own).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -48,6 +48,7 @@ from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load, _load_open, _path
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- the done check
@@ -660,7 +661,7 @@ def check_tick(now: float | None = None) -> list[str]:
     st["github"] = {k: v for k, v in st["github"].items() if k in seen_refs}
     try:
         p = checks_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(st, indent=1) + "\n", tmp=p.with_suffix(".tmp"))
     except Exception as e:
         print(f"check: state not saved: {e}", file=sys.stderr, flush=True)
     if closed or failed:

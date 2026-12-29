@@ -54,7 +54,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import member_reach as _reach, stopping as _stopping
+from stackshot.web import member_reach as _reach, slots as _slots, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -71,6 +71,7 @@ from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
 from stackshot.service import bare_id_write as _bare_id_write
 from stackshot.service import owner_words as _owner_words
+from stackshot.service import rebullet_write as _rebullet_svc
 from stackshot.service import page_debt as _pdsvc
 from stackshot.service import project_activity as _project_activity
 from stackshot.service import proofs as _proofs
@@ -81,6 +82,7 @@ from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
 from stackshot.service import vm_github as _vm_github
+from stackshot.service import vm_reads as _vm_reads
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -129,6 +131,16 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     if hit and request is not None:
         _requestlog.note(request, caller=hit)
     return hit
+
+
+def _token_gone(authorization: str) -> bool:
+    """Whether the token record was read and holds no such token. A record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    import hashlib
+    h = hashlib.sha256(authorization[7:].strip().encode()).hexdigest()
+    try:
+        return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
@@ -272,6 +284,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
+    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
+        return None
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
@@ -297,7 +311,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
             return 403, {"error": "machine = the machine of this token"}
         body.pop("text", None)        # free words that the wake would hand the waiting session: the server's own line about the event goes instead
         body.pop("result", None)
-    if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
+    host = str(body.get("host") or "").strip()
+    if verb.own_host and (host.split(".")[0].lower() != machine.split(".")[0].lower() or _scope._board_only(who) and host.lower() != machine.lower()):      # an alert item is marked with the host as written
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
         return 200, {"ok": False}      # as for a session the server does not know
@@ -573,10 +588,12 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 
 def _token_machines() -> set[str]:
-    """The machines that hold an ordinary token and are not held as a member's: the names a session's owner record may be set to. A member's machine may write no record, so one set to it could never leave it."""
+    """The sala machines ([fleet] sala_machines) that hold an ordinary token and are not held as a member's: the names that may claim a session's owner record or have one set to them. A member's machine may write no record, so one set to it could never leave it."""
     try:
         d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
-        return {str(n) for n, v in d.items() if isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
+        named = _cfg.get("fleet", "sala_machines")
+        named = named if isinstance(named, list) else []
+        return {str(n) for n, v in d.items() if str(n) in named and isinstance(v, dict) and not v.get("jobs_only") and not _holds_machine(str(n))}
     except Exception:       # no readable clients file: no name is one
         return set()
 
@@ -627,7 +644,7 @@ _VERBS: dict[str, _Verb] = {
     "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
     "cap-words": _Verb(_tool(_cap_words), fleet_wide=True),
     "state": _Verb(_tool(lambda m, b: _owner_words._state_write(b, m))),         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
-    "rebullet": _Verb(_tool(lambda m, b: _owner_words._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
+    "rebullet": _Verb(_tool(lambda m, b: _rebullet_svc._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
     "bare-board-id": _Verb(_tool(lambda m, b: _bare_id_write.write(b, m))),   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
     "migrate": _Verb(_migrate),
     "register": _Verb(_register),
@@ -783,7 +800,10 @@ async def client_write(request: Request):
         except Exception:
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
-        await run_in_threadpool(_clients.checkin, machine, sessions, body.get("facts") if isinstance(body.get("facts"), dict) else {}, bool(body.get("partial")))
+        facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")))
+        if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
+            _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
         live = {str(x.get("uuid") or x.get("sessionId") or "").lower(): str(x.get("name") or "") for x in sessions}
         mine = await run_in_threadpool(_clients.sessions_on, machine)        # only what the server holds for THIS machine is served
@@ -902,6 +922,9 @@ async def client_canvas(request: Request):
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
+        # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
+        if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
+            return PlainTextResponse("not accepted: the token record cannot be read, or still holds this token", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
@@ -972,6 +995,8 @@ async def _client_api_read(request: Request, machine: str, what: str):
         status, ctype, body = await run_in_threadpool(_client_get, what, dict(request.query_params))
     else:
         status, ctype, body = _client_get(what, dict(request.query_params))
+    if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
+        status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 

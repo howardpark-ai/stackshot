@@ -56,6 +56,7 @@ async def root_call(request: Request) -> Response:
     if early is not None:
         return early
     if not _sp.is_owner(who):
+        _sp.log_refused("not_owner", request.url.path)
         return _text(403, "forbidden")
     if _ro.is_read_only():
         return _text(503, _ro.REFUSAL)

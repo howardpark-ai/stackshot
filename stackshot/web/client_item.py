@@ -1,7 +1,7 @@
 """client_item.py: `GET /client/items/{key}`, one item for a signed-in client caller (a chat strip that shows what an item asks and says), read only.
 
 `payload(key, locale)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, ask_ref, step, brief, description, options, work, answers, timeline, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
-answers it). `locale` (the `locale` query of the route, `en` by default) is `ko` to get `title`, `ask`, `step`, `brief`, `description`, the options' `label` and `line`, the `text` of each `work`, `answers` and `timeline` row and the canvases' `title` in the Korean the translator stores (service/client_words.py, service/translate.py), each in English where none is stored yet; `en` is the same fields in English.
+answers it). `locale` (the `locale` query of the route) is `ko` to get `title`, `ask`, `step`, `brief`, `description`, the options' `label` and `line`, the `text` of each `work`, `answers` and `timeline` row and the canvases' `title` in the Korean the translator stores (service/client_words.py, service/translate.py), each as written where none is stored yet; `en` is the same fields in the English stored for text written in Korean; absent, the text as stored.
 
   key          the id as a person reads it (`<board name>#N`)
   title        the subject, without its filing prefix (what `your-move` calls `subject`)
@@ -61,7 +61,7 @@ def _updated(item: dict[str, Any], gid: str) -> float:
 def _canvases(gid: str, w: _words.Words) -> list[dict[str, Any]]:
     # the board's address with its name, so the path joins it bare: ui.under() would add the name a second time.
     base = _gh.board_base(_inst.BOARD_URL)
-    return [{"number": r["number"], "title": _translate.canvas_title(r["number"], r["title"]) if w.on else r["title"], "url": f"{base}{_canvas.PATH}/{r['number']}"} for r in _canvas.all_for_item(gid)]
+    return [{"number": r["number"], "title": _translate.canvas_title(r["number"], r["title"], w.locale) if w.on else r["title"], "url": f"{base}{_canvas.PATH}/{r['number']}"} for r in _canvas.all_for_item(gid)]
 
 
 def _rows(w: _words.Words, gid: str, rows: Any) -> list[dict[str, Any]]:
@@ -75,7 +75,7 @@ def _options(w: _words.Words, gid: str, rows: Any) -> list[dict[str, Any]]:
     return [{"label": w(gid, label), "line": w(gid, str(o.get("line") or ""))} for o, label in zip(opts, shown)]
 
 
-def payload(key: str, locale: str = "en") -> tuple[int, dict[str, Any]]:
+def payload(key: str, locale: str = "") -> tuple[int, dict[str, Any]]:
     k = str(key or "").strip()
     try:
         gid = _norm_id("board#" + k if k.isdigit() else k)

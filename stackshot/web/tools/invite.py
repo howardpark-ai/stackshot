@@ -81,14 +81,15 @@ def _revoke(names: set[str], address: str, s: _invites.Settings, admin: str) -> 
     from stackshot.fleet import client as _client
     want = {_scope.plain(n) for n in names}
     try:
-        try:
-            records = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return
-        for machine, record in list(records.items()):
-            if isinstance(record, dict) and record.get("member") and _scope.plain(record["member"]) in want:
-                _client.revoke(machine)
-                _access.event("client_token_revoked", "ok", actor=admin, account=address, board=s.board, detail={"machine": machine})
+        with _client.RECORD_LOCK:
+            try:
+                records = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return
+            for machine, record in list(records.items()):
+                if isinstance(record, dict) and record.get("member") and _scope.plain(record["member"]) in want:
+                    _client.revoke(machine)
+                    _access.event("client_token_revoked", "ok", actor=admin, account=address, board=s.board, detail={"machine": machine})
     except (OSError, ValueError, AttributeError) as e:
         raise _invites.InviteError(f"the machine tokens of {address} cannot be revoked ({type(e).__name__}): fix the token record, then try again") from None
 
@@ -121,6 +122,8 @@ def _registered(address: str, s: _invites.Settings, admin: str) -> str:
 def _removed(address: str, s: _invites.Settings, admin: str = "") -> str:
     names: set[str] = set()
     left, listed = _invites.remove(address, s, admin, gone=names.update)
+    from stackshot.web import kept_rows as _kept_rows
+    _kept_rows.purge()      # the rows kept for a late board on the all-boards page go with the registration
     out = [f"Removed the registration of {address} from board {_shown(s.board, s)}."]
     if listed:
         out.append("The address is still let in by another entry of the members file, which was not registered this way: change that entry in the file.")

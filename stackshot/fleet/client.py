@@ -1,7 +1,7 @@
 """client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]
+  client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
@@ -416,7 +416,7 @@ runs on every box.
                                 "<item> opened", "<item> refreshed", "<item> closed", "<item> left open: open steps of others remain" (a close that found another writer's step open) or "no open item for <marker>; nothing was refreshed|closed" (a no-op, no error). <marker> = <kind>:<what> (for example
                                 plugin_sync:stackshot), the item's mark and its only key: refresh and close carry no project, and reach only an item this route opened (a machine token can touch no other item through it). open files an item
                                 whose mover is --mover: the person's name, or the project's lead for something the lead must read before the person is asked (an approval request, say: the item is on the lead's move with
-                                --step as the lead's step, the lead is told, nothing asks the person, --then is checked and not stored, a repeat rewrites the description and sets no step, and close drops the lead's step when it is still as the route wrote it). With the person as mover, `then` is --then (an agent the project's page lists, or the lead that keeps the item: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
+                                --step as the lead's step, the lead is told, nothing asks the person, --then is checked and not stored, a repeat rewrites the description and sets no step, and close drops the lead's step when it is still as the route wrote it). With the person as mover, `then` is --then (an agent the project's page lists, the lead that keeps the item, or the board's back agent: it takes the item after his step), with --step as his one step (his name goes before it; one you wrote is not
                                 doubled), under the project's -main agent as its creator (a project with no front agent listed: its lead; refused with a 409 when it has neither), the state your-step, as the terminal prompt's row; --subject is the action and its object with no tag in front (the server adds none); each --line is one fact, a "- " bullet of the description (repeat it; as for item-open: at most [description] max_lines less one, each at most [description] line_max characters, refused and never cut, and not judged by the Goal-first rule a session's description is; the last bullet
                                 is "- Opened by <label> (a script on a client machine)"). While an item with the marker is open a repeat open is a refresh
                                 (the description changes, never the subject) that may also set the sent step. Once he has finished or answered on the item (his Done, his note that names no later time, any step of his he marked done)
@@ -587,6 +587,8 @@ runs on every box.
                                 the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it, but without `pr_ref`), in one call:
                                 {"session", "total": how many open items it has, "truncated": true when the answer left some out (at most 300 records and about 4 MB), "unreadable": [ids of items whose file does not read], "items": [{id, shown, record, anchors}]}.
                                 A closed item is not in it. 400 a bad key, 503 an anchors file that does not read. Reads only.
+                                With `--board all`: one call for every board of this machine -> {"session", "own": this machine's board, "boards": {name: the answer above}}. A board that cannot be called or does not
+                                answer fails the whole call ([status] text naming it, exit 1): no partial answer is printed.
   client.py get consents <member>
                                 the items whose consent is state A for that member, which the member's personal board watches and tells a verdict (post consent-verdict): {"consents": [{item, anchor, condition, member, source}]},
                                 no text of the source. [] while `[consent] enforce_from` is unset, on a personal board and for a member with no `personal_board`. 400 no member. Reads only.
@@ -644,12 +646,14 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import concurrent.futures, datetime, getpass, glob, hashlib, json, os, re, secrets, shlex, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import local_socket as _local
+from stackshot.core import machine_names as _mn
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
+from stackshot.core import xlock as _xlock
 
 SECRETS = str(_cfg.secrets())
 CLIENTS = os.path.join(SECRETS, "clients.json")
@@ -673,9 +677,26 @@ def _write_private(path: str, text: str) -> None:
         if os.path.exists(tmp): os.unlink(tmp)
 
 
+class Unreadable(ValueError):
+    """The token record is there and cannot be read, so nothing writes over it."""
+
+
+RECORD_LOCK = _xlock.XLock("token-record")    # every writer of the token record holds it from its read to its write, so none puts back what another just took out
+
+
 def _clients() -> dict:
-    try: return json.load(open(CLIENTS, encoding="utf-8"))
-    except Exception: return {}
+    """The token record; empty only when there is none."""
+    try:
+        with open(CLIENTS, encoding="utf-8") as f: d = json.load(f)
+        if not isinstance(d, dict): raise ValueError("not a JSON object")
+    except (OSError, ValueError) as e:
+        if isinstance(e, FileNotFoundError) and not os.path.islink(CLIENTS): return {}
+        raise Unreadable(f"the token record {CLIENTS} cannot be read ({type(e).__name__}): it was left as it is. Fix or restore it, then run this again.") from None
+    return d
+
+
+class FormerName(ValueError):
+    """A first mint of a name the names table lists as another name of a renamed machine."""
 
 
 def _mintable(machine: str, member: str, operations: bool, jobs_only: bool) -> None:
@@ -690,23 +711,28 @@ def _mintable(machine: str, member: str, operations: bool, jobs_only: bool) -> N
         raise ValueError(f"{machine} already holds an ordinary token: revoke it first, or pick another name (as {machine}-jobs)")
     if jobs_only and machine == socket.gethostname():   # it would replace this box's own client.token
         raise ValueError("--jobs-only takes a name of its own, not this box's hostname")
+    if machine not in d and machine != socket.gethostname():   # a name that has a token is re-minted as before; this box's own token goes by its hostname
+        now = _mn.current_name(machine)
+        if now.lower() != machine.lower():
+            raise FormerName(f"{machine} is another name of the machine {now} in the names table (paths.fleet_names): mint its token as {now}")
 
 
 def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bool = False) -> str:
     """A fresh token for `machine` (replacing any earlier one, and its member and operations mark; a jobs-only name stays jobs-only or is refused). → the path of the file that holds it.
     The two commands reach it through `command_mint`, which refuses a replace nobody asked for."""
     machine = machine.strip()
-    _mintable(machine, member, operations, jobs_only)
-    d = _clients()
-    tok = secrets.token_urlsafe(32)
-    d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
-                  **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
-    _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
-    path = os.path.join(TOKENS, machine + ".token"); _write_private(path, tok + "\n")
-    if machine == socket.gethostname():                 # the server box is its own first client
-        _write_private(TOKEN, tok + "\n")
-        _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
-    return path
+    with RECORD_LOCK:
+        _mintable(machine, member, operations, jobs_only)
+        d = _clients()
+        tok = secrets.token_urlsafe(32)
+        d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
+                      **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
+        _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
+        path = os.path.join(TOKENS, machine + ".token"); _write_private(path, tok + "\n")
+        if machine == socket.gethostname():                 # the server box is its own first client
+            _write_private(TOKEN, tok + "\n")
+            _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
+        return path
 
 
 class HasToken(ValueError):
@@ -723,14 +749,19 @@ def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> Non
         access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
 
 
-def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
-    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints."""
+def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "", keep_marks: bool = False) -> tuple[str, bool]:
+    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints.
+    `keep_marks` takes `member` and `operations` from the record the new one replaces, read under the lock: a caller that read them itself could put back what a revoke just took."""
     name = name.strip()
     try:
-        had = _may_mint(name, rotate, member, operations, jobs_only, named)
-        path = mint(name, member, operations, jobs_only)
+        with RECORD_LOCK:      # "has it a token" still holds when the mint writes
+            if keep_marks:
+                entry = _clients().get(name, {})
+                member, operations = entry.get("member", ""), bool(entry.get("operations"))
+            had = _may_mint(name, rotate, member, operations, jobs_only, named)
+            path = mint(name, member, operations, jobs_only)
     except ValueError as e:
-        _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "refused")
+        _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "former_name" if isinstance(e, FormerName) else "refused")
         raise
     _log_command_mint(name, rotated=had)
     return path, had
@@ -757,7 +788,9 @@ def setup_mint(name: str, rotate: str, named: str, member: str, operations: str)
     """`stackshot client mint` (cli.py cmd_client_mint runs this in a process of its own, so every argument is text; "1" is yes): `command_mint`. Prints one JSON line: {"refused": <why>} for a
     name that has a token and no rotate, else {"path", "rotated"}."""
     name = name.strip()
-    if _clients().get(name, {}).get("jobs_only"):    # that command takes no --jobs-only: name the one that does
+    try: jobs_only = _clients().get(name, {}).get("jobs_only")
+    except Unreadable: jobs_only = False    # `command_mint` below refuses it, and logs that
+    if jobs_only:    # that command takes no --jobs-only: name the one that does
         _log_command_mint(name, "refused")
         sys.exit(f"{name} has a jobs-only token, which `stackshot client mint` does not re-mint: run `{named}python3 {shlex.quote(__file__)} mint {name} --rotate --jobs-only` "
                  f"(give --member and --operations again, a re-mint keeps neither), or `{named}stackshot client revoke {name}` first")
@@ -767,7 +800,7 @@ def setup_mint(name: str, rotate: str, named: str, member: str, operations: str)
     else: print(json.dumps({"path": path, "rotated": had}))
 
 
-WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]",
+WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]",
                "revoke": "usage: client.py revoke <machine>", "forget": "usage: client.py forget <machine>"}
 
 
@@ -779,13 +812,15 @@ def forget(machine: str) -> bool:
 
 def revoke(machine: str) -> bool:
     """Forget the machine's token and its client-state record (a revoked box leaves no record, so it cannot be named stale later). → True when there was a token."""
+    _clients()      # first: a record that cannot be read refuses before anything is forgotten
     forget(machine)
-    d = _clients()
-    if machine not in d: return False
-    del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
-    try: os.remove(os.path.join(TOKENS, machine + ".token"))
-    except FileNotFoundError: pass
-    return True
+    with RECORD_LOCK:
+        d = _clients()      # again: `forget` waits on the client-state lock, and a revoke or mint may land meanwhile
+        if machine not in d: return False
+        del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
+        try: os.remove(os.path.join(TOKENS, machine + ".token"))
+        except FileNotFoundError: pass
+        return True
 
 
 def command_revoke(machine: str) -> bool:
@@ -799,6 +834,11 @@ def command_revoke(machine: str) -> bool:
 
 def server_url() -> str:
     if _CALL.get("url"): return str(_CALL["url"])       # another board of this machine: its own address, never $STACKSHOT_URL (that is this board's)
+    return _own_url()
+
+
+def _own_url() -> str:
+    """The configured address of this machine's own board."""
     u = os.environ.get("STACKSHOT_URL", "").strip()
     if not u:
         try: u = open(URLF, encoding="utf-8").read().strip()
@@ -873,7 +913,7 @@ def get_of(name: str, what: str, key: str, timeout: float) -> tuple[int, str]:
 
 
 ALL_BOARDS = "all"      # `--board all`: every board this machine keeps (the own board and each of `[board_create] boards_dir`), for the calls of ALL_BOARD_CALLS
-ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("get", "holds"), ("post", "inbox-hold"), ("post", "inbox-release"), ("post", "agent-state"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
+ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("get", "holds"), ("get", "open-records"), ("post", "inbox-hold"), ("post", "inbox-release"), ("post", "agent-state"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
 
 
 def _every_board() -> list[tuple[str, object]]:
@@ -951,6 +991,23 @@ def holds_all() -> int:
     if not out: print(f"[{first[0]}] {first[1]}"); return 1
     if down: out.append("no answer from " + ", ".join(f"{n} ({why})" for n, why in down) + ": what is parked there is unknown, not nothing")
     print("\n".join(out)); return 0
+
+
+def open_records_all(key: str) -> int:
+    """`get open-records <session> --board all`: the read of every board, the requests side by side -> {"session", "own": this machine's board, "boards": {board: that board's answer}}. A caller judges what the session
+    holds, so any board that cannot be called, does not answer 200 or answers something else fails the whole call ([status] text, exit 1): a partial list is never printed."""
+    ready = _on_each_board(lambda: (200, _get_ready("open-records", key, 10.0)))
+    with concurrent.futures.ThreadPoolExecutor(len(ready) or 1) as ex:
+        answers = list(ex.map(lambda r: (r[0], *r[2]()) if r[1] == 200 else r, ready))
+    boards: dict[str, dict] = {}; down: list[tuple[str, int, str]] = []
+    for name, status, body in answers:
+        try: doc = json.loads(body) if status == 200 else None
+        except Exception: doc = None
+        if isinstance(doc, dict) and isinstance(doc.get("items"), list): boards[name] = doc
+        else: down.append((name, status, str(body)[:200]))
+    if down or not boards:
+        print(f"[{down[0][1] if down else 0}] " + ("; ".join(f"board {n}: {why}" for n, _, why in down) or "no board to ask")); return 1
+    print(json.dumps({"session": key, "own": _boards()[0], "boards": boards}, ensure_ascii=False)); return 0
 
 
 def _post_all(what: str, body: dict, verb: str, timeout: float) -> int:
@@ -1170,19 +1227,78 @@ def _fail(e: Exception, tok: str) -> str:
     return f"{type(e).__name__}: {_scrub(str(e), tok)[:160]}"
 
 
+ACCESS_FILE = "~/.config/stackshot/access-token.env"
+ACCESS_HEADERS = {"CF_ACCESS_CLIENT_ID": "CF-Access-Client-Id", "CF_ACCESS_CLIENT_SECRET": "CF-Access-Client-Secret"}     # variable → header of a Cloudflare Access service token
+_ACCESS_SAID: set[str] = set()
+
+
+def _access_headers() -> dict[str, str]:
+    """The two headers of this machine's Access service token, each value from the environment variable of its name, else from ACCESS_FILE; {} unless both are there. One without the other is said once, by name, never by value."""
+    held: dict[str, str] = {}
+    try:
+        with open(os.path.expanduser(ACCESS_FILE), encoding="utf-8-sig") as f:
+            for line in f:
+                name, eq, value = line.partition("=")
+                if eq: held[name.strip()] = value.strip()
+    except (OSError, UnicodeError): pass
+    found = {n: os.environ.get(n, "").strip() or held.get(n, "") for n in ACCESS_HEADERS}
+    bad = [n for n, v in found.items() if not re.fullmatch(r"[!-~]+", v)]      # an unfit value would be quoted whole by http.client's error
+    if not bad: return {ACCESS_HEADERS[n]: v for n, v in found.items()}
+    said = f"stackshot: the Cloudflare Access service token is not sent: {' and '.join(bad)} is missing or unfit for a header ({ACCESS_FILE} or the environment)"
+    if any(found.values()) and said not in _ACCESS_SAID:
+        _ACCESS_SAID.add(said); print(said, file=sys.stderr)
+    return {}
+
+
+def _origin(url: str) -> tuple[str, str | None, int | None]:
+    u = urllib.parse.urlsplit(url)
+    return u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)
+
+
+def _request(url: str, headers: dict[str, str], **kw) -> urllib.request.Request:
+    """The request of a client route. The Access headers go only over https to the origin of this machine's configured board, under /<board>/client/, and as unredirected headers: urllib copies none of those onto a redirect."""
+    req = urllib.request.Request(url, headers=headers, **kw)
+    try: ours = url.startswith("https://") and _origin(url) == _origin(_own_url()) and re.match(r"/[^/]+/client/", urllib.parse.urlsplit(url).path)
+    except ValueError: ours = None      # an address urlopen refuses by itself
+    if ours:
+        for name, value in _access_headers().items(): req.add_unredirected_header(name, value)
+    return req
+
+
+def _access_refusal(req: urllib.request.Request, status: int, answer) -> str:
+    """One line when `answer` (a response or an HTTPError) is Cloudflare Access's and not the board's: a redirect to its sign-in, or a page of HTML where a client route answers none. "" for any other."""
+    if req.type != "https": return ""
+    headers = getattr(answer, "headers", None) or {}
+    at = urllib.parse.urlsplit(headers.get("Location") or getattr(answer, "url", "") or "")
+    signin = (at.hostname or "").endswith(".cloudflareaccess.com") or at.path.startswith("/cdn-cgi/access/")
+    page = status in (200, 403) and headers.get("Content-Type", "").startswith("text/html") and not headers.get("Content-Disposition")
+    if not (signin or page): return ""
+    sent = "it did not accept the service token" if req.has_header("Cf-access-client-id") else f"no service token was sent ({ACCESS_FILE})"
+    return f"Cloudflare Access refused the request [{status}]: {sent}"
+
+
 def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool = False, raw: bool = False, **extra: str) -> tuple[int, str]:
     """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
     machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `raw`: a 200 body comes back as its bytes (the event feed). `extra`: further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
+    return _get_ready(what, key, timeout, machine_token, raw, extra)()
+
+
+def _get_ready(what: str, key: str, timeout: float, machine_token: bool = False, raw: bool = False, extra: dict | None = None):
+    """get()'s request made now, for the board _CALL names, and returned as a function that sends it -> (status, body). Only the making reads _CALL, so the sends of several boards can run side by side."""
     pas, tok, why = _auth(machine_token)
-    if why: return 401, why
-    q = {**({"key": key} if key else {}), **{k: v for k, v in extra.items() if v}}
+    if why: return lambda: (401, why)
+    q = {**({"key": key} if key else {}), **{k: v for k, v in (extra or {}).items() if v}}
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
-    try:
-        with _local.urlopen(req, timeout=timeout) as r: return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
-    except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
-    except Exception as e: return 0, _fail(e, pas)
+    req = _request(url, {"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
+    def send():
+        try:
+            with _local.urlopen(req, timeout=timeout) as r:
+                if refused := _access_refusal(req, r.status, r): return 0, refused      # a sign-in page answered 200: the board was not reached
+                return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
+        except urllib.error.HTTPError as e: return e.code, _access_refusal(req, e.code, e) or _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
+        except Exception as e: return 0, _fail(e, pas)
+    return send
 
 
 def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None):
@@ -1190,15 +1306,18 @@ def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None)
     JSON). 0 = the server could not be reached. `raw`: the body's bytes, sent exactly as they are in place of `body` (never parsed or encoded again)."""
     pas, tok, why = _auth()
     if why: return 401, why
-    req = urllib.request.Request(f"{server_url()}/client/{what}", data=json.dumps(body).encode() if raw is None else raw, method="POST",
-                                 headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "stackshot-client"})
+    req = _request(f"{server_url()}/client/{what}", {"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "stackshot-client"},
+                   data=json.dumps(body).encode() if raw is None else raw, method="POST")
     def dec(answer: bytes):
         text = _scrub(answer.decode("utf-8", "replace"), pas)
         try: return json.loads(text)
         except Exception: return text
     try:
-        with _local.urlopen(req, timeout=timeout) as r: return r.status, dec(r.read())
+        with _local.urlopen(req, timeout=timeout) as r:
+            if refused := _access_refusal(req, r.status, r): return 0, refused
+            return r.status, dec(r.read())
     except urllib.error.HTTPError as e:
+        if refused := _access_refusal(req, e.code, e): return e.code, refused
         d = dec(e.read()); hint = _wrong_board(e.code)
         if hint: d = {**d, "error": str(d.get("error", "")) + hint} if isinstance(d, dict) else str(d) + hint
         return e.code, d
@@ -1376,7 +1495,7 @@ def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
         act = x.get("action")
         what = (f"{x.get('item')} shows it live already" if act == "already"
                 else f"{d.get('proof') or 'live check passed at ' + opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
-        out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
+        out.append(f"stackshot: {f'[{board}] ' if board else ''}{'PR #' + str(x['pr']) if x.get('pr') else ref}: {what} — {x.get('subject') or ''}"[:400])
     return out
 
 
@@ -2575,13 +2694,14 @@ def fetch_file(key: str, fid: str, timeout: float = 120.0) -> tuple[int, bytes |
     pas, tok, why = _auth()
     if why: return 401, why, ""
     url = f"{server_url()}/client/items/{urllib.parse.quote(key, safe='')}/files/{fid}/file"      # the route finds the file by its id; the last segment is only the name
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
+    req = _request(url, {"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
     try:
         with _local.urlopen(req, timeout=timeout) as r:
+            if refused := _access_refusal(req, r.status, r): return 0, refused, ""
             data = r.read(FILE_MAX + 1)
             if len(data) > FILE_MAX: return 413, f"the file is over {FILE_MAX >> 20} MB", ""
             return r.status, data, _file_name(r.headers, fid)
-    except urllib.error.HTTPError as e: return e.code, _scrub(e.read(2000).decode("utf-8", "replace"), pas) + _wrong_board(e.code), ""
+    except urllib.error.HTTPError as e: return e.code, _access_refusal(req, e.code, e) or _scrub(e.read(2000).decode("utf-8", "replace"), pas) + _wrong_board(e.code), ""
     except Exception as e: return 0, _fail(e, pas), ""
 
 
@@ -2895,14 +3015,16 @@ def main(argv: list[str]) -> int:
     if cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[3 if dashed else 2:]):     # after `--` the first word is the name, `-h` too
         print(WRITE_USAGE[cmd]); return 0
     if cmd == "mint" and len(argv) > 2:
-        rest, member, operations, jobs_only, rotate = argv[3:], "", False, False, False
+        rest, member, operations, jobs_only, rotate, keep_marks = argv[3:], "", False, False, False, False
         while rest:
             if rest[0] == "--rotate": rotate, rest = True, rest[1:]
             elif rest[0] == "--operations": operations, rest = True, rest[1:]
+            elif rest[0] == "--keep-marks": keep_marks, rest = True, rest[1:]
             elif rest[0] == "--jobs-only": jobs_only, rest = True, rest[1:]
             elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
             else: print(WRITE_USAGE["mint"]); return 1
-        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only)
+        if keep_marks and (member or operations): print(WRITE_USAGE["mint"]); return 1
+        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only, keep_marks=keep_marks)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
     if cmd == "keys":
@@ -2916,6 +3038,8 @@ def main(argv: list[str]) -> int:
                 member = argv[5].strip() if len(argv) == 6 else ""
                 if member and not _names_a_member(member):      # its passes would all be refused
                     print(f"no board here has a member {member!r}: give a member's name, alias or sign-in address. Nothing was changed"); return 1
+                if not member and len(_members.members()) > 1 and _keys.unheld(argv[3]):
+                    print("this board has several members: say whose machine holds the key, with --member <member>. Nothing was changed"); return 1
                 fp, e = _keys.approve(argv[3], member=member)
                 if not fp:
                     print("no one pending key starts with that (at least 8 hex characters; `keys list` shows them)"); return 1
@@ -2928,14 +3052,19 @@ def main(argv: list[str]) -> int:
             print(str(e), file=sys.stderr); return 1
         print("usage: client.py keys list | approve <fingerprint> [--member <member>] | revoke <fingerprint>", file=sys.stderr); return 1
     if cmd == "revoke" and len(argv) > 2:
-        print("revoked" if command_revoke(argv[2]) else "no token for that machine"); return 0
+        try: had = command_revoke(argv[2])
+        except Unreadable as e: print(e, file=sys.stderr); return 1
+        print("revoked" if had else "no token for that machine"); return 0
     if cmd == "forget" and len(argv) > 2:
         print("forgotten" if forget(argv[2]) else "no record for that machine"); return 0
     if cmd == "list":
-        for name, v in sorted(_clients().items()): print(f"{name}  since {str(v.get('created', ''))[:16]}" + ("  jobs-only" if v.get("jobs_only") else ""))
+        try: held = _clients()
+        except Unreadable as e: print(e, file=sys.stderr); return 1
+        for name, v in sorted(held.items()): print(f"{name}  since {str(v.get('created', ''))[:16]}" + ("  jobs-only" if v.get("jobs_only") else ""))
         return 0
-    if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only these two through)
+    if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only the reads of ALL_BOARD_CALLS through)
         if argv[2] == "holds": return holds_all()
+        if argv[2] == "open-records": return open_records_all(argv[3] if len(argv) > 3 else "")
         return (inbox_waiting_all if argv[2] == "inbox-waiting" else inbox_holds_all)(argv[3] if len(argv) > 3 else "")
     if cmd == "get" and len(argv) > 2:
         status, body = get(argv[2], argv[3] if len(argv) > 3 else "")

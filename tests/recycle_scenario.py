@@ -326,7 +326,7 @@ for name, call in (("create", lambda: _wt_create.stackshot_create(subject="[home
     except ToolError as e: check(f"the {name} tool still checks the identity", "unknown identity" in str(e), str(e))
 
 # ---- 5b. create refuses an item that only asks for a recycle (after); update's recycle parameter says where a recycle goes
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 for subj in ("[home] Relaunch every pane so the connector's new parameters load", "[home] Recycle the sessions on box-a",
              "[home] Restart all panes after the plugin update", "[home] Load the new skills: re-launch the Claude sessions"):
     try: _wt_create._create(subject=subj, description="- A thing", project="projects/alpha", owner="home-here"); check(f"create refuses {subj!r}", False)
@@ -394,6 +394,24 @@ check("wanted: an unheld flagged item is listed, as before", "a23" in w, w)
 it25 = rd(25); it25["status"] = "completed"; (T / "store/a/25.json").write_text(json.dumps(it25))
 it22 = rd(22); [it22["metadata"].pop(k, None) for k in ("until", "wait_kind", "after")]; (T / "store/a/22.json").write_text(json.dumps(it22))      # what the release does when its after closes: the wait ends, the date and kind go
 check("wanted: once its after closes and the wait ends, a22 waits for the recycle alone and is listed", "a22" in recycle_svc._recycle_wanted("testbox"), recycle_svc._recycle_wanted("testbox"))
+# the poll answers from the store's cached reader: the same items, and a second call opens no file that was not written
+it23 = rd(23); it23b = {**it23, "status": "completed"}; (T / "store/a/52.json").write_text(json.dumps({**it23b, "id": "52"}))
+(T / "store/a/50.json").write_text("{not json"); (T / "store/a/51.json").write_text("[]")
+w = recycle_svc._recycle_wanted("testbox")
+check("wanted: a closed flagged item, an unreadable file and one that holds no item are not listed", "a23" in w and not {"a25", "a50", "a51", "a52"} & set(w), w)
+from stackshot.core import filecache as _fc
+fresh, _fc.FRESH_NS = _fc.FRESH_NS, 0      # the reader keeps no file written a moment ago: keep these, so the next call is warm
+recycle_svc._recycle_wanted("testbox")
+opened, load = set(), json.load
+def counting(f, *a, **k):
+    m = re.search(r"store[/\\]a[/\\](\d+)\.json$", str(getattr(f, "name", "")))
+    if m: opened.add(int(m[1]))
+    return load(f, *a, **k)
+json.load = counting
+try: again = recycle_svc._recycle_wanted("testbox")
+finally: json.load, _fc.FRESH_NS = load, fresh
+check("wanted: a warm call answers the same and opens no unchanged item file", again == w and not opened - {50}, (again, w, sorted(opened)))
+(T / "store/a/50.json").unlink(); (T / "store/a/51.json").unlink(); (T / "store/a/52.json").unlink()
 with TestClient(app) as c:
     h = {"Authorization": "Bearer " + tok}
     res = c.get("/client/recycle-wanted", headers=h)

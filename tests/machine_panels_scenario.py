@@ -928,10 +928,7 @@ Covers:
     def now_dt(): return datetime.datetime.now(_cfg.tz())
     def board(): return ui_render.Board(str(T / "store"), now=now_dt())
     def block(b=None): return (b or board()).panel_blocks()["machines"]
-    def page(): return board().render({"html"})["html"]
-    # A page carries two stamps of the moment it was drawn: the `stackshot-rendered` meta (whole seconds of the wall clock) and the "rendered ... ago" line.
-    # Two renders a second apart differ in those two places and nowhere else, so a byte comparison of two pages masks them first.
-    def steady(h): return re.sub(r'<p class="rline">.*?</p>', '<p class="rline"></p>', re.sub(r'(<meta name="stackshot-rendered" content=")[0-9]+(">)', r'\g<1>0\2', h), flags=re.S)
+    def page(at=None): return ui_render.Board(str(T / "store"), now=at or now_dt()).render({"html"})["html"]
     def mach(name="box-one", **over):
         m = {"name": name, "hostname": name + ".example.net", "letter": "a", "ssh": "user@" + name, "addresses": ["192.0.2.10", "2001:db8::10"], "roles": ["sala-host"], "retired": False, "sources": ["fleet.json"]}
         m.update(over); return m
@@ -1237,8 +1234,9 @@ Covers:
     READ = {"online": True, "last_seen": None, "versions": {"cli": "1.2.3"}, "checked": RW}
     # ---- an old body: the view and the page are byte for byte what they were
     put([mach("testbox"), mach("demo-b"), mach("lone-box", hostname=None, letter=None)])
-    old_view = MP.view(RW + 30); old_html = block(); old_page = steady(page())
-    check("11 the masked page still holds the Machines block and names only the two stamps as its difference between two renders", old_html in old_page and old_page.count('<p class="rline"></p>') == 1 and len(old_page) > 20000, (old_html in old_page, old_page.count('<p class="rline"></p>'), len(old_page)))
+    old_view = MP.view(RW + 30); old_html = block()
+    drawn = now_dt(); old_page = page(drawn)     # a page says when it was drawn (to the second and to the minute), so the pages compared below are all drawn as of this one moment
+    check("11 the page holds the Machines block", old_html in old_page and len(old_page) > 20000, (old_html in old_page, len(old_page)))
     check("11 a list with none of the four keys: the view's machines are exactly name, hostname and retired (no `reported`)", all(set(m) == {"name", "hostname", "retired"} for m in old_view["machines"]) and len(old_view["machines"]) == 3, old_view)
     # ---- fresh readings
     r = rep_of(READ)
@@ -1302,8 +1300,8 @@ Covers:
     def with_readings(over): return [{**m, **over(i)} for i, m in enumerate([mach("testbox"), mach("demo-b"), mach("lone-box", hostname=None, letter=None)])]
     for label, over in (("stale readings", lambda i: {"online": False, "last_seen": 1, "versions": {"claude code": "0.0.1"}, "checked": RW - 5000}),
                         ("null readings", lambda i: {"online": None, "last_seen": None, "versions": None, "checked": None})):
-        put(with_readings(over)); h2 = block(); p2 = steady(page())
-        check(f"11 {label}: the Machines block and the page (but for the two stamps of when it was drawn) are byte for byte those of the same list without them", h2 == old_html and p2 == old_page and "0.0.1" not in p2, [i for i, (a, b) in enumerate(zip(h2, old_html)) if a != b][:1])
+        put(with_readings(over)); h2 = block(); p2 = page(drawn)
+        check(f"11 {label}: the Machines block and the page (drawn as of the same moment) are byte for byte those of the same list without them", h2 == old_html and p2 == old_page and "0.0.1" not in p2, [i for i, (a, b) in enumerate(zip(h2, old_html)) if a != b][:1])
     put(with_readings(lambda i: {"online": True, "last_seen": None, "versions": {"claude code": "9.9.9"}, "checked": RW})); h2 = block()
     check("11 fresh readings: the fleet machine's own card is unchanged (its readings win), the list-only machines draw the sender's version", card(h2, "testbox") == card(old_html, "testbox") and "9.9.9" not in card(h2, "testbox") and "9.9.9" in card(h2, "lone-box") and "9.9.9" in card(h2, "demo-b"), h2)
     put([mach("lone-box", hostname=None, letter=None, online=True, last_seen=None, versions={"cli": "9.9.9"}, checked=RW)]); h2 = block()
@@ -1392,15 +1390,14 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     from stackshot.core import members as _own_members
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     SENT: list[tuple[str, str, str, str]] = []
     HINTS: list[str] = []          # the kind the sender hinted the front gate for each notice (telling.tell_kind), aligned with SENT
-    telling.tell_woken = lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", "")))
+    _env.notices(lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", ""))))
     ST = T / "state/waiting.json"
     ST.parent.mkdir(parents=True, exist_ok=True); ST.write_text(json.dumps({"baseline": now0 - 56 * DAY, "seen": {}, "reported": []}))
     ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving

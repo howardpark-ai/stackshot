@@ -1,29 +1,11 @@
 """subagent_tie.py: which running subagent of a mover is at work on WHICH item (the tie, used by the hourly audit and the busy-hold guard), and the producer-side rule for which subagents are running (`running`).
 
-A step status in progress (silence.subagent_running) is something the mover wrote: a claim, and one mover can carry it on several items while one subagent runs. The pane being busy is
-the same sort of claim about the mover, not about an item. The audit therefore asks the subagent itself: the subagents a mover has running come from the fleet's session manager (audit/agent_state.py: its last
-snapshot, `POST /client/agent-state`), each with its description and the first part of the brief its mover gave it. The audit tick never calls `running`; it ties what the snapshot lists.
-
-THE TIE. `tied(subagents, shown, keys)` says whether one of them is on an item: its description or its brief names the item (its shown id, `board` and `#` and its number, whole: item 12 is not item 123) or a pull request
-anchored to the item (`keys`, "owner/repo#n", by its URL or by `PR n` / `#n`, as merge_tie names a pull request for an item that speaks of its repository). A subagent that names neither is on no item the
-audit can tell. What that means for an item (audit/hourly.py): a subagent tied to another item leaves this one idle (part F, audit/hand_idle.py, hands it on); a running subagent tied to NONE of the mover's
-items (a brief that names no item and no pull request yet, "Build part D") leaves the mover's items UNKNOWN, not idle, since any of them may be what it builds. So does anything that cannot be read: a mover whose state
-the snapshot cannot give (`Unreadable`), a subagent entry the sender could not read (listed with no words).
-
-THE PRODUCER RULE. `running(session, roots, now)` lists a session's subagents that are running as the transcript Claude Code keeps on the box that runs the panes shows them:
-
-  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.meta.json    {"description": "...", "finished": true once it ended, ...}
-  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.jsonl        its transcript, the first line the brief the mover gave it
-
-No `finished` flag and the transcript written within `RUNNING_S`, or a `finished` flag that only says the subagent is PARKED (see `running`). A subagent whose pane was recycled or killed leaves neither a flag nor a
-later write, so it stops counting after that window (the same 90 minutes the step status is trusted for: silence.SUBAGENT_S). This half is the rule the session manager (the sender of the agent-state snapshot) calls on the
-box that holds the panes, and the server does not use it for its own audit pass: the sender imports this module and calls `running(session_id, roots, now)` and reads `RUNNING_S`. THESE NAMES ARE A PUBLIC INTERFACE of this module
-(`running`, `RUNNING_S`, and the helpers `running` uses: `pending_tasks`, `read_parent`, `resumes`, `interrupted`, `Unreadable`): a change to one is a change to the sender, made with it (tests/subagent_tie_scenario.py pins them).
-
-Stdlib plus the repo's modules; `running` and its helpers read files, the tie reads none."""
+The module note is in docs/audit-modules.md. Warning: `running`, `RUNNING_S`, `pending_tasks`, `read_parent`, `resumes`, `interrupted` and `Unreadable` are a public interface the snapshot sender imports: change them together with the sender.
+"""
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -234,6 +216,24 @@ def interrupted(tp: Path) -> bool:
         return False
 
 
+def process_started(session: str, roots: Any) -> float:
+    """The epoch second the oldest live Claude Code process holding the conversation `session` started (`startedAt` of its row in the CLI's registry, `sessions/<pid>.json` beside a transcripts root). A subagent runs
+    inside that process, so one that has written nothing since ended with an earlier process: a shutdown leaves it no `finished` flag and no interruption row. 0.0 when no row of a live process names the conversation
+    or it cannot be read: nothing is claimed."""
+    starts: list[float] = []
+    for root in roots:
+        for f in (Path(root).parent / "sessions").glob("*.json"):
+            try:
+                row = json.loads(f.read_text(encoding="utf-8"))
+                if row.get("sessionId") != session:
+                    continue
+                os.kill(int(row["pid"]), 0)      # a row left by a process that is gone says nothing
+                starts.append(float(row["startedAt"]) / 1000.0)
+            except (Exception, RecursionError):  # noqa: BLE001
+                continue
+    return min(starts, default=0.0)
+
+
 def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
     """The running subagents of the session (a transcript uuid) as this box holds them: [{"id", "description", "brief", "text", "at"}], `text` the two together, `at` the transcript's last write. A subagent with no
     `finished` flag is running when its transcript was written within `RUNNING_S`, and running but quiet (`"quiet": True`) when it is older than that and no older than `QUIET_CAP_S`: a builder waiting on a long CI or suite
@@ -249,7 +249,10 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
     transcript holds a resume of it (`toolUseResult.resumedAgentId`, or `revivedAgentId`) dated no earlier than its meta's last write (the meta's mtime; `RESUME_SLACK_S` allowed): the flag is then about to be dropped, or was
     not yet. A subagent with NO flag whose last row is `[Request interrupted by user]` (`interrupted`) was stopped: it is dead, not quiet, unless the session's transcript holds a resume of it dated no earlier than that last
     row (its mtime). The session's transcript is read only for a finished or interrupted subagent, its tail only, once per call; any failure to read either reads as "not parked, not resumed, no notice" (never as
-    unreadable). A subagent that ended for good with a task that never reported reads as parked for up to `PARKED_S`: the smaller error, since the audit then reads unknown, not idle."""
+    unreadable). A subagent that ended for good with a task that never reported reads as parked for up to `PARKED_S`: the smaller error, since the audit then reads unknown, not idle.
+
+    A subagent whose transcript was last written before the session's live process started (`process_started`) ended with the process before it, whatever its flag, its rows or its age say: it is left out, unless the
+    session's transcript holds a resume of it dated since that start."""
     path = _said.find_transcript(session, roots)
     if path is None:
         raise Unreadable("no transcript of the session on this box")
@@ -265,6 +268,7 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
             parent.append(read_parent(path))
         return parent[0]
 
+    started = process_started(session, roots)
     for mp in metas:
         aid = mp.name[len("agent-"): -len(".meta.json")]
         try:
@@ -272,6 +276,8 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
             at = tp.stat().st_mtime
             if not (-SKEW_S <= now - at <= QUIET_CAP_S):
                 continue      # past the cap (a recycled pane leaves no flag), or dated further ahead than a skew of clocks: not running, whatever the meta says
+            if at < started - RESUME_SLACK_S and told()[0].get(aid, 0.0) < started:
+                continue      # last written before this process started, and not resumed in it: it ended with the earlier one
             meta = json.loads(mp.read_text(encoding="utf-8"))
             if not isinstance(meta, dict):
                 raise ValueError("meta is not an object")

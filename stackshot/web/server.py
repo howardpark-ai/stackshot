@@ -65,7 +65,7 @@ from stackshot.core import local_socket, readonly as _ro, readonly_backstop as _
 
 # ----------------------------------------------------------------------------- the start takes its port before the store
 # A server started from a checkout with no STACKSHOT_CONFIG must not read the instance's config or run its start-time passes
-# (the hold and needs migrations, the refile and wake passes, roles.json) against the live store before its port is checked. So a run of this file,
+# (the refile and wake passes, roles.json) against the live store before its port is checked. So a run of this file,
 # before the rest of the module writes anything (the store dirs below):
 # (1) a checkout other than the production one refuses to start without $STACKSHOT_CONFIG, and (2) the listening socket is
 # bound first and handed to uvicorn later (_serve), so a port another server holds ends the run here, the store untouched.
@@ -137,6 +137,7 @@ from stackshot.core import invites as _invites  # noqa: E402  — registrations;
 from stackshot.core import vouches as _vouches  # noqa: E402  — what sala vouched for: the kept ones are read at the start (core/vouches.py)
 from stackshot.core import store as _store  # noqa: E402  — the store's path, for the standby backstop and the store directory below (core/store.py)
 from stackshot.service import create as _create_svc  # noqa: E402  — the request map's folder, made below (service/create.py)
+from stackshot.web import kept_rows as _kept_rows  # noqa: E402  — the all-boards view's saved rows: their purge is started by `_start_background`
 from stackshot.web import stopping as _stopping  # noqa: E402  — its AFTER_START callbacks run once the server answers (the late start passes, the first draw)
 from stackshot.web.routes import board_pages as _board_pages  # noqa: E402  — `first_draw`, run once the server answers
 from stackshot.web import publish as _pubmod  # noqa: E402  — the debounced publish: the start and a reload call `_pubmod._publish()`
@@ -305,16 +306,6 @@ def _start_background() -> list[str]:
     _wait_fixes._wait_alias_check()                     # one warning when [model] wait_alias_until is missing: the code's default end of the alias window stands
     _lap("config notes")
     try:
-        if _migrations.migrate_holds():                # status on_hold → open + metadata.hold, before the first publish and the runner
-            _pubmod._publish()
-    except Exception as e:
-        print(f"hold migration failed: {e}", file=sys.stderr, flush=True)
-    try:
-        if _migrations.migrate_needs():                # needs a list, the linked agent (metadata.agent) in it; idempotent, so every start runs it
-            _pubmod._publish()
-    except Exception as e:
-        print(f"needs migration failed: {e}", file=sys.stderr, flush=True)
-    try:
         if _migrations._session_ids_pass():             # step B: a requested move to permanent session ids (or its rollback), under the item lock, before the first publish
             _pubmod._publish()
     except Exception as e:
@@ -347,6 +338,7 @@ def _start_background() -> list[str]:
     except Exception:  # noqa: BLE001  (a warm-up only)
         pass
     _stopping.AFTER_START.append(lambda: threading.Thread(target=_late_passes, name="late-passes", daemon=True).start())  # close marks and nested steps run once the server answers, not before (_late_passes says why that is safe)
+    _stopping.AFTER_START.append(_kept_rows.start)      # the purge of the saved rows, whether or not anyone opens the page; at import it would be a thread in every process that loads the server
     _stopping.AFTER_START.append(_board_pages.first_draw)     # / and /open drawn once by this process before the first reader asks (its thread; it logs one line)
     try:
         if _wakes.wake_pass():                    # items whose wake passed while the server was down are open before the first publish

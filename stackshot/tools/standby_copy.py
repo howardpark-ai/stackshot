@@ -41,8 +41,9 @@ from stackshot.core import proc as _proc
 
 FORMAT = 1
 MANIFEST = "manifest.json"
-# every store lock of the package, in the order core/xlock.py gives them (the canvas store, the anchors file and the machine anchors stand outside it: nothing is taken while any of them is held, so they come last)
-LOCKS = ("job-alert", "wake", "item", "answers", "for-you", "landed", "handback-held", "ledger", "stall", "canvas", "anchors", "machine-anchors")
+# every store lock of the package, in the order core/xlock.py gives them. The canvas store, the token record, the anchors file and the machine anchors stand outside that order and come last: no lock of this list
+# is taken while one of them is held (a writer of the token record takes the client-state lock and the agent key store's, which the command does not take)
+LOCKS = ("job-alert", "wake", "item", "answers", "for-you", "landed", "handback-held", "ledger", "stall", "canvas", "token-record", "anchors", "machine-anchors")
 # `anchor-daily` and `twin-pairs` are not store locks: each keeps two daily passes apart, is held for a whole pass (its reads of other boxes included) and is taken without waiting. The files the pass changes are covered by the locks above and by the passes of step 3.
 LOCKS_NOT_TAKEN = ("anchor-daily", "twin-pairs", "health", "health-run")
 STATE_DIRS_LEFT_OUT = ("site", "tmp", "search")      # top level of the state dir: the served version files, the scratch of the atomic writes, the search index

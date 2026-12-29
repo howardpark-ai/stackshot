@@ -28,3 +28,7 @@ held exits without touching the store.
 ## Script notes
 
 The module notes of the agents' box and some maintenance tools are in [Script notes](script-notes.md).
+
+The module notes of the hand-off, stall and wait modules are in [Wait modules](wait-modules.md).
+
+The module notes of the longer modules under `stackshot/core/` are in [Core modules](core-modules.md).

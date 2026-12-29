@@ -52,7 +52,7 @@ _STATE_FIELDS = ("description", "next", "needs", "status", "due")   # a change h
 
 def _page_slack() -> int:
     """A page put up to this long BEFORE the board write counts as the same turn."""
-    return int(_cfg.get("page_rule", "slack_seconds") or 300)
+    return _cfg.PAGE_RULE_SLACK_SECONDS.value()
 
 
 def _brain_dir() -> Path:
@@ -345,7 +345,7 @@ def _age(ts: float) -> str:
 
 
 def _grace_min() -> int:
-    return int(_cfg.CFG["page_rule"].get("grace_minutes", 30))
+    return _cfg.PAGE_RULE_GRACE_MINUTES.of(_cfg.CFG["page_rule"])
 
 
 _KEEPER_WHY = "a timeline line says something happened, not what is true now"   # the rule left core for this notice

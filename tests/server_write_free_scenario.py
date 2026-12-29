@@ -122,8 +122,8 @@ check("3 the page-debt, migration and fleet-event table holds only late lookups 
 save_tab = next((n.value.args[0] for n, t in installs if t == "_save_hooks"), None)
 save_plain = [kw.arg for kw in save_tab.keywords if not is_late(kw.value) and not isinstance(kw.value, ast.Lambda)] if isinstance(save_tab, ast.Call) else ["no table"]
 check("3 the save steps' table holds only late lookups and lambdas (a function replaced on its owner is the one the steps call), never a value copied at the install", not save_plain, save_plain)
-expected = {"_ASK_NONE", "_BASIS_WORDS", "_CLOSE_REFUSAL", "_MODEL_PAGE", "OUTCOMES", "_RELAUNCH"}
-check("3 the values captured are the six the tool text and the gates share (an eighth is a decision: say here why it cannot go stale)", set(captured) == expected, sorted(set(captured) ^ expected))
+expected = set()
+check("3 no table captures a value at the install (a first one is a decision: say here why it cannot go stale)", set(captured) == expected, sorted(set(captured) ^ expected))
 
 # ---------------------------------------------------------------- 4. telling
 telling_public = {n.name for n in parse("service/telling.py").body if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")} - {"install"}
@@ -133,8 +133,8 @@ for rel in ("service/create.py", "service/gates.py", "service/update.py", "servi
         if isinstance(n, ast.ClassDef) and n.name == "Hooks":
             held[rel] = sorted(a.target.id for a in n.body if isinstance(a, ast.AnnAssign) and isinstance(a.target, ast.Name) and a.target.id in telling_public)
 check("4 no table of create, gates, update, the runner, the wake passes, the hand-off passes, the stall pass, the done check, the page-debt call, the migrations, the fleet events or the save steps holds a field named for a telling function (they call service/telling.py on the module)", not any(held.values()), held)
-used = {rel: sorted({n.attr for n in ast.walk(parse(rel)) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "_telling"}) for rel in ("service/create.py", "service/gates.py", "service/update.py", "service/runner.py", "service/wakes.py", "service/watching.py", "service/event_waits.py", "service/handoff.py", "service/handoff_cold.py", "service/stall.py", "service/ladder.py", "service/stall_tick.py", "service/checks.py", "service/proofs.py", "service/page_debt.py", "service/migrations.py", "service/fleet_events.py")}
-check("4 each of the seventeen services calls the telling on its module, and every name it takes is public there", all(used.values()) and not [a for v in used.values() for a in v if a not in telling_public and not a.isupper() and a not in ("CLOSE_WAS",)], used)
+used = {rel: sorted({n.attr for n in ast.walk(parse(rel)) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "_telling"}) for rel in ("service/create.py", "service/gates.py", "service/update.py", "service/update_tell.py", "service/runner.py", "service/wakes.py", "service/watching.py", "service/event_waits.py", "service/handoff.py", "service/handoff_cold.py", "service/stall.py", "service/ladder.py", "service/stall_tick.py", "service/checks.py", "service/proofs.py", "service/page_debt.py", "service/migrations.py", "service/fleet_events.py")}
+check("4 each of the eighteen services calls the telling on its module, and every name it takes is public there", all(used.values()) and not [a for v in used.values() for a in v if a not in telling_public and not a.isupper() and a not in ("CLOSE_WAS",)], used)
 
 print(f"server write free scenario: {len(ran) - len(fails)}/{len(ran)} checks")
 if fails:

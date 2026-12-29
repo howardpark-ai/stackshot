@@ -120,12 +120,11 @@ from stackshot.web import answers as _web_answers
 from stackshot.web import board_home
 from stackshot.web import publish as _web_publish
 from stackshot.web.ui import render as ui_render
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
 from stackshot.web.auth import signin as _signin
 
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []      # (item, the line, how it was sent)
 _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note, "woken")))
 telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note, "turn"))

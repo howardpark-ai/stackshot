@@ -68,7 +68,7 @@ from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.audit import audit_checks as AC
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 telling.front_sender = lambda who: False
 BACK = "team-back"
 def bupd(i, **kw):
@@ -347,8 +347,8 @@ finally:
 check("5.11 a missing [model] wait_alias_until is warned once, naming the default it stands on", "wait_alias_until is missing" in miss11 and UW.ALIAS_UNTIL in miss11 and miss11.count("config:") == 1, miss11)
 import _start_order
 started11 = _start_order.start_order(server)
-check("5.11 the server's start calls the check, after the config notes and before the first migration, so the warning is in the log of every start (the check fails when the call is removed)",
-      _start_order.in_order(started11, "notes", "_wait_alias_check", "migrate_holds"), started11)
+check("5.11 the server's start calls the check, after the config notes and before the first start pass, so the warning is in the log of every start (the check fails when the call is removed)",
+      _start_order.in_order(started11, "notes", "_wait_alias_check", "_session_ids_pass"), started11)
 check("5.11 ...a date there is silent, and a value that is not a date is warned too", buf11b.getvalue() == "" and "not a date (soon)" in buf11c.getvalue(), (buf11b.getvalue(), buf11c.getvalue()))
 
 # 5.12 the keeper's relay names a date-only wait as the park it replaces, and the minute loop is woken by it

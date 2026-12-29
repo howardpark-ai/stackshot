@@ -47,7 +47,6 @@ from stackshot.core import config as _cfg            # noqa: E402  (the config t
 
 SUBJECT = "Freeze: "
 MARK = "freeze item (tools/freeze.py)"
-BACKSTOP_DAYS = 14
 
 
 class FreezeError(Exception):
@@ -110,7 +109,7 @@ def verdict(board: "_mi.Board", item: dict[str, Any]) -> str:
     if _wt.wake_value(meta):
         return "carrying a hand-off wake (it would release at its own date, not at the thaw)"
     if _gates.holds_end(meta):
-        fields = [k for k in ("until", "wake", "ask_by", *_states.DATE_FIELDS) if _model.clean(meta.get(k))]
+        fields = [k for k in ("until", "wake", "ask_by") if _model.clean(meta.get(k))]
         return f"holding an end of its own ({', '.join(fields)}): the server makes no 14-day end for it"     # the server's own test (gates.holds_end), so the tool and the server never differ on it
     who = mod.mover or ""
     if not who or _members.is_member(who):

@@ -1,22 +1,8 @@
 """cold_call.py — the cold call of the item model's section 5 (the design: docs/design, section 5, and
 its build plan).
 
-When the named mover cannot take an item and the project's background agent cannot either (none on the page, or its pane gone too), a stackshot-wide cold `claude -p` call
-judges the item from the board and its page alone: no standing session, no tools, the way the router's and the page-debt calls run (router.run_call, which unsets
-ANTHROPIC_API_KEY and the other provider variables, so the call runs on the signed-in lane and never on a key). It is given the item and its page's Current state and answers
-exactly one of:
-
-  hand to <session>      {"action": "hand_to", "to": "<a session from the list>", "reason": "<one line>"}
-  close with <outcome>   {"action": "close", "outcome": "done" | "dropped", "reason": "<one line>", "outcome_text": "<how the item ended>"}
-  ask the owner             {"action": "ask_owner", "ask": "Decide: … · Recommend: … · Stakes: … · By: …", "options": [{"label", "line", "recommended"}, …]}
-
-The stall pass makes the same call as the second step of its ladder, with `STALL_RUBRIC`: only hand_to and close are offered, and "when unsure" is `{"action": "none"}`. A stall
-cold call never asks <owner>: at the ladder's last step, after the project's builder has had the item, the fleet's builder is sent one message (a recovery request). An ask_owner or none answer to it
-is `none` in `validate(..., stall=True)`, which the server does not write; the ladder goes on to the builder.
-
-The answer is data: the server validates it (a session named must be on the list, a close must carry its outcome, reason and outcome_text) and writes it through the normal
-update path as the author `cold-call`, so every gate of a write still applies; an answer the write refuses is written once more, and refused twice the fleet's builder is asked to recover the session, with the refusal on the request. This module is
-pure (the message, the parse and the validation) with one call to the runner, which a test replaces. No daily audit here: that comes later (the design's section 5)."""
+The module note is in docs/model-modules.md. Warnings: the answer is data: the server validates it and writes it through the normal update path, so every gate of a write still applies. A stall cold call never asks the owner.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -29,6 +15,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.model import member_gates as _mgates
 from stackshot.model.bullet_text import bullets   # a close's description as `- ` bullets, clipped by how it reads; shared with the question route
 from stackshot.model.item import meta_of
+from stackshot.core.text import one_line
 
 ACTIONS = ("hand_to", "close", "ask_owner")
 STALL_ACTIONS = (*ACTIONS, "none")      # what parse() reads in a stall cold call: ask_owner is recognized only to be dropped, never offered (STALL_RUBRIC)
@@ -65,7 +52,7 @@ STALL_RUBRIC = (
 
 
 def _clip(v: Any, n: int) -> str:
-    t = " ".join(str(v or "").split())
+    t = one_line(v)
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 
@@ -162,7 +149,7 @@ def validate(answer: dict[str, Any], live: set[str], same: Callable[[Any, Any], 
                 return None, f"the close's outcome_text is refused: {str(e)[:200]}"
         return {"action": act, "outcome": out, "reason": reason, "outcome_text": desc}, ""
     if act == "ask_owner":
-        ask = " ".join(str(answer.get("ask") or "").split())
+        ask = one_line(answer.get("ask"))
         opts = answer.get("options")
         if not ask or not isinstance(opts, list) or not 2 <= len(opts) <= 6:
             return None, "an ask needs its one line and two to six options"
@@ -259,10 +246,10 @@ def build_hidden_message(shown: str, item: dict[str, Any], lines_flagged: list[s
     """The hidden-wait call's message: the open item as JSON, the lines of next that read as a wait (or what is missing from the wait it already has), today's date, the names the
     mover may be, and the anchors scoped to the item."""
     m = meta_of(item)
-    obj = {      # wait_event and ask_by stand in for a party and a chase the retire pass took out (retire_fields.py)
+    obj = {      # the call knows a wait's party and chase day: the item stores them as wait_event and ask_by
         "item": shown, "subject": _clip(item.get("subject"), 200), "goal": _clip(m.get("goal"), 300), "description": _clip(item.get("description"), 1200), "next": _clip(m.get("next"), 900),
         "ask": _clip(m.get("ask"), 300), "needs": m.get("needs") or [], "project": _clip(m.get("project"), 100), "wake": _clip(_wt.wake_value(m), 30), "after": m.get("after") or [],
-        "party": _clip(m.get("party") or m.get("wait_event"), 160), "chase": _clip(m.get("chase") or m.get("ask_by"), 20),
+        "party": _clip(m.get("wait_event"), 160), "chase": _clip(m.get("ask_by"), 20),
     }
     out = [f"Today is {today.isoformat()} ({_cfg.get('instance', 'timezone') or 'UTC'}).", f"Why you are asked: {why}", "", "The item (data):", "<item>", json.dumps(obj, ensure_ascii=False), "</item>"]
     if lines_flagged:
@@ -359,7 +346,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
     inp = given if isinstance(given := answer.get("input"), dict) else {}
     end = _real_date(answer.get("end"), today)
     res: dict[str, Any] = {"wait": "yes", "kind": kind, "reason": _clip(answer.get("reason"), 240), "confidence": conf, "confident": conf == "high"}
-    who = " ".join(str(answer.get("mover") or "").split())
+    who = one_line(answer.get("mover"))
     hit = next((n for n in movers if n.casefold() == who.casefold()), "")
     if not hit:
         return None, f"mover {who!r} is not on the list given"
@@ -368,7 +355,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
         wake = _real_date(inp.get("wake"), today)
         if not wake:
             return None, "a time wait needs a real wake date from today on, within 400 days"
-        basis = " ".join(str(answer.get("basis") or "").split())
+        basis = one_line(answer.get("basis"))
         try:
             from stackshot.waits import waiting as _w
             why = _w.basis_problem(basis, dt.date.fromisoformat(wake)) if basis else "no basis"
@@ -382,8 +369,8 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
         return None, "the wait's end is no real date from today on, within 400 days"
     res["end"] = end
     if kind == "anchor":
-        url = " ".join(str(inp.get("anchor") or "").split())
-        event = " ".join(str(inp.get("event") or "").split())
+        url = one_line(inp.get("anchor"))
+        event = one_line(inp.get("event"))
         if not url or not (url in list(known_urls or []) or url in text):
             return None, f"the anchor {url!r} is neither among the item's anchors nor in its text"
         if not event:
@@ -396,7 +383,7 @@ def validate_hidden(answer: dict[str, Any], today: dt.date, movers: list[str], s
             return None, "an item wait needs the board items it waits after, each one that exists and none the item itself"
         res["after"] = got
     else:
-        event = " ".join(str(inp.get("event") or "").split())
+        event = one_line(inp.get("event"))
         if not event:
             return None, f"a relay wait needs who or what {_cfg.owner()} relays"
         res["event"] = _clip(event, 300)

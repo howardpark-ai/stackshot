@@ -35,7 +35,7 @@ from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import wait_fixes as _wait_fixes
-from stackshot.service.store import _legacy_hold, _legacy_needs, _load
+from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
@@ -162,7 +162,7 @@ def _command_note(meta: dict[str, Any]) -> str:
 
 
 # A board item's next read like a log (results, commit hashes and test counts in it). next is only the next
-# concrete action; the note names what in next reads like a report and never refuses. Per line; a line that starts `<owner>:` (a command
+# concrete action; the note names what in next reads like a report and never refuses (the refusals are model/field_gates.py's). Per line; a line that starts `<owner>:` (a command
 # he runs) is exempt from every signal. A markdown link's URL and a naked URL are cut out first, so a hash in a link target (and a PR or
 # issue link alone) is quiet, while a bare hash or one in link text counts. The matchers live in next_rules.py (report_signals), which the daily audit's tools/next_report.py reads too.
 _RX_LINK_URL = _nr.RX_LINK_URL
@@ -178,7 +178,8 @@ def _report_note(next_: str) -> str:
     """The note when next reads like a report: a commit hash, a test count, a past-tense report ("merged", "done at", "live since",
     "deployed", "released" at a line's start or after "PR #N"; a status word mid-line such as "PR #12 is live" or "was merged", unless a condition word comes first), a stamp of when work began ("since 09:30", "at work since"),
     or, with the refusal off, a line over 200 characters; "" otherwise. One note per write, naming the line (the first two it found). A step is an action, never a status;
-    the write goes through. (A line over [metadata.next] line_max is refused, _gate_next.)"""
+    the write goes through. (A new step with a quoted commit id, a test count or a past-tense report is refused before it, field_gates.next_hash_faults
+    and next_report_faults; the note reads what those leave.) (A line over [metadata.next] line_max is refused, _gate_next.)"""
     seen: dict[str, str] = {}
     lines: list[str] = []
     for raw in str(next_ or "").splitlines():
@@ -287,7 +288,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     rows = []
     sc = _anc.scope_ctx()
     for gid, _p, it in readable_rows():
-        _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)
+        _legacy_needs(it); _ip.read_through(it)
         if not _holders._is_held(it):
             continue
         meta = meta_of(it)
@@ -299,7 +300,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["at"], r["gid"]))
 
 
-def _holds_report(locale: str = "en") -> str:
+def _holds_report(locale: str = "") -> str:
     """The unexplained holds as the client prints them: one line each, for the item's mover to release one by one. `locale` ko: each line's title in the Korean the translator stored (service/client_words.py), else as stored."""
     rows = _holds_unexplained()
     words = _client_words.Words(locale)
@@ -329,7 +330,7 @@ def _model_report(max_age: float = 60.0) -> "_mg.Report":
         items: dict[str, dict[str, Any]] = {}
         for gid, _p, it in readable_rows():                        # an unreadable file is not in the rows
             try:
-                _legacy_hold(it); _legacy_needs(it); _ip.read_through(it)      # as `_load` reads one item
+                _legacy_needs(it); _ip.read_through(it)      # as `_load` reads one item
             except Exception:  # noqa: BLE001  — one bad item never stops the report
                 continue
             items[gid] = it

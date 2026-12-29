@@ -172,7 +172,7 @@ def asgi(method, raw_path, headers=(), body=b"", client="203.0.113.9", host=BOAR
         async def receive():
             nonlocal sent
             if sent:
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(30)      # the client stays until the answer ends (which cancels this): one that left after 50 ms cut the update file short when the machine was busy
                 return {"type": "http.disconnect"}
             sent = True
             return {"type": "http.request", "body": body, "more_body": False}
@@ -350,19 +350,57 @@ check("404 calls count against nothing", st == 200 and len(got) == 1, st)
 
 # ---------------------------------------------------------------- signout also ends the board's own session
 reset_limits()
+from stackshot.web import kept_rows as _kept
+for who in (ADA, "bo@example.invalid"):
+    _kept.put(who, "barn", "en 11", "as-read", {"v": 0})
+mine_rows, other_rows = _kept._path(ADA, "barn", "en 11"), _kept._path("bo@example.invalid", "barn", "en 11")
+check("two accounts have rows kept before the sign-out", mine_rows.is_file() and other_rows.is_file(), (mine_rows.is_file(), other_rows.is_file()))
 st, hs, bd, got = call("GET", "/app-signin/signout", headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}; __Host-sala_app=old"), ("sec-fetch-mode", "navigate"), ("sec-fetch-dest", "document")))
 cs = cookies(hs)
 mine = [c for c in cs if c.startswith(_signin._UI_COOKIE + "=")]
 check("signout: the listener's own cookie line passes and the board's session cookie is deleted once", SIGNOUT_COOKIE in cs and len(mine) == 1 and ("Max-Age=0" in mine[0] or "expires" in mine[0].lower()) and SESSION not in mine[0], cs)
 check("signout of a page-opening, signed-in caller is never renewed with a fresh session", not any(c.startswith(_signin._UI_COOKIE + "=") and "Max-Age=0" not in c and "1970" not in c for c in cs), cs)
 check("the signed-in caller's session never goes to the listener", "cookie" not in got[0]["headers"] and SESSION not in json.dumps(got[0]["headers"]), got[0]["headers"].keys())
+check("the app's sign-out deletes the signed-out account's kept rows and no other's", not mine_rows.exists() and other_rows.is_file(), (mine_rows.exists(), other_rows.exists()))
 st, hs, bd, got = call("GET", "/app-update/latest", headers=(("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))
 check("a signed-in caller's update check carries no board session cookie either way", st == 200 and not [c for c in cookies(hs) if c.startswith(_signin._UI_COOKIE + "=")], cookies(hs))
+
+reset_limits()
+own = (("cookie", f"{_signin._UI_COOKIE}={SESSION}"),)
+for method in ("GET", "HEAD"):
+    for label, more in (("another site's link", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "document"))), ("a sister origin's link", (("sec-fetch-site", "same-site"), ("sec-fetch-dest", "document"))),
+                        ("another site's image", (("sec-fetch-site", "cross-site"), ("sec-fetch-dest", "image"))), ("a frame of this origin", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "iframe")))):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label}: 403, no cookie touched, nothing sent", st == 403 and not cookies(hs) and not got, (st, cookies(hs), len(got)))
+    for label, more in (("the app's menu link", (("sec-fetch-site", "same-origin"), ("sec-fetch-dest", "document"))), ("a typed address", (("sec-fetch-site", "none"), ("sec-fetch-dest", "document"))), ("a client that says nothing", ())):
+        st, hs, bd, got = call(method, "/app-signin/signout", headers=own + more)
+        check(f"{method} signout from {label} signs out", st == 200 and len(got) == 1 and any(c.startswith(_signin._UI_COOKIE + "=") for c in cookies(hs)), (st, cookies(hs), len(got)))
+
+# ---------------------------------------------------------------- the app link's landing page: answered here, to anybody, and only at its exact address
+DONE = "/app-signin/done"
+n = len(seen)
+for sign, hdrs in (("signed out", SIGNED_OUT_PAGE), ("signed in", SIGNED_OUT_PAGE + (("cookie", f"{_signin._UI_COOKIE}={SESSION}"),))):
+    st, hs, bd = asgi("GET", DONE, headers=hdrs)
+    check(f"{sign}: GET {DONE} is 200, no redirect, no cookie", st == 200 and header(hs, "location") is None and not cookies(hs), (st, hs))
+    check(f"{sign}: {DONE} is HTML, no-store, no referrer, nothing may load", header(hs, "content-type").startswith("text/html") and header(hs, "cache-control") == "no-store"
+          and header(hs, "referrer-policy") == "no-referrer" and "default-src 'none'" in str(hs), hs)
+    check(f"{sign}: {DONE} holds no script, link or address", not re.search(rb"(?i)<script|<a[ >]|<link|<img|<iframe|src=|href=|https?:", bd) and b"start the sign-in again" in bd, bd)
+check("HEAD of the landing page answers 200", asgi("HEAD", DONE, headers=SIGNED_OUT_PAGE)[0] == 200)
+check("a query changes nothing on the page", asgi("GET", DONE + "?code=abc", headers=SIGNED_OUT_PAGE)[2] == asgi("GET", DONE, headers=SIGNED_OUT_PAGE)[2])
+for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
+    st, hs, bd = asgi(method, DONE, headers=SIGNED_OUT_PAGE + (ORIGIN,), body=b"{}")
+    check(f"{method} {DONE} is refused", st in (404, 405) and b"start the sign-in again" not in bd, st)
+for p in (DONE + "/", DONE + "//", DONE + "/x", DONE + "/..", DONE.upper(), "/App-signin/done", "/app-signin%2Fdone", "/app%2Dsignin/done", "/app-signin/%64one", DONE + "%2e", DONE + "%2F", DONE + "%00", DONE + ";x=1",
+          DONE + "%3Fx=1", "/app-signin/./done", "/app-signin//done", "//app-signin/done", "/%2e%2e/app-signin/done", "/main/app-signin/done"):
+    st, hs, bd = asgi("GET", p, headers=SIGNED_OUT_PAGE)
+    check(f"{p!r} is not the landing page", st != 200 and b"start the sign-in again" not in bd, (st, hs))
+check("the landing page sends nothing to the listener", len(seen) == n, seen[n:])
 
 # ---------------------------------------------------------------- off, standby
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
 bad = [(m, p, asgi(m, p, headers=(ORIGIN,), body=b"{}" if m == "POST" else b"")[0]) for m, p in EXACT]
+check("with no [sala_app] table the landing page is a 404 too", asgi("GET", "/app-signin/done")[0] == 404)
 check("with no [sala_app] table all six are a 404 and nothing is sent", all(b[2] == 404 for b in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = saved
 reset_limits()

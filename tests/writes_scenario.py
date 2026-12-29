@@ -1,6 +1,6 @@
-"""Scenario test for the one save of an item (stackshot/service/writes.py, `save` under the three write contexts PLAIN, NAMED and QUIET) — a scratch store, fake `Steps`, no server, no port, no network.
+"""Scenario test for the one save of an item (stackshot/service/writes.py, `save` under the three write contexts PLAIN, NAMED and QUIET) — a scratch store, fake steps, no server, no port, no network.
 
-The save runs the steps that are still server.py's through `Steps` and its own stamps in an order that is part of what a save means. This suite installs fake steps that record each call, wraps the
+The save runs its steps and its own stamps in an order that is part of what a save means. This suite puts fake steps that record each call on their owner modules (the search index through `Steps`), wraps the
 stamps and the file write of `writes` in recorders (which call the real function), and holds what the order and the context decide:
 
   1  contexts       PLAIN runs the mover settling and the owner steps; NAMED runs the owner steps only; QUIET runs neither; the other steps (ask, the three hand-off steps, phase, the lists, the search
@@ -29,7 +29,7 @@ def check(name, cond, got=None):
 from stackshot.core import readonly as ro, store as cstore
 from stackshot.github import ghsync as gh
 from stackshot.model import item_project as ip
-from stackshot.service import foryou_events as fyev, writes
+from stackshot.service import answer, asks, foryou_events as fyev, handoff, mover_steps, stamp, telling, writes
 cstore.STORE = T / "store"
 
 LOG = []                                    # what the save did, in order: (name, detail)
@@ -43,13 +43,10 @@ def step(name, fn=None):
         if name in FAIL_STEP: raise RuntimeError(name + " broke")
     return run
 def set_phase(gid, item): item.setdefault("metadata", {})["phase"] = "wr2-phase"
-def fake_steps():
-    return writes.Steps(
-        settle_mover=step("settle_mover"), owner_steps=step("owner_steps"), ask_stamp=step("ask_stamp"), handoff_on_save=step("handoff_on_save"),
-        handoff_his_over=step("handoff_his_over"), handoff_follow=step("handoff_follow"), phase_stamp=step("phase_stamp", set_phase),
-        search_touch=step("search_touch"),
-        handback_drop=step("handback_drop"), answer_ack=step("answer_ack"))
-writes.install(fake_steps())
+mover_steps._settle_mover_on_save, mover_steps._owner_steps_on_save, asks._ask_stamp = step("settle_mover"), step("owner_steps"), step("ask_stamp")
+handoff.handoff_on_save, handoff.handoff_his_over, handoff.handoff_follow = step("handoff_on_save"), step("handoff_his_over"), step("handoff_follow")
+stamp._phase_stamp, telling.handback_drop, answer._answer_ack = step("phase_stamp", set_phase), step("handback_drop"), step("answer_ack")
+writes.install(writes.Steps(search_touch=step("search_touch")))
 fyev._foryou_on_save = step("foryou_on_save"); fyev._landed_on_save = step("landed_on_save")      # the For you and Landed lists are service/foryou_events.py's: a save calls them there
 
 real = {n: getattr(writes, n) for n in ("record_writer", "_stamp_activity", "_stamp_last_activity")}

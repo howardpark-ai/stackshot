@@ -64,7 +64,6 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import update as _update_svc
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.ui import render as ui_render
@@ -75,7 +74,7 @@ def live_tools():
     import asyncio
     return {t.name: {"description": (t.description or "").replace("Oliver", "the owner")} for t in asyncio.run(server.mcp.list_tools())}
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
 get = lambda i: _wt_get.stackshot_get(f"a{i}")
@@ -649,7 +648,7 @@ check("13 legacy: …and one that names its place goes through on a write that l
 refused_nw("13 legacy: rewriting its step still holding the command is refused (it moves to a line of next)", 92, lambda: upd(91, step="In PowerShell run `ssh -t box-a 'ls'` and say done"), "step: it carries a command")
 check("13 legacy: command_problem is still the check for a stored step with no place named", "does not say where it runs" in SC.command_problem("Run `ssh -t box-a 'ls'`") and SC.command_problem("In PowerShell run `ssh -t box-a 'ls'`") == "", None)
 check("13 text: nowhere in the step's own words, the guards or the page does a pointer 'numbered below' appear",
-      "numbered below" not in pathlib.Path(STACK, "stackshot/model/step_commands.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/model/states.py").read_text(encoding="utf-8") + "".join(pathlib.Path(STACK, "stackshot", "web", "ui", f).read_text(encoding="utf-8") for f in ("render.py", "render_parts.py", "render_lookup.py", "render_item.py", "render_brief.py", "render_home.py", "render_panel.py")) + pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"), None)
+      "numbered below" not in pathlib.Path(STACK, "stackshot/model/step_commands.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/model/states.py").read_text(encoding="utf-8") + "".join(pathlib.Path(STACK, "stackshot", "web", "ui", f).read_text(encoding="utf-8") for f in ("render.py", "render_parts.py", "render_lookup.py", "lookup_shared.py", "render_item.py", "render_brief.py", "render_home.py", "render_panel.py", "render_js.py", *(f"static/{p.name}" for p in pathlib.Path(STACK, "stackshot/web/ui/static").iterdir()))) + pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"), None)
 
 # ================================================================ 14. no pane form on the board: a `! ` line in a step or in a Oliver: line of next is refused; the fix is the ssh form
 PANE_FIX = "\"In PowerShell:\" `ssh -t box-a '<command>'`"
@@ -1044,6 +1043,48 @@ for n, (line, span) in enumerate((*ASKED16, TYPEDKO16)):
     else:
         check("16 next: a name beside a run word stays inline", span not in shown, shown)
 KW16.clear(); KW16.update(WAS16)
+
+# ================================================================ 17. which of his lines the Your step block draws: the server's line for the summary is one only when a line of his stands for it
+def steps17(i):
+    """The list items of the Your step block on item i's page, as html."""
+    got = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody">(.*?)</div></div><form class="ianswer"', page(i, answer=BOX), re.S)
+    return re.findall(r"<li>(.*?)</li>", got.group(1), re.S) if got else []
+def said17(i, *words):
+    """The block holds exactly these steps, in this order, each said by its own item."""
+    got = steps17(i)
+    return len(got) == len(words) and all(w in li for w, li in zip(words, got, strict=True))
+PASTE17, DONE17 = "In Slack, open your DM with Sam and paste the message", "Say done here"
+item(1700, needs=["team-back"], next="team-back: build it")
+upd(1700, step="Send Sam the update on Slack", draft="Hi Sam,\nthe update\n", next=f"Oliver: {PASTE17}\nOliver: {DONE17}\nteam-back: check it")
+got = steps17(1700)
+check("17 draft: the message to paste stays inside the paste step, and the summary is no third step", said17(1700, PASTE17, DONE17) and 'class="draft' in got[0] and 'class="draft' not in got[1], got)
+item(1701, needs=["team-back"], next="team-back: build it")
+upd(1701, step="Connect the spare box and sign it in", next="Oliver: Plug the spare box in\nOliver: Open the settings page\nOliver: Sign in there\nteam-back: check it")
+check("17 summary: three lines of his are the steps; the summary is not a fourth", said17(1701, "Plug the spare box in", "Open the settings page", "Sign in there"), steps17(1701))
+
+A17, B17, C17 = "Open the report page", "Check the two totals", "Settle the open points"
+item(1710, needs=["team-back"], next="team-back: build it")
+upd(1710, step="Look the report over", next=f"Oliver: {A17}\nOliver: {B17}\nOliver: {C17}\nteam-back: check it")
+upd(1710, step=C17, dropped=[f"Oliver: {C17}"])
+check("17 own line replaced: step= and a drop of his own line with the same words in one call draw that step still", said17(1710, A17, B17, C17) and mt(1710).get("owner_step_own") == f"Oliver: {C17}", (steps17(1710), mt(1710)))
+upd(1710, step=C17)
+check("17 own line replaced: …the same step sent again leaves it", said17(1710, A17, B17, C17) and mt(1710)["next"].count(C17) == 1, (steps17(1710), mt(1710)["next"]))
+upd(1710, next=f"Oliver: {A17}\nOliver: {B17}\nteam-back: check it")
+check("17 own line replaced: …a next that leaves it out keeps it, as it keeps the server's line", said17(1710, A17, B17, C17) and mt(1710)["next"].count(C17) == 1, (steps17(1710), mt(1710)["next"]))
+upd(1710, step="Call the office about the report")
+check("17 own line replaced: …a later step= replaces it: no old line, no doubled step", said17(1710, A17, B17) and C17 not in mt(1710)["next"] and mt(1710)["next"].count("Call the office") == 1 and "owner_step_own" not in mt(1710), (steps17(1710), mt(1710)))
+upd(1710, step=C17)
+check("17 own line replaced: …and the same words set again later, with nothing dropped, are a summary again", said17(1710, A17, B17) and "owner_step_own" not in mt(1710), (steps17(1710), mt(1710)))
+item(1711, needs=["team-back"], next="team-back: build it")
+upd(1711, step="Look the report over", next=f"Oliver: {A17}\nOliver: {B17}\nOliver: {C17}\nteam-back: check it")
+upd(1711, step=C17, dropped=[f"Oliver: {C17}"])
+upd(1711, step="none")
+check("17 own line replaced: clearing the step removes it, and its mark", C17 not in mt(1711)["next"] and A17 in mt(1711)["next"] and "owner_step" not in mt(1711) and "owner_step_own" not in mt(1711), mt(1711))
+item(1712, needs=["team-back"], next="team-back: build it")
+upd(1712, step="Look the report over", next=f"Oliver: {A17}\nOliver: {B17}\nOliver: {C17}\nteam-back: check it")
+upd(1712, dropped=[f"Oliver: {C17}"])
+upd(1712, step=C17)
+check("17 own line replaced: dropped in an earlier call, the later step= is a summary and is not drawn", said17(1712, A17, B17), steps17(1712))
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": step scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

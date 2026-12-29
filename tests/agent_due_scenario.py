@@ -59,7 +59,6 @@ from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import update as _update_svc
 from stackshot.model import model as _model
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
@@ -69,7 +68,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 told = []
 _env.notices(lambda gid, owner, note, tag="wake": told.append((tag, gid, owner, note)))
 telling.front_sender = lambda who: False
@@ -246,7 +245,7 @@ item(14, needs=[BACK], state="doing", next="team-back: build it")
 item(130, needs=[BACK], after=["a14"], next=NX)
 out = bupd(130, wake=w2)
 check("window note: skipped for an item waiting after an open item", WN_HEAD not in out, out)
-item(131, needs=["external"], party="Acme", chase=w2, next=NX, state="outside")
+item(131, needs=["external"], wait_event="Acme", ask_by=w2, next=NX, state="outside")
 out = bupd(131, wake=w2)
 check("window note: skipped for needs=external and a stored state of outside", WN_HEAD not in out, out)
 for n_, st_ in ((132, "verifying"), (133, "blocked")):
@@ -403,7 +402,8 @@ check("text: create's description says agent work carries no expected time, and 
       "Agent work carries no expected time: a create sets none" in cd and "never past due" not in cd and "A doing item is never past due" not in cd and "timed in hours" not in cd + ud, None)
 check("text: update's wait form says an open item waits on its real dates only, that no expected time is derived for any item, and that a parked item carries no stale mark",
       "waits on its real dates only (until, due): no expected time is derived for any item" in ud and "a parked item waits until its date or its blocker closes, with no stale mark" in ud and "is shown as past due" not in ud, None)
-cli = pathlib.Path(STACK, "stackshot/fleet/client.py").read_text(encoding="utf-8")
+from stackshot.fleet import client
+cli = client._usage()
 check("text: client.py's usage lists neither --expected-by nor --expected-reason (post state, which took them, is retired: tests/retired_inputs_scenario.py)",
       "[--expected-reason" not in cli and "[--expected-by T]" not in cli and "--expected-by" not in cli, None)
 

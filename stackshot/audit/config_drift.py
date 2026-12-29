@@ -1,14 +1,6 @@
 """config_drift.py: the report-only drift check of the layered config (core/config.py `include`), a part of the audit run.
 
-Boards may include one base file of the settings every board shares. This check reads each board's own file and the base it includes (the loader's own include rule, config._include_path) and says:
-  1. a key a board's own file sets to the same value as the base (the board file need not say it);
-  2. a key set in two or more of the files (the base and the board files) to different values, that matches no pattern of the base's `[config_layering] per_board` list
-     (glob patterns over "table.key", e.g. `paths.*`, `board.kind`; a key of no table is just its name).
-It is a report: nothing is refused, changed or gated, and a reload never looks at it. A board whose file cannot be read is named, never fatal. A value is NEVER printed (it may be a secret):
-a line holds a key name and, for 2, the names of the files that hold it. With no board including a base the answer is empty: no line, no cost beyond reading the board files.
-
-    from stackshot.audit import config_drift
-    config_drift.read()   → {"checked": bool, "note": str, "lines": [str, ...]}
+The module note is in docs/audit-modules.md. Warning: report only. A value is never printed (it may be a secret): a line holds key names and file names.
 """
 from __future__ import annotations
 

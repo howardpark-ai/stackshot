@@ -43,10 +43,9 @@ def check(name, cond, got=None):
 
 from stackshot.web import server  # noqa: F401
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, get as _wt_get, update as _wt_update
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 
 DESC = "- Goal: A thing\n- It lives here\n- Done when done"
 NOTE = "(note: this item has "
