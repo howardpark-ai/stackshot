@@ -600,6 +600,7 @@
   "runners.slots.last_good": "Last read {dur} ago.",
   "runners.slots.longest_wait": "longest {dur}",
   "runners.slots.no_label": "command not shown",
+  "runners.slots.no_machine": "machine not recorded",
   "runners.slots.no_session": "session not recorded",
   "runners.slots.none": "no runs",
   "runners.slots.running": "running",
