@@ -64,7 +64,7 @@ def _rules() -> "tuple[str, re.Pattern[str], Callable[[str], bool]] | None":
             return False
         same_page = path == conf.path.rstrip("/") and bool(path)
         page = _PAGE.fullmatch(path)
-        if page and path.endswith("/shell") and "arg=" not in u.query:      # a bare /shell is a person's own shell
+        if page and path in ("/shell", "/sessions/shell") and "arg=" not in u.query:      # a bare /shell is a person's own shell
             page = None
         if not (same_page or page):
             return False
