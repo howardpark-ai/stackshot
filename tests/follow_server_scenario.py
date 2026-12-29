@@ -9,7 +9,8 @@ and follows the server, also when it is at the server's commit already; a HISTOR
 box's): a clean, idle box saves the rollback branch legacy-<short sha> at its HEAD BEFORE the reset, then `reset --keep` onto the server's
 commit, the old commits kept on the branch; both together; a DIRTY box (tracked edit, a merge in progress) and a BUSY box are refused,
 nothing changed, and stay red; an address that does not answer leaves the box as it was; a rollback branch that cannot be made refuses
-the move before any reset; the card (ui.render.machine_alerts) clears itself when the box reports the server's commit.
+the move before any reset; the card (ui.render.machine_alerts) clears itself when the box reports the server's commit; a box the server
+lists (`live`) is fast-forwarded while busy, but its repo move and its recovery off a rewritten history still wait for idle.
 
     tests/run-suite follow_server        → exit 0 / 1"""
 import contextlib, io, json, os, re, socket, subprocess, sys, pathlib, logging, shutil
@@ -319,6 +320,39 @@ git(LG, "checkout", "-q", "-b", "keep"); AH = commit(LG, "ahead", **{"README.md"
 git(BOX11, "fetch", "-q", "origin"); git(BOX11, "reset", "-q", "--hard", AH); head(); puller._state()["tried"].clear()
 rc, out = quiet(puller.keep_current, CUR(L1, LG), [])
 check("ahead on main: a box ahead of the server's commit (its HEAD is in origin/main) is left alone, said once", rc is None and head() == AH and legacy(BOX11) == [] and "nothing to do, this checkout is ahead" in out, (rc, out))
+
+# ============================================================= 7. a listed box (`live`): only the plain fast-forward skips the idle check
+LIVE = lambda sha, repo="": {**CUR(sha, repo), "live": True}
+RW15 = new_repo("rw-origin15"); BOX15 = clone(RW15, "box15"); on(BOX15)
+L15 = commit(RW15, "main moves", **{"README.md": "live\n"})
+rc, out = quiet(puller.keep_current, LIVE(L15, RW15), BUSY)
+check("live: a busy listed box is fast-forwarded, no rollback branch", rc == puller.RELOAD and head() == L15 and legacy(BOX15) == [], (rc, out))
+
+OLD16 = new_repo("old-origin16"); BOX16 = clone(OLD16, "box16"); on(BOX16); H16 = head()
+NEW16 = clone(OLD16, "new-origin16"); N16 = commit(NEW16, "after the move", **{"README.md": "moved\n"}); n_before = len(FETCHES)
+rc, out = quiet(puller.keep_current, LIVE(N16, NEW16), BUSY)
+rc2, out2 = quiet(puller.keep_current, LIVE(N16, NEW16), BUSY)
+check("live: a repo move still waits while busy: address and HEAD as they were, no fetch, no attempt, said once",
+      rc is None and rc2 is None and head() == H16 and git(BOX16, "remote", "get-url", "origin") == str(OLD16) and len(FETCHES) == n_before and puller.attempts() == []
+      and "a repo move waits for an idle box: 1 live session(s): work-live" in out and out2 == "", (rc, out, out2, FETCHES[n_before:]))
+rc, out = quiet(puller.keep_current, LIVE(N16, NEW16), [])
+check("live: …and is taken once the box is idle", rc == puller.RELOAD and head() == N16 and git(BOX16, "remote", "get-url", "origin") == str(NEW16), (rc, out))
+
+RW17 = new_repo("rw-origin17"); BOX17 = clone(RW17, "box17"); on(BOX17); H17 = head(); W17 = rewrite(RW17, "history rewritten")
+rc, out = quiet(puller.keep_current, LIVE(W17, RW17), BUSY); n_before = len(FETCHES)
+rc2, out2 = quiet(puller.keep_current, LIVE(W17, RW17), BUSY)
+check("live: a history rewrite still waits while busy: no rollback branch, no reset, no attempt, said once, no fetch at every poll",
+      rc is None and rc2 is None and head() == H17 and legacy(BOX17) == [] and puller.attempts() == [] and len(FETCHES) == n_before
+      and "no plain fast-forward, waiting for an idle box: 1 live session(s): work-live" in out and out2 == "", (rc, out, out2, FETCHES[n_before:]))
+puller._claude_process = lambda: "a claude process is running"
+rc, out = quiet(puller.keep_current, LIVE(W17, RW17), [])
+puller._claude_process = lambda: ""
+check("live: …nor with a claude process running", rc is None and head() == H17 and legacy(BOX17) == [] and puller.attempts() == [], (rc, out))
+asked = []
+rc, out = quiet(puller.keep_current, LIVE(W17, RW17), [], recheck=lambda: (asked.append(1), BUSY if len(asked) > 1 else [])[1])
+check("live: a session that starts right before the reset stops the recovery", rc is None and head() == H17 and legacy(BOX17) == [] and puller.attempts() == [] and len(asked) == 2, (rc, out, asked))
+rc, out = quiet(puller.keep_current, LIVE(W17, RW17), [])
+check("live: …and the box recovers once idle", rc == puller.RELOAD and head() == W17 and legacy(BOX17) == [f"legacy-{H17[:12]}"], (rc, out))
 
 print(("ok" if not fails else "FAILED") + f": follow_server scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)
