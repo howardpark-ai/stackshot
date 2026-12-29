@@ -1101,7 +1101,7 @@ import socket, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from stackshot.fleet import client as _client
 _client.mint(socket.gethostname())                      # this box's own token: the hook reads it from <secrets>/client.token
-CALLS = []
+CALLS, SHOWN_AS = [], []
 class _Items(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -1109,6 +1109,7 @@ class _Items(BaseHTTPRequestHandler):
         CALLS.append((what, q.get("key", "")))
         if not _rt_client._client_machine(self.headers.get("Authorization", "")): st, body = 401, "unauthorized"
         else: st, _, body = client_reads_svc._client_get(what, q)
+        for word in SHOWN_AS: body = body.replace('"board#', f'"{word}#')      # a server whose board has a name this machine does not know
         b = body.encode(); self.send_response(st); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 IS = ThreadingHTTPServer(("127.0.0.1", 0), _Items); IS.daemon_threads = True; threading.Thread(target=IS.serve_forever, daemon=True).start()
 os.environ["STACKSHOT_URL"] = f"http://127.0.0.1:{IS.server_address[1]}"
@@ -1307,6 +1308,37 @@ st_, _, body_ = client_reads_svc._client_get("item-facts", {"key": A, "ids": "g1
 check("item-facts says how each item is shown", f_["g13"]["shown"] == "board#13" and f_["s5"]["shown"] == "s5", f_)
 check("a page debt names the item that changed as shown", p.describe("projects/alpha", {"ts": int(time.time()), "task": "g12"}).startswith("board item board#12 changed")
       and p.describe("projects/alpha", {"ts": int(time.time()), "task": "s9"}).startswith("board item s9 changed"), p.describe("projects/alpha", {"ts": int(time.time()), "task": "g12"}))
+# the items are shown under a board name that is not among this machine's own: a line may write them as shown
+gl_items(("g12", A), ("g14", A), ("g13", B)); items(); SHOWN_AS.append("lantern")
+rc, err = bstop(A, transcript("ship it", COMMIT))
+check("another name: the question shows the items under it", rc == 2 and "lantern#12 " in err and "lantern#14 " in err, err[:500])
+rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard:\n- lantern#12: no change, the commit was elsewhere\n- LANTERN#14: no change, nothing in it moved"))
+check("another name: bullets written as shown cover the items", rc == 0 and blog("verdict")[-1]["items"] == ["g12", "g14"], (rc, err[:500]))
+rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard lantern#12 and lantern#14: no change, the commit was elsewhere"))
+check("another name: a one-line list passes too", rc == 0, (rc, err[:500]))
+rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard one of two: the commit is in.\nBoard harbor#12: no change, the commit was elsewhere\nBoard lantern#99: no change, the commit was elsewhere"))
+check("another name: prose is ignored, a board that is not listed and a number that is not listed cover nothing", rc == 2 and "lantern#12 " in err and "lantern#14 " in err
+      and "«Board harbor#12: no change, the commit was elsewhere» (the part before the colon is not a list of item ids)" in err
+      and "«Board lantern#99: no change, the commit was elsewhere» (it names no item this check asks about)" in err and "«Board one of two" not in err, err[-700:])
+al_ = p.item_aliases([{"gid": "g12", "shown": "lantern#12"}])
+got_, _ = p.board_verdicts("Board:\n- lantern#12: ask stands, the question can still be answered", ["g12"], aliases=al_, stands={"g12"})
+check("another name: `ask stands` reads the shown form", sorted(got_) == ["g12"], got_)
+# the listed items' board stores them under a letter this machine does not use: board#N and #N still name the listed item
+al_ = p.item_aliases([{"gid": "k41", "shown": "lantern#41"}, {"gid": "k7", "shown": "lantern#7"}])
+got_, _ = p.board_verdicts(f"Board:\n- board#{41}: no change, nothing in it moved\n- #7: no change, nothing in it moved", ["k41", "k7"], aliases=al_)
+check("another name: board#N and #N name the listed item of that number", sorted(got_) == ["k41", "k7"], got_)
+own_ = _ghs.id_names()[-1]
+al_ = p.item_aliases([{"gid": "k5", "shown": "lantern#5"}, {"gid": "m5", "shown": "harbor#5"}])
+got_, _ = p.board_verdicts(f"Board board#{5}: no change, nothing in it moved\nBoard #5: no change, nothing in it moved", ["k5", "m5"], aliases=al_)
+check("two listed boards with one number: board#N names neither", got_ == {}, got_)
+got_, _ = p.board_verdicts("Board harbor#5: no change, nothing in it moved", ["k5", "m5"], aliases=al_)
+check("two listed boards with one number: each board's own name names its item", sorted(got_) == ["m5"], got_)
+al_ = p.item_aliases([{"gid": "g5", "shown": f"{own_}#5"}, {"gid": "k5", "shown": "lantern#5"}])
+got_, _ = p.board_verdicts(f"Board board#{5}: no change, nothing in it moved", ["g5", "k5"], aliases=al_)
+check("…and beside this machine's own board, board#N is its own item", sorted(got_) == ["g5"], got_)
+out = fstop2("Done.\nBoard:\n- lantern#13: no change, its owner runs it\n- lantern#12: no change, nothing in it moved\n- lantern#14: no change, nothing in it moved")
+check("another name: a line about another session's item on that board is noted", "lantern#13 is moved by home-beta" in out and blog("foreign")[-1]["items"] == ["g13"], (out[:400], blog("foreign")[-1:]))
+SHOWN_AS.clear()
 gl_items(); fresh()
 rc, err = bstop(A, transcript("ship it", COMMIT), last_assistant_message="Done.\nBoard: no change, the payload's own message")
 check("board: the payload's last message is read first", rc == 0, err[:200])

@@ -1768,8 +1768,15 @@ BOARD_LIST = 8   # items named in the question; the rest are counted
 # a session's text must be one he can look up.
 _ITEM_TOKEN_TMP = r"[Bb][Oo][Aa][Rr][Dd]-[Tt][Mm][Pp]-[A-Za-z0-9-]*[A-Za-z0-9][#-][1-9]\d*"
 
-def _item_token():
-    return r"[A-Za-z]#?\d+|(?i:" + _id_word() + r")?#[1-9]\d*|" + _ITEM_TOKEN_TMP
+def _listed_boards(aliases):
+    """{board name: its items' store letter} for the items item_aliases read under a name that is not this board's own: the server's `shown` form says the name, which
+    this machine's config may not hold."""
+    own = _id_names()
+    return {w: g[0] for k, g in (aliases or {}).items() for w, sep, _ in [k.partition("#")] if g and sep and w and w not in own and not w.startswith("board-tmp-")}
+
+def _item_token(aliases=None):
+    words = "|".join([_id_word(), *map(re.escape, _listed_boards(aliases))])
+    return r"[A-Za-z]#?\d+|(?i:" + words + r")?#[1-9]\d*|" + _ITEM_TOKEN_TMP
 
 def _ghsync():
     try:
@@ -1790,21 +1797,29 @@ def item_shown(it):
     return str(it.get("shown") or "") or shown_id(it.get("gid") or "")
 
 def item_aliases(items):
-    """{every way a Board line may write an item, lowercased: its shown form, #N, board-tmp-<machine>-N → its gid} for the items
-    the server listed, so a temporary id written as the server shows it is read even on a machine with another [instance]."""
-    out = {}
+    """{every way a Board line may write an item, lowercased: its shown form, #N, board#N, board-tmp-<machine>-N → its gid} for the items
+    the server listed, so a temporary id written as the server shows it is read even on a machine with another [instance].
+    #N, board#N and this board's own names mean the listed item of that number on this board, else the one listed item of that number
+    on another board ("" when two boards have one, and for this board's own name when the item is another board's)."""
+    out, numbered, own = {}, {}, _id_names()
     for it in items or []:
         g = str(it.get("gid") or "").lower()
         if not g: continue
         sh = item_shown(it).lower()
         out[sh] = g
-        if "#" in sh and sh.split("#", 1)[0] in _id_names(): out["#" + sh.split("#", 1)[1]] = g      # #N: the word before the # is board or this board's own name
-        elif "#" in sh: out[sh.replace("#", "-")] = g
+        word, sep, n = sh.partition("#")
+        if not sep: continue
+        if word not in own: out[sh.replace("#", "-")] = g
+        if not word.startswith("board-tmp-"): numbered.setdefault(n, {})[g] = word
+    for n, found in numbered.items():
+        mine = next((g for g, word in found.items() if word in own), "")
+        other = mine or (next(iter(found)) if len(found) == 1 else "")
+        for name in ("", *own): out[f"{name}#{n}"] = other if name in ("", "board") else mine
     return out
 
 def item_key(tok, aliases=None):
     """A Board line's id → the store id (lowercase), "" when it reads as none: board#N / #7 → g7, board-tmp-<machine>#3 → l3
-    (through `aliases`, then ghsync.norm), a store id as it is (s#5 → s5)."""
+    (through `aliases`, then ghsync.norm, then the board names of the listed items), a store id as it is (s#5 → s5)."""
     t = str(tok or "").strip().strip("`").strip().lower()
     if aliases and t in aliases: return aliases[t]
     if re.fullmatch(r"[a-z]#?\d+", t): return t.replace("#", "")
@@ -1813,7 +1828,10 @@ def item_key(tok, aliases=None):
     except Exception: k = ""
     if k: return k
     m = re.fullmatch(r"(?:" + _id_word() + r")?#([1-9]\d*)", t)
-    return f"g{m.group(1)}" if m else ""
+    if m: return f"g{m.group(1)}"
+    word, _, n = t.partition("#")
+    letter = _listed_boards(aliases).get(word)      # a listed board's item that is not itself listed
+    return letter + n if letter and re.fullmatch(r"[1-9]\d*", n) else ""
 
 _BOARD_VERDICT = _Lazy(lambda: _cfg.kw_rx("pages.verdict", lambda a: r"^[ \t>]*(?:[-*•][ \t]+)?(?:\*\*|__)?(?:Board" + _cfg.kw_pipe(a) + r")([ \t]+[^:：\n]{1,200}?)?(?:\*\*|__)?[ \t]*[:：][ \t]*(?:\*\*|__)?[ \t]*(.+)$", (("pages", "board_label"),), re.M | re.I))
 
@@ -1860,7 +1878,7 @@ def board_verdicts(text, gids, rejects=None, aliases=None, stands=()):
     accepted, with why. An item in `stands` (listed for its open ask) is also covered by `ask stands, <reason>`."""
     got, lines = {}, []
     for group, body, line in board_lines(text):
-        targets = verdict_targets(group, _item_token())
+        targets = verdict_targets(group, _item_token(aliases))
         if targets is None:
             if rejects is not None and _NOCHANGE.match(body): rejects.append((line, "the part before the colon is not a list of item ids"))
             continue
@@ -1930,6 +1948,7 @@ def board_due(sid, name, payload, activity):
     if not act.get("writes"): return [], act
     items = owned_items(sid)
     if items is None: return [], act
+    act["aliases"] = item_aliases(items)      # board_foreign reads the listed items' board names
     start = act.get("start") or 0
     # touched = any write to it in the turn: a state change, a confirm, or a filing edit such as a priority change, which moves
     # neither clock (a rule keeps it off the confirm clock) but is the session working on the item (the hook asked about another item after
@@ -1939,7 +1958,7 @@ def board_due(sid, name, payload, activity):
     asked = named_asks(sid, prompt or start); named = {a["gid"] for a in asked}; act["named"] = named
     if not due and not asked: return [], act
     before = listed_before(sid, act); stands = named | set(before)
-    gids = list(dict.fromkeys(it["gid"] for it in due + asked)); al = item_aliases(items + asked + [{"gid": g, "shown": sh} for g, sh in before.items()])
+    gids = list(dict.fromkeys(it["gid"] for it in due + asked)); al = act["aliases"] = item_aliases(items + asked + [{"gid": g, "shown": sh} for g, sh in before.items()])
     final = str(payload.get("last_assistant_message") or "") or act.get("final") or ""
     # a bare [quiet] is an ordinary reply since an earlier change
     rej = []; got, lines = board_verdicts(final, gids, rej, al, stands)
@@ -1956,10 +1975,12 @@ def board_foreign(sid, final, act):
     """the reply's Board lines that name an item this session neither owns nor is named in the needs of, or one already
     closed, as [(its store id, the line)] (a note, never a block; the line names the item as shown). A session's replies can report on a closed item, or on another session's item. Exempt: an item the turn wrote to with sender= (a non-owner's report through the
     item), or, for a closed one, closed by this turn. One server read (item-facts), only when a Board line names an id."""
-    ids = []
-    for group, _, _ in board_lines(final):
-        for t in verdict_targets(group, _item_token()) or []:
-            k = item_key(t)
+    ids, al, said = [], act.get("aliases"), board_lines(final)
+    if al is None and any("#" in (group or "") for group, _, _ in said):      # a turn that wrote nothing read no items, and a `#` id needs their board names
+        al = item_aliases(owned_items(sid))
+    for group, _, _ in said:
+        for t in verdict_targets(group, _item_token(al)) or []:
+            k = item_key(t, al)
             if k: ids.append(k)
     wrote = act.get("items") or {}
     mine = set(act.get("named") or ()) | set(listed_before(sid, act))
