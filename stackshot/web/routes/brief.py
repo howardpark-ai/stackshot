@@ -33,6 +33,7 @@ def _draw(gid: str, box: dict | None, bare: bool = False, chips: str = "", count
     from stackshot.web.ui import brief, render
     with _members.held():      # one read of the members for the whole draw, as the home's is
         board = render.Board(str(_store.STORE))
+        board.admit_test_item(gid)
         return brief.article(board, gid, box)[0] if bare else brief.page(board, gid, box, chips=chips, counts_later=counts_later, framed=framed)
 
 
