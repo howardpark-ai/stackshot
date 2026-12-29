@@ -55,7 +55,7 @@ layer any session reads before acting. This script is the mechanism behind the r
                         page's keeper the Current state of its pages (whole when it fits, else cut at a line; pages with open items
                         first), labelled as background data. After a compaction of salamander's chat session the pages are named,
                         not printed (load on use)
-  brief-on-use          for a SessionStart hook (none calls it yet): exit 0 with one line in place of the board brief after that same
+  brief-on-use          for the SessionStart hook: exit 0 with one line in place of the board brief after that same
                         compaction; else, and on bad input or any error, print nothing and exit non-zero (show the full brief)
   changed <key> <ts>    print whether the page's compiled truth changed since ts - 5 min (the item settle test)
   (piloted by session name, then every page keeper: for a session that keeps a page a debt settles only on a
