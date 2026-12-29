@@ -10,6 +10,9 @@ that success's time in `metadata.closed_by_ok_at`: a retry or a call that came l
 A failure opens that item only once the unit has stayed failed past its grace period (see `_jobalert_grace`: max(10 min, 3 x interval) for a unit that runs every 30 minutes or oftener, at once for a one-shot or a slower unit); until then the failure is one small pending file per
 (unit, host) in the state folder, which a good run clears, so a unit that fails and heals itself never makes an item. The item is moved by the project's lead with a pane (`_jobalert_lead`), else the project's stand-in, never a member.
 
+A unit `sala-question.<session>.<epoch>` (a session waits at a question in its terminal) or `sala-promise.<session>.<epoch>` (its promised answer is overdue) is no job but an alert to answer that session (`_jobalert_asks`): it opens at once, is worded
+so, is moved by a session that can act (`_jobalert_answerer`), and the alerts of one kind for one session and machine share one open item whatever their epoch.
+
 The project text is a page key, a `scope/project` label or `-`: the instance's own map `[job_alert.projects]` is read first, then the key or slug, then the page whose `display-name:` is the label with `/` made `-`. A project of `-` (the unit has none) or one this server has no page for goes to the general project's builder (the page `[job_alert] fallback_project` names: the code names none, an instance sets its own) and the item says so; with none set the call is a 409. A project with no builder is
 moved by its -main agent, as job_gap.py does, and says so. Modelled on job_gap.py (the same create path, the lookup of an open item and the write under one lock, a script's row that owes no page and tells no
 front agent); the helpers it files its rows with are service/terminal_prompt.py's.
@@ -53,6 +56,7 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import job_gap as _job_gap
 from stackshot.service import member_scope as _scope
+from stackshot.service import messaging as _messaging
 from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
@@ -84,6 +88,7 @@ _JOBALERT_GRACE_TIMES = 3
 _JOBALERT_GRACE_CEIL = 1800.0       # an interval over this opens at once
 _JOBALERT_OWN_INTERVALS = {"stackshot-standby-push.service": 300, "stackshot-pages-mirror.service": 300, "stackshot-unit-freshness.service": 600, "stackshot-audit.service": 0, "stackshot-health.service": 1800, "stackshot-stale-waits.service": 0, "stackshot-memo-files-clean.service": 0}      # seconds; 0 = once a day or less
 _JOBALERT_INTERVAL = re.compile(r"(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr|d)?", re.I)
+_JOBALERT_ASKS = re.compile(r"sala-(question|promise)\.(.+?)(?:\.\d+)?")      # the two alert units: the kind, the session, the epoch
 _JOBALERT_UNIT_SECONDS = {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400}
 _JOBALERT_PENDING_KEEP = 20          # failed runs' times a pending record keeps (the newest); the count goes on past it
 
@@ -110,7 +115,15 @@ def _jobalert_canon(d: dt.datetime) -> str:
     return d.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _jobalert_asks(unit: str) -> tuple[str, str] | None:
+    """(`question` or `promise`, the session) for one of the two alert units, None for every other unit."""
+    m = _JOBALERT_ASKS.fullmatch(unit)
+    return (m.group(1), m.group(2)) if m else None
+
+
 def _jobalert_mark(unit: str, host: str) -> str:
+    if asks := _jobalert_asks(unit):      # the epoch is no part of the mark: a later alert of the session joins the open item
+        unit = f"sala-{asks[0]}.{asks[1]}"
     return f"{unit} on {_mn.current_name(host)}"
 
 
@@ -245,6 +258,14 @@ def _jobalert_text(unit: str, host: str, meta: dict[str, Any], machine: str) -> 
     """The description, from what the item's metadata holds: the failed runs' times, their count, the note on where it was filed; then the stage. Made again from the metadata at every failure, so it is never out of step with it.
     Who is fixing it is the item's mover, which a hand-over changes, so no name is written here; what to do is the item's `next`."""
     runs = [str(t) for t in meta.get("job_alert_runs") or []]
+    if asks := _jobalert_asks(unit):      # no stage line: `_job_stage` words a job's next run
+        kind, session = asks
+        lines = [f"Goal: {session}'s question is answered" if kind == "question" else f"Goal: the answer {session} promised is in",
+                 f"{session} waits at a question in its terminal on {host}" if kind == "question" else f"The answer {session} on {host} promised is overdue",
+                 *(f"Alert at {_jobalert_when(t)}" for t in runs[-_JOBALERT_SHOWN:]),
+                 *([str(meta["job_alert_note"])] if meta.get("job_alert_note") else []),
+                 f"Opened by {_JOBALERT_LABEL} (a script on {machine})"]
+        return _terminal._terminal_bullets(*lines)
     lines = [f"{unit} on {host} ended a scheduled run in failure", f"Failed runs since this item opened: {int(meta.get('job_alert_count') or len(runs))}"]
     lines += [f"Failed run at {_jobalert_when(t)}" for t in runs[-_JOBALERT_SHOWN:]]
     if meta.get("job_alert_note"):
@@ -271,7 +292,9 @@ def _jobalert_interval(unit: str) -> float | None:
 
 def _jobalert_grace(unit: str) -> float:
     """Seconds a unit must have stayed failed, from its first failure, before its item opens (0: at once): max(10 min, 3 x interval) up to a 30 minute interval; at once for a one-shot unit and for an interval
-    over 30 minutes; `[job_alert] grace_minutes` (default 10) when the interval is not known."""
+    over 30 minutes; `[job_alert] grace_minutes` (default 10) when the interval is not known. An alert unit (`_jobalert_asks`) opens at once."""
+    if _jobalert_asks(unit):
+        return 0.0
     every = _jobalert_interval(unit)
     if every is None:
         return _cfg.JOB_ALERT_GRACE_MINUTES.value() * 60
@@ -433,8 +456,20 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
     return 200, _jobalert_answer(gid, unit, host, "added")
 
 
-def _jobalert_mover(key: str, keeper: str) -> tuple[str, str, str]:
-    """(the project's lead with a pane or "", the item's mover, the words for a mover that stands in for the front agent or ""), for a first failure and for one on a held item."""
+def _jobalert_answerer(key: str, keeper: str, stuck: str) -> tuple[str, str, str]:
+    """`_jobalert_mover` for an alert unit: the session that can answer `stuck` now, down the order an alert message takes (`messaging._alert_taker`: never `stuck`, a sleeper, a gone or a front session). With nobody there to take it the item is filed all the same,
+    with the first of the project's agents, then its keeper, that is not `stuck`."""
+    if who := _messaging._alert_taker(key, "", {}, about=stuck):
+        return who, who, ""
+    names = [_jobalert_lead(key, _admission.pick_for(key)), *(n for _c, _o, n in _handoff.handoff_ranked(key)), _telling.stand_in_keeper(key)]
+    who = next((n for n in names if n and n != stuck and _sr.same(n, stuck) is not True), keeper)
+    return "", *_front_turn.mover_for(key, who)
+
+
+def _jobalert_mover(key: str, keeper: str, unit: str) -> tuple[str, str, str]:
+    """(the project's lead with a pane or "", the item's mover, the words for a mover that stands in for the front agent or ""), for a first failure and for one on a held item. An alert unit's is `_jobalert_answerer`'s."""
+    if asks := _jobalert_asks(unit):
+        return _jobalert_answerer(key, keeper, asks[1])
     builder = _jobalert_lead(key, _admission.pick_for(key))      # the least-loaded builder (service/admission.py), else the first with a pane
     stand_in = _telling.stand_in_keeper(key) or keeper
     mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, stand_in)      # never the board's front agent while the board's `back` field is set: the create would be refused and the alert lost
@@ -444,8 +479,8 @@ def _jobalert_mover(key: str, keeper: str) -> tuple[str, str, str]:
 def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
     """A new failure on an item a success left open: the server's step comes back and the mover is told, as at the first failure. The held mark goes only once that is written, so a refused write is tried again at the next failure."""
     meta = meta_of(_svcstore._load(gid))
-    builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""))
-    tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
+    builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""), unit)
+    tell = [builder] if builder else _front_turn.needs_for(mover) if as_ or _jobalert_asks(unit) else []
     step = _jobalert_step_of(gid, unit, host)
     _terminal._script_refailed(gid, step, lambda t: _terminal._is_line(t, step), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
     with _writes.ITEM_LOCK:
@@ -481,6 +516,8 @@ def _jobalert_lead(key: str, builder: str) -> str:
 
 def _jobalert_step(unit: str, host: str) -> str:
     """The one step the server makes on the item (after its `<mover>: ` opener): the only step a success marks done."""
+    if asks := _jobalert_asks(unit):
+        return f"go answer {asks[1]}'s question in its terminal" if asks[0] == "question" else f"go get the overdue answer from {asks[1]}"
     return f"read the journal of {unit} on {host}, fix the cause; the next successful run closes this item"
 
 
@@ -498,20 +535,23 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
         return bad
     assert rec is not None
     key = rec["key"]
-    builder, mover, as_ = _jobalert_mover(key, owner)
+    asks = _jobalert_asks(unit)
+    builder, mover, as_ = _jobalert_mover(key, owner, unit)
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
-    if not builder:
+    if not builder and not asks:
         notes.append(f"{key} lists no builder, so this is with {mover}, " + (as_ or (("its front agent" if fronted else "its lead") if mover == owner else "its stand-in")))
     meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description
     unit_ = _svcstore._shown_ids(unit)
+    if asks:
+        head_, tail_, unit_ = "Go answer " if asks[0] == "question" else "Go get the overdue answer from ", "", _svcstore._shown_ids(asks[1])
     subject = f"{head_}{unit_}{tail_}"      # the whole unit name: fit_subject says a long one short below, so no cut title is ever stored
     if _subject_max():
         subject = fit_subject(subject)
     nxt = _fit(f"{mover}: {_jobalert_step(unit, host)}", _next_line_max())
-    extra: dict[str, Any] = {"job_alert": mark, "job_alert_unit": unit, "job_alert_host": host, **meta, "job_alert_fallback": bool(why or not builder)}
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ else "", priority="p2", mover=mover, by=by, extra=extra)
+    extra: dict[str, Any] = {"job_alert": mark, "job_alert_unit": unit, "job_alert_host": host, **meta, "job_alert_fallback": bool(why or not (builder or asks))}
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ or asks else "", priority="p2", mover=mover, by=by, extra=extra)
     return 200, _jobalert_answer(gid, unit, host, "opened")
 
 

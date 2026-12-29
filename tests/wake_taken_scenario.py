@@ -8,6 +8,7 @@ Fixture registry, heartbeats and agent-state snapshot; the push is a recorder, t
   4  every rung of the order: the mover, the board's operator, the project's keeper, its lead; with none awake the wake is recorded undelivered and no front agent is told
   7  a front agent is never on the order: a front keeper, lead or operator is skipped, and the board's front agent is no rung
   5  fleet_events.fallback_taker(awake_only=True) skips a sleeping operator, keeper and lead; the recovery request still names someone when none is awake
+  9  an alert filed as a failed job (`sala-question.…`, `sala-promise.…`): its item opens at once, says go answer, is moved by a session that can act, and one session has one open item
   6  a script's notice for a gone session no project takes (retired_recipient.handle): a taker has it; with none awake the line says `undelivered` (never `queued`), and a person's message is returned as before
 
     tests/run-suite wake_taken         -> exit 0 / 1"""
@@ -248,4 +249,53 @@ check("8 a page key whose stand-in nothing knows: the lead has it", got == ["lea
 chain(keeper="zz-nobody", lead="lead")
 fleet(asleep=("mover",)); snapshot(lead=("idle", "idle")); p, u, h = wake()
 check("7 a fallback rung nothing knows is not awake: the lead has the wake", sent_to(p) == ["lead"] and "knows it" in u[0][3], (p, u))
+# ---- 9. the fleet watcher's refused alerts, filed as failed jobs `sala-question.<session>.<epoch>` / `sala-promise.…`: an item at once, "go answer", for a session that can act
+from stackshot.service import job_alert as JA, store as _svcstore
+chain(keeper="", lead="lead"); LEAD["projects/x"] = "lead"; _telling.stand_in_keeper = lambda k, *a, **kw: "mover"
+_cfg.CFG.pop("job_alert", None)
+JA._item_read._front_keepers = lambda key, reader: ["front"]
+CLOCK = [0]
+def stamp():
+    CLOCK[0] += 1
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 + CLOCK[0]))
+def job(unit, at=""):
+    return JA._jobalert_failed_post("a", {"unit": unit, "host": "box", "time": at or stamp(), "project": "projects/x"})
+def good(unit):
+    return JA._jobalert_ok_post("a", {"unit": unit, "host": "box", "time": stamp()})
+def filed(out):
+    gids = JA._jobalert_items(f"{out['unit'].rsplit('.', 1)[0]} on box", True)
+    return _svcstore._load(gids[0]) if len(gids) == 1 else {"metadata": {}}
+def who(x): return _sr._session_label(str(x or ""))
+for what, stuck, setup, want in (
+        ("an awake builder", "zz-stuck", lambda: (fleet(), all_idle()), "mover"),
+        ("the builder asleep", "zz-stuck", lambda: (fleet(asleep=("mover",)), snapshot(lead=("idle", "idle"))), "lead"),
+        ("the builder gone", "zz-stuck", lambda: (fleet(gone=("mover",)), snapshot(lead=("idle", "idle"))), "lead"),
+        ("the builder is the stuck session", "mover", lambda: (fleet(), all_idle()), "lead"),
+        ("the builder waits at a question itself", "zz-stuck", lambda: (fleet(), all_idle(), prompt_row("mover")), "lead"),
+        ("the builder is a front agent", "zz-stuck", lambda: (fleet(), all_idle(), FRONTS.add("mover")), "lead"),
+        ("nobody awake, the builder is the stuck session", "mover", lambda: (fleet(asleep=("mover", "lead")), snapshot()), "lead")):
+    for kind in ("question", "promise"):
+        setup()
+        unit = f"sala-{kind}.{stuck}.1790000000"
+        st, out = job(unit)
+        it = filed(out) if st == 200 else {"metadata": {}}
+        m = it["metadata"]
+        check(f"9 {kind}, {what}: opened at once, moved by {want}, who is told", st == 200 and out["action"] == "opened" and who(m.get("mover")) == want and [who(x) for x in m.get("needs") or []] == [want], (st, out, m.get("needs")))
+        head = f"Go answer {stuck}" if kind == "question" else f"Go get the overdue answer from {stuck}"
+        todo = f"go answer {stuck}'s question in its terminal" if kind == "question" else f"go get the overdue answer from {stuck}"
+        d = str(it.get("description") or "")
+        check(f"9 {kind}, {what}: worded as a task to answer, never to read a journal", it.get("subject") == head and d.startswith("- Goal: ") and stuck in d and "journal" not in d + str(m.get("next"))
+              and "successful run" not in d + str(m.get("next")) and str(m.get("next")).split(": ", 1)[-1] == todo, (it.get("subject"), d, m.get("next")))
+        good(unit); FRONTS.clear(); prompt_row("")
+fleet(); all_idle()
+first = job("sala-question.zz-a.1790000001", at=stamp())[1]
+again = job("sala-question.zz-a.1790000001", at=first and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 + CLOCK[0])))[1]
+later = job("sala-question.zz-a.1790000900")[1]
+other = job("sala-question.zz-b.1790000900")[1]
+check("9 the same alert sent twice is seen, a later one of the same session joins its open item, another session has its own", [again["action"], later["action"], other["action"]] == ["seen", "added", "opened"]
+      and later["item"] == first["item"] != other["item"], (first, again, later, other))
+st, out = good("sala-question.zz-a.1790000001")
+check("9 job-ok with any epoch of that session closes the one item", out["closed"] == [first["item"]], out)
+st, out = job("nightly-report.service")
+check("9 another unit of unknown interval still waits out its grace period", out["action"] == "pending", out)
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)
