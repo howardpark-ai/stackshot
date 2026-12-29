@@ -111,7 +111,7 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.web.ui import render as _render
 
 _env.no_publish()
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 with _writes.ITEM_LOCK:
     for k in ["1", "2", "3", *map(str, range(100, 205))]:

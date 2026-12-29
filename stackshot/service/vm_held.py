@@ -1,6 +1,6 @@
 """vm_held.py: what a key the issuing side marked VM-held may do (the key store's `mark_of`). A key held inside a VM counts as readable by anything in that VM, so it never acts for a member.
 
-It may read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it. Everything else is refused, and so is a tool or an argument that
+It may read, create an item, send a message as itself (and post to Slack, where the server names it for that), and update or complete an item it moves while no member step or decision is open on it. Everything else is refused, and so is a tool or an argument that
 `ALLOWED` does not name, so one added later is refused until it is listed here. These places call this module, each one the single way in:
   * web/middleware.py `_AgentKeys`, which every MCP tool call passes: `limit` (the tool and its arguments);
   * service/update.py `update_item`, under the item lock: `check_item` (whose item it is and what is open on it);
@@ -29,6 +29,7 @@ ALLOWED: dict[str, frozenset[str] | None] = {      # None: a tool that only read
     "brief": None, "get": None, "get_file": None, "sessions": None, "rules": None, "autonomy": None, "start": None,
     "canvas": frozenset({"action", "number", "version", "sender"}),
     "anchors": frozenset({"project", "items"}),
+    "slack_post": frozenset({"channel", "text", "thread_ts"}),      # the tool lets through the one agent [slack_post] names (service/slack_post.py)
     "message": frozenset({"to", "text", "sender", "fyi", "question", "reply_to"}),
     "create": _ITEM_ARGS | frozenset({"agent", "owner", "owner_name", "request_id", "test"}),
     "update": _ITEM_ARGS | frozenset("""agent clear_after clear_ask clear_brief clear_canvas clear_check clear_draft clear_due clear_goal clear_hold clear_mover clear_needs clear_next clear_options clear_recycle

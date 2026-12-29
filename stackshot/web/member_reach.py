@@ -7,7 +7,7 @@ import sys
 
 # `message` is listed so that the relay answers it (service/messaging.py): its own refusal, a VM's cos pair (member_scope.vm_pair) and a member writing to their own cos back (member_scope.own_back) aside.
 TOOLS = frozenset({
-    "anchors", "autonomy", "brief", "bump_versions", "canvas", "complete", "confirm", "create", "get", "get_file", "invite", "message", "route", "rules", "sessions", "start", "update",
+    "anchors", "autonomy", "brief", "bump_versions", "canvas", "complete", "confirm", "create", "get", "get_file", "invite", "message", "route", "rules", "sessions", "slack_post", "start", "update",
 })
 
 # The writes and reads of /client/{what} for a member's machine token or key pass. A write that is the whole fleet's is refused by its own flag and is not listed.

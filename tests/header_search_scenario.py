@@ -89,7 +89,7 @@ from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 
 _env.no_publish()
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 with _writes.ITEM_LOCK:
     _writes.save("a1", _svcstore._load("a1"))

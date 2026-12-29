@@ -132,7 +132,7 @@ class ItemMixin:
         """A comment's line: GitHub's cut short beside its link, the board box's whole with its files."""
         e = esc
         if a.get("via") == "github":
-            u, t = str(a.get("url") or ""), re.sub(r"\s+", " ", str(a.get("text") or "")).strip()
+            u, t = str(a.get("url") or ""), _one_line(a.get("text"))
             t = t if len(t) <= 160 else t[:159].rstrip() + "…"
             where = f'<a href="{e(u)}" target="_blank" rel="noopener">{_t("item.log.on_github")}</a>' if u else _t("item.log.on_github")
             return _t("item.log.gh_comment", owner=e(_members.recorded_by(a)), where=where, text=e(t))

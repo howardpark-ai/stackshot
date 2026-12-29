@@ -392,10 +392,9 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     from stackshot.web import server, all_boards as _ab, home_rows as _rows, publish as _web_publish
     from stackshot.core import frontdoor_identity as _ident
     from stackshot.service import store as _svcstore, writes as _writes
-    from stackshot.web.auth import signin as _signin
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
-    _signin._ui_client_id = lambda: "test-client"
+    _env.client_id()
     _env.sign_in("google")
     with _writes.ITEM_LOCK:
         for k in ("1", "2", "3", "4", "5", "6", "7", "8"):
