@@ -427,16 +427,15 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
         for label, h in (("typed in the browser", OWN), ("a link on the board", {**OWN, "Sec-Fetch-Site": "same-origin"}), ("a browser or tool that sends no such headers", {})):
             r = get("/ui/logout", headers=h)
             check(f"sign-out: works when {label}", r.status_code == 200 and dropped(r), (r.status_code, r.headers.get_list("set-cookie")))
-        real_client = _signin._ui_client_id
         asked = []
-        _signin._ui_client_id = lambda: asked.append(1) or "board-client"
+        put_client_back = _env.client_id(lambda: asked.append(1) or "board-client")
         try:
             r = get("/ui/login", cookie=None, headers={"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "cross-site"})
             check("sign-in: a frame starts none (401, no cookie, no client)", r.status_code == 401 and not r.headers.get_list("set-cookie") and not asked, (r.status_code, r.headers.get_list("set-cookie"), asked))
             r = get("/ui/login", cookie=None, headers={**OWN, "Sec-Fetch-Site": "cross-site"})
             check("sign-in: a link from elsewhere opened as a page still signs in", r.status_code == 302 and r.headers.get_list("set-cookie") and asked, (r.status_code, asked))
         finally:
-            _signin._ui_client_id = real_client
+            put_client_back()
         r = get("/", headers={"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "cross-site"})
         check("renewal: a board page opened by a canvas frame does not renew the sign-in", not dropped(r), r.headers.get_list("set-cookie"))
         for label, h in (("a person", OWN), ("a link from elsewhere", {**OWN, "Sec-Fetch-Site": "cross-site"}), ("a frame on a sibling address", {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe", "Sec-Fetch-Site": "same-site"})):

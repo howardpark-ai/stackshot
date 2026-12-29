@@ -112,7 +112,7 @@ def start_board(name):
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
     telling.tell_comment = lambda *a, **k: []
-    _signin._ui_client_id = lambda: "test-client"
+    _env.client_id()
     _env.sign_in("google")
     with _writes.ITEM_LOCK:
         for p in sorted(pathlib.Path(os.environ["STACKSHOT_CONFIG"]).parent.glob("store/a/*.json")):

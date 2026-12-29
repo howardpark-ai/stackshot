@@ -172,7 +172,7 @@ from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes import sessions_proxy as _sp
 
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 from starlette.testclient import TestClient
 
