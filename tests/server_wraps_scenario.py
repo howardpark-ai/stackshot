@@ -19,17 +19,14 @@ uvicorn.access at import and is still there after uvicorn configures its logging
 out redacted through uvicorn's own access formatter.
 
     tests/run-suite server_wraps        → exit 0 / 1"""
-    import io, json, logging, os, pathlib, re, sys, tempfile
+    import io, json, logging, os, pathlib, sys, tempfile
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="redacttest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_FLEET_DIR", None)
+    # never the host's sala store (session links off)
+    toml = _env.write(tmp, toml, rulebook=False, rules=False)
+    os.environ.pop("STACKSHOT_FLEET_DIR", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
     sys.path.insert(0, STACK)

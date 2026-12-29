@@ -82,7 +82,7 @@ _LOCALE_READS = ("items", "involved", "your-move", "requests", "for-you", "holds
 def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) -> tuple[int, str, str]:
     """A list read's answer with its rows' text in the asked language (English: the answer as it is)."""
     status, ctype, body = got
-    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
+    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale else got
 
 
 def _held() -> bool:

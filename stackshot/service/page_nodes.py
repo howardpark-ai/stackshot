@@ -61,11 +61,11 @@ def declared_lang(text: str) -> str:
     return ""
 
 
-def as_written(text: str) -> bool:
-    """True for a page that is served as stored to every reader: its `html` tag declares a language other than English (the one the translator reads), or marks the whole page as kept (`translate="no"`).
+def as_written(text: str, to: str = "ko") -> bool:
+    """True for a page that gets no `to` copy: its `html` tag declares a language the translator does not read on the way to `to` (into Korean it reads English, into English both), or marks the whole page as kept (`translate="no"`).
     A page that declares English is translated like one that declares nothing: `lang="en"` is what a page's template usually carries, not a wish to stay English."""
     lang = declared_lang(text)
-    if lang and lang.split("-")[0] != "en":
+    if lang and lang.split("-")[0] not in (("ko", "en") if to == "en" else ("en",)):
         return True
     m = _HTML_TAG.search(text)
     return bool(m) and _keeps(m.group(0))
