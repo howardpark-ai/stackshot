@@ -6,7 +6,8 @@ The rules of the Next design this module serves (N1, N3, N6 and N7; N2, N4 and N
   N3  nothing leaves the list: a step is marked done or dropped, or kept; a reworded open step drops the old and adds the new, so the text is never rewritten to carry progress
       (the old text plus added words is refused: that is the rewrite)
   N6  an open item has an open step: a session write that leaves no open step on an item that stays open is refused (his server-made step counts; a close is exempt)
-  N7  a step is an action, never a status: a new step that quotes a commit hash as a result (field_gates.next_hash_faults) or reads as a report, a test count or a past-tense status (field_gates.next_report_faults), is refused; "at work since" stamps and the rest of what reads like a report are noted (web/tools/notes._report_note)
+  N7  a step is an action, never a status: a new step that quotes a commit hash as a result (field_gates.next_hash_faults) or reads as a report, a test count, a past-tense status or an "at work since" stamp (field_gates.next_report_faults), is refused.
+      The daily audit flags the same lines and no others (step_report); the rest of what reads like a report is only noted (web/tools/notes._report_note)
 
 Pure text functions, no server import. Only a session's write through the create and update tools is judged (the `session_next` mark of `service/writes.py`); a script's, the router's and the server's own writes are not,
 and a line already stored is read as it is (a line naming no one still counts as his in steps.is_his): no data is changed here."""
@@ -205,10 +206,13 @@ _RX_ACTOR = re.compile(r"^[\w.@-]+(?: \([^)]*\))?:\s*")      # "my-check: ..." i
 _RX_PR_BEFORE = re.compile(r"(?:\bPR |#)$", re.I)      # the number that names a pull request or an issue ("fix the PR 12 test") is no count
 
 
+RX_AT_WORK = re.compile(r"\bat work since\b(?: \d{1,2}[:.]\d{2})?", re.I)      # when work began; a bare "since 15:00" scopes an action and is no report
+
+
 def refused_report(ln: str) -> tuple[str, str] | None:
     """What makes a line of next a report the write check refuses, as (kind, the matched words, 40 characters at most), None for none: a test count with a result word on it (passed, failed, green, red, "12/12"), a past-tense
-    report, or "is/was/now/… live, merged, deployed, released"; none of the three with a condition word earlier in the line. Narrower than report_signals: a bare "PR N live", a hash and a since-time stamp are left to their
-    own checks. `ln` is the line as written: its markdown links (words and all), naked URLs, backticked commands (a span with a space), list marker and bold marks are cut here."""
+    report, "is/was/now/… live, merged, deployed, released", none of the three with a condition word earlier in the line; or an "at work since" stamp, wherever it stands. Narrower than report_signals: a bare "PR N live", a hash and a bare since-time are not
+    refused here. `ln` is the line as written: its markdown links (words and all), naked URLs, backticked commands (a span with a space), list marker and bold marks are cut here."""
     ln = _RX_NAKED.sub("", RX_LINK_URL.sub("link", ln))
     ln = _RX_CODE.sub(lambda m: "command" if " " in m.group(1).strip() else m.group(0), ln)
     ln = _MARKER.sub("", ln.replace("**", "")).strip()
@@ -218,7 +222,15 @@ def refused_report(ln: str) -> tuple[str, str] | None:
     for kind, m in (("a test count", count), ("a past-tense report", RX_PAST.search(ln) or RX_STATUS_VERB.search(ln))):
         if m and not RX_COND.search(ln[actor.end() if actor else 0:m.start()]):
             return kind, m.group(0).strip()[:40]
-    return None
+    m = RX_AT_WORK.search(ln)      # no condition word quiets it: "wait for CI (builder at work since 09:30)" is progress on a wait
+    return ("a since-time stamp", m.group(0)) if m else None
+
+
+def step_report(ln: str) -> tuple[str, str] | None:
+    """N7 as both the write check and the daily audit judge a step's first line, as written: (kind, the matched words) for a commit hash quoted as a result or a report (refused_report), None for an action.
+    A commit a step acts on ("deliver <hash>") and a time that scopes it ("written since 15:00") are none."""
+    found = quoted_result_hash(ln)
+    return ("a commit hash", found) if found else refused_report(ln)
 
 
 def report_signals(ln: str) -> dict[str, str]:
