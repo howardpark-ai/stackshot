@@ -21,20 +21,21 @@ for name in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
 for d in ("store/a", "sala/a", "brain/projects", "secrets", "state"):
     (T / d).mkdir(parents=True, exist_ok=True)
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
-(T / "secrets/clients.json").write_text(json.dumps({"oldbox": {}, "vmbox": {}, "thirdbox": {}, "memberbox": {"member": "Sam Example"}}))
+(T / "secrets/clients.json").write_text(json.dumps({**{m: {"sha256": "0" * 64} for m in ("oldbox", "vmbox", "thirdbox", "ghostbox")}, "memberbox": {"sha256": "0" * 64, "member": "Sam Example"}}))
 
 
 def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
 
 
 NAME, SID, OTHER, OTHER_SID = "mover-one", uid(1), "stayer-two", uid(2)
+SID0 = uid(3)      # the session's earlier conversation id
 PERM = uid(50)
 SEEN = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def row(perm, name, sid):
     return {"id": perm, "name": name, "aliases": [], "project": None, "project_key": "projects/alpha", "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name,
-            "cwd": "/work", "state": "live", "created": "2026-10-21T21:00:00Z", "retired_at": None, "transcripts": [{"id": sid, "machine": "a", "at": "2026-10-21T21:00:00Z", "why": "import"}]}
+            "cwd": "/work", "state": "live", "created": "2026-10-21T21:00:00Z", "retired_at": None, "transcripts": [{"id": i, "machine": "a", "at": at, "why": "import"} for i, at in ((SID0, "2026-10-20T21:00:00Z"), (sid, "2026-10-21T21:00:00Z"))]}
 
 
 (T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": SEEN, "sessions": {PERM: row(PERM, NAME, SID)}}))
@@ -53,7 +54,7 @@ from stackshot.web.routes import client_api as _api
 _sr.TTL = 0
 # the fleet tool's store: the old machine's sleep mark on the old conversation, which it goes on publishing after the move
 _cfg.CFG["client"] = {**_cfg.CFG.get("client", {}), "session_links": str(T / "sala")}
-(T / "sala/a/sessions.json").write_text(json.dumps({SID: {"name": NAME, "url": "", "sleeping": SEEN}}))
+(T / "sala/a/sessions.json").write_text(json.dumps({i: {"name": NAME, "url": "", "sleeping": SEEN} for i in (SID, SID0)}))
 _cfg.CFG["vm_github"] = {**_cfg.CFG.get("vm_github", {}), "machine": "vmbox", "sessions": [NAME]}
 _cfg.CFG["web"] = {**_cfg.CFG.get("web", {}), "client_api_under_name": True}
 
@@ -80,11 +81,11 @@ def poll(machine, *sessions):
 VM = "machine:vmbox"
 HEARTBEAT = ((SID, NAME), (OTHER_SID, OTHER))      # the old machine's last word, replayed below
 poll("oldbox", *HEARTBEAT)
-poll("vmbox"); poll("thirdbox"); poll("memberbox")
+poll("vmbox"); poll("thirdbox"); poll("memberbox"); poll("tokenless")
 lines = [_inbox.put(NAME, "a line by name", kind="msg"), _inbox.put(PERM, "a line by permanent id", kind="msg"), _inbox.put(OTHER, "another session's", kind="msg")]
 
 
-def waiting(): return sorted(str(x["id"]) for x in _inbox._items())
+def waiting(): return {str(x["id"]): json.dumps(x, sort_keys=True) for x in _inbox._items()}
 
 
 ALL = waiting()
@@ -111,7 +112,8 @@ def run(*argv):
     return code, out.getvalue()
 
 
-for label, argv, want in (("a machine that never checked in", ("release", NAME, "--to", "nobox"), "never checked in"), ("a session no other machine holds", ("release", "nobody-here", "--to", "vmbox"), "no other machine"),
+for label, argv, want in (("a machine with no token on this board", ("release", NAME, "--to", "tokenless"), "no client token"),
+                          ("a machine that never checked in", ("release", NAME, "--to", "ghostbox"), "never checked in"), ("a session no other machine holds", ("release", "nobody-here", "--to", "vmbox"), "no other machine"),
                           ("no machine named", ("release", NAME), "--to"), ("a restore of nothing", ("restore", NAME), "not released")):
     before = _clients.STATE.read_bytes()
     code, out = run(*argv)
@@ -121,10 +123,22 @@ for label, argv, want in (("a machine that never checked in", ("release", NAME, 
 _cfg.state(_owners.FILE).write_text(json.dumps({"owners": {NAME: {"machine": "oldbox", "epoch": 2, "state": "owned", "at": 0}}}))
 saved_row = dict(rows()[SID])
 
+# a line that arrives while the release runs, between its two counts
+_real_release = _clients.release
+
+
+def _with_an_arrival(*a, **kw):
+    _inbox.put(NAME, "a line that arrived during the release", kind="msg")
+    return _real_release(*a, **kw)
+
+
+_clients.release = _with_an_arrival
 code, out = run("release", NAME, "--to", "vmbox")
+_clients.release = _real_release
+NOW = waiting()
 check("release: done", code == 0, (code, out))
-check("release: the count before and after is printed", "waiting lines before: 2" in out and "waiting lines after: 2" in out, out)
-check("release: no line is dropped", waiting() == ALL, waiting())
+check("release: the count before and after is printed", "waiting lines before: 2" in out and "waiting lines after: 3" in out, out)
+check("release: every line that waited is there, unchanged, and the arrival too", len(NOW) == len(ALL) + 1 and all(NOW[i] == ALL[i] for i in ALL), NOW)
 check("release: the old row is saved", _clients.load()["released"][NAME]["rows"][SID] == saved_row, _clients.load().get("released"))
 check("release: the row is the VM's", SID in on("vmbox") and SID not in on("oldbox"))
 check("release: the other session stays", OTHER_SID in on("oldbox") and OTHER_SID not in on("vmbox"))
@@ -153,6 +167,18 @@ def held(label):
 
 age(); poll("oldbox", *HEARTBEAT); held("old heartbeat replayed")
 age(); _clients.tick(); held("the sleep mark read again")
+check("the sleep mark changes nothing: no mark read for either id, the row not freshened", not {SID, SID0} & set(_clients.sleeping_sessions()) and rows()[SID]["seen"] == "2026-01-01T00:00:00Z"
+      and "sleeping" not in (_clients.VIEW / letter("vmbox") / "sessions.json").read_text(), (rows()[SID], _clients.sleeping_sessions()))
+for label, sid in (("current", SID), ("earlier", SID0)):
+    age()
+    before = json.dumps({k: v for k, v in rows().items() if k != OTHER_SID}, sort_keys=True)
+    poll("oldbox", (sid, NAME), (OTHER_SID, OTHER))
+    with contextlib.suppress(ValueError):
+        _clients.register("oldbox", {"uuid": sid, "name": NAME, "name_source": "user"})
+    _clients.seen("oldbox", sid)
+    after = json.dumps({k: v for k, v in rows().items() if k != OTHER_SID}, sort_keys=True)
+    check(f"heartbeat, hook and stop hook under the {label} id change nothing", after == before, (before, after))
+    check(f"... while the old machine's other session is reported as before ({label})", OTHER_SID in on("oldbox") and rows()[OTHER_SID]["seen"] != "2026-01-01T00:00:00Z" and not rows()[OTHER_SID].get("gone"), rows()[OTHER_SID])
 def listed(): return sorted(p.parent.name for p in _clients.VIEW.glob("*/sessions.json") if SID in json.loads(p.read_text()))
 check("the sleep mark: the view lists the session under the VM's letter alone", listed() == [letter("vmbox")], listed())
 check("old heartbeat replayed: the machine's other session is still recorded", OTHER_SID in on("oldbox"))
@@ -174,17 +200,32 @@ check("the VM gets no other session", not _scope.may_claim(VM, OTHER_SID) and no
 poll("vmbox", (SID, NAME)); held("the VM's own heartbeat")
 check("the VM's poll keeps the session", _scope.may_take(VM, SID, NAME) and not rows()[SID].get("gone"), rows()[SID])
 taken = _inbox.take(_owners.deliverable("vmbox", {SID: NAME}))
-check("the VM is handed both lines of the session and no other", sorted(str(x) for d in taken for x in d["ids"]) == sorted(map(str, lines[:2])), taken)
+check("the VM is handed every line of the session and no other", sorted(str(x) for d in taken for x in d["ids"]) == sorted(set(NOW) - {str(lines[2])}), taken)
+
+# ---- only the server runs it: no client route names it, for the VM's token or another
+record = _clients.load()["released"]
+for verb in ("release", "release-session", "release_session", "restore"):
+    got = _api._client_post("vmbox", verb, {"name": OTHER, "to": "vmbox", "session": OTHER, "sender": NAME})
+    check(f"no client route: {verb}", got[0] >= 400, got)
+poll("vmbox", (SID, NAME), (OTHER_SID, OTHER))
+check("the VM's calls neither make nor widen a release", _clients.load()["released"] == record and rows()[OTHER_SID]["machine"] == letter("oldbox"), _clients.load()["released"])
 
 # ---- 4 restore
+LEASED = waiting()
 code, out = run("restore", NAME)
 check("restore: done, with the count", code == 0 and "waiting lines before:" in out and "waiting lines after:" in out, (code, out))
+check("restore: no line is written", waiting() == LEASED, waiting())
 check("restore: the old row is back as it was", rows()[SID] == saved_row and SID in on("oldbox"), rows()[SID])
 check("restore: the pin is gone", NAME not in _clients.load().get("released", {}))
 check("restore: the ownership record names the old machine, its epoch higher", _owners._load()[NAME]["machine"] == "oldbox" and _owners._load()[NAME]["epoch"] == 4, _owners._load())
 check("restore: the VM is refused again", not _scope.may_claim(VM, SID) and not _scope.may_take(VM, SID, NAME))
 age(); poll("oldbox", *HEARTBEAT)
 check("restore: the old machine reports it as before", rows()[SID]["machine"] == letter("oldbox") and not rows()[SID].get("gone"), rows()[SID])
+
+# a release the server still answers with a NO exits 1
+_cfg.CFG["vm_github"] = {**_cfg.CFG["vm_github"], "sessions": []}
+code, out = run("release", NAME, "--to", "vmbox")
+check("a NO exits 1 and says so", code == 1 and "may report: NO" in out and "still refused" in out, (code, out))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

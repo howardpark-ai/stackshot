@@ -587,7 +587,7 @@ def seen(machine: str, uuid: str, now: float | None = None) -> bool:
     now = time.time() if now is None else now
     with _locked():
         st = load(); s = st["sessions"].get(str(uuid).lower())
-        if not s:
+        if not s or _released_elsewhere(st, _machine(st, machine)["letter"], str(uuid).lower(), ""):
             return False
         s["seen"] = _iso(now); s.pop("gone", None); _machine(st, machine)["seen"] = _iso(now)
         if (by := s.get("by")) and by["token"] != machine:      # another box touched the record without sending its name (_vouch)
@@ -873,7 +873,11 @@ def sleeping_sessions() -> dict[str, str]:
     """transcript uuid (lowercased) → the time it went to sleep (the `sleeping` ISO string, as the fleet tool wrote it), for every session the store marks asleep: its process has ended while its
     pane stays, and a line addressed to it wakes it. Read with the links (one file read, never raises); only a non-empty string counts, and a session that wakes has no key."""
     session_links()
-    return dict(_LINKS.get("sleep") or {})
+    marks = dict(_LINKS.get("sleep") or {})
+    for pin in load().get("released", {}).values():      # the mark the old machine still publishes speaks for a session that left it
+        for u in pin["ids"]:
+            marks.pop(u, None)
+    return marks
 
 
 def sleeper_names() -> dict[str, str]:
