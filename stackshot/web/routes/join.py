@@ -11,6 +11,7 @@ import html
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
+from stackshot.web import page_title as _pt
 from stackshot.core import invites as _invites
 from stackshot.service.caller_pass import RateLimit, _source
 from stackshot.web import i18n as _i18n
@@ -22,7 +23,7 @@ CEILING = RateLimit(600, 60)         # ...and all of them together
 
 _HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -68,7 +69,7 @@ def page(url: str) -> str:
         _p("join.refused"),
     ))
     return (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<meta name="robots" content="noindex"><title>{title}</title><style>{_STYLE}</style></head><body>{body}</body></html>')
+            f'<meta name="robots" content="noindex">{_pt.head(_i18n.t("join.title"))}<style>{_STYLE}</style></head><body>{body}</body></html>')
 
 
 async def join(request: Request) -> Response:

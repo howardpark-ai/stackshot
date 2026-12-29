@@ -23,7 +23,7 @@ from stackshot.web.ui.render_state import (one_read, _vtime, after_of, after_ope
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, esc_dq, md_block
-from stackshot.web.render import icon_href
+from stackshot.web import page_title as _pt
 from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
@@ -663,7 +663,7 @@ class ItemMixin:
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
-                f'<title>{e(rid(r))} · {e(title_shown)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                f'{_pt.head(f"{rid(r)} · {title_shown}", _pt.board_name())}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>' + _frame_open('class="itempage" id="top"') + self.page_header(chips=chips) +
                 _back_to_panel(_gh.href_id(r["gid"])) + f'<div class="ihead"><h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title_shown), r["gid"])}</h1>{_words.control(r)}</div>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone

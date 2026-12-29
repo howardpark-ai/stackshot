@@ -615,7 +615,7 @@ rt = [n for n in _routing.read("projects/alpha") if n.get("label") == "stall pau
 check("17 paused_until passed: ...and one routing-log line, ruled dropped by stackshot (auto), not delivered to anyone", len(rt) == 1 and rt[0].get("ruling") == "dropped" and rt[0].get("text") == "stall: pause ended, the pass runs again" and len(_routing.read("projects/alpha")) == n_rt + 1, rt)
 check("17 paused_until passed: ...and the state file is gone", not PAUSE_FILE.exists())
 r, e = err(stk, Q + 7200 + 2 * MIN)
-check("17 paused_until passed: no further pause line while the setting stays in the file", e == "", e)
+check("17 paused_until passed: no further pause line while the setting stays in the file", [l for l in e.splitlines() if " skipped: " not in l] == [], e)
 close(80)
 
 # 17b. paused_until already past: the pass runs and nothing is logged
@@ -735,6 +735,12 @@ def oliver(i, *stamps, **extra):
 def raw_stall(**kw): _cfg.CFG["stall"] = dict(kw)       # the section as a file would give it: no pause_item added
 cli_row("home-peer", "idle", IDLE0)
 
+# 17z. a skip of the stall pass is one line with the item and the reason, however many ticks it stands
+Q65 = Q6 + 40000
+reset18(); item(95, mover="home-peer", handoff={"to": "home-peer", "from": "home-send", "at": Q65, "delivered_at": Q65, "taken_at": None})
+said = "".join(err(stk, Q65 + 30 * k)[1] for k in range(4))
+check("18 a stall skip leaves exactly one line, with the item and the reason, over several ticks", [l for l in said.splitlines() if "a95 " in l] == ["stall: a95 skipped: its hand-off is untaken: the hand-off pass's"], said)
+
 # 18a. no pause_item: refused; the pass runs; ONE line, once per load (not per tick); doctor shows it; a reload or start logs it once more; no "pause ended" when the setting goes
 Q7 = Q6 + 86400
 reset18(); item(96)
@@ -744,7 +750,7 @@ m = re.findall(REFUSED, e)
 check("18 no pause_item: the pass keeps running (the item is stepped) and the journal has ONE line saying why", "a96" in r and len(log_of(96)) == 1 and len(m) == 1 and "pause_item names no board item" in m[0] and e.count("pause refused") == 1, (r, e))
 check("18 no pause_item: ...no pause starts (no `paused until` line)", not re.findall(START, e), e)
 r, e = err(stk, Q7 + 30)
-check("18 no pause_item: ...the next tick logs nothing more (once per config load, not per tick)", e == "", e)
+check("18 no pause_item: ...the next tick logs nothing more (once per config load, not per tick)", [l for l in e.splitlines() if " skipped: " not in l] == [], e)
 r, e = err(stall_svc.stall_pause_check, Q7 + 60)
 check("18 no pause_item: ...many checks, still nothing more, and the pass is on", e == "" and r is None and stall_svc.stall_on(Q7 + 60), (r, e))
 stall_svc.stall_pause_reload()
