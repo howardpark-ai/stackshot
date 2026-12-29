@@ -73,13 +73,18 @@ SLOW = []      # (seconds, records): the next read of a list page is made at onc
 RECORD = []
 
 
+PANEL = []      # not empty: the side panel's Projects block is served changed, as after a change of a project
+
+
 def draw(path):
     with DRAWN:
         _rows.clear(); _ab.clear()
         if path == "/home":
-            return render.Board(str(_store.STORE)).html()
+            page = render.Board(str(_store.STORE)).html()
+            if PANEL: page = re.sub(r'projects-panel=[^ "]+', "projects-panel=changed", page.replace("0 projects", "7 projects"))
+            return page
         reads = asyncio.run(_ab.read_all(WHO, None))
-        return _mb.with_account(_mb.page(BOARDS, member=True, reads=reads, scope=()), WHO)
+        return _mb.page(BOARDS, member=True, reads=reads, scope=())
 
 
 def meta(page, name):
@@ -257,6 +262,17 @@ def held(br, path, width):
     case("moved and moved back", {**stay, 1: "agents-at-work"}, [1], {1: "your-move"}, {1: "agents-at-work"})
     case("another row changed and changed back", {**stay, 1: "agents-at-work", 2: "your-move"}, [1], {2: ("your-move", "renamed"), 1: "your-move"}, {2: "your-move", 1: "your-move"})
     case("removed", {**stay, 1: "agents-at-work", 2: "your-move"}, [1, 2], {1: None, 2: None})
+    if path == "/home":      # the side panel: while its move menu is open or a section is dragged (#panel[data-pbusy]), nothing in it is drawn
+        board(stay); pg.goto(URL + path); pg.wait_for_selector("li.irow", state="attached", timeout=8000); pg.wait_for_timeout(600)
+        TEXT = "() => document.getElementById('projects-panel').textContent"
+        pg.evaluate("() => document.getElementById('panel').setAttribute('data-pbusy', '')")
+        changed(pg, lambda: PANEL.append(1))
+        SAYS7 = "() => document.getElementById('projects-panel').textContent.includes('7 projects')"
+        check(f"{tag}: a panel block that changed waits while a section is moved, with the notice", soon(pg, NOTICE) and not pg.evaluate(SAYS7), pg.evaluate(TEXT))
+        pg.evaluate("() => { document.getElementById('panel').removeAttribute('data-pbusy'); document.body.click() }")
+        check(f"{tag}: ... and is drawn when the move ends", soon(pg, SAYS7), pg.evaluate(TEXT))
+        check(f"{tag}: ... the notice gone", not pg.evaluate(NOTICE))
+        PANEL.clear()
     check(f"{tag}: no script error", not errs, errs)
     ctx.close()
 

@@ -35,7 +35,8 @@ Covers:
 
     live = render_js._LIVE_JS
     check("live script: seen() takes the stamp's v", "function seen(ts,v)" in live)
-    check("live script: an equal v takes the stamp without fetching the page (quiet before update)", "if(same(v)){quiet(ts);return}" in live and live.index("if(same(v))") < live.index("return update(ts)"))
+    seen = live[live.index("function seen("):live.index("function heard(")]
+    check("live script: an equal v takes the stamp without fetching the page (quiet before update)", "if(same(v)){quiet(ts);return}" in seen and seen.index("if(same(v))") < seen.index("return update(ts)"), seen)
     check("live script: same() compares the answer's v with the page's shell|blocks metas", "v===SH.content+'|'+BM.content" in live)
     check("live script: the stream's answer passes d.v", live.count("seen(d.ts,d.v)") == 1 and "function heard(d)" in live, live.count("seen(d.ts,d.v)"))
     check("live script: quiet() moves the stamp meta and the rendered line's data-ts", "M.content=String(ts)" in live and "setAttribute('data-ts',String(ts))" in live and "g.className=g.className.replace" in live)

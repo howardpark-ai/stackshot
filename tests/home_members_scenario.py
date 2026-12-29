@@ -108,11 +108,18 @@ _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(LOC)
 LANGS = ("en", "ko")
 
 
+def lists_end(page):
+    """Where the last list ends: at the redraw script that closes <main> (ui/static/redraw.js), else at </main>."""
+    main = page.index("</main>")
+    script = page.rfind("<script>", page.find('<section id="waiting-list">'), main)
+    return script if script >= 0 else main
+
+
 def blocks(page):
     """The parts of the home page a member's reading can change: the count cards and the four lists."""
     cards = page[page.index('<nav class="hcards"'):]
     cards = cards[:cards.index("</nav>") + len("</nav>")]
-    lists = page[page.index('<section id="your-move">'):page.index("</main>")]
+    lists = page[page.index('<section id="your-move">'):lists_end(page)]
     return cards + "\n" + lists
 
 
@@ -148,7 +155,7 @@ _env.no_publish()
 def section(page, sid):
     i = page.index(f'<section id="{sid}">')
     j = page.find('<section id="', i + 10)
-    return page[i:j if j > 0 else page.index("</main>")]
+    return page[i:j if j > 0 else lists_end(page)]
 
 
 def ids(page, sid):
@@ -161,7 +168,7 @@ def row(page, i):
     if not m:
         return ""
     rest = page[m.end():]
-    ends = [x for x in (rest.find('<li class="irow'), rest.find('<section id="'), rest.find("</main>")) if x >= 0]
+    ends = [x for x in (rest.find('<li class="irow'), rest.find('<section id="'), rest.find("<script>"), rest.find("</main>")) if x >= 0]
     return m.group(0) + rest[:min(ends)]
 
 
