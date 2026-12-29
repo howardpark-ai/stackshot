@@ -53,7 +53,10 @@ layer any session reads before acting. This script is the mechanism behind the r
                         4 (the owed list could not be rewritten; the reason on stderr) or 1 (a call it does not understand)
   keeper                SessionStart hook (stackshot.toml [page_gate] keeper_currency): show a
                         page's keeper the Current state of its pages (whole when it fits, else cut at a line; pages with open items
-                        first), labelled as background data
+                        first), labelled as background data. After a compaction of salamander's chat session the pages are named,
+                        not printed (load on use)
+  brief-on-use          for a SessionStart hook (none calls it yet): exit 0 with one line in place of the board brief after that same
+                        compaction; else, and on bad input or any error, print nothing and exit non-zero (show the full brief)
   changed <key> <ts>    print whether the page's compiled truth changed since ts - 5 min (the item settle test)
   (piloted by session name, then every page keeper: for a session that keeps a page a debt settles only on a
    Current-state edit)
@@ -1454,8 +1457,37 @@ def turn_activity(transcript_path):
     out["why"] = list(dict.fromkeys(out["why"]))[:6]; out["final"] = "\n".join(tail)
     return out
 
+def loads_on_use(payload):
+    """True after a compaction of salamander's chat session (SALA_CHAT_SESSION of its config names it, by name or sala id): the board
+    brief and its pages are then read when work needs them, not printed up front. Any doubt or error: False, so they print."""
+    try:
+        if payload.get("source") != "compact" or payload.get("agent_id") or os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli":
+            return False
+        want = ""
+        with open(os.environ.get("SALA_CONFIG") or os.path.join(HOME, ".config/salamander/config"), encoding="utf-8", errors="replace") as f:
+            for line in f:      # one setting is read: the file may hold tokens
+                line = line.strip().removeprefix("export ").strip()
+                if line.startswith("SALA_CHAT_SESSION="): want = line.split("=", 1)[1].strip().strip("'\"")
+        sala_id = os.environ.get("SALA_SESSION_ID", "").strip().lower()
+        return bool(want) and (want == session_name(sid_of(payload)) or want.lower() == sala_id)
+    except Exception:
+        return False
+
+def cmd_brief_on_use():
+    """Exit 0 only after writing the line that stands for the board brief when it loads on use. Every other case, errors included:
+    nothing on stdout and exit 1, so a caller falls back to the full brief."""
+    try:
+        if loads_on_use(json.load(sys.stdin)):
+            sys.stdout.write("[stackshot] The board brief is not printed after a compaction: read it with the stackshot `brief` tool when work needs the board.\n")
+            sys.stdout.flush()
+            return 0
+    except Exception:
+        pass
+    return 1
+
 def cmd_keeper():
-    """SessionStart (startup, resume, compact): show the keeper of pages (the registry's `session` of an active page) their Current state."""
+    """SessionStart (startup, resume, compact): show the keeper of pages (the registry's `session` of an active page) their Current state,
+    or, where it loads on use, name the pages to read."""
     try: payload = json.load(sys.stdin)
     except Exception: payload = {}
     if payload.get("agent_id"): return 0      # a subagent's compaction (only its hook input carries agent_id): the pages and the shown mark are the session's own
@@ -1464,8 +1496,10 @@ def cmd_keeper():
     if not pages:
         mark_shown(sid, "pending")      # not a keeper by any name it has yet: a spawned pane is named after it starts, so nag looks again
         return 0
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": inject_text(sid, name, pages)}}, ensure_ascii=False))
-    mark_shown(sid, "shown"); keeper_log(sid, name, "inject:" + str(payload.get("source") or ""), pages)
+    later = loads_on_use(payload)
+    text = pointer_text(sid, name, pages) if later else inject_text(sid, name, pages)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}, ensure_ascii=False))
+    mark_shown(sid, "shown"); keeper_log(sid, name, ("pointer:" if later else "inject:") + str(payload.get("source") or ""), pages)
     return 0
 
 def inject_text(sid, name, pages):
@@ -1479,6 +1513,11 @@ def inject_text(sid, name, pages):
                 "Keep it true as you learn things, in the same turn, not only after board changes; dated events go to a dated line under "
                 "the page's Timeline; commit and push the page.")
     return head + "\n\n" + excerpts(pages, INJECT)
+
+def pointer_text(sid, name, pages):
+    how = "get_page on gbrain" if _cfg.page_flavor() == "gbrain" else f"the file {plain_page_path()}"
+    return (f"[project-page] You ({name or sid[:8]}) keep {len(pages)} page(s): {', '.join(pages)}. Their Current state is not printed "
+            f"after a compaction: read a page ({how}) before work that relies on it, and keep it true in the same turn as you learn things.")
 
 def shown_path(sid): return os.path.join(STATE, f"{sid}.shown")
 
@@ -2308,6 +2347,7 @@ def main(argv):
     if cmd == "nag": return cmd_nag()
     if cmd == "check": return cmd_check()
     if cmd == "keeper": return cmd_keeper()
+    if cmd == "brief-on-use": return cmd_brief_on_use()
     if cmd == "changed":           # changed <key> <epoch>: the item settle test, for the server and by hand
         ok = ct_changed_since(norm(argv[2]), int(argv[3])) if len(argv) > 3 else False; print(ok); return 0 if ok else 1
     if cmd == "clear":             # clear <key> [--force]: the caller's own debt; --force every writer's. --name=, --id=: see _server_command
