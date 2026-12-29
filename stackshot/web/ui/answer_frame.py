@@ -17,6 +17,7 @@ import json
 import re
 from typing import Any
 
+from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg, members as _members
 from stackshot.core.keep_span import unkeep
 from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, draft as _draft, draft_head as _dhead, draft_links as _dlinks, member_gates as _mgates, model as _model, option_labels as _ol, ref_links as _reflinks
@@ -197,7 +198,7 @@ def page(body: str, *, key: str, state: str, href: str, origins: list[str], lang
     font_css = str(_cfg.get("instance", "font_css") or "")
     # _css(None): the board's stylesheet reads nothing of a board, and a signed-out page is drawn without opening the store
     out = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-           f'<base target="_blank"><title>{esc(_t("frame.title"))}</title>' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "") + _r._SST_HEAD
+           f'<base target="_blank">{_pt.head(_t("frame.title"), "" if state == "signed_out" else _pt.board_name())}' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "") + _r._SST_HEAD
            + f'<style>{_r.Board._css(None)}{_CSS}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head><body class="aframe"><main id="aframe" {attrs}><div id="afbody">{body}</div><div id="afmsg" role="status" aria-live="polite"></div></main>'
            + f'<noscript><p class="afline">{esc(_t("frame.noscript"))}</p>{_board_link(href, "frame.open_board")}</noscript>'
            + _r._CARDS_JS + _r._SENDKEY_JS + _r._COPY_JS + _SCRIPT + '</body></html>')

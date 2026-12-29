@@ -18,6 +18,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
+from stackshot.web import page_title as _pt
 from stackshot.web.auth import app_accounts as _apps
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_is_board_client
@@ -145,6 +146,14 @@ def _auth():
             if key:
                 await self._upstream_token_store.delete(key=key)
             return None
+
+        def get_routes(self, *args, **kwargs):
+            """The library's sign-in routes, with the pages it draws itself (the Allow page, its error pages) titled and iconed as every other page (web/page_title.py)."""
+            routes = super().get_routes(*args, **kwargs)
+            for route in routes:
+                if getattr(route, "app", None) is not None:
+                    route.app = _pt.restamped(route.app)
+            return routes
 
         async def _handle_idp_callback(self, request):
             """Google's answer. An app outside the full-access hosts gets its code only under an account that is held for it, from a page that names the account (app_accounts.py)."""
