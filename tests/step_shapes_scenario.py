@@ -836,13 +836,12 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     from stackshot.core import instance as _core_instance
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
@@ -1331,7 +1330,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/audit/page_agents.py:workers": (1, "a set of names"),
         "stackshot/service/gates.py:_open_step_keys": (1, "the keys of the open steps of the old and the new list are compared as stored: the slots of a list never reorder, so a different list means a step was done, dropped or added"),
         # a step taken by the number a caller gave: the number is the stored slot, which is what it names
-        "stackshot/service/update.py:update_unlocked": (17, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
+        "stackshot/service/update.py:update_unlocked": (20, "each place indexes the stored list by a number the call gave (done, dropped, reword, a resolved reference) or by a key, or collects keys and marks as a set"),
         "stackshot/service/update_notes.py:_server_step_reworded": (2, "the step of a `reword` reference, resolved by its number"),
         "stackshot/service/proofs.py:step_proof_set": (2, "the steps of a step_proof reference, resolved by number or first line"),
         "stackshot/audit/audit_checks.py:check_step_handover": (1, "the number proof_gaps gave, which is the slot the message prints"),

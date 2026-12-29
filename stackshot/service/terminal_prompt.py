@@ -33,6 +33,7 @@ from stackshot.service import create as _create_svc
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
@@ -71,7 +72,7 @@ def _script_recovered(gid: str, own: Callable[[str], bool], history: str, by: st
     steps = _steps.view(meta, keeper=str(meta.get("owner") or ""))
     open_ix = _steps.open_order(steps)
     mine = [i for i in open_ix if own(_steps.strip_opener(_steps.first_line(steps[i]["text"])))]
-    rest = [i for i in open_ix if i not in mine]
+    rest = [i for i in open_ix if i not in mine and not _owner_ok.card_passes(meta, steps[i]["text"])]
     if not rest:
         return False
     if mine:
@@ -215,7 +216,7 @@ def _terminal_prompt(machine: str, body: dict[str, Any]) -> tuple[int, dict[str,
     by = f"{sender} via a script on {machine}"
     try:
         with _TERMINAL_LOCK:         # the look for an open item and the write that follows are one step, so two calls for one session file one item
-            with _writes.script_write():      # a pane's own words are not judged for alarming ones (see _question); the row owes no page and tells no session (create_item, _update, the tell_* notices)
+            with _writes.script_write(), _owner_ok.card_write():      # a pane's own words are not judged for alarming ones (see _question); the row owes no page and tells no session (create_item, _update, the tell_* notices)
                 found = _terminal_open_items(name)
                 mine = _filed_here(found, machine)
                 if action == "clear":

@@ -33,23 +33,14 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:300]}" if got is not None else ""))
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes
-from stackshot.service import checks as checks_svc, green_tick as gt, stall as stall_svc, telling
+from stackshot.service import checks as checks_svc, green_tick as gt, stall as stall_svc
 from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 _env.no_publish()
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
 TAGS = {}      # the tag each notice went out under, by its text
-def _tell(gid, owner, note, tag="wake", **kw):
-    TAGS[note] = tag
-    th = _real_tell(gid, owner, note, tag, **kw)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices(lambda gid, owner, note, tag: TAGS.__setitem__(note, tag))
 def green_msgs(who="home-peer", needle="has been green and mergeable"): return [p for p in pushes() if p[0] == U[who] and needle in p[1]]
 _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}; _cfg.CFG["check"] = {"github_minutes": 0}; _cfg.CFG["green_pr"] = {"repos": ["acme/widgets"], "minutes": 30}
 _cfg.CFG.setdefault("fleet", {})["operator_session"] = "home-fleet"

@@ -34,6 +34,22 @@ A board name the machine does not have is refused with the list of boards, befor
 
 A `POST /client/{what}` whose `what` is no write of the server answers 404 `{"error": "no such write: <every write, joined by |>"}`. A `GET /client/{what}` whose `what` is no read answers 404, plain text `no such read: <every read with what it takes, joined by |>`.
 
+## A board behind Cloudflare Access
+
+A machine outside the sign-in reaches the client routes with an Access service token. `client.py` (and so the puller and
+the hooks) reads it from `~/.config/stackshot/access-token.env`, mode 0600, with the lines `CF_ACCESS_CLIENT_ID=...` and
+`CF_ACCESS_CLIENT_SECRET=...`. Environment variables of the same names override the file.
+
+- With both values, a request carries the headers `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
+- They go only over https, to the origin of the machine's own configured address, on paths under `/<board>/client/`. An
+  address with no board name in its path gets none. A redirect never carries them.
+- With neither value, requests are unchanged. With one of the two, neither header is sent and one line on stderr names
+  the missing one.
+- A redirect to the Access sign-in, or a page of HTML in place of the answer, is reported as
+  `Cloudflare Access refused the request`.
+
+The token is a second check in front of the board's own: the client token is still required.
+
 ## Reporting a setup run
 
 A machine that provisions itself (a Windows PC at logon and daily) reports how each run ended, so a failed step shows
@@ -542,7 +558,7 @@ stackshot/fleet/client.py get job-drift [--json] [--board <name>]    # exit 0 no
 
 `POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]` (stackshot.example.toml); from the board's own config file (a table in an included base is not read). With it unset the route is 404 and writes no line of its own (the request log still has the request).
 
-- **Auth.** The machine token `[vm_github] machine` names, and no other: another machine's token is 403; no token, a pass, a session's key or a sign-in is 401. A token that names a member who is no admin of the instance is 403 even when it is the named one. The body and the query are never read. The verb sends this machine's token, as every verb does, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
+- **Auth.** The machine token `[vm_github] machine` names, and no other: another machine's token is 403; no token, a pass, a session's key or a sign-in is 401. A token that names a member who is no admin of the instance is 403 even when it is the named one. While `[web] client_api_under_name` is on, that machine is refused here (403; docs/front-door.md). The body and the query are never read. The verb sends this machine's token, as every verb does, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
 - **Answer.** `{"tokens": {"<owner, lower case>": {"token", "expires_at", "repositories": ["owner/name"], "permissions": {...}}}}`: one token per owner, one hour each (`expires_at` in epoch seconds). The client writes exactly this object, mode 0600, replaced whole.
 - **Picking.** A caller takes the entry of the repository's owner.
 - **Refused.** 503 for a config that cannot be used (the lists, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.

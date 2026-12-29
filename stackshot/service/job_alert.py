@@ -52,6 +52,8 @@ from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import job_gap as _job_gap
+from stackshot.service import member_scope as _scope
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import terminal_prompt as _terminal
@@ -381,7 +383,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     mark, by = _jobalert_mark(unit, host), f"{_JOBALERT_LABEL} (a script on {machine})"
     try:
         with _JOBALERT_LOCK:         # the look for an open item and the write that follows are one step, so two calls for one job file one item
-            with _writes.script_write():      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal; a script's notification: it owes no page, and the builder is told at the create, by the needs notice
+            with _writes.script_write(), _owner_ok.card_write():      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal; a script's notification: it owes no page, and the builder is told at the create, by the needs notice
                 _jobalert_sweep(mark)
                 found = _jobalert_open_items(mark)
                 if found:
@@ -529,7 +531,7 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
     stale = False      # a success older than a failed run is no news
     try:
         with _JOBALERT_LOCK:
-            with _writes.script_write():
+            with _writes.script_write(), _owner_ok.card_write():
                 pend = _jobalert_pending_read(_jobalert_pending_path(mark))
                 if pend and _jobalert_instant(when) >= _jobalert_instant(pend["last"]):      # a good run after the last failure: the unit healed inside its grace period, nothing was ever filed
                     _jobalert_pending_clear(mark)
@@ -563,7 +565,7 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                     done.append(_gh.shown(gid))
     except ToolError as e:
         return 400, {"error": str(e)}
-    if not stale:      # the run is news to an item that waits on `job_ok <unit>` (event_waits.py), outside the alert lock
+    if not stale and not _scope.board_held():      # the run is news to an item that waits on `job_ok <unit>` (not from a board-held token: a wait names no host) (event_waits.py), outside the alert lock
         from stackshot.service import event_waits as _evwaits
         from stackshot.waits import event_waits as _ew
         try:

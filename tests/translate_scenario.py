@@ -29,6 +29,7 @@
   31  a finished answer is not thrown away (a mark written out, a name said twice, a particle written both ways), and a goal, a status, a completed title, a mark's kind and an option's other half reach the model
   33  an option's Korean keeps each session name once, with its particle: a bad answer is asked again once, then the English stays; a name's particle takes the form of its sound
   35  a line already stored is not sent again: the same line in two fields of one save, a field with one new line, lines moved about, a cache written before lines were stored; a field marked to be made again sends them all; an option and a field with a role of its own never take another's
+  36  fewer answers are thrown away: a long think still fits, a line or mark repeated to no effect is taken, a retry is told what was wrong, and the newest stored line wins
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -132,7 +133,7 @@ MARK = re.compile(chr(0x27E6) + r"\d+" + chr(0x27E7))
 check("reject: a good answer is taken", rejected(TWO, joined) == "", rejected(TWO, joined))
 for name, answer in (
     ("a line is missing", lambda r: joined(r[:1])),
-    ("a line is repeated", lambda r: joined(r + r[:1])),
+    ("a line is repeated", lambda r: joined(r + [(r[0][0], r[0][1] + " again")])),
     ("a line number that was not sent", lambda r: joined(r + [(9, "extra")])),
     ("an empty line", lambda r: joined([r[0], (r[1][0], "")])),
     ("a placeholder is missing", lambda r: joined([(r[0][0], MARK.sub("", r[0][1])), r[1]])),
@@ -1779,6 +1780,79 @@ with contextlib.redirect_stderr(io.StringIO()):
     full = put(42, "Choose whether to drop the sample schema", **ASKED)
     w.run_once()
 check("cap: with the whole cap spent nothing is sent for a decision either", not fake.calls and tr.held("a42", item_of(full)), len(fake.calls))
+
+# ---------------------------------------------------------------- 36  fewer answers are thrown away: room to think, a retry told what was wrong, two answers that change nothing in what is stored
+
+
+class ThinksLong(Fake):
+    def __call__(self, system, user, max_tokens):
+        self.stop = "max_tokens" if max_tokens <= 6_000 else "end_turn"
+        return super().__call__(system, user, max_tokens)
+
+
+reset()
+fake = ThinksLong()
+translator(fake)._source("a36", SHORT, [])
+check("budget: a short string whose thinking runs long is stored on the first call", cache_of("a36")["strings"].get(tr.key(SHORT)) == f"{KO} {SHORT}" and len(fake.calls) == 1, cache_of("a36"))
+
+check("repeat: a line written twice the same is taken once", tr.prepare(TWO).restore(joined(sent_lines(tr.prepare(TWO).request()) * 2)) == tr.prepare(TWO).restore(joined(sent_lines(tr.prepare(TWO).request()))))
+check("repeat: a line written twice two ways is rejected", rejected(TWO, lambda r: joined(r + [(r[0][0], r[0][1] + " " + KO)])) == "a line is repeated")
+
+SAME = "Run `make check` once, then run `make check` again."
+ONE_MARK, TWO_MARK, NINE = (chr(0x27E6) + n + chr(0x27E7) for n in ("1", "2", "9"))
+whole = tr.prepare(SAME).restore(joined(sent_lines(tr.prepare(SAME).request())))
+check("same words: one of two marks written twice for the same words stores the same text", tr.prepare(SAME).restore(joined([(n, t.replace(TWO_MARK, ONE_MARK)) for n, t in sent_lines(tr.prepare(SAME).request())])) == whole, whole)
+for name, answer in (("once", lambda t: t.replace(TWO_MARK, "")), ("three times", lambda t: t + " " + ONE_MARK), ("beside a mark that was not sent", lambda t: t.replace(TWO_MARK, NINE))):
+    why = rejected(SAME, lambda r, answer=answer: joined([(1, answer(r[0][1]))]))
+    check(f"same words: written {name} is rejected", why == "a placeholder is missing, repeated or made up", why)
+
+TOLD = "Your previous answer for this message was rejected"
+FIELD = "- the first job reads 28 rows of `a.py`\n- the second job waits 3 days"
+for why, spoil, told in (
+    ("plain register", lambda u: good(u).replace("days", "days " + KO + " \uD588\uB2E4"), ("plain verb form",)),
+    ("a placeholder is missing, repeated or made up", lambda u: MARK.sub("", good(u)), (f"line 1: {ONE_MARK}", "line 2: none")),
+    ("a digit is lost", lambda u: good(u).replace("28", "2"), ("line 1: 28", "line 2: 3")),
+):
+    reset()
+    fake = Fake(answer=lambda u, spoil=spoil: spoil(u))
+    t = translator(fake)
+    with contextlib.redirect_stderr(io.StringIO()) as log:
+        t._source("a36", FIELD, [])
+        fake.answer = good
+        t._source("a36", FIELD, [])
+    first_, second = fake.calls[0][0], fake.calls[-1][0]
+    said_ = second[second.find(TOLD):]
+    check(f"retry: {why} is what the first answer did", why in log.getvalue(), log.getvalue())
+    check(f"retry: after {why} the next call says so and the first call does not", TOLD not in first_ and TOLD in second and all(x in said_ for x in told), said_[:600])
+    with tr._cache("a36") as c:
+        c["redo"].append(tr.key(FIELD))
+    t._source("a36", FIELD, [])
+    check(f"retry: after {why}, a stored answer ends the reminder", TOLD not in fake.calls[-1][0] and len(fake.calls) == 3, len(fake.calls))
+
+X, Y, Z = "The relay keeps its own log of every send.", "The old box stays on until Friday.", "A new line about the backup disk."
+AGAIN = KO + KO
+
+
+def stored_as(t, gid, source, mark, role=""):
+    """Translate `source` with `mark` before every line that is sent; (the stored field, the bodies sent)."""
+    t.model.answer = lambda u: "\n".join(f"{n}| {mark} {text}" for n, text in sent_lines(u))
+    before = len(t.model.calls)
+    t._source(gid, source, [], role=role)
+    return cache_of(gid)["strings"].get(tr.key(source)), [body for _, u in t.model.calls[before:] for _, body in sent_lines(u)]
+
+
+reset()
+t = translator(Fake())
+stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="step")
+stored_as(t, "a36", X, AGAIN, role="goal")
+got, sent_ = stored_as(t, "a36", f"- {X}\n- {Z}", KO, role="step")
+check("newer: a line made again on its own replaces the older one kept under another role", got == f"- {AGAIN} {X}\n- {KO} {Z}" and sent_ == [Z], (got, sent_))
+reset()
+t = translator(Fake())
+stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="line")
+stored_as(t, "a36", f"- {X}\n- {Z}", AGAIN, role="step")
+got, sent_ = stored_as(t, "a36", f"* {X}\n* {Y}", KO)
+check("newer: a field with no role takes the Korean stored last", got == f"* {AGAIN} {X}\n* {KO} {Y}" and not sent_, (got, sent_))
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

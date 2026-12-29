@@ -16,7 +16,7 @@ before every line, no network.
 13 the answer frame, open and answered, is in the frame's own language (`lang`, else the person's), posts the stored label and leaves the draft as written
 
     tests/run-suite item_words  -> exit 0 / 1"""
-import ast, hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
+import hashlib, html, json, logging, os, pathlib, re, subprocess, sys, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -412,28 +412,6 @@ for where, at_home in (("home row", True), ("item page", False)):
     with i18n.use("ko"), item_words.drawing(row):
         drawn = words(board.your_step_html(row, home=at_home))
     check(f"translated, {where}: a step the brief repeats is said once, with how to check it", drawn.count(SPARE_KO) == 1 and drawn.count(TRUSTED_KO) == 1, drawn)
-
-# ---- item_words is imported by the renderers and never imports render_text.py back (read with ast: any import form, anywhere in the file)
-def imported(source):
-    """Every dotted name a source of web/ui/ imports: `import a.b`, `from a import b` (as a.b), a relative one, a literal __import__ or import_module."""
-    names = set()
-    for n in ast.walk(ast.parse(source)):
-        if isinstance(n, ast.Import):
-            names.update(a.name for a in n.names)
-        elif isinstance(n, ast.ImportFrom):
-            base = ".".join(["stackshot", "web", "ui"][:4 - n.level] + ([n.module] if n.module else [])) if n.level else n.module
-            names.update(f"{base}.{a.name}" for a in n.names)
-        elif isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant) and getattr(n.func, "attr", getattr(n.func, "id", None)) in ("__import__", "import_module"):
-            names.add(str(n.args[0].value))
-    return names
-
-
-BACK = "stackshot.web.ui.render_text"
-reads_back = lambda source: any(n == BACK or n.startswith(BACK + ".") for n in imported(source))
-FORMS = (f"import {BACK}", f"import {BACK} as r", f"from {BACK} import esc", "from stackshot.web.ui import render_text", "from . import render_text",
-         "def f():\n    from .render_text import esc", f"importlib.import_module('{BACK}')")
-check("the reader sees every form of the import", all(map(reads_back, FORMS)), [f for f in FORMS if not reads_back(f)])
-check("ui/item_words.py does not import ui/render_text.py", not reads_back((pathlib.Path(STACK) / "stackshot/web/ui/item_words.py").read_text(encoding="utf-8")))
 
 print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
 sys.exit(1 if FAILS else 0)

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """tools/single_writer.py: a file one step writes is not edited by hand in a pull request.
 
-    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
+    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE] [--static]
 
 `.github/single-writer-files` lists the generated files.
+--static (the pre-push hook and tools/prepush): run no generator check, each being a script of the tree judged; CI judges the edits.
 
 Full notes: docs/tool-notes.md, "tools/single_writer.py".
 
@@ -93,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--head", required=True)
     ap.add_argument("--repo", type=Path, default=ROOT)
     ap.add_argument("--list", type=Path, help=f"the list (default {LIST_REL} in --repo)")
+    ap.add_argument("--static", action="store_true", help="run no generator check: an edited generated file is not judged, only a deleted or renamed one. It keeps the branch's code "
+                    "off a host only on a hook push, from a trusted checkout, of a commit that is not checked out; a host should not run "
+                    "tools/prepush on a builder's branch at all")
     a = ap.parse_args(argv)
     lf = a.list or a.repo / LIST_REL
     listed = read_list(lf.read_text(encoding="utf-8")) if lf.is_file() else []
@@ -106,9 +110,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     unjudged: list[str] = []
+    skipped: list[str] = []
 
     def verify(path: str) -> bool | None:
         cmd, _ = GENERATORS[path]
+        if a.static:    # every generator check is a script of --repo, and may import its package
+            skipped.append(path)
+            return None
         try:
             r = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, timeout=900)
         except (OSError, subprocess.SubprocessError) as e:
@@ -127,7 +135,10 @@ def main(argv: list[str] | None = None) -> int:
     if not bad:
         if unjudged:
             return 2
-        print(f"single_writer: ok ({len(listed)} file(s) listed; none edited by hand).")
+        said = "none edited by hand"
+        if skipped:
+            said = f"edits to {', '.join(skipped)} not judged here (a check runs the branch's code): CI's single-writer job does"
+        print(f"single_writer: ok ({len(listed)} file(s) listed; {said}).")
         return 0
     print("single_writer: a file written by one step was changed by something else.\n")
     print("\n".join(f"  {b}" for b in bad))

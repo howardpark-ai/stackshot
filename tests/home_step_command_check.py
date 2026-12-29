@@ -7,9 +7,12 @@ words are drawn on screen, above the command box, once.
 The board has a second language (a ko.json of two box words, so a visitor reads Korean pages). A second item's step is an English sentence with a URL to paste, a third's is a command alone: the sentence reads in English
 with "the value below", the command alone takes the page's words. A fourth item's step is a numbered list whose second line says "run the command below", with the command on a line of next of its own, as stored by older
 writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist. A fifth item's steps hand him values with a space in them (a name, a chat message) beside
-one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. A sixth item's step does not say how to do it, its brief does (a line with no label
+one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. The URL's box also has a link that opens it in a new tab, on the home row, the
+item page and the item panel, and no other box has one. A sixth item's step does not say how to do it, its brief does (a line with no label
 and a How to check part): the home row, the panel and the item page each draw both under the step, with nothing to open. A seventh item has a stored Korean translation and a brief that repeats its step before
-saying how to check it: the home row and the item page, read in Korean, draw the step once.
+saying how to check it: the home row and the item page, read in Korean, draw the step once. An eighth item's main action is only the step (the server's own line),
+beside two other steps of his: all three are drawn. A ninth item's summary is the server's line after two
+lines of his, with a message to paste: two steps are drawn, the message inside the one that pastes it.
 
     tests/run-suite home_step_command_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -76,6 +79,14 @@ HOW = ("Hold the round key until the lamp turns green", "Look for a second lamp 
 BRIEF = f"{HOW[0]}\nQuestion: Turn the spare box on\nRecommendation: do it on your next visit\nHow to check: {HOW[1]}\nSearched: none found"
 (T / "store/a/6.json").write_text(json.dumps({"id": "6", "subject": "[home] a spare box", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
     "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Turn the spare box on", "next": "Oliver: Turn the spare box on", "brief": BRIEF}}))
+THREE = ["Send the report to the reviewer", "Check who can open the draft", "Settle the five open points in the draft"]
+(T / "store/a/8.json").write_text(json.dumps({"id": "8", "subject": "[home] three steps", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": THREE[0], "owner_step": f"Oliver: {THREE[0]}", "next": "\n".join(f"Oliver: {t}" for t in THREE),
+    "next_by": [[OWNER, hashlib.sha1(f"Oliver: {t}".encode()).hexdigest()[:10]] for t in THREE]}}))      # written by a session, the first one adopted as the server's step
+PASTE = ("In Slack, open your DM with Sam and paste the message", "Say done here")
+(T / "store/a/9.json").write_text(json.dumps({"id": "9", "subject": "[home] a message to paste", "description": "- A thing.", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
+    "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "state": "your-step", "step": "Send Sam the update on Slack", "owner_step": "Oliver: Send Sam the update on Slack",
+    "draft": "Hi Sam, the update", "next": "\n".join(f"Oliver: {t}" for t in (*PASTE, "Send Sam the update on Slack"))}}))      # the server's own line last
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 STEP7, HOW7 = "Open the sign-in page and approve the spare laptop", "The device list shows the laptop as trusted"
@@ -125,7 +136,8 @@ NUMBERED = """(sel) => { const b = document.querySelector(sel); if (!b) return n
   return {count: tops.length, boxed: tops.map(l => l.querySelectorAll('.cmd').length), text: list.innerText, bare}; }"""
 # every copy box of a part of the page: what it holds, the place heading over it, whether that links the shell, and what its button says
 BOXES = """(sel) => [...document.querySelectorAll(sel + ' .cmd')].map(c => { const p = c.previousElementSibling, h = p && p.classList.contains('cplace') ? p : null;
-  return {code: c.querySelector('code').textContent, place: h ? h.textContent : '', link: !!(h && h.querySelector('a')), label: c.querySelector('button').getAttribute('aria-label')}; })"""
+  return {code: c.querySelector('code').textContent, place: h ? h.textContent : '', link: !!(h && h.querySelector('a')),
+  opens: p && p.classList.contains('copen') ? [...p.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.target, a.rel]) : [], label: c.querySelector('button').getAttribute('aria-label')}; })"""
 try:
     from playwright.sync_api import sync_playwright
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
@@ -166,6 +178,32 @@ try:
                 check(f"{tag}: ... none under a machine heading or a shell link, none called a command", bool(values) and not any(b["place"] or b["link"] or NOUN_CMD in b["label"] for b in values), values)
                 check(f"{tag}: the command keeps its machine heading and the shell link", [bool(b["place"] and b["link"]) for b in boxes if b["code"] == RUN] == [True], boxes)
                 check(f"{tag}: the button name is no box, and only the command line says 'command'", not any(b["code"] == BUTTON for b in boxes) and BUTTON in text and text.count("command below") + len(re.findall(r"command \d below", text)) == 1, text[:600])
+            ctx.route("https://x.example/**", lambda r: r.fulfill(body="opened", content_type="text/html"))
+            for name, path, sel in (("home", "/", "li#task-a-5 .hnext"), ("item step block", "/items/a5", ".istepbody"), ("item checklist", "/items/a5", "ul.inext"), ("item panel", "/", "#brief")):
+                pg.goto(BASE + path)
+                if sel == "#brief": pg.click("li#task-a-5 a.ir-link")
+                pg.wait_for_selector(sel + " .cmd")
+                boxes = pg.evaluate(BOXES, sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"open-{name.split()[-1]}-a5-{width}.png"), full_page=True)
+                tag = f"{name} at {width} px"
+                links = {b["code"]: b["opens"] for b in boxes}
+                check(f"{tag}: the URL's box, and only it, has a link that opens the address in a new tab", links.get(LINK) == [[LINK, "_blank", "noopener noreferrer"]] and not any(v for k, v in links.items() if k != LINK), links)
+                reached = None
+                link = pg.locator(f'{sel} .copen a[href="{LINK}"]')
+                if link.count():
+                    with ctx.expect_page() as popped: link.first.click()
+                    popped.value.wait_for_load_state(); reached = popped.value.url; popped.value.close()
+                check(f"{tag}: ... and a tap on it reaches that address", reached == LINK, reached)
+            for name, path, sel in (("home", "/", "li#task-a-8 .hnext"), ("item", "/items/a8", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                got = pg.evaluate(NUMBERED, sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a8-{width}.png"), full_page=True)
+                check(f"{name} at {width} px: the main action is drawn beside his other steps, each once", bool(got) and got["count"] == 3 and all(got["text"].count(t) == 1 for t in THREE), got)
+            for name, path, sel in (("home", "/", "li#task-a-9 .hnext"), ("item", "/items/a9", ".istepbody")):
+                pg.goto(BASE + path); pg.wait_for_selector(sel)
+                got = pg.evaluate("(sel) => [...document.querySelector(sel).querySelectorAll('ol.stepol > li')].map(li => [li.textContent, !!li.querySelector('.draft')])", sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"{name}-a9-{width}.png"), full_page=True)
+                check(f"{name} at {width} px: the message to paste sits in the paste step, and the summary is no third step", [d for _, d in got] == [True, False] and all(t in li for t, (li, _) in zip(PASTE, got, strict=True)), got)
             for name, path, sel in (("home", "/", "li#task-a-6 .hnext"), ("panel", "/", "#brief article.bitem[data-key='a6']"), ("item", "/items/a6", ".istepbody")):
                 pg.goto(BASE + path)
                 if name == "panel": pg.click("li#task-a-6 a[href='/items/a6']")

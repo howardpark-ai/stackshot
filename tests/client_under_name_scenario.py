@@ -3,7 +3,7 @@ routes through Starlette's test client, no live store, no network.
 
 Covers:
   * on: every declared `/client/...` route is reached at `/bd/client/...`; no token, a wrong token, another board's token and a member's browser sign-in are refused there with the answer the
-    root gives, and this board's token is accepted (the reads, the held poll, the VM's GitHub token route);
+    root gives, and this board's token is accepted on the named reads and the held poll and refused on the rest (the GitHub token route among them);
   * everything else answers the same with the setting on and off: the pages, the sign-in, `/mcp`, `/keys`, the other machine routes, `/bd/client`, a path under it that no route takes, another
     name, path tricks and the root addresses;
   * off (the default), and any value but the TOML boolean true: `/bd/client/...` answers as before (the sign-in redirect, or the one 404 for a signed-in person);
@@ -53,7 +53,7 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-from stackshot.web import server
+from stackshot.web import member_reach as _reach, server
 from stackshot.core import config as _cfg
 from stackshot.web.auth import signin as _signin
 
@@ -79,6 +79,10 @@ def setting(value):
     _cfg.CFG["web"]["client_api_under_name"] = value
 
 
+# A page drawn a minute later says so: its second, its minute in the tooltips, and the date in the "drawn at" title and the offline line.
+DRAWN = re.compile(rb' data-ts="\d+"| data-tip="[^"]*\d{4}-\d{2}-\d{2} \d{2}:\d{2}[^"]*"|<meta name="stackshot-rendered" content="\d+">|[A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}[a-z]{2} \d{2}:\d{2}')
+
+
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     def req(method, path, token=None, member=False):
         c.cookies.clear()
@@ -87,7 +91,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         body = {"json": {"wait": 0, "sessions": []}} if method == "POST" else {}
         return c.request(method, path, headers=headers, follow_redirects=False, **body)
 
-    def shape(r): return (r.status_code, r.headers.get("location", ""), re.sub(rb' data-ts="\d+"', b"", r.content))      # a page stamps the second it was drawn
+    def shape(r): return (r.status_code, r.headers.get("location", ""), DRAWN.sub(b"", r.content))      # without the stamps of when a page was drawn
 
     refused = (("no token", {}), ("a wrong token", {"token": TOKEN_WRONG}), ("another board's token", {"token": TOKEN_ELSEWHERE}), ("a member's browser sign-in", {"member": True}))
     for method, pattern in ROUTES:
@@ -96,16 +100,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             here, root = req(method, "/bd" + path, **kw), req(method, path, **kw)
             check(f"on: {method} {pattern} refuses {who}, as at the root", here.status_code == 401 and shape(here) == shape(root), (shape(here), shape(root)))
 
-    r = req("GET", "/bd/client/whoami", TOKEN)
-    check("on: this board's token is accepted", r.status_code == 200 and r.json() == {"machine": VM}, shape(r))
-    r = req("GET", "/bd/client/items/a1", TOKEN)
-    check("on: an item is read", r.status_code == 200 and b"item a1" in r.content, shape(r))
-    check("on: the config is read", req("GET", "/bd/client/config", TOKEN).status_code == 200)
+    r = req("GET", "/bd/client/items?key=alpha-build", TOKEN)
+    check("on: this board's token is accepted", r.status_code == 200 and b"item a1" in r.content, shape(r))
     r = req("POST", "/bd/client/poll", TOKEN)
     check("on: the held poll answers", r.status_code == 200 and r.json()["machine"] == VM, shape(r))
-    r = req("POST", "/bd/client/vm-github-tokens", TOKEN)
-    check("on: the VM's token reaches the GitHub token route (its app folder is missing here)", r.status_code == 503, shape(r))
-    check("on: another machine of this board gets no GitHub token", req("POST", "/bd/client/vm-github-tokens", TOKEN_W).status_code == 403)
+    # a machine token on the name opens the named routes alone (web/member_reach.py VM_TOKEN_ROUTES; client_under_name_hold holds the whole list)
+    for method, path in (("GET", "/bd/client/whoami"), ("GET", "/bd/client/config"), ("GET", "/bd/client/items/a1"), ("POST", "/bd/client/vm-github-tokens")):
+        r = req(method, path, TOKEN)
+        check(f"on: {method} {path} is refused to the token", r.status_code == 403 and r.json() == {"error": _reach.VM_TOKEN_CLOSED}, shape(r))
 
     PATHS = ["/bd", "/bd/", "/bd/items/a1", "/bd/closed", "/bd/client", "/bd/client/", "/bd/client/whoami/deeper", "/bd/client/items/a1/deeper/still", "/bd/clientx/whoami", "/bd/mcp", "/bd/ui/login",
              "/bd/keys/enroll", "/bd/keys/pass", "/bd/frontdoor/verify", "/bd/healthz", "/bd/.well-known/oauth-authorization-server", "/bd/api/call-record", "/bd/hook/github", "/bd/join", "/bd/bd/client/whoami",
@@ -117,7 +119,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     setting(False)
     off = [shape(req(m, p, **kw)) for m, p, kw in CASES]
     moved = [(m, p, sorted(kw), a[:2], b[:2]) for (m, p, kw), a, b in zip(CASES, on, off, strict=True) if a != b]
-    check("every other request answers the same with the setting on and off", not moved, moved[:6])
+    held = {("GET", "/client/whoami"), ("POST", "/client/whoami"), ("GET", "/client/items/a1")}      # the VM's own token at the root: not named routes, so refused while the setting is on
+    check("the VM's token at the root is refused the routes that are not named", {(x[0], x[1]) for x in moved if x[2] == ["token"] and x[3][0] == 403} == held, moved[:6])
+    rest = [x for x in moved if not ((x[0], x[1]) in held and x[2] == ["token"])]
+    check("every other request answers the same with the setting on and off", not rest, rest[:6])
 
     for value in (False, None, "true", 1):
         setting(value)
@@ -125,13 +130,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         check(f"off ({value!r}): the token gets the sign-in redirect", r.status_code == 302 and r.headers["location"].startswith("/ui/login?next=%2Fbd%2Fclient%2Fwhoami"), shape(r))
         check(f"off ({value!r}): a signed-in person gets the one 404", m.status_code == 404, shape(m))
     setting(True)
-    check("read live: on again without a restart", req("GET", "/bd/client/whoami", TOKEN).status_code == 200)
+    check("read live: on again without a restart", req("GET", "/bd/client/items?key=alpha-build", TOKEN).status_code == 200)
 
 text = "".join(p.read_text() for p in sorted((T / "state/requests").glob("requests-*.jsonl")))
 lines = [json.loads(x) for x in text.splitlines()]
-check("log: a call at the name is logged as the route and the machine", any(x.get("route") == "/client/whoami" and x.get("caller") == VM and x.get("status") == 200 for x in lines), lines[:3])
+check("log: a call at the name is logged as the route and the machine", any(x.get("route") == "/client/items" and x.get("caller") == VM and x.get("status") == 200 for x in lines), lines[:3])
 check("log: a refused call is logged by the root's route name", any(x.get("route") == "/client/{other}" and x.get("caller") == "anon" and x.get("status") == 401 for x in lines), lines[:3])
-check("log: no client call is logged under the name once it is served", not [x for x in lines if x.get("status") in (200, 401) and str(x.get("route", "")).startswith("/bd/client/")])
+check("log: no client call is logged under the name once it is served", not [x for x in lines if x.get("status") in (200, 401, 403) and str(x.get("route", "")).startswith("/bd/client/")])
 check("log: no token in it", not any(t in text for t in (TOKEN, TOKEN_W, TOKEN_ELSEWHERE, TOKEN_WRONG)))
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

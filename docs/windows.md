@@ -58,7 +58,7 @@ Check from the box: `python stackshot/fleet/client.py get whoami` answers the ma
 
 For the client API to reach the server from outside, whatever sits in front of the server must let `/client/*` through
 with the machine's bearer token. An access proxy that asks for a browser sign-in (Cloudflare Access, for example)
-needs a bypass rule for that path.
+needs a bypass rule for that path, or a service token on the box (**[client contract](client-contract.md)**, *A board behind Cloudflare Access*).
 
 ## The puller as a scheduled task
 

@@ -251,7 +251,7 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
     cl, _at, whose = _steps.member_rows(meta)
     line, other = next((cl[i]["text"], whose[i]) for i in _steps.open_order(cl) if whose[i] and whose[i] != member)
     meta["mover"], meta["step"] = other, _steps.strip_owner(_steps.first_line(line))
-    for k in ("step_lines", _hs.KEY, *(() if held else ("draft", "draft_head"))):
+    for k in ("step_lines", _hs.KEY, _hs.OWN_KEY, *(() if held else ("draft", "draft_head"))):
         meta.pop(k, None)
     _watch.end_wait(meta)
     return other

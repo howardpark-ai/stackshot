@@ -74,7 +74,6 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     from stackshot.anchors import anchors as _anc
     from stackshot.service import store as _service_store
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.service import telling
     from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -82,7 +81,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_OFFSET))
     hrs = lambda n: time.strftime("%Y-%m-%d %H:%M", time.gmtime(now0 + n * 3600 + ZONE_OFFSET))      # an expected_by n hours after the suite started (a time of day)
@@ -326,7 +325,6 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc, watching as watching_svc
     from stackshot.service import runner as runner_svc
     from stackshot.web.tools import brief as _wt_brief
@@ -338,7 +336,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     wk_ = lambda m: _WT.wake_value(m)
     ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     SENT: list[tuple[str, str, str, str]] = []
     _env.notices(lambda gid, owner, note, tag="wake": SENT.append((gid, owner, note, tag)))
     ST = T / "state/waiting.json"
@@ -1354,7 +1352,6 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.service import writes
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import text as _wt_text
@@ -1363,7 +1360,7 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     from stackshot.waits import held
     from stackshot.core import config as _cfg
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     CFG = _cfg.CFG.setdefault("model", {})
     CFG.update(guards=False, pause=False)
     MARK = _wt_text._FOR_OWNER
@@ -1371,17 +1368,8 @@ recorder) and proves that dropping the mark changes nothing about who is told:
     # the real delivery path, but for the program that writes into the pane: every push the server makes is a line in this log
     PUSHLOG = T / "push.log"
     pushes = _env.push_log(T)
-    THREADS = []
-    _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a front agent's own move is told as a progress notice (telling.tell_own_move), held while nobody is there
-    def _tell(gid, owner, note, tag="wake", result=None):
-        TOLD.append([owner, note])
-        th = _real_tell(gid, owner, note, tag)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        while THREADS: THREADS.pop(0).join(30)
+    drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
     def reset():
         drain(); PUSHLOG.unlink(missing_ok=True); TOLD.clear()
     day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now0 + n * DAY + ZONE_HOURS * 3600))
