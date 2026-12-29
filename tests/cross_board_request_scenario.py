@@ -286,6 +286,7 @@ push_log.unlink(missing_ok=True)
 sent = msg("side-asker", ASK, "builder"); handed = hand()
 for label, out in (("a send", sent), ("a hand-off", handed)):
     check(f"11 {label} names the board the session works on", WORKS in out and THERE in out and "pane has been gone" not in out, out)
+check("11 both keep the alternative on this board", "no project page" in sent and "background agent" in handed, (sent, handed))
 check("11 the hand-off is still refused", handed.startswith("Refused") and requests()[0]["metadata"].get("mover") == "desk-back", (handed, requests()))
 _cfg.CFG.setdefault("model", {})["handoff"] = False
 guarded = hand()

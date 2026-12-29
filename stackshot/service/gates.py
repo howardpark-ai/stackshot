@@ -1924,19 +1924,15 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         why = _handoff.handoff_pane(to)
         if not why:
             return
-        label = _session_label(to)
-        if board := _request_item.works_on(to):
-            elsewhere = f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {label}: {label} {_request_item.works_there(label, board)}."
-        else:
-            elsewhere = ""
+        board = _request_item.works_on(to)
         project = str((meta_of(after)).get("project") or "")
         live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_pane(n)]
     except Exception as e:  # noqa: BLE001
         print(f"handoff: {gid} send-time check failed, writing as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return
-    if elsewhere:
-        raise ToolError(elsewhere)
-    raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {_session_label(to)}: {why}, so the hand-off would never be read. "
+    label = _session_label(to)
+    said = f"{label} {_request_item.works_there(label, board)}. On this board: " if board else f"{why}, so the hand-off would never be read. "
+    raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {label}: {said}"
                     + (f"The project's background agent {live[0]} has a pane: hand it to {live[0]} (needs=[\"{live[0]}\"]) and it takes it from there." if live
                        else f"The project has no background agent with a pane either: hand it to a session that has one, or put the call to {_model.item_name(after.get('metadata'))} (needs=decision with its ask)."))
 
