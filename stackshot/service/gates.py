@@ -90,7 +90,6 @@ from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
-from stackshot.service import request_item as _request_item
 from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
@@ -1898,6 +1897,7 @@ def _refuse_foreign(before: dict[str, Any] | None, after: dict[str, Any]) -> Non
 
 
 def _elsewhere(who: str) -> str:
+    from stackshot.service import request_item as _request_item      # at the call: that module reads client_reads, which reads projects, which is still loading when this one is
     board = _request_item.works_on(who)
     return _request_item.works_there(who, board) if board else ""
 
@@ -1924,6 +1924,7 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         why = _handoff.handoff_pane(to)
         if not why:
             return
+        from stackshot.service import request_item as _request_item      # at the call, as in _elsewhere
         board = _request_item.works_on(to)
         project = str((meta_of(after)).get("project") or "")
         live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_pane(n)]
