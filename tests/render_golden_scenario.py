@@ -107,6 +107,7 @@ def clean(text):
 
 
 def page(html):
+    html = re.sub(r'(<meta name="stackshot-(?:shell|blocks)" content=")[^"]*', r"\1<v>", html)      # hashes of the page, its scripts and styles included
     return clean(re.sub(r"(?s)<(script|style)\b[^>]*>.*?</\1>", r"<\1></\1>", html))
 
 
