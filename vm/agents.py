@@ -35,6 +35,8 @@ STORED_KEY = "primaryApiKey"
 AWS_OVERRIDES = re.compile(r"AWS_.*|CLAUDE_CODE_SKIP_BEDROCK_AUTH")
 AWS_COMMANDS = ("awsAuthRefresh", "awsCredentialExport")  # settings that run a command for AWS credentials
 NO_HOOKS = ("disableAllHooks", "allowManagedHooksOnly")  # the daily stop of an agent paid through Bedrock is a hook in the account's settings; either stops it
+STRICT_PLUGINS = "strictPluginOnlyCustomization"  # managed; stops the account's hooks when it is true or its list holds "hooks"
+HOOKLESS_ENV = ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_RESTRICTED")  # bare, safe and restricted mode: Claude Code runs no hook of the account's settings
 PROFILE = r"(?!(?i:.*admin))[A-Za-z0-9._+-]+"  # what salamander's bedrock lane takes
 REGION = r"[a-z]{2}(-[a-z]+)+-[0-9]+"
 
@@ -46,7 +48,7 @@ class Bedrock(NamedTuple):
 
 
 def overriding(values, bedrock: Bedrock | None = None) -> list[str]:
-    return sorted(n for n, v in values.items() if v and (OVERRIDES.fullmatch(n) or bedrock and AWS_OVERRIDES.fullmatch(n)))
+    return sorted(n for n, v in values.items() if v and (OVERRIDES.fullmatch(n) or bedrock and (AWS_OVERRIDES.fullmatch(n) or n in HOOKLESS_ENV)))
 
 
 def main_checkout(root: Path) -> list[Path]:
@@ -82,7 +84,9 @@ def set_by(path: Path, bedrock: Bedrock | None = None) -> list[str]:
         text = path.read_text()
         said = json.loads(text) if text.strip() else {}
         keys = ("apiKeyHelper", STORED_KEY, *((*AWS_COMMANDS, *NO_HOOKS) if bedrock else ()))
-        return overriding(said.get("env") or {}, bedrock) + [n for n in keys if said.get(n)]
+        locked = said.get(STRICT_PLUGINS) if bedrock else None
+        hooks_locked = locked is True or isinstance(locked, list) and "hooks" in locked
+        return overriding(said.get("env") or {}, bedrock) + [n for n in keys if said.get(n)] + ([STRICT_PLUGINS] if hooks_locked else [])
     except FileNotFoundError:
         return []
     except (OSError, ValueError, AttributeError):
@@ -107,6 +111,9 @@ def signed_in(env, files: list[Path], bedrock: Bedrock | None = None) -> str | N
     """Refuses unless Claude Code here runs on a claude.ai login, or, with `bedrock`, unless nothing would take it off that profile. The login's address, if the answer gives one."""
     runs_on = "this VM's Bedrock profile" if bedrock else "your own Claude sign-in"
     held = overriding(env, bedrock)
+    off = [n for n in held if n in HOOKLESS_ENV]
+    if off:
+        raise Refused(f"{', '.join(off)} is set here, which turns the daily stop off: unset it, then run this again")
     if held:
         raise Refused(f"{', '.join(held)} is set here, so the agents would not run on {runs_on}: unset it, then run this again")
     for path in files:
@@ -114,7 +121,7 @@ def signed_in(env, files: list[Path], bedrock: Bedrock | None = None) -> str | N
         if STORED_KEY in held:
             fix = "take that entry out of the file" if bedrock else f"run `{LOGIN}` again, which removes it, or take that entry out of the file"
             raise Refused(f"{path} holds a stored API key ({STORED_KEY}), which Claude Code would send beside {runs_on}: {fix}, then run this again")
-        off = [n for n in held if n in NO_HOOKS]
+        off = [n for n in held if n in (*NO_HOOKS, STRICT_PLUGINS, *HOOKLESS_ENV)]
         if off:
             raise Refused(f"{path} sets {', '.join(off)}, which turns the daily stop off: take it out of that file, then run this again")
         if held:

@@ -200,6 +200,20 @@ rc, out, home = run(files={".claude/settings.json": json.dumps({"disableAllHooks
 check("without Bedrock hooks may be off", rc == 0, (rc, out))
 rc, out, home = bedrock(files={".claude/settings.json": json.dumps({"disableAllHooks": False})})
 check("with Bedrock hooks named as on pass", rc == 0, (rc, out))
+STRICT = "strictPluginOnlyCustomization"
+for what, value in (("everything", True), ("hooks among others", ["skills", "hooks"])):
+    bedrock_refused(f"managed settings lock {what} to plugins", f"{STRICT}, which turns the daily stop off", files={"managed/managed-settings.json": json.dumps({STRICT: value})})
+rc, out, home = bedrock(files={"managed/managed-settings.json": json.dumps({STRICT: ["skills", "agents", "mcp"]})})
+check("with Bedrock a lock that leaves hooks alone passes", rc == 0, (rc, out))
+rc, out, home = run(files={"managed/managed-settings.json": json.dumps({STRICT: True})})
+check("without Bedrock hooks may be locked to plugins", rc == 0, (rc, out))
+for var in ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_RESTRICTED"):
+    bedrock_refused(f"{var} is set", f"{var} is set here, which turns the daily stop off", extra={var: "1"})
+    for rel in (".claude.json", ".claude/.config.json", ".claude/settings.json", ".claude/remote-settings.json", "cos/front/.claude/settings.json",
+                "cos/back/.claude/settings.local.json", "managed/managed-settings.json", "managed/managed-settings.d/10-x.json"):
+        bedrock_refused(f"{rel} sets {var}", f"sets {var}, which turns the daily stop off", files={rel: json.dumps({"env": {var: "1"}})})
+    rc, out, home = run(extra={var: "1"}, files={".claude/settings.json": json.dumps({"env": {var: "1"}})})
+    check(f"without Bedrock {var} passes", rc == 0, (rc, out))
 bedrock_refused("a stored API key", "stored API key", files={".claude.json": json.dumps({"primaryApiKey": "made-up"})})
 bedrock_refused("a profile without a region", "go together", rc_want=2, args=BEDROCK[:2])
 bedrock_refused("an administrator's profile", "administrator", rc_want=2, args=("--bedrock-profile", "MyAdmin", "--bedrock-region", "us-east-1"))

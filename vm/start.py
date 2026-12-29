@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-from agents import MANAGED, Bedrock, bedrock_of, bedrock_options, settings_files, shaped, signed_in
+from agents import HOOKLESS_ENV, MANAGED, Bedrock, bedrock_of, bedrock_options, settings_files, shaped, signed_in
 from create import GUEST_DIR, SHAPES, SIGNINS, Refused, line_of
 
 SALAMANDER_URL = "https://github.com/howardpark-ai/salamander"
@@ -97,6 +97,22 @@ def is_up(name: str, env: dict, sessions: Path) -> bool:
             except (OSError, ValueError, AttributeError):
                 pass
     return False
+
+
+def servers_keep_the_stop(env: dict) -> None:
+    """Refuses while what an agent's pane takes its environment from holds a variable that stops Claude Code running hooks: the user's service manager (which starts
+    the tmux server) and a tmux server that is running already. Only names are looked at."""
+    for argv, what in ((["systemctl", "--user", "show-environment"], "the user's service manager"), (["tmux", "show-environment", "-g"], "the running tmux server")):
+        r = subprocess.run(argv, env=env, capture_output=True, text=True, errors="replace", timeout=60)
+        if r.returncode:
+            if argv[0] == "tmux":  # no server yet: the one started later takes the service manager's
+                continue
+            raise Refused(f"cannot tell what environment {what} holds: `{' '.join(argv)}` failed. Put that right, then run this again")
+        held = {name for name, _, value in (line.partition("=") for line in r.stdout.splitlines()) if value}
+        off = [n for n in HOOKLESS_ENV if n in held]
+        if off:
+            unset = "systemctl --user unset-environment" if argv[0] == "systemctl" else "tmux set-environment -gu"
+            raise Refused(f"{what} holds {', '.join(off)}, which turns the daily stop off: `{unset} NAME`, take it out of where it is set, then run this again")
 
 
 def fetch_salamander(home: Path, log: Log, env: dict) -> Path:
@@ -172,6 +188,8 @@ def start(a: argparse.Namespace, environ) -> None:
             raise Refused(f"{key} is not there: run `python3 vm/agents.py --board {a.board}` first")
         secrets.append(line_of(key, SHAPES["agent-keys"]))
     signed_in(env, settings_files(home, a.managed_settings), a.bedrock)
+    if a.bedrock:
+        servers_keep_the_stop(env)
 
     (state / "stackshot-vm").mkdir(parents=True, exist_ok=True)
     log = Log(state / "stackshot-vm/start.log", secrets)

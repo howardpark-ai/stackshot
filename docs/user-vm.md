@@ -142,6 +142,11 @@ before `vm/agents.py` has run, or while a program, the `~/stackshot` checkout or
 3. salamander's `tmux.service` and `sala-restore.service`, turned on so that the sessions come back after a restart.
 4. `sala spawn NAME-cos` and `sala spawn NAME-cos-back`, each after marking Claude Code's onboarding done and its folder trusted.
 
+It may be run again: an agent whose tmux session is there is not started again. One whose session holds no `claude` of its name (it ended,
+or waits at a question) is reported as not up, left as it is, and the exit is not 0: look with `tmux attach -t =NAME-cos`, then answer it,
+or end the session and run again. What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
+on a command line. The board's record has to name the two as its front and back agents, or `spawn` refuses.
+
 ### Paid through Amazon Bedrock
 
 The default is the member's own claude.ai sign-in, and Bedrock is refused. To pay through Amazon Bedrock with the member's own
@@ -157,8 +162,11 @@ python3 ~/stackshot/vm/start.py --board NAME --email ADDRESS --origin https://HO
 
 Both refuse, with nothing written, while the profile is not in that file, the file is open to other accounts, or one of the
 variables above or any `AWS_*` variable is set, and when a checked settings file sets one, names `awsAuthRefresh` or
-`awsCredentialExport`, or sets `disableAllHooks` or
-`allowManagedHooksOnly` (the daily stop is a hook). The four Bedrock options of `vm/start.py` go together and none has a default. It gives salamander's install
+`awsCredentialExport`, or turns off the daily stop, which is a hook: `disableAllHooks`, `allowManagedHooksOnly`,
+`strictPluginOnlyCustomization` when it is `true` or lists `hooks`, and the variables `CLAUDE_CODE_SIMPLE`,
+`CLAUDE_CODE_SAFE_MODE` and `CLAUDE_CODE_RESTRICTED`. `vm/start.py` also looks for those three variables in the user service manager's environment and a
+running tmux server's, which the agents' panes take theirs from. It does not read shell startup files, and checks only at the
+time it runs. The four Bedrock options of `vm/start.py` go together and none has a default. It gives salamander's install
 the daily spend stop, writes the profile and region to `~/.config/salamander/config` with `SALA_LANE_FALLBACK_AUTO=off` (so
 salamander never moves the agents to a claude.ai lane by itself), and runs `sala lane default bedrock` before
 it starts an agent. Run `vm/start.py` from your own shell: salamander refuses the lane command to a Claude session. The salamander checkout must be one whose member install takes the stop without `--node`. An agent that is
@@ -190,11 +198,6 @@ mapfile -t args < ~/.config/sala-member/install-args
 ```
 
 Last, remove the key from `~/.aws/credentials` and end it in AWS.
-
-It may be run again: an agent whose tmux session is there is not started again. One whose session holds no `claude` of its name (it ended,
-or waits at a question) is reported as not up, left as it is, and the exit is not 0: look with `tmux attach -t =NAME-cos`, then answer it,
-or end the session and run again. What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
-on a command line. The board's record has to name the two as its front and back agents, or `spawn` refuses.
 
 ## A stopped VM's disks
 

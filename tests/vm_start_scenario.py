@@ -49,10 +49,11 @@ def machine():
         shutil.rmtree(d, ignore_errors=True)
     CALLS.write_text("")
     (ROOT / "tmux").mkdir()
-    for name in ("uv", "ttyd", "caddy", "systemctl"):
+    for name in ("uv", "ttyd", "caddy"):
         script(BIN / name, "")
+    script(BIN / "systemctl", "if 'show-environment' in args:\n    print(os.environ.get('UNIT_ENV', ''))\n    sys.exit(int(os.environ.get('UNIT_RC', '0')))")
     script(BIN / "claude", "print(os.environ.get('SAYS', ''))")
-    script(BIN / "tmux", "if args[0] == 'list-panes':\n    f = ROOT / 'tmux' / args[args.index('-t') + 1].strip('=:')\n    print(f.read_text() if f.exists() else '')\nelse:\n    sys.exit(0 if (ROOT / 'tmux' / args[-1].lstrip('=')).exists() else 1)")
+    script(BIN / "tmux", "if args[0] == 'show-environment':\n    print(os.environ.get('TMUX_ENV', ''))\nelif args[0] == 'list-panes':\n    f = ROOT / 'tmux' / args[args.index('-t') + 1].strip('=:')\n    print(f.read_text() if f.exists() else '')\nelse:\n    sys.exit(0 if (ROOT / 'tmux' / args[-1].lstrip('=')).exists() else 1)")
     script(BIN / "git", "if args[0] == 'clone':\n    shutil.copytree(ROOT / 'repo', args[-1])")
     (BIN / "python3").symlink_to(sys.executable)
     # what `git clone` gives: salamander's install puts `sala` in ~/.local/bin, and `sala spawn` makes a tmux session of the name. Both print a secret, as a careless one would
@@ -230,6 +231,14 @@ refused("Bedrock set without the option", "CLAUDE_CODE_USE_BEDROCK is set here",
 refused("with Bedrock, no credentials file", "holds no [member] profile", *FULL, says=NOBODY)
 for var in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX", "AWS_BEARER_TOKEN_BEDROCK"):
     refused(f"with Bedrock, {var} is set", var, *FULL, says=NOBODY, spoil=creds, extra={var: "made-up"})
+for var in ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_RESTRICTED"):
+    refused(f"with Bedrock, {var} is set", f"{var} is set here", *FULL, says=NOBODY, spoil=creds, extra={var: "1"})
+    refused(f"with Bedrock, the service manager holds {var}", f"the user's service manager holds {var}", *FULL, says=NOBODY, spoil=creds, extra={"UNIT_ENV": f"LANG=C\n{var}=1"})
+    refused(f"with Bedrock, the running tmux server holds {var}", f"the running tmux server holds {var}", *FULL, says=NOBODY, spoil=creds, extra={"TMUX_ENV": f"-GONE\n{var}=1"})
+refused("with Bedrock, a service manager that does not say its environment", "cannot tell", *FULL, says=NOBODY, spoil=creds, extra={"UNIT_RC": "1"})
+machine()
+rc, out, calls = run(extra={"UNIT_ENV": "CLAUDE_CODE_SIMPLE=1", "TMUX_ENV": "CLAUDE_CODE_SAFE_MODE=1"})
+check("without Bedrock what the servers hold is not asked", rc == 0 and not any("show-environment" in c for c in calls), (rc, out))
 for flag in PAID:
     refused(f"with Bedrock, no {flag}", "go together", *BASE, *(x for pair in PAID.items() if pair[0] != flag for x in pair), code=2, spoil=creds)
 for flag, value in (("--daily-model-usd", "0"), ("--daily-model-usd", "off"), ("--model-day-start", "00:00"), ("--bedrock-region", "x y")):
