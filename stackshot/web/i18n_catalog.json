@@ -1075,6 +1075,7 @@
   "brief.box.decide": "Please decide",
   "brief.box.now": "Now",
   "brief.next_label": "Next",
+  "brief.now_none": "No step is written yet.",
   "brief.result": "Result",
   "brief.result.done": "Result · Resolved",
   "brief.result.dropped": "Result · Dropped",

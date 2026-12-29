@@ -164,7 +164,7 @@ var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
 function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
-[].slice.call(V.children).forEach(function(c){if(!c.classList.contains('bback'))c.remove()});V.appendChild(n);cur.fp=n.getAttribute('data-fp')||'';
+[].slice.call(V.children).forEach(function(c){if(!c.classList.contains('bback'))c.remove()});V.appendChild(n);var h=!P&&$('h2.ir-top',n);if(h){var h1=el('h1',h.className);while(h.firstChild)h1.appendChild(h.firstChild);h.parentNode.replaceChild(h1,h)}cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
 put(k,f,true);if(f)sync(f);
 if(cur.sent){n.classList.add('justsent');var s=$('.bsent',n),into=$('.bbody',n);if(!s){s=cur.sent.cloneNode(true);into.insertBefore(s,into.firstChild)}nextButton(s)}
@@ -219,6 +219,8 @@ window.ssSettle=settle;      // set on the full brief page too, which returns be
 if(!P){var art=$('article.bitem',FULL);if(art){cur={k:art.getAttribute('data-key'),fp:art.getAttribute('data-fp')||'',sent:null,sentFp:'',n:0};var first=form(art);
 put(cur.k,first,true);if(first)sync(first);lockAll();notes()}
 if(/[?&]sent=/.test(location.search)&&history.replaceState)history.replaceState(history.state,'',location.pathname);
+// the page redraws from the home's own stream (web/live.py): a change to the board reads this item again. The first event covers a change made before the page listened
+if(cur&&window.ssWatch){var heard;ssWatch('@ROOT@/render-stamp?live=1',function(d){var v=d.v||d.ts;if(v===undefined||v===heard)return;heard=v;check()})}
 return}
 // ---- the panel
 var scrim=$('#brief-scrim'),root=document.documentElement,body=document.body,MQ=matchMedia('__NARROW__'),homeY=0,last=null,inerted=[],drag=null;
