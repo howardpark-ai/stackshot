@@ -50,7 +50,7 @@ check("the fixture: the first member runs the instance and the second is held", 
 mcp = server.mcp
 tools = {t.name for t in asyncio.run(mcp.list_tools())}
 check("every tool is listed in member_reach.TOOLS, or closed to members here", not tools - _reach.TOOLS - {"sessions"}, sorted(tools - _reach.TOOLS))
-check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions"}, sorted(_reach.TOOLS - tools))
+check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions", "slack_post"}, sorted(_reach.TOOLS - tools))
 paths = {r.path for r in mcp._additional_http_routes}
 # routes closed to such a member on purpose. /client/vm-github-tokens: the GitHub App is the instance's, not one board's, so a token that names such a member is refused even when [vm_github] machine names it
 CLOSED_ROUTES = {"/audit/now", "/client/vm-github-tokens"}
