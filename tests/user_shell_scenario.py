@@ -82,6 +82,14 @@ def admits(name, headers):
     return name not in PERSON or (headers.get_all("x-stackshot-proxy-key"), headers.get_all("x-auth-request-email")) == ([KEYS[name]], [PERSON[name]])
 
 
+# A browser's own peer key, as sent, in another case and with underscores: a machine's listener takes this header for another machine's sign-in.
+FORGED_PEER = {n: "forged-peer-key" for n in ("X-Sala-Peer-Key", "x-SALA-peer-KEY", "X_Sala_Peer_Key")}
+
+
+def peer_keys(headers):
+    return [n for n in headers if n.replace("_", "-") == "x-sala-peer-key"]
+
+
 def listener(name):
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -348,6 +356,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
           and r.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in r.headers.get("content-security-policy", ""), r.headers)
     r, got = req("GET", CAL_AT + "/shell/", shell=theirs)
     check("the other person reaches their own", r.json() == {"machine": "cal-vm"} and [g["machine"] for g in got] == ["cal-vm"], (r.status_code, got))
+    for method, path in (("GET", "/shell/"), ("GET", "/shell/tty/"), ("POST", "/shell/api/send")):
+        r, got = req(method, BEA_AT + path, shell=mine, headers={**FORGED_PEER, "origin": BEA_AT})
+        check(f"a browser's peer key never goes on: {method} {path}", [g["machine"] for g in got] == ["bea-vm"] and not peer_keys(got[0]["headers"]), (r.status_code, got))
     r, got = req("POST", BEA_AT + "/shell/api/send?vm=cal-vm&user=" + CAL, shell=mine, headers={"origin": BEA_AT}, content=b"ls")
     check("a write from the shell's own page goes to the person's own machine whatever it names", r.status_code == 200 and [(g["machine"], g["body"], g["headers"]["x-forwarded-user"]) for g in got] == [("bea-vm", b"ls", BEA)], (r.status_code, got))
 
@@ -468,11 +479,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             return e.code, len(ws_seen) - n
 
     n = len(ws_seen)
-    with c.websocket_connect(PATH, **wsargs(shell=mine, extra={"x-forwarded-user": CAL, "x-auth-request-email": CAL, "x-stackshot-proxy-key": "forged-forged-forged"})) as w:
+    with c.websocket_connect(PATH, **wsargs(shell=mine, extra={"x-forwarded-user": CAL, "x-auth-request-email": CAL, "x-stackshot-proxy-key": "forged-forged-forged", **FORGED_PEER})) as w:
         w.send_text("hello"); answer = w.receive_text()
     h = ws_seen[n]["headers"]
     check("the socket reaches the person's own machine, both ways", answer == "bea-vm:hello" and ws_seen[n]["path"] == "/tty/ws?arg=s1", (answer, ws_seen[n:]))
     check("the socket carries who and that machine's key, never the browser's", (h.get("x-forwarded-user"), h.get("x-auth-request-email"), h.get("x-stackshot-proxy-key")) == (BEA, BEA, KEYS["bea-vm"]) and "cookie" not in h, sorted(h))
+    check("a browser's peer key never goes on the socket", not peer_keys(h), sorted(h))
     for label, kw in (("signed out", {}), ("an edited session", {"shell": edited}), ("another person's session", {"shell": theirs}), ("my session on another's address", {"at": CAL_AT, "shell": mine, "origin": CAL_AT}),
                       ("another shell's page", {"shell": mine, "origin": CAL_AT}), ("the board's page", {"shell": mine, "origin": BOARD}), ("no Origin", {"shell": mine, "origin": None}),
                       ("a null Origin", {"shell": mine, "origin": "null"}), ("the board's address", {"at": BOARD, "shell": mine, "origin": BOARD})):
