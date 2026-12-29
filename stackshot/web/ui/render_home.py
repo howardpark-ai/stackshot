@@ -111,7 +111,7 @@ class HomeMixin:
         with _timing.phase("sort"):
             return _home.split_idle({_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
                                      _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
-                                     _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key, same_ref)}, self.now.timestamp())
+                                     _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key, same_ref)}, self.now.timestamp(), self.queued_release_ids)
     def list_title(self, which):
         """The heading of one of the four lists, the home page's own words (ui/kit.py title)."""
         return {_home.YOUR_MOVE: _ui.title(_ui.YOUR_MOVE), _home.AGENTS: _ui.title(_ui.AGENT), RELEASE_LIST: _ui.title(_ui.RELEASE), _home.WAITING: _ui.title(_ui.WAITING), _home.IDLE: _ui.title(_ui.IDLE)}[which]
@@ -134,11 +134,10 @@ class HomeMixin:
         lists = self.home_pairs(rows)
         if rows is None: _timing.count("openrows", sum(map(len, lists.values())))
         q = self.queued_release_ids()
-        both = lists[_home.AGENTS] + lists[_home.IDLE] + lists[_home.WAITING]
+        both = lists[_home.AGENTS] + lists[_home.WAITING]
         out = {p[0]["gid"] for p in both if p[0]["gid"] in q}      # the items of those two lists whose release runs; On agent and Waiting hold each item once, so a gid names one pair
         lists[RELEASE_LIST] = [p for p in both if p[0]["gid"] in out]
         lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if p[0]["gid"] not in out]
-        lists[_home.IDLE] = [p for p in lists[_home.IDLE] if p[0]["gid"] not in out]
         lists[_home.WAITING] = [p for p in lists[_home.WAITING] if p[0]["gid"] not in out]
         if rows is None: self._lists = lists
         return lists

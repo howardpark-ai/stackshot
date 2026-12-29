@@ -206,13 +206,17 @@ def unattended(item: dict[str, Any], now: float) -> bool:
     return not _silence.subagent_running(item, now)
 
 
-def split_idle(lists: dict[str, list], now: float) -> dict[str, list]:
-    """The sorted lists with the unattended rows of AGENTS in a list of their own, IDLE, which follows AGENTS; each keeps the order it came in."""
+def split_idle(lists: dict[str, list], now: float, releasing: Callable[[], set]) -> dict[str, list]:
+    """The sorted lists with the unattended rows of AGENTS in a list of their own, IDLE, which follows AGENTS; each keeps the order it came in. A row whose release is in the queue stays in AGENTS: a running
+    release is work (Board.home_lists moves it on to Queued for release). `releasing()`: the ids of those rows, asked only when some row is unattended."""
     out: dict[str, list] = {}
     for name, pairs in lists.items():
         out[name] = pairs
         if name == AGENTS:
             flags = [unattended(r, now) for r, _m in pairs]
+            if any(flags):
+                queued = releasing()
+                flags = [f and r["gid"] not in queued for (r, _m), f in zip(pairs, flags, strict=True)]
             out[AGENTS] = [p for p, f in zip(pairs, flags, strict=True) if not f]
             out[IDLE] = [p for p, f in zip(pairs, flags, strict=True) if f]
     return out

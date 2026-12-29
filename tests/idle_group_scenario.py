@@ -84,13 +84,13 @@ project = board.project_items("projects/alpha")[2]
 heads = re.findall(r'data-fold="project\.items\.(\w[\w-]*)"', project)
 check("project page: its own list directly after On agent", heads[:3] == ["agents", "idle", "release"], heads)
 
+_text.Board.queued_release_ids = lambda self: {"a4"}
 for name, mod in (("html board", _ui), ("text board", _text)):
     b = mod.Board(STORE)
-    want = 2 if mod is _ui else 3      # the text board does not read the release queue: a4 is an agent's item there
     counts = b.phase_counts()
     brief, md = b.brief().splitlines()[0], b.markdown()
-    check(f"{name}: the counts say it apart", (counts.get("idle"), counts["open"]) == (3, 6) and counts["agents"] == 3, counts)
-    check(f"{name}: the brief's first line names it", "3 on agents, 3 nobody on it, 0 waiting" in brief, brief)
+    check(f"{name}: a queued release stays an agent's item, the silent ones are apart", (counts["agents"], counts.get("idle"), counts["open"]) == (4, 2, 6), counts)
+    check(f"{name}: the brief's first line names it", "4 on agents, 2 nobody on it, 0 waiting" in brief, brief)
     working = md[md.find("\n## On agents\n"):md.find("\n## Nobody on it\n")]
     apart = md[md.find("\n## Nobody on it\n"):md.find("\n## Completed")]
     check(f"{name}: board.md lists it in its own section", "worked ten minutes ago" in working and "silent for two hours" not in working and "silent for two hours" in apart, (working[:300], apart[:300]))
@@ -106,6 +106,15 @@ old = _ab.Read("b2", "beta", _ab.OK, older)
 check("all boards: a board of an older release is still read", _rows.valid(older) and "nobody-on-it" not in _view.body([old], lambda n: True, lambda t: "now"))
 _counts.put("member-a", "b1", answer["counts"], 0)
 check("all boards: the kept counts keep it", _counts.get("member-a", "b1")[1]["counts"].get("idle") == 2, _counts.get("member-a", "b1"))
+
+_counts.put("member-a", "b3", answer["counts"], 0)
+at, kept, _whole = _ab._last_known("member-a", ("member-a", "b3", 1, "en", (True, True)))
+gone = _ab.Read("b3", "gamma", _ab.AWAY, kept, at)
+try:
+    drawn = _view.body([gone], lambda n: True, lambda t: "now")
+except KeyError as e:
+    drawn = f"KeyError {e}"
+check("all boards: an unreachable board with only kept counts still draws them", 'id="nobody-on-it"' in drawn, drawn[:300])
 
 # progress takes the item back; with nothing left the group, its card and its tab are gone
 for i, subject in ((2, "silent for two hours"), (4, "silent, release queued"), (6, "silent, a status line left behind")):

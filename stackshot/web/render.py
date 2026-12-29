@@ -534,13 +534,18 @@ class Board(HistoryViews, TextViews, SharedLookups):
             self._scoped = _ascope.scoped_map(self.anchors)
         return self._scoped if gid is None else self._scoped.get(str(gid), [])
 
+    def queued_release_ids(self):
+        """The ids of the items linked to a pull request whose release is in the release script's queue (ui/releasing.py), as the home page's Board reads them: this Board draws no Queued for release list, and reads them so such an item is not listed under Nobody on it."""
+        from stackshot.web.ui import releasing as _rel  # noqa: PLC0415  (read only when some row is unattended)
+        return _rel.queued_items(self.scoped_urls(), self.rows)
+
     def home_pairs(self, rows=None):
         """The open rows in the home page's three lists, sorted as the home page sorts them: {your-move, agents, idle, waiting} -> [(row, model)] (home.classify, home.sort_*). The one classification: the home page, board.md and the brief count and list from it."""
         rows = [r for r in (self.rows if rows is None else rows) if r.get("status") != "completed"]
         lists = _home.classify(rows, self.mod_of)
         return _home.split_idle({_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
                                  _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
-                                 _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key)}, self.now.timestamp())
+                                 _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key)}, self.now.timestamp(), self.queued_release_ids)
 
     def your_move(self) -> list:
         """The whole Your move group as the client read `your-move` serves it: one dict per item, in the group's own order (`home_pairs`, the call the home page's group, board.md and the brief draw from; the brief

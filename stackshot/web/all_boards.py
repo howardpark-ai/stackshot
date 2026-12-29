@@ -137,7 +137,7 @@ def _last_known(member: str, key: tuple[str, str, int, str, tuple[bool, bool]]) 
         return held[0], held[1], True
     if (kept := _counts.get(member, key[1])) is None:
         return None
-    return kept[0], {**kept[1], "prefix": "", "lists": {k: [] for k in _rows.LISTS + (_rows.CLOSED, _rows.LANDED)}}, False
+    return kept[0], {**kept[1], "prefix": "", "lists": {k: [] for k in _rows.LISTS + (_rows.IDLE, _rows.CLOSED, _rows.LANDED)}}, False
 
 
 def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows: tuple[bool, bool], start: int, may: str, session: float | None) -> Read:
