@@ -524,6 +524,10 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         log.info("rename: %s → %s for %s (name_source %r, via %s)", old, name, uuid, src, via)
     elif name and not old:
         log.info("name: %s for %s (name_source %r, via %s)", name, uuid, src, via)
+    if rec.get("member") and rec.get("sid") and name:
+        s["sid"] = rec["sid"]
+    elif not rec.get("member") or (name and name != old):      # the id was vouched for one name of one member's machine
+        s.pop("sid", None)
     if name:
         s["name"] = name; s["name_source"] = src
         _REJECTED.pop(uuid, None)
@@ -578,6 +582,23 @@ def _vouch(s: dict[str, Any], machine: str, rec: dict[str, Any]) -> None:
         s["by"] = {**who, "name": name}
     elif (by := s.get("by")) and {k: by[k] for k in who} != who:
         del s["by"]
+
+
+_IDS: dict[str, Any] = {"sig": None, "rows": ()}
+
+
+def reported_ids() -> tuple[tuple[str, str, str, str, str], ...]:
+    """(permanent id, transcript id, name, machine letter, first seen) of each session a member's machine reported an id for; () with none. Read again when state.json changes."""
+    try:
+        st = STATE.stat()
+    except OSError:
+        return ()
+    sig = (str(STATE), st.st_ino, st.st_mtime_ns, st.st_size)
+    if sig != _IDS["sig"]:
+        rows = tuple(sorted((s["sid"], u, str(s.get("name") or ""), str(s.get("machine") or ""), str(s.get("registered") or ""))
+                            for u, s in load().get("sessions", {}).items() if s.get("member") and s.get("sid")))
+        _IDS.update(sig=sig, rows=rows)
+    return _IDS["rows"]
 
 
 def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dict[str, Any]:

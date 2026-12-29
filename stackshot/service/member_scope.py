@@ -614,13 +614,17 @@ def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict
     """`rec`, a session the machine token `who` reports, as the server writes it down. A held one's is marked `member`, which makes its word give way to a later report that is no member's
     (`clients._yield_to`), is marked `unfollowed` when the name on record is another's agent (no rename of it is followed), and loses a cloud session id (`bridge`) that another machine's report named first. A report cannot set the mark itself. `held`: `restricted(who)` where the
     caller has read it already."""
-    rec = {k: v for k, v in rec.items() if k not in ("member", "unfollowed", "reporter")}
+    sid = str(rec.get("sid") or "").strip().lower()
+    rec = {k: v for k, v in rec.items() if k not in ("member", "unfollowed", "reporter", "sid")}
     if not (restricted(who) if held is None else held):
         return rec
     rec["member"] = True
     machine = who.removeprefix(MACHINE)
     if p := _token_person(machine):      # who the token names at this report (clients._vouch): minted again for another member, it hands them nothing
         rec["reporter"] = p.name
+        # the permanent session id is taken from a member's machine alone, and only for that member's own agent
+        if _clients.UUID.match(sid) and p is not _BOARD and owns_agent(p.name, str(rec.get("name") or "").strip()):
+            rec["sid"] = sid
     rows = _clients.sessions_on(machine)
     was = str((rows.get(str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()) or {}).get("name") or "")
     if was and _anothers_agent(was, _token_person(machine)):      # the name on record is an agent's that is not theirs: a rename moves nothing stored under it

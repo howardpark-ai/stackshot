@@ -88,6 +88,10 @@ again, keeps each machine's last reading in memory for the CI runners page, and 
 
 ## Permanent session ids
 
+A member's machine has no store the server reads. Its puller sends each session's id as `sid`, read from the fleet tool's session file on that box
+(`salamander/sessions.json` in the XDG state folder). The server takes it from a held member's machine token alone, only for a session named as one of that
+member's agents, and a row of the store below wins over it, by id and by name.
+
 The fleet tool gives every session an id that never changes (the permanent id, a UUID) and publishes `<letter>/session-registry.json` in the directory
 `client.session_links` names. With that file, `stackshot/fleet/sessions_registry.py` turns any reference to a session (a permanent id, a name, an alias, a
 Claude transcript id) into one permanent id, or into nothing when it cannot tell (a name two sessions carry, an id it does not list: it never

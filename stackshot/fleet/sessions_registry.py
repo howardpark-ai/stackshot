@@ -145,6 +145,41 @@ def _build(files: list[Path]) -> _Reg:
     return reg
 
 
+def _reported() -> tuple:
+    try:
+        from stackshot.fleet import clients as _clients
+        return _clients.reported_ids()
+    except Exception:  # noqa: BLE001
+        return ()
+
+
+def _add_reported(reg: _Reg, reported: tuple) -> None:
+    """The ids members' machines reported (clients.reported_ids), beside the fleet store's rows, which always win: an id or a name the store holds is not taken. An id two
+    machines claim is nobody's. Of several ids under one name the newest is live and the others retired."""
+    claims: dict[str, list[tuple]] = {}
+    for r in reported:
+        claims.setdefault(r[0], []).append(r)
+    taken = set(reg.by_name)
+    newest: dict[str, tuple[str, str]] = {}
+    for sid, rows in claims.items():
+        rows.sort(key=lambda r: r[4])
+        name = rows[-1][2]
+        if sid in reg.rows or not name or name in taken or len({r[3] for r in rows}) != 1:
+            continue
+        uuids = [r[1] for r in rows if r[1] not in reg.by_transcript]
+        reg.rows[sid] = {"id": sid, "name": name, "aliases": [], "state": "live", "transcripts": [{"id": u} for u in uuids]}
+        _NAMES[sid] = name
+        for u in uuids:
+            reg.by_transcript.setdefault(u, set()).add(sid)
+        reg.by_name.setdefault(name, set()).add(sid)
+        if name in newest and newest[name][0] > rows[-1][4]:
+            reg.rows[sid]["state"] = "retired"
+            continue
+        if name in newest:
+            reg.rows[newest[name][1]]["state"] = "retired"
+        newest[name] = (rows[-1][4], sid)
+
+
 def load() -> _Reg:
     """The registry as last read (re-read when a file in the directory changed; the directory is looked at every TTL seconds, not on
     every call). Never raises; an empty _Reg when there is none."""
@@ -159,12 +194,10 @@ def _load() -> _Reg:
     if 0 <= now - _CACHE["at"] < TTL and now < _CACHE["reg"].stale_until:
         return _CACHE["reg"]
     d = _dir()
-    if d is None:
-        _CACHE.update(dir=None, sig=None, reg=_Reg(), at=now)
-        return _CACHE["reg"]
+    reported = _reported()
     files: list[Path] = []
     try:
-        files = _files(d)
+        files = _files(d) if d is not None else []
     except OSError:
         pass
     sig_l = []
@@ -174,7 +207,7 @@ def _load() -> _Reg:
             sig_l.append((str(p), st.st_ino, st.st_mtime_ns, st.st_size))
         except OSError:
             sig_l.append((str(p), None, None, None))       # listed but not statable: still handed to _build, which falls back to the last good read
-    sig = tuple(sig_l)
+    sig = tuple(sig_l) + tuple(("reported", *r) for r in reported)
     with _timing.phase("sessionfile"), _LOCK:
         _CACHE["at"] = now
         if _CACHE["dir"] == str(d) and _CACHE["sig"] == sig and now < _CACHE["reg"].stale_until:
@@ -182,6 +215,7 @@ def _load() -> _Reg:
         reg = _build(files) if files else _Reg()
         if not files:
             _GOOD.clear()
+        _add_reported(reg, reported)
         _CACHE.update(dir=str(d), sig=sig, reg=reg)
         return reg
 
