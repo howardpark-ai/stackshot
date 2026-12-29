@@ -294,7 +294,7 @@ with `#` are ignored). A file is listed only when GENERATORS below knows the com
 A line that ends in `/` is a folder one generator writes: every file under it is listed by it.
 
 ```text
-    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
+    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE] [--static]
 ```
 
 For the change from the fork point of --base and --head to --head, in the checkout of --repo (the checkout is the tree the PR lands as, which is what CI has):
@@ -307,6 +307,16 @@ Exit 0 passes, 1 fails (the output names the file and the command that refreshes
 unreadable repository, a generator check that could not run (it timed out, was killed, or exited with a code other than 0 and 1), or a crash here. A file found
 wrong beside one that could not be judged exits 1. CI fails on any code but 0; the pre-push hook stops a push on 1 only. A repository with no list file, or an empty
 list, passes.
+
+`--static` runs no generator check, since each is a script in --repo and may import the tree's package. An edited generated file is not judged, the
+last line names what was left, and CI's `single-writer` job, which runs without the flag, judges it. A deleted or renamed generated file is still
+refused (a folder entry's files are left to CI). The pre-push hook and `tools/prepush` pass the flag, and the hook runs its own checkout's copy of
+this script, not the pushed commit's. `tool_text.py touched` compares the two commits' snapshot files as text and imports nothing of the tree.
+
+The flag keeps a builder's code off a host in one case only: a hook push, from a trusted checkout, of a commit that is not checked out. There
+`clean_text.py` imports `stackshot.core.config` from the trusted checkout (main's copy, from the main checkout). With the pushed commit checked out,
+the hook, `clean_text.py` and `tools/prepush` are the branch's own. `tools/prepush` always runs the checked tree's `tool_text.py` and
+`single_writer.py`, so a host should not run it on a builder's branch at all.
 
 ## tools/snapshot_regen.py
 

@@ -332,10 +332,12 @@ def snapshot_at(root: Path, rev: str) -> Any:
     texts = {f.rsplit("/", 1)[-1]: git(root, "show", f"{rev}:{f}") or "" for f in listed if f.endswith(".json")}
     try:
         if texts:
-            return snapshot_dir().join(texts)
+            # snapshot_dir.join's value, built here: `touched` runs on a host against a builder's branch and imports nothing of the tree
+            connector = json.loads(texts.get("_connector.json", ""))
+            return {**connector, "tools": {n[: -len(".json")]: json.loads(t) for n, t in texts.items() if n != "_connector.json"}}
         old = git(root, "show", f"{rev}:{OLD_SNAPSHOT_REL}")
         return None if old is None else json.loads(old)
-    except ValueError:
+    except (ValueError, TypeError):    # TypeError: a connector file that holds no object
         return texts or old
 
 
