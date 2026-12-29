@@ -5,7 +5,7 @@ the item write (service/create.py create_item, service/update.py update_item) pa
 
 A link counts as a Shell link when all three hold, each read from the config (no host or session name is written here):
 - its host is one this instance serves pages on ([steps] shell_url, [instance] board_url, [auth] base_url, [client] url, session_view, mockup_hosts, [sessions_proxy] url and host);
-- its path is a page of one session or of a terminal (/s/<name>, /terminal, /tty, /chat, under /sessions or not), or the path of shell_url;
+- its path is a page of one session or of a terminal (/s/<name>, /terminal, /shell?arg=, /tty, /chat, under /sessions or not), or the path of shell_url;
 - the session it names is the shell's kind: the last `-` part of the name shell_url holds (a shell_url ending `=<x>-shell` gives `shell`), alone or as a name's ending.
   The shell_url path with no name at all is a Shell link too.
 Every other link stands as written, a session's own page (/s/<another session>) included."""
@@ -24,7 +24,7 @@ from stackshot.core import sessions_proxy_config as _spc
 # The parameters of the item write that hold text a writer composed.
 FIELDS = frozenset({"subject", "description", "next", "ask", "options", "draft", "draft_head", "brief", "happened", "step", "work", "goal", "check", "reason", "outcome_text",
                     "supplies", "wait_reason", "wait_basis", "watch_reason", "expected_reason", "step_proof", "links", "contact", "reword", "waits", "busy_note", "route_record"})
-_PAGE = re.compile(r"(?:/sessions)?/(?:s/(?P<name>[^/]+)|terminal|tty(?:/.*)?|chat)")
+_PAGE = re.compile(r"(?:/sessions)?/(?:s/(?P<name>[^/]+)|terminal|shell|tty(?:/.*)?|chat)")
 _TAIL = ".,;:!?*_~&"      # punctuation of the sentence or the markup around a link, not of the link
 
 
@@ -64,6 +64,8 @@ def _rules() -> "tuple[str, re.Pattern[str], Callable[[str], bool]] | None":
             return False
         same_page = path == conf.path.rstrip("/") and bool(path)
         page = _PAGE.fullmatch(path)
+        if page and path.endswith("/shell") and "arg=" not in u.query:      # a bare /shell is a person's own shell
+            page = None
         if not (same_page or page):
             return False
         if same_page and conf.query and not u.query:

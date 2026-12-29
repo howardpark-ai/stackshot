@@ -1045,6 +1045,60 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
             check(f"chat_at_root {'on' if flag else 'off'}: {method} / with the render cookie is the board, not a redirect", r.status_code == 200 and "location" not in r.headers and not got, (r.status_code, r.headers.get("location"), got))
     check("the render cookie used is this board's own", _rc.standing(rid, time.time()) == "", _rc.standing(rid, time.time()))
 
+    # /shell?arg= has no way in for anyone but the instance owner, whatever the form of the address or the proof sent
+    from stackshot.core import members as _members
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    for method in ("GET", "HEAD"):
+        r, got = req(method, "/shell?arg=demo", headers=LIVE)
+        check(f"shell: {method} with the render cookie is 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    FORGED_KEY = {"authorization": "Bearer made-up", "x-stackshot-agent-key": "made-up-agent-key", "x-forwarded-user": ADA, "x-stackshot-proxy-key": KEY1,
+                  "x-forwarded-shell": "1", "x-forwarded-chat-root": "1", "x-forwarded-prefix": "/sessions"}
+    r, got = req("GET", "/shell?arg=demo", headers=FORGED_KEY)
+    check("shell: a bearer agent key with forged owner and proxy-key headers is sent to the sign-in, nothing sent",
+          (r.status_code == 401 or (r.status_code == 302 and r.headers["location"].startswith("/ui/login"))) and not got, (r.status_code, got))
+    FORMS = ("/shell?arg=demo", "/shell?arg=", "/shell?arg", "/shell?arg=a&arg=b", "/shell?%61rg=demo", "/shell/?arg=demo", "//shell?arg=demo", "/%73hell?arg=demo")
+    named_shell = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)
+    callers = (("a member who is no owner", BEA, {}), ("signed out", None, {}), ("the render cookie", None, LIVE), ("an agent key with forged headers", None, FORGED_KEY))
+    for label, who, headers in callers:
+        for client, path in [(c, p) for p in FORMS] + [(named_shell, "/xyz/shell?arg=demo")]:
+            client.cookies.clear()
+            if who:
+                client.cookies.set(_signin._UI_COOKIE, COOKIE[who])
+            n = len(seen)
+            r = client.request("GET", BOARD + path if path.startswith("//") else path, headers=headers, follow_redirects=False)
+            check(f"shell: {label}: {path} does not reach the manager", r.status_code != 200 and not seen[n:], (r.status_code, seen[n:]))
+
+    def upgrade(path, **kw):
+        n = len(ws_seen)
+        try:
+            with c.websocket_connect(path, **wsargs(**kw)) as w:
+                w.send_text("hello"); w.receive_text()
+            return "accepted", len(ws_seen) - n
+        except Exception as e:  # noqa: BLE001  (a refusal: the client raises)
+            return type(e).__name__, len(ws_seen) - n
+
+    _cfg.CFG["sessions_proxy"] = {**WSTABLE, "chat_at_root": True}
+    control = upgrade("/sessions/tty/ws?arg=demo")
+    check("shell: the control: the owner's terminal socket under /sessions/tty/ is accepted", control == ("accepted", 1), control)
+    for label, kw in (("the owner", {}), ("a member", {"who": BEA}), ("signed out", {"who": None}), ("an agent key with forged headers", {"who": None, "extra": FORGED_KEY})):
+        said, sent = upgrade("/shell?arg=demo", **kw)
+        check(f"shell: {label}: a socket upgrade on /shell?arg= is refused, nothing sent", said != "accepted" and sent == 0, (said, sent))
+
+    # a board admin who does not run the instance
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    was = _members.instance_admins, _members.is_admin_email
+    _cfg.CFG.instance = object()
+    _members.instance_admins = lambda: [type("P", (), {"emails": [ADA]})()]
+    _members.is_admin_email = lambda a: str(a) in (ADA, BEA)
+    try:
+        check("shell: the test's board admin is an admin and no owner", _members.is_admin_email(BEA) and not _sp.is_owner(BEA))
+        for method in ("GET", "HEAD"):
+            r, got = req(method, "/shell?arg=demo", BEA)
+            check(f"shell: {method} by a board admin who is not the owner is 403, nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    finally:
+        _members.instance_admins, _members.is_admin_email = was
+        del _cfg.CFG.instance
+
     # a board that has an address of its own: /<name>/ stays its home, the pages answer under it, and with the switch off the words are other boards' names as before
     named = TestClient(_webapp.BoardAddress(app, "/xyz"), base_url=BOARD, raise_server_exceptions=False)
 
