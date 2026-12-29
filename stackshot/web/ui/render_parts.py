@@ -8,7 +8,7 @@ from stackshot.web.ui.render_chrome import _every_m
 from stackshot.web import home as _home, i18n as _i18n, runners as _runners
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_text import esc
-from stackshot.web.render import FONT_FAMILY, FONT_SLICES, font_href
+from stackshot.web.render import FONT_FAMILY, FONT_SLICES, font_href, fleet_names
 from stackshot.model.item import meta_of
 
 
@@ -22,10 +22,6 @@ _RELEASE_AGE_LABEL = {"": "age.label.release",
 
 LIST_ORDER = (_home.YOUR_MOVE, _home.AGENTS, RELEASE_LIST, _home.WAITING)      # the four lists in the order the home page and the project page draw them
 
-def fleet_names():
-    """letter → fleet name: session-names.tsv first (a box with no fleet state yet), then the fleet state's own `fleet` name (fleet.names)."""
-    from stackshot.fleet import fleet as _fl
-    return _fl.names()
 
 # what a mention never reaches in escaped HTML (Board.mentions): an existing link, code, a tag (its attributes, an href), a
 # `backticked` span (within one text run: a stray backtick never pairs across cells) and an entity (&#x27; would read as the

@@ -11,7 +11,7 @@ from stackshot.model.ask_shape import mockup_hit, options_of
 from stackshot.model import work as _work   # an item's work lines, what is in motion on it (a row's "engineer: migrating", the item page's list, the History)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
-from stackshot.web.ui.text_shared import next_steps, sentences, cli_behind
+from stackshot.web.ui.text_shared import next_steps, sentences, cli_behind, LinkedText
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py); board.md and the brief count from them
 from stackshot.web import whatschanged as _wc
 from stackshot.web.ui.state_shared import num, due_of, needs_sessions, needs_kind, shown_ref, after_of, observers_of, after_open, is_parked, anchor, is_held, wake_of, wake_key, new_holds, ask_of, shown_full, rid_full, proj_top, outcome_word, outcome_of
@@ -37,14 +37,8 @@ def link_label(u):
     if h == "claude.ai" and path.startswith(("/code/session_", "/chat/")): return "session"   # the two addresses core/cloud.py gives a session
     if "slack.com" in h: return "Slack"
     return h
-def m_link(text):
-    text = str(text)
-    text = re.sub(r"\[([^\]]+)\]\((https?://[^\s<>\)]+)\)", r"[\1](\2)", text)
-    def _l(m):
-        u = m.group(1); tail = ""
-        while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]
-        return f"[{link_label(u)}]({u}){tail}"
-    return re.sub(r"(?<!\()(https?://[^\s<>\)]+)", _l, text)
+english = LinkedText(link_label)      # board.md's and web/item_markdown.py's drawing of item text
+m_link = english.m_link
 def open_ask(r):
     """The ask line while it is an open question, as open_options for the options: an open item that still needs his
     decision (an item whose decision had left its needs still showed its ask on its page and in

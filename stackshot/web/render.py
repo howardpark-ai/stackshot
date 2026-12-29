@@ -30,8 +30,7 @@ from stackshot.web.board_text import TextViews, link_label, m_link, open_ask, WA
 from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
     _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
     _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (ui/text_shared.py)
-from stackshot.web.item_markdown import (nested_html, linkify, md_block, md_inline,      # noqa: F401  the item text's links and markdown; the moved names, still importable from here
-    _bare_link, _linkify_run, _linkify_plain, _md_bare_urls, _md_image, _md_make, _md)
+from stackshot.web.item_markdown import (nested_html, linkify, md_block, md_inline, _md)      # noqa: F401  the item text's links and markdown; the moved names, still importable from here
 from stackshot.web.asset_urls import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FAMILY, font_slices, FONT_SLICES, font_href      # noqa: F401  the icons' and the font's addresses; importable from here
 from stackshot.web.history_view import HistoryViews, WHOSE, _OWNER, HISTORY_CAP, HIST_NEXT_CLIP   # noqa: F401  an item's History; the moved names, still importable from here
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py); board.md and the brief count from them
