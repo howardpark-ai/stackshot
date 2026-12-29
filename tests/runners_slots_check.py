@@ -12,6 +12,7 @@ toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(e
 for key, val in (("fleet_names", f"{tmp}/session-names.tsv"), ("test_slots_dir", f"{tmp}/slots")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^repos = \[\]', 'repos = ["example"]', toml); assert n == 1
+toml, n = re.subn(r'(?m)^test_vm_hosts = \{\}', 'test_vm_hosts = { "test-host-a" = "test-machine" }', toml); assert n == 1
 _env.write(tmp, toml, rulebook=False, timezone=None)
 for d in ("store/a", "fleet/a", "brain/projects", "slots"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text("{}")
@@ -53,6 +54,13 @@ with sync_playwright() as p:
             pg = ctx.new_page(); pg.goto((T / "page.html").as_uri())
             table = pg.locator("table.rslots"); table.wait_for()
             check(f"{at}: the slots are shown", "2 of 12 slots in use" in table.inner_text() and "1 waiting" in table.inner_text(), table.inner_text())
+            check(f"{at}: waiting runs are a count with the longest wait, not rows", table.locator("li.rn").count() == 2 and "longest" in table.inner_text() and "make test" not in table.inner_text(), table.inner_text())
+            host = pg.locator("#xpb-runners-slots-host-test-host-a"); said = pg.locator("#xp-runners-slots-host-test-host-a")
+            check(f"{at}: the host's explanation starts closed", host.count() == 1 and not said.is_visible())
+            if host.count():
+                (host.tap if width < 600 else host.click)()
+                check(f"{at}: a tap says the host is a test-only virtual machine", said.is_visible() and "virtual machine on test-machine" in said.inner_text())
+                pg.keyboard.press("Escape")
             over = pg.evaluate("() => [...document.querySelectorAll('table.rslots, table.rslots *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > document.documentElement.clientWidth + 0.5; }).map(e => e.outerHTML.slice(0, 120))")
             check(f"{at}: nothing of the table runs past the width", not over, over)
             ink, paper = pg.evaluate("() => { const c = e => getComputedStyle(e).color; const bg = e => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== 'rgba(0, 0, 0, 0)') return b; } return ''; }; const n = document.querySelector('table.rslots .rname'); return [c(n), bg(n)]; }")

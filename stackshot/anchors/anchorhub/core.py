@@ -739,7 +739,7 @@ class Hub:
             try: _routing.record(project, kind="anchor", to=to, label=ev.label, who=ev.who, text=ev.text, url=ev.url,
                                  target="direct", pilot=False, anchor=ev.anchor)
             except Exception as e: log.warning("routing log %s: %s", project, str(e)[:120])
-        self.deliver(ev.anchor, to, direct_notice(ev))
+        self.deliver(ev.anchor, to, direct_notice(ev), kind="exempt")      # the one session named has to read it: a waiting batch of these is never filed as fyi lines (messaging.digest_fyi)
 
     def log_direct(self, ev: "Event"):
         """A log-only direct anchor ([anchor_hub] direct value "none"; a script-driven upgrade's
@@ -861,11 +861,12 @@ class Hub:
         b = _BOARDS.get(board) if board else None
         return {**os.environ, "STACKSHOT_CONFIG": b.config, "ANCHOR_PUSH_MODE": "local"} if b else dict(os.environ)
 
-    def deliver(self, anchor: str, session: str, text: str, board: str = ""):
+    def deliver(self, anchor: str, session: str, text: str, board: str = "", kind: str = ""):
+        """Hand one notice to push.py. `kind`: the kind push.py stores on a line that has to wait (ANCHOR_PUSH_KIND)."""
         _ro.guard("anchor-hub delivery")
         if board and not _board_state(board): _refuse(board, anchor); return
         with self.lock: self.inflight += 1
-        try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True, **({"env": self._push_env(board)} if board else {}))
+        try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True, **({"env": {**self._push_env(board), **({"ANCHOR_PUSH_KIND": kind} if kind else {})}} if board or kind else {}))
         finally:
             with self.lock: self.inflight -= 1
         log.info("%s%s | %s", f"[{board}] " if board else "", r.stdout.strip() or r.stderr.strip(), text[:100])

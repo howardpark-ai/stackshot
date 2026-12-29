@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import proc as _proc
 from stackshot.projects import project_registry as pr
 from stackshot.projects import projects as prj
@@ -159,8 +160,8 @@ def _when(repo: Path, sha: str) -> dt.datetime:
 
 
 def _words(when: dt.datetime) -> str:
-    from stackshot.web.whatschanged import day_words
-    return f"{day_words(when.date())} {when:%H:%M} {_cfg.tz_abbr(when)}"
+    day = when.date()
+    return f"{_datewords.day_words(day, today=day)} {when:%H:%M} {_cfg.tz_abbr(when)}"
 
 
 def _show(repo: Path, sha: str, rel: str) -> bytes | None:
