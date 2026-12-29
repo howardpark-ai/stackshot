@@ -105,8 +105,9 @@ m.group(1).lower() for m in NAMED.finditer(src)}
     check(f"{rel}: every allow-list entry still matches a literal in the file", not (set(allow) - found), sorted(set(allow) - found))
 check("every allow-list entry names its reason", all(isinstance(r, str) and len(r) > 10 for d in ALLOW.values() for r in d.values()))
 
-# the page head's two theme-color metas (the app's title bar) must follow the page background, read from the files
-head = pathlib.Path(STACK, "stackshot/web/ui/render_js.py").read_text(encoding="utf-8")
+# the page head's two theme-color metas (the app's title bar) must follow the page background, read from the head the pages are given
+from stackshot.web.ui import render_js
+head = render_js._APP_HEAD
 def _meta(scheme):
     m = re.search(r'<meta name="theme-color" content="(#[0-9a-fA-F]{3,8})" media="\(prefers-color-scheme: ' + scheme + r'\)">', head)
     return m.group(1).lower() if m else None

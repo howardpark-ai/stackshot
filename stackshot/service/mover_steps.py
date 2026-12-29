@@ -112,6 +112,9 @@ def _state_apply_core(meta: dict[str, Any], status: str, st: str, given: dict[st
             meta.pop(k, None)
         return ""
     if withdraw:
+        if was != "your-step" and not meta.get("step") and _parked_step.unjudged(meta) >= 0:      # his step that carries a note not judged yet: the item stores no step, the open line is what is left of it
+            _parked_step.forget(meta)
+            return "\n(step withdrawn: the line that carries the note is dropped)"
         if was != "your-step" and not meta.get("step"):      # nothing to withdraw: the item already reads as the writer wants it, and the rest of the call goes through, the state check below included
             _calls.fixed("step-none", "step=\"none\" changed nothing: this item stores no step (its state is " + (was or "not stored") + ")")
         else:
@@ -331,11 +334,14 @@ def _eff_state(item: dict[str, Any]) -> str:
 
 
 def _state_check_notes(item: dict[str, Any]) -> list[str]:
-    """The lines get, the brief and a write's reply carry for an open item (the owner-step and stale-next checks): next names the owner while the state is an agent's; next may be stale."""
+    """The lines get, the brief and a write's reply carry for an open item (the owner-step and stale-next checks): his note on a step is not judged yet; next names the owner while the state is an agent's; next may be stale."""
     if not is_open(item):
         return []
-    m = meta_of(item)
+    stored = meta_of(item)
+    m = _parked_step.beside_note(stored)
     out = []
+    if (noted := _parked_step.unjudged(stored) + 1):
+        out.append(f"note: {stored[_parked_step.KEY].get('who')}'s note on step {noted} is not judged yet: pass done=[{noted}] when it finishes the step, else answer it and hand the step back (step=…)")
     who = _states.next_names_owner(m.get("next"), _model.item_name(m))
     if who:
         s = _eff_state(item)

@@ -521,6 +521,7 @@ try:
 
     # ---- 15. every save is under the item lock
     LOCKED_BY_CALLER = {     # (file, function): why its writes.save has no `with ITEM_LOCK` of its own
+        ("service/answer.py", "_rule_held"): "its caller (answer._answer) holds the item lock and the answers lock",
         ("service/answer.py", "_record_told"): "its caller (the answer's ack) holds the item lock",
         ("service/answer.py", "_consent_answer"): "its one caller, answer._answer, holds the item lock",
         ("service/answer.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",

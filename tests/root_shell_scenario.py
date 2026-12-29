@@ -267,7 +267,7 @@ title = "Extra room"
         check("the member's header carries the count cards, and no sum that leaves a board out reads 0", len(counts) >= 4 and "0" not in counts, counts)
         for who, why in ((FAY, "a member of two other boards"), (GUS, "a member of a brain only")):
             r = req("GET", "/", who)
-            frame = [m for m in ('<header class="top">', 'class="site', '<aside id="panel"', '<!--ps:', 'id="panel-colors"') if m not in r.text]
+            frame = [m for m in ('<header class="top">', 'class="site', '<aside id="panel"', '<!--ps:', 'id="panel-colors"') if m not in r.text and not (m == 'class="site' and 'id="mm-show"' in r.text)]      # a member without sala has no account title: the left menu holds the name
             filled = [k for k, v in re.findall(r"(?s)<!--ps:(\w+)-->(.*?)<!--/ps:\1-->", r.text) if v]
             check(f"{why}: 200, the header and the side panel of every page, with no section of this board's", r.status_code == 200 and not frame and not filled and "stackshotColors.api=''" in r.text, (frame, filled))
             check(f"{why}: no board title or search box in the page, and no switcher", site_title.lower() not in visible(r.text) and 'name="q"' not in r.text and 'class="bsw"' not in r.text, (site_title, 'name="q"' in r.text))
@@ -275,7 +275,8 @@ title = "Extra room"
         check("a person on no board is shown no count card", 'id="counts"' not in req("GET", "/", GUS).text)
         fay = req("GET", "/", FAY).text
         check("a member of other boards sees their own boards in the list", rows(fay) == [("/?board=barn", "barn"), ("/?board=extra", "extra")], rows(fay))
-        check("a member of this board only (dee) sees the header and the panel", all(m in req("GET", "/", DEE).text for m in MARKERS))
+        dee_text = req("GET", "/", DEE).text
+        check("a member of this board only (dee) sees the header and the panel", all(m in dee_text for m in MARKERS if m != 'class="site') and 'id="mm-show"' in dee_text)
 
         # ================================================================ an address the file does not list on any board is signed out
         nav = {"sec-fetch-mode": "navigate"}
@@ -340,22 +341,30 @@ title = "Extra room"
         def tab_of(text):
             return re.search(r"<title>(.*?)</title>", text).group(1)
 
+        def title_of(text, owner):
+            """The account name the page shows: the owner's from the header's title; a member without sala from their left menu's head, with no title left in the header."""
+            if owner:
+                m = TITLE_RE.search(header_of(text))
+            else:
+                m = None if "acct-n" in header_of(text) else re.search(r'<a class="mm-mark" href="/"><img[^>]*><span class="mm-l">([^<]*)</span></a>', text)
+            return m.group(1) if m else None
+
         def logout_checks(label, text, words, owner):
             head = header_of(text)
             icons = re.findall(r'<button type="button" class="b ico[^"]*" id="([^"]*)"', head)
-            check(f"{label}: the icon group holds the panel button (and, for a member who is not the owner, the left menu's) and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out)",
-                  icons == (["panel-open"] if owner else ["mm-show", "panel-open"]) and'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in text and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
+            check(f"{label}: the icon group holds the panel button (and, for a member who is not the owner, the left menu's) and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out; a member without sala has the one Sign out link, in their left menu)",
+                  icons == (["panel-open"] if owner else ["mm-show", "panel-open"]) and'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in re.sub(r'<a class="mm-a" id="mm-signOut" href="[^"]*">', "", text) and ('id="mm-signOut"' in text) is not owner and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
             check(f"{label}: the Log out word is not in the header", words["boards.signout"] not in head, head[:200])
 
         EN_WORDS = {k: _i18n.t(k) for k in KO}
         for who, name, path in ((ADA, "ada", "/"), (ADA, "ada", "/?board=main,barn"), (ADA, "ada", "/?board=barn,main"), (DEE, "dee", "/")):
             r = req("GET", path, who)
             head = header_of(r.text)
-            m = TITLE_RE.search(head)
+            shown = title_of(r.text, who == ADA)
             logout_checks(f"{path} ({name})", r.text, EN_WORDS, owner=who == ADA)
-            check(f"{path} ({name}): the title is `stackshot: <the name>` as plain text in a link to /: no details, summary, menu or button wraps it, no accent class, no board row, no check mark",
-                  m is not None and m.group(1) == name and "<summary" not in head and "<details" not in head and 'role="menu"' not in head and 'class="bsw' not in head and "&#10003;" not in head
-                  and 'class="bmi cur"' not in r.text and 'class="bmenu"' not in head, (m.groups() if m else None, head[:500]))
+            check(f"{path} ({name}): the title is `stackshot: <the name>` as plain text in a link to / (a member without sala: the name in the left menu, no title): no details, summary, menu or button wraps it, no accent class, no board row, no check mark",
+                  shown == name and "<summary" not in head and "<details" not in head and 'role="menu"' not in head and 'class="bsw' not in head and "&#10003;" not in head
+                  and 'class="bmi cur"' not in r.text and 'class="bmenu"' not in head, (shown, head[:500]))
             check(f"{path} ({name}): the tab title is the same, no board name or tag is drawn, no address is in the header or the tab title, and the slot is gone",
                   tab_of(r.text) == "stackshot: " + name and 'class="btag"' not in r.text and "\x00" not in r.text and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
             check(f"{path} ({name}): the board-list tooltip is gone", _i18n.t("boards.tip") not in r.text and _i18n.t("boards.switch") not in r.text, path)
@@ -366,13 +375,13 @@ title = "Extra room"
         r = req("GET", "/", BEA)
         head = header_of(r.text)
         check("a member with a display_name (white space collapsed, escaped) is shown by it in the title and the tab, whichever of their two addresses signed in, and no address is in either",
-              r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == "Bea &lt;B&gt; Q" and tab_of(r.text) == "stackshot: Bea &lt;B&gt; Q"
+              r.status_code == 200 and title_of(r.text, False) == "Bea &lt;B&gt; Q" and tab_of(r.text) == "stackshot: Bea &lt;B&gt; Q"
               and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (r.status_code, tab_of(r.text), head[:300]))
         for who, why in ((CYD, "a display_name that is an address is not read, and the key `cyd` is the name then"), (ZED, "a key that is an address is no name, so the neutral word")):
             r = req("GET", "/", who)
             head = header_of(r.text)
             want = "cyd" if who == CYD else _i18n.t("boards.account")
-            check(f"{why}: the title and the tab show it, never the address", r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == want
+            check(f"{why}: the title and the tab show it, never the address", r.status_code == 200 and title_of(r.text, False) == want
                   and tab_of(r.text) == "stackshot: " + want and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
         # the same in Korean: the words come from the locale file, the name is the same, and no address is anywhere in the title or the tab
         (T / "locales").mkdir(exist_ok=True); (T / "locales" / "ko.json").write_text(json.dumps(KO), encoding="utf-8")
@@ -382,7 +391,7 @@ title = "Extra room"
                 r = req("GET", "/", who)
                 head = header_of(r.text)
                 logout_checks(f"Korean, {want}", r.text, KO, owner=who == ADA)
-                check(f"Korean, {want}: the title and the tab carry the name (or the Korean neutral word), no address", r.status_code == 200 and TITLE_RE.search(head) is not None and TITLE_RE.search(head).group(1) == want
+                check(f"Korean, {want}: the title and the tab carry the name (or the Korean neutral word), no address", r.status_code == 200 and title_of(r.text, who == ADA) == want
                       and tab_of(r.text) == "stackshot: " + want and not ADDR.findall(head) and not ADDR.findall(tab_of(r.text)), (tab_of(r.text), head[:300]))
         finally:
             _cfg.CFG["ui"].pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear()

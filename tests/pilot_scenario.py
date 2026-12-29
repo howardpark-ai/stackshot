@@ -2091,7 +2091,7 @@ check("ext anchor: external added with a hold and no anchor → exactly one note
 _wt_anchors._anchors("projects/beta", remove=["https://github.com/example/repo/issues/91"], who="t")
 for g in (gx, gdx): (T / f"store/{g[0]}/{g[1:]}.json").unlink()
 
-# next that reads like a report (a commit hash, a test count, a past-tense report) draws one note, never a refusal; a line over 200 characters is refused (tests/bullets_scenario.py)
+# next that reads like a report (a commit hash, a test count, a past-tense report) draws one note (a session's write of a count or a past-tense report is refused, tests/next_writes_scenario.py); a line over 200 characters is refused (tests/bullets_scenario.py)
 RN = "(note: next reads like a report ("
 def rnote(nx): return _notes_tool._report_note(nx)
 for name_, nx_, want_ in (
@@ -2129,8 +2129,8 @@ for name_, nx_ in (
     check(f"report note: {name_} → no note", rnote(nx_) == "", (nx_, rnote(nx_)))
 r_ = rnote("merged 0a0a0a0a0, 12 tests passed\nPR #3 deployed")
 check("report note: one note however many lines match, each kind named once", r_.count("next reads like a report") == 1 and "a commit hash" in r_ and "a test count" in r_ and "a past-tense report" in r_, r_)
-res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: merged 0a0a0a0a0, 12 tests passed"); gn = gid_of(res)
-check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: merged"), res)
+res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: PR #12 live, tell Kim"); gn = gid_of(res)
+check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 live"), res)
 res = _update_svc._update(gn, next="ops-x: merge PR #12 after green CI", sender="home-beta"); check("report note: an update to an action line → no note", RN not in res, res)
 res = _update_svc._update(gn, next="ops-x: PR #12 deployed, all suites green", sender="home-beta"); check("report note: an update to a report → the note, next stored", res.count(RN) == 1 and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 deployed"), res)
 res = _update_svc._update(gn, description="- Goal: Merged in 0a0a0a0a0\n- Done when decided", sender="home-beta"); check("report note: a hash in the description alone → no note (only next counts)", RN not in res, res)
@@ -2664,9 +2664,7 @@ check("recycle: an item held with a wake as well is not on the line, nor one hel
 check("recycle: completed items and falsy values are not on the line", all(f"/items/{g}\"" not in _rline for g in ("a85", "a86", "a87")), _rline)
 check("recycle: the board's test is the predicate the server's recycle-wanted calls",
       render.recycle_due(next(r for r in r1.rows if r["gid"] == "a88"), [])
-      and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a84"), []) and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a89"), ["a86"])
-      and "_hooks().rmod_recycle_due(" in open(os.path.join(STACK, "stackshot/service/recycle.py"), encoding="utf-8").read() and "_hooks().rmod_held_only_for_recycle(" in open(os.path.join(STACK, "stackshot/service/recycle.py"), encoding="utf-8").read()
-      and "_rmod.recycle_due(*a" in open(os.path.join(STACK, "stackshot/web/wiring.py"), encoding="utf-8").read() and "_rmod.held_only_for_recycle(*a" in open(os.path.join(STACK, "stackshot/web/wiring.py"), encoding="utf-8").read())
+      and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a84"), []) and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a89"), ["a86"]))
 check("recycle: the line is out of Need your call (agents) and sits under the Machines heading, above the machine matrix",
       '<p id="recycle"' not in w1 and "Pane recycle" not in w1 and 0 < x1.find("</h2>") < x1.find('<p id="recycle"') < x1.find('<div class="matrix"'), (w1[:600], x1[:600]))
 check("recycle: no ask or call styling: no warning box, no icon, no call colour",

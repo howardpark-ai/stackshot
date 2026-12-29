@@ -42,6 +42,7 @@
   | `owner` | str | current | the session that keeps the item |
   | `owner_name` | str | current | that session's readable name |
   | `owner_step` | str | current | the person's own step, in the words the server made |
+  | `owner_step_own` | str | current | the words of owner_step when its line stands for a line the session that asked for it dropped in the same call |
   | `mover` | str | current | who moves an alive item now; on a waiting item, who picks it up |
   | `then` | str | current | who takes it after the person's answer or step |
   | `observers` | list[str] | current | sessions told about the item that do not move it |
@@ -59,6 +60,7 @@
   | `said` | list[dict] | current | his words a write cites, checked against the message |
   | `cap_ok` | dict | current | his words that lift a cap on the item |
   | `ask_rec` | dict | current | the recommendation of the standing ask |
+  | `owner_ok` | dict | current | a member's change held until the card's OK or Reject |
   | `ask_left` | dict | current | what the last ask left when it came off |
   | `draft` | str \| dict | current | a text for him to read, edit or post |
   | `draft_head` | dict | current | the heading of the draft |

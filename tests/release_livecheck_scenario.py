@@ -27,7 +27,7 @@ ROOT = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-livecheck-"))
 SRC = (STACK / "release.sh").read_text()
 BLOCK = re.search(r"^# --- the live check after a release \(begin.*?^# --- the live check after a release \(end\) ---$", SRC, re.S | re.M).group(0)
 FUNCS = "\n".join(re.search(pat, SRC, re.S | re.M).group(0) for pat in (r"^q_log\(\) \{[^\n]*$", r"^q_locked\(\) \{.*?^\}$", r"^read_good\(\) \{.*?^\}$",
-                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$", r"^stage_event\(\) \{.*?^\}$"))
+                                                                     r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$", r"^rollback_by_hand\(\) \{.*?^\}$", r"^stage_event\(\) \{.*?^\}$"))
 GIT = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "RELEASE_", "STACKSHOT_"))}
 
@@ -50,6 +50,7 @@ DRIVER = '''set -uo pipefail
 D="$RT_DIR"; HERE="$RT_DIR/co"; cd "$HERE"
 LOCK_FILE="$D/deploy.lock"; LAST_GOOD="$D/last-good"; LOGDIR="$D/releases"; QUEUE="$LOGDIR/queue"; REPORT_TO=projects/example
 trace() { :; }
+DEPLOY_REQUEST="${RT_REQUEST:-}"; DEPLOY_SSH="${RT_SSH:-}"; REQUEST_FLAG=--no-ask-password; REQUEST_UNIT=example-deploy.service; ROLLBACK_CMD=""; DEPLOY_ENV=()
 OTHER="${RT_OTHER:-}"; ENGINE="${RT_ENGINE:-$D/co}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
 say() { echo "SAY $*"; }
 tell() { printf '%s\\n' "$1" >> "$D/tell.log"; }
@@ -173,6 +174,22 @@ hangs = git(d, "rev-parse", "HEAD~1")
 act(d, 1, HARD_OUT, RELEASE_NEVER_ROLLBACK=hangs)
 t = lines(rd(d, "tell.log"))[-1]
 check("a commit never to roll back to gets no by-hand command: the report says so and why", "DEPLOY_ROLLBACK=1" not in t and f"no rollback command for {hangs[:7]}: it is known to hang a board" in t, t)
+
+REQ = {"RT_SSH": "deploy.stub.test", "RT_REQUEST": "on"}
+d = world("hard-request")
+back = git(d, "rev-parse", "HEAD~1")
+act(d, 1, HARD_OUT, back=back, **REQ)
+t = lines(rd(d, "tell.log"))[-1]
+check("a deploy request configured: the by-hand rollback writes the request and starts the configured unit on the deploy host, with no deploy.sh here",
+      f"python3 tools/deploy_unit.py write {back} {back} && ssh deploy.stub.test 'systemctl --no-ask-password start example-deploy.service'" in t
+      and "deploy.sh" not in t and "DEPLOY_ROLLBACK" not in t and t.endswith("· log /log/pr-7.log"), t)
+act(d, 1, HARD_OUT, **REQ)
+t = lines(rd(d, "tell.log"))[-1]
+check("a deploy request configured and no commit to go back to: the same route, the commit left to be filled in",
+      "python3 tools/deploy_unit.py write <the commit before" in t and "ssh deploy.stub.test " in t and "DEPLOY_ROLLBACK" not in t, t)
+act(d, 1, HARD_OUT, back=back, RT_SSH="deploy.stub.test")
+t = lines(rd(d, "tell.log"))[-1]
+check("a deploy host without a deploy request: the by-hand command is the deploy.sh one", f"DEPLOY_ROLLBACK=1 DEPLOY_TO={back} ./deploy.sh" in t and "deploy_unit.py" not in t, t)
 
 d = world("hard-held")
 (d / PAUSE).write_text("PR #3 failed at main's tests after its merge, 2026-12-05T00:00:00Z\n")

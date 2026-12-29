@@ -12,6 +12,7 @@ from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _o
 from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
+from stackshot.fleet import fleet as _fleet
 from stackshot.web.ui.render_state import _fact_time, machine_alerts, machine_columns, n_apart, one_read, proj_key, receiver_state, receiver_type, shown
 from stackshot.github import ghsync as _gh
 from stackshot.service import machines_panel as _mpanel
@@ -529,7 +530,9 @@ class PanelMixin:
             # The join is two passes: every entry claims by its NAME first (the fleet's name); only an entry whose name found nothing may then try its hostname; by then every listed name has its machine, so
             # a hostname only ever takes a machine no listed entry names. An entry that reaches a fleet machine another entry already has gets the one `offline` line, never that machine's readings twice.
             _fname = dict(zip(_COLS, _fleet_cards))
-            _by_name = {n.casefold(): L for L, n in _fname.items()}
+            _ren = _fleet.renamed()          # the list may still write a machine under a former name
+            _now = lambda n: _fleet.current_name(n, _ren).casefold()
+            _by_name = {_now(n): L for L, n in _fname.items()}
             _used_L, _seen, _ents = set(), set(), []
             for m in _lv["machines"]:
                 name = m["name"].strip()
@@ -540,9 +543,9 @@ class PanelMixin:
                 if L is None: return
                 e[2] = mcard(e[0], [r for _, r in list_rows({}, False)]) if L in _used_L else fleet_card(L, e[3])
                 _used_L.add(L)
-            for e in _ents: _claim(e, e[0].casefold())
+            for e in _ents: _claim(e, _now(e[0]))
             for e in _ents:
-                if e[2] is None and e[1]: _claim(e, e[1])
+                if e[2] is None and e[1]: _claim(e, _now(e[1]))
             _cols = [e[2] or list_card(e[0], e[3]) for e in _ents]
             _orphans = [c for L in sorted(self.mfacts) if L not in _used_L for c in orphan_alert_cards(L)]
             matrix_html = '<div class="matrix">' + "".join(f'<div class="mcol">{c}</div>' for c in _cols) + (f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>'

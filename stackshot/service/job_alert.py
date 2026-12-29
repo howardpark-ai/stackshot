@@ -36,6 +36,7 @@ from stackshot.core import behind_door_members as _members
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import machine_names as _mn
 from stackshot.core import datewords as _datewords
 from stackshot.core import xlock as _xlock
 from stackshot.core.store import _item_files, file_is_test
@@ -52,6 +53,7 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import job_gap as _job_gap
 from stackshot.service import member_scope as _scope
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import terminal_prompt as _terminal
@@ -109,7 +111,13 @@ def _jobalert_canon(d: dt.datetime) -> str:
 
 
 def _jobalert_mark(unit: str, host: str) -> str:
-    return f"{unit} on {host}"
+    return f"{unit} on {_mn.current_name(host)}"
+
+
+def _jobalert_same(stored: str, mark: str) -> bool:
+    """Whether an item's mark is `mark`, the machine under any of its names."""
+    unit, on, host = stored.rpartition(" on ")
+    return bool(on) and _jobalert_mark(unit, host) == mark
 
 
 def _jobalert_items(mark: str, is_open: bool) -> list[str]:
@@ -122,7 +130,7 @@ def _jobalert_items(mark: str, is_open: bool) -> list[str]:
             it = _svcstore._load(gid)
         except (OSError, ValueError, ToolError):
             continue
-        if (item_is_open(it)) == is_open and str((meta_of(it)).get("job_alert") or "") == mark:
+        if (item_is_open(it)) == is_open and _jobalert_same(str((meta_of(it)).get("job_alert") or ""), mark):
             out.append(gid)
     return out
 
@@ -375,7 +383,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     mark, by = _jobalert_mark(unit, host), f"{_JOBALERT_LABEL} (a script on {machine})"
     try:
         with _JOBALERT_LOCK:         # the look for an open item and the write that follows are one step, so two calls for one job file one item
-            with _writes.script_write():      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal; a script's notification: it owes no page, and the builder is told at the create, by the needs notice
+            with _writes.script_write(), _owner_ok.card_write():      # the job's own words are not judged for alarming ones: a script's item must not be lost on a wording refusal; a script's notification: it owes no page, and the builder is told at the create, by the needs notice
                 _jobalert_sweep(mark)
                 found = _jobalert_open_items(mark)
                 if found:
@@ -438,7 +446,8 @@ def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
     meta = meta_of(_svcstore._load(gid))
     builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""))
     tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
-    _terminal._script_refailed(gid, _jobalert_step(unit, host), lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
+    step = _jobalert_step_of(gid, unit, host)
+    _terminal._script_refailed(gid, step, lambda t: _terminal._is_line(t, step), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
     with _writes.ITEM_LOCK:
         item = _svcstore._load(gid)
         item.setdefault("metadata", {}).pop("job_alert_recovered", None)
@@ -473,6 +482,11 @@ def _jobalert_lead(key: str, builder: str) -> str:
 def _jobalert_step(unit: str, host: str) -> str:
     """The one step the server makes on the item (after its `<mover>: ` opener): the only step a success marks done."""
     return f"read the journal of {unit} on {host}, fix the cause; the next successful run closes this item"
+
+
+def _jobalert_step_of(gid: str, unit: str, host: str) -> str:
+    """The server's step as item `gid` has it: it names the machine as it was called when the item opened, so a renamed machine's run still finds it."""
+    return _jobalert_step(unit, str(meta_of(_svcstore._load(gid)).get("job_alert_host") or host))
 
 
 def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str, placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
@@ -517,7 +531,7 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
     stale = False      # a success older than a failed run is no news
     try:
         with _JOBALERT_LOCK:
-            with _writes.script_write():
+            with _writes.script_write(), _owner_ok.card_write():
                 pend = _jobalert_pending_read(_jobalert_pending_path(mark))
                 if pend and _jobalert_instant(when) >= _jobalert_instant(pend["last"]):      # a good run after the last failure: the unit healed inside its grace period, nothing was ever filed
                     _jobalert_pending_clear(mark)
@@ -531,7 +545,8 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                     meta = meta_of(_svcstore._load(gid))
                     news = not meta.get("job_alert_recovered")      # the first success since the item opened, or since its latest failed run
                     history = f"{unit} on {host} succeeded at {_jobalert_when(when)}; the item stays open for its other open steps"
-                    if _terminal._script_recovered(gid, lambda t: _terminal._is_line(t, _jobalert_step(unit, host)), history, by, news):
+                    step = _jobalert_step_of(gid, unit, host)
+                    if _terminal._script_recovered(gid, lambda t, s=step: _terminal._is_line(t, s), history, by, news):
                         with _writes.ITEM_LOCK:
                             item = _svcstore._load(gid)
                             meta = item.setdefault("metadata", {})
@@ -621,14 +636,14 @@ def _jobalert_found(where: str, b: "_boards.Board", text: str) -> list[str]:
                 continue
             item = json.loads(raw)
             meta = item["metadata"]
-            unit, host, mark = str(meta["job_alert_unit"]), str(meta["job_alert_host"]), str(meta["job_alert"])
-            if not item_is_open(item) or not _jobalert_names(unit, text):
+            unit, host = str(meta["job_alert_unit"]), str(meta["job_alert_host"])
+            if "job_alert" not in meta or not item_is_open(item) or not _jobalert_names(unit, text):
                 continue
             gid = p.parent.name + p.stem
             ref = _gh.shown(gid) if b.main else _jobalert_shown_there(b, where.removeprefix("board "), gid)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-        filed.add(mark)
+        filed.add(_jobalert_mark(unit, host))
         mover = str(meta.get("mover") or "")
         out.append(f"{unit} on {host} already has a failure alert, {ref} on {where}, " + (f"moved by {_sr._session_label(mover)}" if mover else "with no mover named"))
     for p in sorted((b.state / "job_alert").glob("*.json")) if b.state is not None else []:

@@ -133,7 +133,7 @@ except Exception as e:      # noqa: BLE001
     res = str(e)
 caller[0] = ""
 meta = json.loads((T / "store/a/2.json").read_text())["metadata"]
-check("... and the member then makes it an item's mover", meta.get("mover") == "home-tern-main", (res, meta))
+check("... and the member then makes it an item's mover, which waits for the owner's OK with the step", (meta.get("owner_ok") or {}).get("moved", {}).get("mover") == "home-tern-main", (res, meta))
 TEAL = made("home-teal")
 check("sambox polls", polled("sambox", [{"uuid": uid(1), "name": "home-tern-main"}, {"uuid": uid(2), "name": "home-teal-main"}]) == 200)
 listed("a session the member's machine polled", TEAL, "home-teal-main")

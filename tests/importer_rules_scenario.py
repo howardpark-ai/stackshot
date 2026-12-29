@@ -135,23 +135,29 @@ got = names_provider(*graph("stackshot/frontdoor/infer.py"))      # provider imp
 check("frontdoor/infer.py does not import provider, inside a function either", not got, got)
 planted(names_provider, "stackshot/frontdoor/infer.py", "def f():\n    from . import provider", "from stackshot.frontdoor.provider import BOARD_PARAM")
 
-# ---- the agent key store is not wired into anything else
-def words(tree, path): return used(tree) | literals(tree) | set(imports(tree, path)) | defined(tree)
+# ---- the agent key store is not wired into anything else. `ast.dump` holds every name the code writes (a parameter and a keyword too) and every string (docstrings and byte strings);
+# a string literal that holds the store's name inside a longer word is a use too (`by_name`), which the dump's whole-word match does not see
+def names_store(tree, path): return reaches(tree, path, STORE, True) or bool(re.search(r"\bagent_key_store\b", ast.dump(tree)))
 STORE = "stackshot.service.agent_key_store"
 got = sorted(p for p, t in PACKAGE if p.split("/")[1] in ("web", "router", "service", "core", "model", "projects") and p.rsplit("/", 1)[-1] not in ("agent_key_store.py", "agent_keys.py")
-             and reaches(t, p, STORE, True))
+             and names_store(t, p))
 check("only service/agent_keys.py imports the agent key store", not got and reaches(*graph("stackshot/service/agent_keys.py"), STORE), got)
-def key_tool(tree, path): return sorted(n for n in words(tree, path) if "agent_key" in n.replace("agent_keys", "")) + imports_any(tree, path, ("stackshot.tools.agent_keys",))
+planted(names_store, "stackshot/service/fake.py", "def f(agent_key_store): pass", "f(agent_key_store=1)", "def f():\n    'uses agent_key_store'", "from . import agent_key_store", "p = b'agent_key_store'",
+        "x = 'rmod_agent_key_store'")
+def key_tool(tree, path): return ["agent_key"] * ("agent_key" in ast.dump(tree).replace("agent_keys", "")) + imports_any(tree, path, ("stackshot.tools.agent_keys",))
 got = key_tool(*graph("stackshot/web/server.py"))
 check("the tool server names neither the agent key store nor the operator's key tool", not got, got)
-planted(key_tool, "stackshot/web/server.py", "from stackshot.service import agent_key_store", "from stackshot.tools import agent_keys", "x = 'agent_key'")
+planted(key_tool, "stackshot/web/server.py", "from stackshot.service import agent_key_store", "from stackshot.tools import agent_keys", "x = 'agent_key'", "def f(agent_key): pass",
+        "f(agent_key=1)", "def f():\n    'takes an agent_key'")
 
 # ---- the delivery programs do not read the owner mark
-def reads_mark(tree, path): return sorted(n for n in words(tree, path) | used(tree) if re.search(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", n.replace("\\", "")))
+# the dump writes a newline as `\n`, which dropping the backslashes glues to the word before it, so each string literal is read by its value too
+def reads_mark(tree, path): return [w for s in (ast.dump(tree), *literals(tree)) for w in re.findall(r"\[for\b|for_owner|_owner_mark|FOR_OWNER", s.replace("\\", ""))]
 for path in ("stackshot/fleet/push.py", "stackshot/fleet/inbox.py"):
     got = reads_mark(*graph(path))
     check(f"{path.removeprefix('stackshot/')} has no test of the owner mark (nothing there reads `[for ...]`)", not got, got)
-planted(reads_mark, "stackshot/fleet/push.py", "re.match(r'\\[for [a-z]+\\]', t)", "t.startswith('[for ')", "def for_owner(t): pass", "x = FOR_OWNER")
+planted(reads_mark, "stackshot/fleet/push.py", "re.match(r'\\[for [a-z]+\\]', t)", "t.startswith('[for ')", "def for_owner(t): pass", "x = FOR_OWNER", "f(for_owner=True)",
+        "t.startswith(b'[for ')", "def f(for_owner=False): pass", "x = '[for\\n'")
 
 # ---- the audit's notices to an agent are written in one place
 def notices(tree): return sum(isinstance(n, ast.Attribute) and getattr(n.value, "id", None) == "_notice" for n in ast.walk(tree))
@@ -162,7 +168,7 @@ for module, want in (("audit_ticks", 10), ("runner", 1), ("pane_recovery", 1)): 
 
 # ---- retired wordings are in no string of the code that said them
 def says(paths, phrases): return sorted((p, w) for p in paths for w in phrases for s in strings(parse(p)) if w in s)
-got = says([f"stackshot/{m}.py" for m in ("projects/pages", "web/page_debts", "service/update", "service/update_close", "service/update_hooks", "service/create")],
+got = says([f"stackshot/{m}.py" for m in ("projects/pages", "web/page_debts", "service/update", "service/update_close", "service/update_hooks", "service/update_tell", "service/create")],
            ("retry then", "not a broken mirror", "follows GitHub about every 5 minutes", "then retry this write", "you owe a project-page update", "refuses your next board write"))
 check("no write path says the retry-later sentence about the copy's lag, or that a page debt refuses a write", not got, got)
 
@@ -232,6 +238,53 @@ repo = [f.relative_to(STACK).as_posix() for f in STACK.rglob("*.py") if not {".g
 got = [(rel, s) for rel in sorted(repo) for s in names_lane_state(*graph(rel))]
 check("no code of the repo names the limit file or the sign-in state", len(repo) > 20 and not got, (len(repo), got))
 planted(names_lane_state, "stackshot/service/fake.py", "p = f'{x}/lane-signin.json'", "d['limit_file']", "p = base + '.seen'")
+
+# ---- the relay's refusals: each is a `Refused` with a kind of its own
+tree = parse("stackshot/service/messaging.py")
+def bare_refusals(tree): return [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and getattr(n.exc.func, "attr", getattr(n.exc.func, "id", None)) == "ToolError"]
+got = bare_refusals(tree)
+check("every refusal site of the relay is a `Refused`: no bare ToolError is raised in service/messaging.py", not got, got)
+kinds = [c.args[0].value for n in ast.walk(tree) if isinstance(n, (ast.Raise, ast.Return)) for c in [n.exc if isinstance(n, ast.Raise) else n.value]
+         if isinstance(c, ast.Call) and getattr(c.func, "id", None) == "Refused" and c.args and isinstance(c.args[0], ast.Constant)]
+check("... and no two sites share a kind", len(kinds) == len(set(kinds)) and len(kinds) >= 23, kinds)
+
+# ---- the item words are imported by the renderers and import none of them back
+def reads_text(tree, path): return imports_any(tree, path, ("stackshot.web.ui.render_text",))
+got = reads_text(*graph("stackshot/web/ui/item_words.py"))
+check("ui/item_words.py does not import ui/render_text.py", not got, got)
+planted(reads_text, "stackshot/web/ui/item_words.py", "import stackshot.web.ui.render_text", "from stackshot.web.ui import render_text", "from . import render_text",
+        "def f():\n    from .render_text import esc", "importlib.import_module('stackshot.web.ui.render_text')")
+
+# ---- the recycle pass asks the board's own tests whether an item waits on a recycle
+called = lambda path: {ast.unparse(c.func) for c in calls(parse(path), "rmod_recycle_due", "rmod_held_only_for_recycle", "recycle_due", "held_only_for_recycle")}
+got = called("stackshot/service/recycle.py")
+check("service/recycle.py asks the two tests the wiring hands it", {"_hooks().rmod_recycle_due", "_hooks().rmod_held_only_for_recycle"} <= got, got)
+got = called("stackshot/web/wiring.py")
+check("... and the wiring hands it the board's own two", {"_rmod.recycle_due", "_rmod.held_only_for_recycle"} <= got, got)
+
+# ---- the project-activity read only reads
+def writes_in(tree):
+    code = ast.Module(body=[n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))], type_ignores=[])
+    return re.findall(r"\b(?:_writes|save\(|\.record\(|record_auto|publish|subprocess|\.write_text|write_bytes|os\.replace|open\([^)]*[\"']w)", ast.unparse(code))
+got = writes_in(parse("stackshot/service/project_activity.py"))
+check("service/project_activity.py only reads: no save, no routing record, no publish, no push, no subprocess", not got, got)
+for source in ("_writes.save(x)", "store.record(x)", "import subprocess", "p.write_text('a')", "open(p, 'w')", "os.replace(a, b)"):
+    check(f"a write is caught: {source!r}", bool(writes_in(ast.parse(source))), source)
+
+# ---- the module's own words
+got = says(["stackshot/core/config.py"], ("its author's write is, whole, one plain sentence",))
+check("core/config.py's help of [ask] leaves says the same as the docs", got, got)
+WORDS = ("does not compare the quote with the step's words", "accepted trade-off")
+got = says(["stackshot/service/step_settle.py"], WORDS)
+check("service/step_settle.py says the server does not compare the quote with the step's words, and that it is the accepted trade-off", [w for _, w in got] == sorted(WORDS), got)
+texts = strings(parse("stackshot/service/project_activity.py"))
+got = [w for s in texts for w in re.findall(r"(?i)\bhp-\w+|\bsala\b|salamander|\bboard#\d+", s)]
+check("service/project_activity.py's text names no machine and no fleet tool by product name", texts and not got, got)
+check("service/project_activity.py's text has no Hangul", not any(re.search(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]", s) for s in texts))
+
+# ---- the config's help of [ask] leaves no longer says what the docs dropped
+got = says(["stackshot/core/config.py"], ("the record shows it moot",))
+check("core/config.py no longer says 'the record shows it moot'", not got, got)
 
 # ---- a notice line is never built straight off a raw tagged subject (a stderr debug print is a developer's line, not a notice)
 NOTICE_SITES = {

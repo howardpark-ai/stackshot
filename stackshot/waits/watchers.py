@@ -268,7 +268,7 @@ def event_of(meta: dict[str, Any]) -> str:
 
 def _event_line(text: str) -> str:
     """An event as a question carries it: one line with no middle dot (the ask's own separator), cut at a whole word within EVENT_CLIP and never inside a link."""
-    t = " ".join(str(text).replace("\u00b7", "-").split())
+    t = one_line(str(text).replace("\u00b7", "-"))
     return t if len(t) <= EVENT_CLIP else _bt.cut_words(t, EVENT_CLIP) or t[:EVENT_CLIP - 1].rstrip() + "…"
 
 

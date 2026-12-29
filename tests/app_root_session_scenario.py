@@ -177,7 +177,7 @@ _cfg.CFG["sala_app"] = {}
 app = server.mcp.http_app()
 CLOCK = [0.0]
 _real_now = _signin._ui_now
-_signin._ui_now = lambda: _real_now() + CLOCK[0]
+_env.clock(lambda: _real_now() + CLOCK[0], "signin")
 PAGE = (("accept", "text/html"), ("sec-fetch-mode", "navigate"))
 
 
