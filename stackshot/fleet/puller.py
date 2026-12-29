@@ -101,7 +101,7 @@ _agentbox.LOCAL_ONLY = True
 # Provision on the Windows boxes restarts the puller task when this differs from the log's last `puller <v>: polling` line: bump it whenever running pullers must pick a change up.
 # From 8 on a running puller notices the change itself and reloads (see "Reloading"); a puller older than 8 still needs that one restart.
 # A change to _entry, _fresh, RELOAD or _RELOAD_FILES itself takes effect only after a real restart (the running loop is the old one).
-VERSION = "15"
+VERSION = "16"
 WINDOWS = os.name == "nt"
 RELOAD = "reload"          # main()'s answer when the checkout's VERSION is not the one loaded: _entry runs the file afresh
 RELOAD_MIN_GAP = 600.0     # a reload at most this often (s): a file that keeps differing cannot make a loop
@@ -387,6 +387,25 @@ def sessions(reg: str, only: list[str] | None = None) -> list[dict]:
         if sid not in best or float(r.get("updatedAt") or 0) > float(best[sid].get("updatedAt") or 0):
             best[sid] = r
     return list(best.values())
+
+
+def sleepers(only: list[str] | None = None) -> dict[str, str]:
+    """transcript uuid → the time it went to sleep, for the sessions this machine's fleet tool has put to sleep (puller 16): one marker file each,
+    <its state dir>/sleeping/<uuid>, holding `<ISO-Z time> <name>`; SALA_SLEEP_DIR names another folder. A sleeper has no process, so sessions() does not list it. {} with no such folder."""
+    folder = os.environ.get("SALA_SLEEP_DIR") or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "salamander", "sleeping")
+    out = {}
+    for f in glob.glob(os.path.join(folder, "*")):      # no dot files: a mark half written is one
+        sid = os.path.basename(f).lower()
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                words = fh.readline().split(maxsplit=1)
+            at = words[0] if words else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(f)))
+        except OSError:      # the session woke while this read
+            continue
+        if only and sid not in only and (len(words) < 2 or words[1].strip() not in only):
+            continue
+        out[sid] = at
+    return out
 
 
 _STOPPED: dict[str, tuple[tuple, str]] = {}   # transcript uuid → (the file's signature, why it looks stopped): a transcript is read again only when it changed
@@ -1231,7 +1250,7 @@ def once(reg: str, only: list[str] | None, wait: float, dry: bool = False) -> in
     by = {str(r.get("sessionId")).lower(): r for r in recs}
     body = {"sessions": report(recs), "facts": {"claude": cli_version(recs), "gbrain": gbrain_version(), "platform": sys.platform, "puller_version": VERSION,
                                                "stackshot": head(), "stackshot_version": _version.read(CHECKOUT) or "", "updates": attempts(), **slot_facts()},
-            "wait": 0 if dry else wait, "partial": bool(only)}
+            "wait": 0 if dry else wait, "partial": bool(only), "sleeping": sleepers(only)}
     global _IN_POLL
     _IN_POLL = True
     try:

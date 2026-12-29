@@ -639,6 +639,16 @@ def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
     return [str(x["id"]) for x in lines if any(str(x.get(k) or "") in refs for k in ("to", "uuid", "pid"))]
 
 
+def takes_every(who: str, keys: list[str]) -> bool:
+    """Whether each of `keys` is the transcript id or the name of a session on record for the machine token `who` whose lines it may take (`may_take`)."""
+    mine: set[str] = set()
+    for sid, row in _clients.sessions_on(who.removeprefix(MACHINE)).items():
+        name = str(row.get("name") or "")
+        if may_take(who, sid, name):
+            mine |= {sid, name}
+    return all(k in mine for k in keys)
+
+
 def may_hold(who: str, key: str) -> bool:
     """Whether `who` may hold or release the inbox of the session `key` names: a held one, only of a session they may send as, so of no other session of this board."""
     return not restricted(who) or may_send_as(who, key)

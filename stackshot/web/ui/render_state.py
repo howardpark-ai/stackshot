@@ -1,6 +1,7 @@
 """The item and row state helpers of ui/render.py: the fields an item stores (needs, after, holds, wakes, recycle, asks, options, outcome, freshness), the ids and links a row writes, the receiver and machine alerts.
 Reads rows and their metadata; draws no page. render.py imports every name below back, so `render.needs_kind` and the rest keep working. The helpers it shares with web/render.py are in state_shared.py. This module imports render_text and never render.py."""
 import contextlib, datetime, re
+from stackshot.web import i18n as _i18n
 from stackshot.web.i18n import t as _t
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
@@ -173,7 +174,7 @@ def canvas_line(r, record=False):
     except Exception: rec = None      # noqa: BLE001  (a record that cannot be read: nothing to open, the page is drawn without the line)
     if rec is None: return ""
     title = str(rec.get("title") or "")
-    if _iw.translated(r.get("gid")): title = _translate.canvas_title(n, title)
+    if _iw.translated(r.get("gid")): title = _translate.canvas_title(n, title, _i18n.current())
     title = one_line(title)
     if old: label = _t("item.canvas_past", n=n, title=title) if title else _t("item.canvas_past_untitled", n=n)
     else: label = _t("item.canvas", n=n, title=title) if title else _t("canvas.name", n=n)
