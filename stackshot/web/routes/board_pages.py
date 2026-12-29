@@ -30,6 +30,8 @@ from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web import stopping as _stopping
 from stackshot.web import live as _live
+from stackshot.web import panel_gate as _panel_gate
+from stackshot.web.ui import render_chrome as _chrome
 from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
@@ -398,6 +400,7 @@ async def board_render_stamp(request: Request):
         return g
     if _live.wanted(request):
         return _home_stream(request)
+    panel = await _panel_gate.shown(request)
     raw = request.query_params.get("after")
     after = int(raw) if raw and raw.isdigit() and len(raw) < 16 else None
     loop = ev = None
@@ -407,7 +410,7 @@ async def board_render_stamp(request: Request):
             ev = None
     if ev is None:
         _board_home_kick()
-        return _stamp_answer(_board_home_stamp())
+        return _stamp_answer(_board_home_stamp(), panel)
     gone = asyncio.ensure_future(_disconnected(request))
     try:
         end = time.monotonic() + _STAMP_HOLD_S
@@ -418,7 +421,7 @@ async def board_render_stamp(request: Request):
                 _board_home_kick()                       # nothing held, or a write dropped the copy: draw it now (not on a held copy that only aged, the page's 60 s poll does that one)
             left = end - time.monotonic()
             if ts is None or ts != after or left <= 0 or _stopping.stopping():
-                return _stamp_answer(ts)
+                return _stamp_answer(ts, panel)
             woke = asyncio.ensure_future(ev.wait())
             stop = asyncio.ensure_future(_stopping.pause(left))
             try:
@@ -426,7 +429,7 @@ async def board_render_stamp(request: Request):
             finally:
                 woke.cancel(); stop.cancel()
             if gone.done():
-                return _stamp_answer(ts)                 # the client left: free the slot now, not at the next wake or the limit
+                return _stamp_answer(ts, panel)          # the client left: free the slot now, not at the next wake or the limit
     finally:
         gone.cancel()
         _hold_leave(loop, ev)
@@ -436,7 +439,7 @@ async def panel_state(request: Request) -> "tuple[Any, dict[str, Any]]":
     """What a page's stream carries of the side panel and the home's receiver chips, for the reader allowed to see them: (what to compare, the fields). One read for all the open pages."""
     from stackshot.web.routes import ui_api as _ui_api
     key, out = [], {}
-    if _admin.guard(request) is None:
+    if _admin.guard(request) is None and _admin.is_machine_admin(request):
         async def audit():
             r = await _ui_api.audit_status(request)
             d = json.loads(r.body) if r.status_code == 200 else None
@@ -446,6 +449,7 @@ async def panel_state(request: Request) -> "tuple[Any, dict[str, Any]]":
         if a is not None:
             out["audit"] = a
             key.append(json.dumps(a, sort_keys=True))
+    if _admin.guard(request) is None:
         async def receivers():      # under the same guard: the landing page's reader may be signed in and on no list of this board, whom `is_admin` alone reads as a one-member board's admin
             r = _receivers_response()
             return json.loads(r.body) if r.status_code == 200 else None
@@ -476,7 +480,7 @@ def _home_stream(request: Request):
             async def kick():
                 _board_home_kick()
             await _live.shared(("home-draw", _i18n.current(), _viewer(), _links_open()), 60.0, kick)
-        ts, v = _board_home_stamp(), _board_home_version()
+        ts, v = _board_home_stamp(), _home_version_for(await _panel_gate.shown(request))
         key, extra = await panel_state(request)
         return (v or ts, key), {**({"ts": ts, "v": v} if ts is not None else {}), **extra}
 
@@ -502,11 +506,20 @@ def _board_home_version() -> str | None:
     return f"{sh.group(1)}|{bl.group(1)}" if sh and bl else None
 
 
-def _stamp_answer(ts: int | None):
+def _home_version_for(panel: bool) -> str | None:
+    """`_board_home_version` as a reader with or without the side panel holds it: without, the panel's blocks are in neither."""
+    v = _board_home_version()
+    if v is None or panel:
+        return v
+    shell, _sep, blocks = v.partition("|")
+    return f"{shell}|{_chrome.without_panel_blocks(blocks)}"
+
+
+def _stamp_answer(ts: int | None, panel: bool = True):
     if ts is None:
         return JSONResponse({"error": "board not rendered yet"}, status_code=503, headers={"Cache-Control": "no-store"})
     out: dict[str, Any] = {"ts": ts}
-    if (v := _board_home_version()) is not None:
+    if (v := _home_version_for(panel)) is not None:
         out["v"] = v      # an open page whose own copy has this version takes the new stamp without fetching the page
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
@@ -552,7 +565,7 @@ async def site_file(request: Request):
             return PlainTextResponse("board not rendered yet", status_code=503)
         text = _admin.board_md_for(r["full"], _admin.is_admin(request), _admin.is_machine_admin(request))
         return PlainTextResponse(text if _admin.may_open_sessions(request) else _admin.without_session_links(text), media_type="text/markdown")
-    if _admin_only_file(name) and not (_admin.is_admin(request) if name.startswith("receivers") else _admin.is_machine_admin(request)):       # the Anchor hub's and the Machines' data are the admin's (web/auth/admin.py)
+    if _admin_only_file(name) and not _admin.is_machine_admin(request):       # the Anchor hub's and the Machines' data are the side panel's alone: the instance admin's (web/auth/admin.py)
         _admin.log_refusal(_signin._ui_email(request), name)
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
     if name == "receivers.json":          # anchor-hub's live receiver checks, read on each request (no render, no git)

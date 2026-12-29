@@ -76,6 +76,14 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
+from stackshot.web import sala_owner as _sala_owner
+
+
+async def _advanced_on(email):
+    return True
+
+
+_sala_owner.advanced_on = _advanced_on      # the listener named above is not there: the admin's side panel is drawn only while it says Advanced is on (web/panel_gate.py, held by panel_admin)
 _env.no_publish()
 _signin._ui_client_id = lambda: "test-client"
 _env.sign_in("google")
@@ -131,7 +139,7 @@ try:
             for path in PAGES:
                 pg.goto(BOARD + path)
                 got = pg.evaluate(PARTS)
-                check(f"{width} px, member, {path}: the header has the search box", got == ["panel", "title", "counts", "search"] and pg.locator(BOX).is_visible(), got)
+                check(f"{width} px, member, {path}: the header has the search box, and no side panel button", got == ["title", "counts", "search"] and pg.locator(BOX).is_visible(), got)
                 pg.locator(BOX + " input").fill("agent")
                 with ctx.expect_page() as opened:
                     press(pg.locator(BOX + " button[type=submit]"))

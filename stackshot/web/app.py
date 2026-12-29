@@ -42,7 +42,7 @@ from stackshot.web.tools import rules as _tool_rules
 from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
-from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
+from stackshot.web import canvas_guard as _canvas_guard, panel_gate as _panel_gate, door_guard as _door_guard, frame_guard as _frame_guard, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
@@ -353,8 +353,9 @@ def _custom_route_ro(path, methods, **kw):
                         await _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
+                hide = await _panel_gate.hidden(request, resp)
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
-                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp))))))), request, grant, cookie)))
+                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_gate.strip(hide, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))))), request, grant, cookie)))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -369,7 +370,8 @@ def _custom_route_ro(path, methods, **kw):
                     await _log_member_403(request, route, resp)
             finally:
                 _i18n.reset_current(tok)
-            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))
+            hide = await _panel_gate.hidden(request, resp)
+            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_gate.strip(hide, _panel_ordered(request, _fragment(request, resp))))))))))
         deco(guarded)
         return fn
     return wrap

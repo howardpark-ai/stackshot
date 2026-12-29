@@ -6,7 +6,7 @@ that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. 
 personal board sends them there. The Shell row of a person with a machine of their own leads to `/shell` (routes/user_shell.py). Nothing here reads a board's items, and nothing here links, proxies
 or passes on a sala screen or the owner's shell.
 
-The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot: <name>` title is taken out), at its foot the account row, whose popup
+The frame is the owner's: at the menu's head its fold button, the icon and the person's account name, at its foot the account row, whose popup
 holds the sign-in address, the theme, the language and sign out."""
 from __future__ import annotations
 
@@ -41,7 +41,6 @@ _NO_STORE = {"Cache-Control": "no-store"}
 # The rows stackshot has a page for: the row's id -> (the page, whether the `/` shell draws it for one board only, so with none to name it goes to `/`, every board)
 _VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True), "canvas": ("/canvas", True)}
 _HEADER = '<header class="top">'      # where a page's header starts (render_panel.py `page_header`)
-_ACCOUNT_TITLE = re.compile(r'<(p|h1) class="site acct-n">.*?</\1>', re.S)      # the header's `stackshot: <name>` (my_boards_links.account_title): the menu holds the icon and the name instead
 _OLD_SIGN_OUT = re.compile(rf'<p><a href="{_links.LOGOUT}">[^<]*</a></p>')      # the all-boards page's own sign-out link (routes/my_boards.py): the account popup has it
 _SIGN_IN_PAGES = ("/ui/", "/app-signin/", "/app-update/")      # the sign-in's own pages carry no menu (the signed-out page still sends the cookie it deletes)
 
@@ -126,7 +125,7 @@ def put(request: Request, resp, lang: str):
         with _i18n.use(lang):
             from stackshot.web.ui import render as R      # at the call, as `_soon` does
             button, menu = _menu.draw(lambda row: _href(row, board, own, shell), _account(who), R.icon_href("favicon.svg"), _here(request))
-        page = _OLD_SIGN_OUT.sub("", _ACCOUNT_TITLE.sub("", page, count=1), count=1)
+        page = _OLD_SIGN_OUT.sub("", page, count=1)
         resp.body = page.replace(_chrome.LAYOUT, menu + _chrome.LAYOUT, 1).replace(_HEADER, _HEADER + button, 1).encode("utf-8")
         resp.headers["content-length"] = str(len(resp.body))
     except Exception as e:  # noqa: BLE001

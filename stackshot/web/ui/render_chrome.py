@@ -64,10 +64,6 @@ def state_fold(sid: str, title: str, n: int, body: str, which: str) -> str:
 # the page's own heading is the h1 (the item's subject, the project's name, Landed, Search), the same markup is a <p>, so a page has one h1. The link takes the
 # text colour and is underlined only on hover and keyboard focus (.site in the CSS). On the home page it also clears a #hash: a click on a link to "/" there
 # loads the page without it. `src` is the logo's address: the home page's is relative (its markup is published as a file), the others' absolute.
-def _account_title(src: str) -> str:
-    """The landing page's title, `stackshot: <display name>`, a link to `/` (my_boards_links.account_title); '' on a server with no sign-in, which keeps the board's own title."""
-    from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
-    return _mbl.account_title(src)
 def _viewer_is_admin() -> bool:
     """Whether the page being drawn is the admin's (core/members.py is_admin_viewer): Machines, Runners, Anchor hub and Audit are drawn for the admin only."""
     from stackshot.web.board_home import viewer as _viewer
@@ -139,6 +135,18 @@ def _panel_frame(B: dict) -> str:
             + '\n<div id="panel-menu" class="pmenu" role="menu" aria-label="' + esc(_t("panel.move_menu")) + '" hidden>'
             + "".join(f'<button type="button" role="menuitem" class="pmi" data-act="{a}" tabindex="-1">{esc(_t("panel.move." + a))}</button>' for a in _PANEL_MOVES)
             + '</div>\n<div id="panel-live" class="pvh" role="status" aria-live="polite" aria-atomic="true"></div>\n</aside>\n<div id="panel-scrim"></div>')
+_PANEL_FRAME = re.compile(r'<div id="panel-edge" aria-hidden="true"></div>\s*<aside id="panel" .*?<div id="panel-scrim"></div>', re.S)
+_PANEL_OPEN_BTN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>\n?', re.S)
+_PANEL_BLOCK = re.compile(r'(?<![\w-])(?:' + "|".join(_up.PANEL_SECTIONS) + r')=[0-9a-f]+ ?')
+_BLOCKS_META = re.compile(r'(<meta name="stackshot-blocks" content=")([^"]*)(">)')
+def without_panel_blocks(blocks: str) -> str:
+    """The home's block fingerprints without the side panel's, for a reader who has no panel (the page's in-place update compares them with the ids it finds)."""
+    return _PANEL_BLOCK.sub("", blocks).rstrip()
+def without_panel(page: str) -> str:
+    """The page without the side panel: its frame, the header's button, the pinned body and its block fingerprints. A page with no panel comes back as it was."""
+    page = _PANEL_FRAME.sub("", page, count=1)
+    page = _PANEL_OPEN_BTN.sub("", page, count=1).replace(_PANEL_BODY, _PANEL_BODY_CLOSED, 1)
+    return _BLOCKS_META.sub(lambda m: m.group(1) + without_panel_blocks(m.group(2)) + m.group(3), page, count=1)
 # The order of the side panel's sections (Machines, Runners, Anchor hub, Audit, Projects) is the signed-in person's own, kept on the server (uiprefs.py) so a PC tab and a
 # phone show the same. The page is drawn in the default order and the server puts it in the person's order on the way out (apply_panel_order, called by the root
 # routes' wrapper): the saved order is in the first paint, so nothing moves when the page loads, and the home page's one kept draw serves everyone. Each section is

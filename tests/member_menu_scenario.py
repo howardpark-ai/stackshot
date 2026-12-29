@@ -202,7 +202,7 @@ def board_admin_only(boards):
                 rec["boards"] = [b for b in rec["boards"] if b != "barn"]
         boards.members.write_text(json.dumps(listed), encoding="utf-8")
         r = boards.send("GET", "/barn/receivers.json", "pia", {"accept": "application/json"})
-        check("pia is barn's admin: the Anchor hub's data is not refused", r.status_code != 403, r.status_code)
+        check("pia is barn's admin: the Anchor hub's data, which only the side panel shows, is the instance admin's", r.status_code == 403, r.status_code)
         for name in ("runners.json", "versions.json", "versions.ssh.json"):
             r = boards.send("GET", f"/barn/{name}", "pia", {"accept": "application/json"})
             check(f"pia /barn/{name}: 403", r.status_code == 403, (r.status_code, r.text[:200]))
@@ -212,7 +212,7 @@ def board_admin_only(boards):
         check("pia POST /barn/runners/switch: 403", r.status_code == 403, (r.status_code, r.text[:200]))
         r, final, _hops = boards.get("/barn/items/a2", "pia")
         got = folds(r.text)
-        check("pia /barn/items/a2: the panel has Audit, and no Machines and no Runners", r.status_code == 200 and "audit-panel" in got and not got & {"machines", "runners"}, (r.status_code, final, sorted(got)))
+        check("pia /barn/items/a2: no side panel, which is the instance admin's", r.status_code == 200 and 'id="panel"' not in r.text and not got & {"machines", "runners", "audit-panel"}, (r.status_code, final, sorted(got)))
     finally:
         boards.members.write_text(was, encoding="utf-8")
 

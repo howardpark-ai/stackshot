@@ -9,7 +9,7 @@ tests/_member_boards.py; the browser's requests are handed to them with that mem
 Then the left menu of that member, who has no sala account, at both widths, light and dark: at 390 px a button opens it and a tap outside closes it, at 1280 px it stands at the left, clear of the page;
 the frame is the owner's (a fold button, the icon and the account name at the menu's head, no `stackshot: <name>` title on the page, the account row at the foot with the address, theme, language and sign out; folded, the docked menu is icons alone and its popup keeps its words), every row is there, a tap on each opens its page (a sala screen's row, the not-set-up page), and the button lies over no control and no words. Screenshots: the menu, the Chat page, the Shell page.
 
-At 1100 px, the narrowest width with the menu docked, an item page with the side panel pinned shows every count card's label whole, also with the longest Korean one. Last, a member on two boards, one of them their own: from `/` a tap on Search, Open items or Projects opens that board's page.
+A member sees no side panel and no button for it, the admin sees both, and neither a title at the top of `/`. At 1100 px, the narrowest width with the member menu docked, an item page shows every count card's label whole, also with the longest Korean one, for the admin with the panel pinned and for a member. Last, a member on two boards, one of them their own: from `/` a tap on Search, Open items or Projects opens that board's page.
 
     tests/run-suite member_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -97,19 +97,39 @@ LONG_KOREAN = "\uc5d0\uc774\uc804\ud2b8 \uc791\uc5c5 \uc911"      # "Agents at w
 
 
 def narrow_cards(boards, browser):
-    """The narrowest page with the menu docked and the side panel pinned: a count card's label wraps, and is never cut."""
-    context = browser.new_context(viewport={"width": 1100, "height": 800})
-    page = context.new_page()
-    page.route("**/*", handler(boards, "zed"))
-    page.goto(BOARD + "/shop/items/a2")
-    for name, label in (("as drawn", ""), ("in Korean", LONG_KOREAN)):
-        got = page.evaluate(CARDS_LOOK, label)
-        if SHOTS:
-            page.screenshot(path=f"{SHOTS}/cards-1100-{name.split()[-1].lower()}.png")
-        check(f"1100 px, labels {name}: the menu is docked and the panel pinned", got["menu"] and got["pinned"], got)
-        check(f"1100 px, labels {name}: every count card shows its label whole", len(got["cards"]) == 5 and all(c["cut"] <= 0 and c["below"] <= 0 for c in got["cards"]), got["cards"])
-        check(f"1100 px, labels {name}: the five cards are one height", len({c["height"] for c in got["cards"]}) == 1, got["cards"])
-    context.close()
+    """The narrowest page with the menu docked: a count card's label wraps, and is never cut, for the admin with the side panel pinned and for a member, who has none."""
+    for who in ("ada", "zed"):
+        context = browser.new_context(viewport={"width": 1100, "height": 800})
+        page = context.new_page()
+        page.route("**/*", handler(boards, who))
+        page.goto(BOARD + "/shop/items/a2")
+        for name, label in (("as drawn", ""), ("in Korean", LONG_KOREAN)):
+            got = page.evaluate(CARDS_LOOK, label)
+            if SHOTS:
+                page.screenshot(path=f"{SHOTS}/cards-1100-{who}-{name.split()[-1].lower()}.png")
+            here = f"1100 px, {who}, labels {name}"
+            check(f"{here}: " + ("no member menu, the panel pinned" if who == "ada" else "the menu is docked, the panel not there"), got["menu"] == (who != "ada") and got["pinned"] == (who == "ada"), got)
+            check(f"{here}: every count card shows its label whole", len(got["cards"]) == 5 and all(c["cut"] <= 0 and c["below"] <= 0 for c in got["cards"]), got["cards"])
+            check(f"{here}: the five cards are one height", len({c["height"] for c in got["cards"]}) == 1, got["cards"])
+        context.close()
+
+
+def side_panel(boards, browser):
+    """What a member and the admin see of the side panel: the member no panel and no button for it, at both widths; the admin both. Neither sees a title at the top of `/`."""
+    for width, height, touch in ((390, 844, True), (1280, 900, False)):
+        for who in ("zed", "pia", "ada"):
+            context = browser.new_context(viewport={"width": width, "height": height}, is_mobile=touch, has_touch=touch)
+            page = context.new_page()
+            page.route("**/*", handler(boards, who))
+            page.goto(BOARD + "/")
+            got = page.evaluate("""() => ({panel: !!document.getElementById('panel'), button: !!document.getElementById('panel-open'), pinned: document.body.classList.contains('panel-pin'),
+                                        title: !!document.querySelector('header.top .site')})""")
+            if who == "ada":
+                check(f"{width} px, admin: the side panel and its button", got["panel"] and got["button"], got)
+            else:
+                check(f"{width} px, {who}: no side panel, no button for it", not (got["panel"] or got["button"] or got["pinned"]), got)
+            check(f"{width} px, {who}: no title at the top", not got["title"], got)
+            context.close()
 
 
 def own_board_rows(boards, browser):
@@ -330,6 +350,7 @@ def main():
             check(f"{width} px, refused: a way back to `/`", got["home"], got["text"])
             check(f"{width} px: no script error", not errors, errors[:3])
             context.close()
+        side_panel(boards, browser)
         walk_menu(boards, browser)
         narrow_cards(boards, browser)
         own_board_rows(boards, browser)
