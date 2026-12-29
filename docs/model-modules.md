@@ -383,10 +383,11 @@ The rules of the Next design this module serves (N2, N4 and N5, for the owner's 
   N2  every action is a step, his included: when an item asks him for a decision (needs decision with its ask) or for a step (state your-step), the SERVER adds the open step
       `<owner>: <what to decide>` to the item's checklist: the Decide part of the ask, or the step's one line. Nobody writes it, so it cannot be left out or disagree with the ask.
   N4  a step of his is ticked only by his answer, which the step shows: `<owner>: <what to decide> → <the option he picked>`. A session cannot tick it (an update whose `done` names it is
-      refused); it may withdraw its ask or step, which drops the step.
+      refused); it may withdraw its ask or step, which drops the step. A note on his step is not read as an answer to it: the session that takes the item judges the note, and its `done` on that step says
+      that the note is the answer, which the step then shows (waits/parked_step.py).
   N5  the checklist and the item's state agree: an open the owner step exists exactly when the item waits on him. The stored fields (needs, ask, options, state, step) stay what decides
       that, and the server keeps the step in line with them on EVERY save (mover_steps._owner_steps_on_save, beside the mover settle), so the two cannot drift.
-      One exception: a step he postponed stays open while the item is parked, and is his again when the wait ends (waits/parked_step.py).
+      Two exceptions (waits/parked_step.py): a step he postponed stays open while the item is parked, and is his again when the wait ends; a step with a note of his stays open until a session judges the note.
 ```
 
 THE STORAGE. A step the server made is an ordinary line of `next` (written by the server, `stackshot`, so no session's update replaces it) and an ordinary step of `metadata.steps`. Beside them

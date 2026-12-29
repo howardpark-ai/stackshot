@@ -116,7 +116,7 @@ The item file is never written: no new revision, nothing in History, nothing sen
 
 Each call's cost, worked out from the tokens Bedrock reports and the model's list price, is a line in `<state>/translate-spend.log`. A model whose price the code does not know is charged at a high rate.
 
-The server stops calling when the day's lines (midnight to midnight, KST) add up to `daily_cap_usd`, and goes on the next day. No cap, a cap that is not a number above zero, or a log that cannot be read or written means no call. Two backfills running at once take turns, call by call, so they cannot both spend the last of the cap. An answer that was paid for and cannot be saved to the cache is asked for three times at most, until the server restarts.
+The server stops calling when the day's lines (midnight to midnight, KST) add up to `daily_cap_usd`, and goes on the next day. A fifth of the cap is kept for the open decisions on the owner's move (`translate.RESERVE`): everything else stops at four fifths of it, and the strings a decision is read from (subject, ask, step, brief, option labels and lines, reference links' labels) may spend up to the whole of it. Each pass translates those first, before any other changed item. No cap, a cap that is not a number above zero, or a log that cannot be read or written means no call. Two backfills running at once take turns, call by call, so they cannot both spend the last of the cap. An answer that was paid for and cannot be saved to the cache is asked for three times at most, until the server restarts.
 
 ## The items already there
 
@@ -130,4 +130,6 @@ Translates open items, then closed ones, then the earlier versions the store's g
 
 The translator stores one string at a time, so for a while an open decision has its ask in Korean and its options not. While any string the panel shows (subject, ask, step, brief, option labels and lines, reference links' labels) has no Korean stored, every Korean read of that item (page, side panel, client read, lists) gives the item in English, whole (`translate.held`). A finished step of a decision and the decided row read as the step plus `picked: <option label>`, the label taken from the item's own options, never put into Korean on its own.
 
-After each start the thread also queues every open item with a reference link label that has no Korean stored, however old the item, under the same daily cap. It sends whatever else of that item is missing too.
+The ten-minute filing pass tells an open decision on the owner's move that still lacks Korean five minutes after its last write (`owner-english`, only where translation is on).
+
+After each start the thread also looks at every open decision on the owner's move, and queues every open item with a reference link label that has no Korean stored, however old the item, under the same daily cap. It sends whatever else of that item is missing too.

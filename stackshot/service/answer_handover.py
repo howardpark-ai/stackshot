@@ -214,8 +214,8 @@ def _decision_hand_over(meta: dict[str, Any], mover_in: str, then_in: str, parke
 def _check_his_step(meta: dict[str, Any], step: str, now: float, by: str = "", member: str = "") -> str:
     """his Done (his word that his step is done; an empty Send from a page loaded earlier is the same) checks the open steps of the item's checklist that are his, the lines the Your step block shows
     (steps.is_his: named for him, or naming no one), whoever wrote them, the server's own line for the summary included (the block does not draw that line or a repeat, but his Done is his word that all of it is done). Sets metadata.steps and takes the lines out of next with their writers (nextlines.prune), the
-    other lines staying. → the first checked step's first line, "" when none was his (nothing written). A note on the step (step-reply) never comes here: it ticks only the server's step (owner_steps.tick), and the session that takes the item
-    marks the lines it wrote when it judges the step finished. `step` (the item's one-line summary) is not looked for in the lines: his Done finishes all of his open lines. `by` is the person whose Done it is (the first person when none is named).
+    other lines staying. → the first checked step's first line, "" when none was his (nothing written). A note on the step (step-reply) comes here only when it says no more than "done" (note_read.is_done): any other leaves
+    his lines open for the session that takes the item, which marks them when it judges the step finished. `step` (the item's one-line summary) is not looked for in the lines: his Done finishes all of his open lines. `by` is the person whose Done it is (the first person when none is named).
     `member` (a board of several members): the open steps that are that member's or no one's (steps.member_rows), never another member's."""
     cl, _at, whose = _steps.member_rows(meta)
     mine = [i for i in _steps.open_order(cl) if (whose[i] in (member, "") if member else _steps.is_his(cl[i]["text"]))]      # the open lines render.his_open_steps starts from, before it leaves out the server's summary line and repeats
