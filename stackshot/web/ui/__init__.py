@@ -4,7 +4,7 @@ The page markup, style and scripts live here (most scripts and style sheets as f
 (ui/runners.py), ui/kit.py (the state words, the one row every list draws, the type scale) and ui/releasing.py (which pull requests are in the release script's queue).
 
 What the pages share with the rest of the server: the data and logic modules (home, itempage, landed, model, states, fleet, config, ...), search.py's index, runners.py's snapshot
-and switch, web/render.py's markdown, brief and address helpers, the icons, the font and the manifest (static files at their root addresses), and the server's write routes: a form or
+and switch, web/render.py's text renderer (markdown and brief, drawn in web/board_text.py) and address helpers, the icons, the font and the manifest (static files at their root addresses), and the server's write routes: a form or
 fetch on a page posts to the handler, which redirects back to the page.
 
 PREFIX is the one place the path is named. It is empty unless [web] path_prefix names the board ("/<name>"): every link, form action, redirect target and fetch address a page carries goes
