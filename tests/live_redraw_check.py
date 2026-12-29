@@ -238,7 +238,7 @@ def held(br, path, width):
         pg.goto(URL + path); pg.wait_for_selector("li.irow", state="attached", timeout=8000); pg.wait_for_timeout(600)
         pg.evaluate(SELECT, select); pg.wait_for_timeout(600)
         for step in steps:
-            changed(pg, lambda: [put(i, *(v if isinstance(v, tuple) else (v,))) for i, v in step.items()])
+            changed(pg, lambda step=step: [put(i, *(v if isinstance(v, tuple) else (v,))) for i, v in step.items()])
             pg.wait_for_timeout(900)
         twice = pg.evaluate(TWICE)
         check(f"{tag}: {name}: no row is shown twice while held", not twice, twice)
@@ -356,7 +356,7 @@ def run(br, path, width):
     def step(i, words):
         item(i, f"step {i}", age=60, state="your-step", step=words, next=f"ada: {words}")
 
-    for i in (40, 41): changed(pg, lambda: step(i, "plug in the spare drive"))
+    for i in (40, 41): changed(pg, lambda i=i: step(i, "plug in the spare drive"))
     pg.wait_for_selector(ROW.format(41) + " form.hstep:not([hidden])", timeout=8000); pg.wait_for_timeout(600)
     tap(box(40)); pg.keyboard.type("done, the blue one"); away()
     changed(pg, lambda: step(40, "wipe the main drive")); pg.wait_for_timeout(1500)
