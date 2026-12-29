@@ -29,7 +29,7 @@ EXEMPT = {
     "shell": "the way into a person's own shell (web/routes/user_shell.py), served at the root address alone; it never had another address",
     "api": "the sala app's root calls, 404 but for two POSTs (docs/front-door/297-the-sala-app-root-calls-and-uploads.md)",
     "chat": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)", "s": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)",
-    **dict.fromkeys(("overview", "machines", "usage", "new", "side", "find", "harness", "board", "jobs", "lane"), "the sessions manager's page at the root with chat_at_root (web/routes/sessions_proxy.py), else what the catch-all answers"),
+    **dict.fromkeys(("overview", "machines", "agents", "usage", "new", "side", "find", "harness", "board", "jobs", "lane"), "the sessions manager's page at the root with chat_at_root (web/routes/sessions_proxy.py), else what the catch-all answers"),
     "audit": "the audit's status route", "runners.json": "a data file", "search.json": "a data file (the search of every board the person is on)", "fragment-routes.json": "a data file (the shell's list of fragment pages)", "open-counts.json": "a data file (the count feed of the Open items page)", "prefs": "a script's route",
     "files": "static file", "static": "static file", "fonts": "static file", "favicon.svg": "static file", "manifest.webmanifest": "static file", "apple-touch-icon.png": "static file",
     "not-set-up": "the two-line page a session app screen's menu row opens for a member without that app (web/routes/member_menu.py); it never had another address",

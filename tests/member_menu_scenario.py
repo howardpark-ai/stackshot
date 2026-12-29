@@ -303,7 +303,7 @@ def pages(boards):
             want = f"{labels[rid]} {labels[rid]} is not set up yet. It comes with your own machine."
             check(f"zed {address}: the row's name and the one sentence, nothing else", html.unescape(words) == want, words)
             drawn = [html.unescape(a) for a in re.findall(r'(?:href|src|action)="([^"]*)"', r.text)]
-            through = [a for a in drawn if a != "/chat" and "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
+            through = [a for a in drawn if a != "/chat" and "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|agents|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
             check(f"zed {address}: no link to a sala screen, no frame", not through and "<iframe" not in r.text, through)
             check(f"zed {address}: not kept by the browser", "no-store" in r.headers.get("cache-control", ""), r.headers.get("cache-control"))
     for address, who in (("/not-set-up/chat", "ada"), ("/shop/not-set-up/shell", "ada"), ("/not-set-up/runners", "zed"), ("/not-set-up/audits", "zed"), ("/not-set-up/open", "zed"),
@@ -478,7 +478,7 @@ def sala_stays_the_owners(boards):
     with Manager() as manager:
         _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{manager.port}", "host": "manager.example.invalid", "key_file": str(keyf), "chat_at_root": True, "timeout_seconds": 5}
         try:
-            addresses = ("/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
+            addresses = ("/s/x", "/overview", "/machines", "/agents", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
                          "/sessions/terminal", "/sessions/tty/", "/sessions/api/list", "/runners", "/audits", "/shop/audits", "/shop/sessions/terminal", "/shop/chat")
             with logged() as lines:
                 for address in ("/machines", "/usage", "/board"):
