@@ -38,16 +38,12 @@ def point1(source: str, ref: str, verify: str) -> tuple[str, str]:
 
 def point3_here() -> tuple[str, str]:
     """The publisher against a bare repository, in this process. ("PASS"|"FAIL", numbers)"""
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="homeprobe-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
     toml, n = re.subn(r'(?m)^pages = false\b', 'pages = true', toml, count=1); assert n == 1, "no `pages = false` under [publish] in the example config"
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("fleet_names", f"{tmp}/names.tsv"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    toml, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{tmp}/names.tsv"', toml); assert n == 1
+    _env.write(tmp, toml, rulebook=False)
     for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
     for d in ("state", "secrets"): (T / d).mkdir(parents=True)
     (T / "gitconfig").write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")        # the host's own git identity never takes part
