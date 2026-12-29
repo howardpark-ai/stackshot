@@ -4,7 +4,7 @@ This page says how the server, the sign-in path, the alert receivers and the per
 
 ## Shape
 
-- Each service's systemd user unit stays and keeps its name, order, timers and restarts. A drop-in (`containers/dropins.py`) replaces its command with `containers/run.sh`, which runs one container. A release still moves the checkout and restarts the units, so it needs no change.
+- Each service's systemd user unit stays and keeps its name, order, timers and restarts. A drop-in (`containers/dropins.py`) replaces its command with `containers/run.sh`, which runs one container. A release still moves the checkout and restarts the units, so it needs no change. A change under `containers/` alone restarts no unit: after a switch, restart them by hand.
 - The drop-in orders its unit after `docker.service` and wants it, and a service gets `Restart=always`: a daemon restart ends `compose run` as a stop does, which `on-failure` leaves stopped. So a daemon stopped by hand comes back with the next restart of a service; stop the units first to keep it down.
 - One image for every Python service (`containers/Containerfile`): the Python environment of `uv.lock` plus git, ssh, gh and `systemctl`. No code, key or data is in it. `run.sh` names it by the hash of `Containerfile`, `pyproject.toml` and `uv.lock` and builds it when missing, so the first start after a dependency change takes as long as a build.
 - The splitter runs the official Caddy image with the Caddyfile that `install.sh units` renders.

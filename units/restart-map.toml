@@ -102,9 +102,9 @@ units = ["server", "minute", "hub", "puller"]
 globs = ["stackshot/anchors/anchors.py", "stackshot/projects/project_registry.py", "stackshot/projects/projects.py", "stackshot/fleet/fleet.py", "stackshot/fleet/front_door.py", "stackshot/fleet/liveness.py", "stackshot/router/routing.py", "stackshot/fleet/inbox.py", "stackshot/fleet/sessions_registry.py", "stackshot/core/interp.py"]
 units = ["server", "minute", "hub"]
 
-# Python no unit imports
+# Python no unit imports; containers/ is read only by a unit someone moved into a container by hand (docs/containers.md)
 [[rule]]
-globs = ["tests/*", "stackshot/projects/rename_page.py", "stackshot/anchors/anchor_hub_google_auth.py"]
+globs = ["tests/*", "containers/*", "stackshot/projects/rename_page.py", "stackshot/anchors/anchor_hub_google_auth.py"]
 units = []
 
 # every other module is the server's
