@@ -181,9 +181,9 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks")
 def hook_tables(src, mods):
-    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
+    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` (the save's table is `Steps`) of a wiring source"""
     tree = ast.parse(src)
     alias = {a.asname or a.name: f"{n.module}.{a.name}" for n in tree.body if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
     # a helper of the wiring that imports a module when a hook runs (`def _x(): from stackshot.audit import y`) reaches that module's area
@@ -195,7 +195,7 @@ def hook_tables(src, mods):
     out = {}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
-        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr == "Hooks" and getattr(f.value, "id", None) in alias:
+        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr in ("Hooks", "Steps") and getattr(f.value, "id", None) in alias:
             out[alias[f.value.id]] = {k.arg: areas(k.value) for k in n.keywords}
     return out
 
