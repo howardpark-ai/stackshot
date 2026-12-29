@@ -214,6 +214,19 @@ st = subprocess.run(["bash", os.path.join(STACK, "client/hooks/session-start.sh"
                     capture_output=True, text=True, env=ENV, timeout=60)
 check("session-start.sh exits 0 with the server down: the brief rendered from the store, no client error in the context",
       st.returncode == 0 and "Board:" in st.stdout and "URLError" not in st.stdout and "hookSpecificOutput" not in st.stdout, st.stdout[-400:] + st.stderr[-300:])
+# …and after a compaction of salamander's chat session one line stands for the brief (pages.py brief-on-use)
+chat_cfg = T / "sala-config"; chat_cfg.write_text("SALA_CHAT_SESSION=chat-id\n", encoding="utf-8")
+def session_start(source, sala_id="chat-id", **extra):
+    r = subprocess.run(["bash", os.path.join(STACK, "client/hooks/session-start.sh")], input=json.dumps({"session_id": "x", "source": source, **extra}),
+                       capture_output=True, text=True, timeout=60, env={**ENV, "SALA_CONFIG": str(chat_cfg), "SALA_SESSION_ID": sala_id, "CLAUDE_CODE_ENTRYPOINT": "cli"})
+    return r.returncode, r.stdout
+rc, out = session_start("compact")
+check("session-start.sh, the chat session compacted: the one line in place of the brief",
+      rc == 0 and out.startswith("[stackshot] The board brief is not printed") and out.count("\n") == 1 and "Board:" not in out, (rc, out[:600]))
+for what, got in (("its first launch", session_start("startup")), ("another session compacted", session_start("compact", sala_id="other-id"))):
+    check(f"…{what}: the brief in full", got[0] == 0 and "Board:" in got[1] and "not printed" not in got[1], (got[0], got[1][:600]))
+got = session_start("compact", agent_id="a1")
+check("…a subagent's compaction there: nothing", got == (0, ""), got)
 
 # ---- 4. doctor
 r = ss("doctor", "--no-systemd")
