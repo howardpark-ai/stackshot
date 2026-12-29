@@ -27,7 +27,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -514,9 +514,9 @@ ALERT_SENDER = "sala-watch"      # the session manager's alerts: a pane left at 
 _ALERT_ABOUT = re.compile(r"\[sala watch\] (\S+) has waited |\[sala promise\] session (\S+) promised ")      # the session an alert is about: a question's, an overdue promise's
 
 
-def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]], about: str = "") -> str:
+def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]], about: str = "", barred: Callable[[str], bool] | None = None) -> str:
     """Who an alert of `ALERT_SENDER` to `to` (a session or a page key) is pushed to: it is only of use read within minutes, so it goes down the wake order (`fleet_events.wake_taker`) past a session that is
-    asleep or gone, waits at a question itself (an open terminal-prompt item), is the one the alert is about or is a front agent (its gate would hold the line); for a page key also past a stand-in nothing knows. `about` names that session when `raw` is no alert line (service/job_alert.py). "" when nobody there can take it, or on a failed read: sent as ever."""
+    asleep or gone, waits at a question itself (an open terminal-prompt item), is the one the alert is about or is a front agent (its gate would hold the line); for a page key also past a stand-in nothing knows. `about` names that session when `raw` is no alert line, and `barred` passes over one the caller cannot use (service/job_alert.py). "" when nobody there can take it, or on a failed read: sent as ever."""
     try:
         if page := bool(re.match(_cfg.page_dirs_re() + "/", to)):
             project = to.rstrip("/").removesuffix(".md")
@@ -528,6 +528,8 @@ def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]], about: str =
         def skip(who: str) -> str:
             if about and (who == about or _sr.same(who, about) is True):
                 return "the alert is about it"
+            if barred and barred(who):
+                return "the item cannot name it"
             if _telling.front_sender(who) or _front_door.door_for(who):
                 return "a front agent"
             if page and not _fleetev.known(who):

@@ -287,6 +287,29 @@ for what, stuck, setup, want in (
         check(f"9 {kind}, {what}: worded as a task to answer, never to read a journal", it.get("subject") == head and d.startswith("- Goal: ") and stuck in d and "journal" not in d + str(m.get("next"))
               and "successful run" not in d + str(m.get("next")) and str(m.get("next")).split(": ", 1)[-1] == todo, (it.get("subject"), d, m.get("next")))
         good(unit); FRONTS.clear(); prompt_row("")
+# 9, a held caller (a VM's token): the board refuses an item that names a session not its own, so the board's operator that is none of its own is passed over, and the alert still ends in an item
+from stackshot.service import member_scope as _scope
+operator("ops")
+_scope.own_names = lambda who="": frozenset({"mover", "lead", "front"})      # the board's own sessions: the operator is another board's
+for listed in (False, True):      # the operator is no project's agent (the needs gate refuses it), or another project's (only a held caller's own-sessions rule does)
+    if listed:
+        pages = json.loads((T / "store/projects.json").read_text())
+        pages["pages"]["projects/y"] = {**pages["pages"]["projects/x"], "title": "Y", "name": "Y", "agents": {"ops": "the operator"}, "back_agents": {"ops": "the operator"}}
+        (T / "store/projects.json").write_text(json.dumps(pages))
+    for what, setup in (("the builder asleep", lambda: (fleet(asleep=("mover",)), snapshot(ops=("idle", "idle"), lead=("idle", "idle")))),
+                        ("only the operator awake", lambda: (fleet(asleep=("mover", "lead")), snapshot(ops=("idle", "idle"))))):
+        for kind in ("question", "promise"):
+            for caller, name in (("a held caller", _scope.MACHINE + "vmbox"), ("a caller of the board's own", "")):
+                setup()
+                held = (_scope.CALLER.set(name), _scope.BY_NAME.set(bool(name)))
+                try: st, out = job(f"sala-{kind}.zz-held.1790000000")
+                finally: _scope.CALLER.reset(held[0]); _scope.BY_NAME.reset(held[1])
+                m = filed(out)["metadata"] if st == 200 else {}
+                want = ("ops",) if listed and not name else ("lead", "mover")
+                check(f"9 {kind}, {caller}, {what}, operator listed={listed}: an item is filed, moved by {' or '.join(want)}", st == 200 and out["action"] == "opened" and who(m.get("mover")) in want
+                      and (want == ("ops",) or "ops" not in [who(x) for x in m.get("needs") or []]), (st, out, m.get("mover")))
+                good(f"sala-{kind}.zz-held.1790000000")
+operator("")
 fleet(); all_idle()
 first = job("sala-question.zz-a.1790000001", at=stamp())[1]
 again = job("sala-question.zz-a.1790000001", at=first and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600 + CLOCK[0])))[1]

@@ -457,13 +457,26 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
 
 
 def _jobalert_answerer(key: str, keeper: str, stuck: str) -> tuple[str, str, str]:
-    """`_jobalert_mover` for an alert unit: the session that can answer `stuck` now, down the order an alert message takes (`messaging._alert_taker`: never `stuck`, a sleeper, a gone or a front session). With nobody there to take it the item is filed all the same,
-    with the first of the project's agents, then its keeper, that is not `stuck`."""
-    if who := _messaging._alert_taker(key, "", {}, about=stuck):
+    """`_jobalert_mover` for an alert unit: (the session told of it or "", the mover, ""). The mover is the session that can answer `stuck` now, down the order an alert message takes (`messaging._alert_taker`: never `stuck`, a sleeper, a gone or a front session), past one
+    the create would refuse to name. With nobody there to take it the item is filed all the same, with the first of the project's agents, then its keeper, then the session an item of the project always may name."""
+    own = _telling.fallback_mover(key)
+    held = _scope.restricted(_scope.CALLER.get())
+
+    def barred(who: str) -> bool:
+        if held and who != own and _scope.foreign(who):      # gates._refuse_foreign
+            return True
+        try:
+            _gates.gate_needs_session(who, key, keeper)
+        except ToolError:
+            return True
+        return False
+
+    if who := _messaging._alert_taker(key, "", {}, about=stuck, barred=barred):
         return who, who, ""
-    names = [_jobalert_lead(key, _admission.pick_for(key)), *(n for _c, _o, n in _handoff.handoff_ranked(key)), _telling.stand_in_keeper(key)]
-    who = next((n for n in names if n and n != stuck and _sr.same(n, stuck) is not True), keeper)
-    return "", *_front_turn.mover_for(key, who)
+    names = [_jobalert_lead(key, _admission.pick_for(key)), *(n for _c, _o, n in _handoff.handoff_ranked(key)), _telling.stand_in_keeper(key), keeper]
+    who = next((n for n in names if n and n != stuck and _sr.same(n, stuck) is not True and not barred(n)), own or keeper)
+    mover = _front_turn.mover_for(key, who)[0]
+    return mover if _front_turn.needs_for(mover) and not barred(mover) else "", mover, ""
 
 
 def _jobalert_mover(key: str, keeper: str, unit: str) -> tuple[str, str, str]:
@@ -480,7 +493,7 @@ def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
     """A new failure on an item a success left open: the server's step comes back and the mover is told, as at the first failure. The held mark goes only once that is written, so a refused write is tried again at the next failure."""
     meta = meta_of(_svcstore._load(gid))
     builder, mover, as_ = _jobalert_mover(str(meta.get("project") or ""), str(meta.get("owner") or ""), unit)
-    tell = [builder] if builder else _front_turn.needs_for(mover) if as_ or _jobalert_asks(unit) else []
+    tell = [builder] if builder else _front_turn.needs_for(mover) if as_ else []
     step = _jobalert_step_of(gid, unit, host)
     _terminal._script_refailed(gid, step, lambda t: _terminal._is_line(t, step), mover, tell, f"{_JOBALERT_LABEL} (a script on {machine})")
     with _writes.ITEM_LOCK:
@@ -551,7 +564,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
         subject = fit_subject(subject)
     nxt = _fit(f"{mover}: {_jobalert_step(unit, host)}", _next_line_max())
     extra: dict[str, Any] = {"job_alert": mark, "job_alert_unit": unit, "job_alert_host": host, **meta, "job_alert_fallback": bool(why or not (builder or asks))}
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ or asks else "", priority="p2", mover=mover, by=by, extra=extra)
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else _front_turn.needs_for(mover) if as_ else "", priority="p2", mover=mover, by=by, extra=extra)
     return 200, _jobalert_answer(gid, unit, host, "opened")
 
 
