@@ -68,6 +68,8 @@ def _record(row: Any, fields: tuple[str, ...]) -> dict:
 
 
 def _shape(what: str, doc: dict) -> dict:
+    if what == "inbox-waiting":      # yes or no: no count of the lines and nothing of the holds
+        return {"keys": doc["keys"], "hub": int(bool(doc["hub"])), "msg": int(bool(doc["msg"])), "waiting": bool(doc["waiting"])}
     if what == "registry":
         return {"pages": {k: _record(v, _PAGE) for k, v in (doc.get("pages") or {}).items()}}
     if what == "project":
