@@ -40,8 +40,9 @@ from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _item_url
-from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
+from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
 from stackshot.projects import pages as _pages
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import answer_handover as _handover
 from stackshot.service import answer_timeline as _timeline
 from stackshot.service import contacts as _contacts
@@ -371,6 +372,26 @@ def _keep_note(gid: str, item: dict[str, Any], note: str, code: AnswerCode, pick
     return code
 
 
+def _rule_held(gid: str, item: dict[str, Any], choice: str, text: str, who: str, files: list[dict[str, Any]]) -> AnswerCode:
+    """The owner's OK or Reject of a member's waiting change (service/owner_ok.py): recorded as their answer, the hold ended, and the agents whose move it is told. The caller holds the item and answer locks."""
+    meta = dict(meta_of(item))
+    now = time.time()
+    rec: dict[str, Any] = _members.stamp({"ts": now, "kind": AnswerKind.DECISION, "choice": choice, "via": "board", **({"text": text} if text else {}), **({"files": files} if files else {})}, who)
+    meta["answers"] = [*(meta.get("answers") if isinstance(meta.get("answers"), list) else []), rec]
+    item["metadata"] = meta
+    ok = choice == _owner_ok.OK
+    new = _owner_ok.end(item, ok)
+    item["updated"] = item["state_updated"] = item["confirmed"] = now
+    _writes.save(gid, item, author=(who, "board"))
+    meta = meta_of(item)
+    if is_open(item):
+        then = [_telling.holder(item), *(meta.get("needs") or [])]
+        did = "OK'd" if ok else "rejected, and the server put back,"
+        for name in dict.fromkeys(str(x) for x in then if x and not _members.is_member(str(x)) and str(x) not in _NEEDS_KINDS):
+            _telling.tell_woken(gid, name, f"[stackshot] {who} {did} a member's {'new item' if new else 'change'} on {_gh.shown(gid)}. It may be acted on now. → {_telling.notice_link(gid)}", tag="answer")
+    return AnswerCode.DECISION
+
+
 def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[Any] | None = None) -> AnswerCode:
     """Record one answer from the board → what happened, the code the page's notice reads (model/answer_code.py): decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits | keyitem (nothing written; `keyitem` = anyone but the owner, on the item that asks about a caller's key; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
@@ -406,6 +427,13 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             return AnswerCode.KEYITEM
         if about_key and act == "answer" and not choice:
             act = "comment"      # words with no button are his note there: the question stays put, since no session could put it back
+        if _owner_ok.record(item) is not None and is_open(item):      # a member's change waits: only the owner's OK or Reject ends it; any other words are a comment
+            kept = _memo.records(gid, [str(i) for i in files]) if files else []
+            if choice in (_owner_ok.OK, _owner_ok.REJECT) and who == _members.first_name():
+                return _rule_held(gid, item, choice, text, who, kept)
+            if choice and who != _members.first_name():
+                return AnswerCode.NOTYOURS
+            return _keep_note(gid, item, text, AnswerCode.COMMENT, "", "", by=who, files=kept) if text else AnswerCode.EMPTY
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
         if not is_open(item):
             return _keep_note(gid, item, text, AnswerCode.CLOSEDNOTE, choice, "the item is closed", by=who, files=recs) if text else AnswerCode.CLOSED      # a note on a closed item is kept as his comment

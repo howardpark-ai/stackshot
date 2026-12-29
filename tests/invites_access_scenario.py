@@ -180,8 +180,8 @@ def part_direct():
                 await not_let_in(c, L, sentence(NEW))
 
         async def would_write():
-            """The refused writes above are worth refusing: from a member, the same create, update and complete change the store."""
-            async with B.client(bearer("token-alice"), "legacy") as c:
+            """The refused writes above are worth refusing: from a member, the same create, update and complete change the store (bob's earlier writes wait for alice's OK, which a member's write passes)."""
+            async with B.client(bearer("token-bob"), "legacy") as c:
                 for tool, args in sorted((w for w in WRITES if w[0] in ("create", "update", "complete")), key=lambda w: ("update", "create", "complete").index(w[0])):
                     before = held(T)
                     r = await text_of(c, tool, args)

@@ -55,9 +55,15 @@ left unmarked): keep the step as it is, mark it done=[n] when the work is finish
 new line (a step marked dropped=[n] may be replaced by a longer one); progress goes on the project page, never in a
 step (to give an open step other words, pass reword={n: "<new text>"}); (3) a write that leaves an item that stays
 open with no open step in next: name who takes the next step, keep one open step (a parked item's is the one its date
-leads to), or close the item with complete, which is exempt; {{OWNER}}'s server-made step counts. A step with a commit
-id, a test count, a merged, live or deployed status or a "since 09:30" stamp is written all the same and the reply
-notes it.
+leads to), or close the item with complete, which is exempt; {{OWNER}}'s server-made step counts; (4) a new or reworded step
+that quotes a commit id as a result (right after "merged", "pushed", "head", "at" and the like): put it on the project
+page, or link the words that name the commit. A hash the step waits on passes when the wait word is right before it
+("once <hash> reaches main"), and only the step's first line is read, not the indented lines under it; (5) a new or reworded step
+whose first line reads as a report: a test count with a result word on it ("12 tests passed", "3 tests failed", "12/12 tests"; "fix 3
+tests" passes, and the number in "PR 12" is no count), a past-tense report ("merged", "PR 12 deployed"), or "is/was/now/already/got/been
+live, merged, deployed or released"; none of these with a condition word before it (once, when, after, if, as soon as, check, confirm,
+verify, make sure ...): write the action, and put the result on the project page. A step with a bare
+"PR 12 live" or a "since 09:30" stamp is written all the same and the reply notes it.
 
 ## text ITEM_FORM
 subject (a create's, or one an update sets): the work that closes the item, read at a glance as a task (an English
