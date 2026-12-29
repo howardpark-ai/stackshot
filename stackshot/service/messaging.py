@@ -516,7 +516,7 @@ _ALERT_ABOUT = re.compile(r"\[sala watch\] (\S+) has waited |\[sala promise\] se
 
 def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]], about: str = "", barred: Callable[[str], bool] | None = None) -> str:
     """Who an alert of `ALERT_SENDER` to `to` (a session or a page key) is pushed to: it is only of use read within minutes, so it goes down the wake order (`fleet_events.wake_taker`) past a session that is
-    asleep or gone, waits at a question itself (an open terminal-prompt item), is the one the alert is about or is a front agent (its gate would hold the line); for a page key also past a stand-in nothing knows. `about` names that session when `raw` is no alert line, and `barred` passes over one the caller cannot use (service/job_alert.py). "" when nobody there can take it, or on a failed read: sent as ever."""
+    asleep or gone, waits at a question itself (an open terminal-prompt item), is the one the alert is about or is a front agent (its gate would hold the line); for a page key also past a stand-in nothing knows. `about` names that session when `raw` is no alert line, and `barred` passes over one the caller cannot use (service/job_alert.py). "" when nobody there can take it, or on a failed read: sent as ever, as is an alert whose taker the send refuses."""
     try:
         if page := bool(re.match(_cfg.page_dirs_re() + "/", to)):
             project = to.rstrip("/").removesuffix(".md")
@@ -1568,6 +1568,7 @@ def _front_fyi_name(to: str, raw: str, idx: dict[str, dict[str, Any]]) -> str:
 _REDIRECTED: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("message_redirected", default=None)
 _NO_REDIRECT: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_no_redirect", default=False)      # inside a reroute's send: a retired agent cannot take the message, which does not go to its project instead
 _AT_DOOR: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_at_door", default=False)      # inside the door's send to the back session: no address check refuses it, the line waits there
+_ALERT_SENT: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_alert_sent", default=False)      # inside an alert's send to its taker: no second taker is picked
 _FORWARDING: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_forwarding", default=False)      # inside `_sent_instead`'s send to the project: its "For <front agent>" line reroutes nothing, so no send comes back on itself
 
 
@@ -1759,8 +1760,14 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     reported: "str | _Hold | _Pass | _Turn | None" = None
     request_turn_ = bool(_CROSS_TURN.get()) and _CROSS_TURN.get() == to      # another board's request filed for a front agent with no back session: the message is the push for its item, past the front gate
     hold_why = hold_project = hold_tail = hold_kind = ""            # why a message to a front agent that is no fyi is held for its next turn all the same (_gate_front's _Hold), and the kind of refusal that hold replaces
-    if origin and sender == ALERT_SENDER and (taker := _alert_taker(to, raw, idx)):
-        to = ref = taker      # a page key too: the router's pick is not asked whether it can read the line now
+    if origin and sender == ALERT_SENDER and not _ALERT_SENT.get() and (taker := _alert_taker(to, raw, idx)) and taker != to:      # a page key too: the router's pick is not asked whether it can read the line now
+        token = _ALERT_SENT.set(True)
+        try:
+            return _message_body(taker, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
+        except ToolError as e:          # whatever the send refuses the taker for, the alert goes on to `to`, as with no taker
+            print(f"message: the alert's taker {taker!r} did not get it, sent to {to!r} instead: {e}", file=sys.stderr, flush=True)
+        finally:
+            _ALERT_SENT.reset(token)
     front_fyi = bool(fyi) and not re.match(_cfg.page_dirs_re() + "/", to) and bool(_front_fyi_name(to, raw, idx))      # an fyi for a front agent is not refused for its missing mark: the front gate below takes it
     if not re.match(_cfg.page_dirs_re() + "/", to):
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message
