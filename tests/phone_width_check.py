@@ -258,7 +258,7 @@ b2 = render.Board(str(T / "store"), now=now + datetime.timedelta(minutes=2))
 (OUT / "index2.html").write_text(b2.html(), encoding="utf-8")
 # the Audit card in each of its states: the page the server draws and the status JSON the page script reads (the script draws the same rows)
 from stackshot.audit import audit as _audit; from stackshot.audit import audit_overview as _ov
-AUDIT_STATES, AUDIT_AT = {}, {}      # AUDIT_AT: the instant each state's page is drawn at
+AUDIT_STATES, AUDIT_AT = {}, {}      # AUDIT_AT: the instant each state's page is drawn at, and the one its browser clock is pinned to
 LATE = now.replace(hour=0, minute=0, second=0, microsecond=0) - 2 * M      # yesterday 23:58: a run drawn then, read by a browser on the real clock, is read on a later day
 (OUT / "audits-findings.html").write_text(render.Board(str(T / "store"), now=now).audits_html(), encoding="utf-8")      # the Audits page with findings and a finished run
 _ago = lambda h: (now - h * H).timestamp()
@@ -1166,7 +1166,8 @@ with sync_playwright() as p:
             ctx = br.new_context(viewport={"width": 412, "height": 900})
             ctx.add_init_script("window.fetch = () => Promise.reject(new TypeError('offline'));" if mode == "server" else
                                 "window.__AUDIT = " + json.dumps(stt) + "; window.fetch = (u) => String(u).startsWith('/audit/status') ? Promise.resolve(new Response(JSON.stringify(window.__AUDIT), {status: 200, headers: {'Content-Type': 'application/json'}})) : Promise.reject(new TypeError('offline'));")
-            pg = ctx.new_page(); pg.goto((OUT / f"audit-{name}.html").as_uri()); pg.wait_for_timeout(250)
+            pg = ctx.new_page(); pg.clock.set_fixed_time(AUDIT_AT[name])      # the page's script says a time or a date by the day it reads: the server's instant, however long the run takes
+            pg.goto((OUT / f"audit-{name}.html").as_uri()); pg.wait_for_timeout(250)
             if mode == "script":
                 pg.evaluate("document.querySelector('#audit .a-txt').replaceChildren(); document.getElementById('audit-now').disabled = false")
                 pg.evaluate("document.dispatchEvent(new CustomEvent('stackshot:live', {detail: {audit: window.__AUDIT}}))"); pg.wait_for_timeout(250)
