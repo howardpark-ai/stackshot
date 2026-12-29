@@ -1,7 +1,7 @@
 """client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]
+  client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
@@ -653,6 +653,7 @@ from stackshot.core import local_socket as _local
 from stackshot.core import machine_names as _mn
 from stackshot.core import members as _members
 from stackshot.core import retired_inputs as _retired
+from stackshot.core import xlock as _xlock
 
 SECRETS = str(_cfg.secrets())
 CLIENTS = os.path.join(SECRETS, "clients.json")
@@ -678,6 +679,9 @@ def _write_private(path: str, text: str) -> None:
 
 class Unreadable(ValueError):
     """The token record is there and cannot be read, so nothing writes over it."""
+
+
+RECORD_LOCK = _xlock.XLock("token-record")    # every writer of the token record holds it from its read to its write, so none puts back what another just took out
 
 
 def _clients() -> dict:
@@ -717,17 +721,18 @@ def mint(machine: str, member: str = "", operations: bool = False, jobs_only: bo
     """A fresh token for `machine` (replacing any earlier one, and its member and operations mark; a jobs-only name stays jobs-only or is refused). → the path of the file that holds it.
     The two commands reach it through `command_mint`, which refuses a replace nobody asked for."""
     machine = machine.strip()
-    _mintable(machine, member, operations, jobs_only)
-    d = _clients()
-    tok = secrets.token_urlsafe(32)
-    d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
-                  **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
-    _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
-    path = os.path.join(TOKENS, machine + ".token"); _write_private(path, tok + "\n")
-    if machine == socket.gethostname():                 # the server box is its own first client
-        _write_private(TOKEN, tok + "\n")
-        _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
-    return path
+    with RECORD_LOCK:
+        _mintable(machine, member, operations, jobs_only)
+        d = _clients()
+        tok = secrets.token_urlsafe(32)
+        d[machine] = {"sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"),
+                      **({"member": member} if member else {}), **({"operations": True} if operations else {}), **({"jobs_only": True} if jobs_only else {})}
+        _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
+        path = os.path.join(TOKENS, machine + ".token"); _write_private(path, tok + "\n")
+        if machine == socket.gethostname():                 # the server box is its own first client
+            _write_private(TOKEN, tok + "\n")
+            _write_private(URLF, f"http://{_cfg.get('server', 'host') or '127.0.0.1'}:{_cfg.get('server', 'port') or 8020}\n")
+        return path
 
 
 class HasToken(ValueError):
@@ -744,12 +749,17 @@ def _log_command_mint(name: str, reason: str = "", rotated: bool = False) -> Non
         access_log.event("client_token_minted", actor="cli", board=board, detail={"name": name, "rotated": rotated})
 
 
-def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "") -> tuple[str, bool]:
-    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints."""
+def command_mint(name: str, rotate: bool, member: str = "", operations: bool = False, jobs_only: bool = False, named: str = "", keep_marks: bool = False) -> tuple[str, bool]:
+    """`mint` behind the refusals of `client.py mint` and `stackshot client mint`. → (the token file's path, whether it replaced one). `named` is the STACKSHOT_CONFIG prefix of a command it prints.
+    `keep_marks` takes `member` and `operations` from the record the new one replaces, read under the lock: a caller that read them itself could put back what a revoke just took."""
     name = name.strip()
     try:
-        had = _may_mint(name, rotate, member, operations, jobs_only, named)
-        path = mint(name, member, operations, jobs_only)
+        with RECORD_LOCK:      # "has it a token" still holds when the mint writes
+            if keep_marks:
+                entry = _clients().get(name, {})
+                member, operations = entry.get("member", ""), bool(entry.get("operations"))
+            had = _may_mint(name, rotate, member, operations, jobs_only, named)
+            path = mint(name, member, operations, jobs_only)
     except ValueError as e:
         _log_command_mint(name, "name_taken" if isinstance(e, HasToken) else "former_name" if isinstance(e, FormerName) else "refused")
         raise
@@ -790,7 +800,7 @@ def setup_mint(name: str, rotate: str, named: str, member: str, operations: str)
     else: print(json.dumps({"path": path, "rotated": had}))
 
 
-WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]",
+WRITE_USAGE = {"mint": "usage: client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]",
                "revoke": "usage: client.py revoke <machine>", "forget": "usage: client.py forget <machine>"}
 
 
@@ -804,12 +814,13 @@ def revoke(machine: str) -> bool:
     """Forget the machine's token and its client-state record (a revoked box leaves no record, so it cannot be named stale later). → True when there was a token."""
     _clients()      # first: a record that cannot be read refuses before anything is forgotten
     forget(machine)
-    d = _clients()      # again: `forget` waits on the client-state lock, and a revoke or mint may land meanwhile
-    if machine not in d: return False
-    del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
-    try: os.remove(os.path.join(TOKENS, machine + ".token"))
-    except FileNotFoundError: pass
-    return True
+    with RECORD_LOCK:
+        d = _clients()      # again: `forget` waits on the client-state lock, and a revoke or mint may land meanwhile
+        if machine not in d: return False
+        del d[machine]; _write_private(CLIENTS, json.dumps(d, indent=1) + "\n")
+        try: os.remove(os.path.join(TOKENS, machine + ".token"))
+        except FileNotFoundError: pass
+        return True
 
 
 def command_revoke(machine: str) -> bool:
@@ -3004,14 +3015,16 @@ def main(argv: list[str]) -> int:
     if cmd in WRITE_USAGE and {"-h", "--help"} & set(argv[3 if dashed else 2:]):     # after `--` the first word is the name, `-h` too
         print(WRITE_USAGE[cmd]); return 0
     if cmd == "mint" and len(argv) > 2:
-        rest, member, operations, jobs_only, rotate = argv[3:], "", False, False, False
+        rest, member, operations, jobs_only, rotate, keep_marks = argv[3:], "", False, False, False, False
         while rest:
             if rest[0] == "--rotate": rotate, rest = True, rest[1:]
             elif rest[0] == "--operations": operations, rest = True, rest[1:]
+            elif rest[0] == "--keep-marks": keep_marks, rest = True, rest[1:]
             elif rest[0] == "--jobs-only": jobs_only, rest = True, rest[1:]
             elif rest[0] == "--member" and len(rest) > 1 and rest[1].strip(): member, rest = rest[1].strip(), rest[2:]
             else: print(WRITE_USAGE["mint"]); return 1
-        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only)
+        if keep_marks and (member or operations): print(WRITE_USAGE["mint"]); return 1
+        try: path, _ = command_mint(argv[2], rotate, member, operations, jobs_only, keep_marks=keep_marks)
         except ValueError as e: print(e); return 1
         print(f"minted a token for {argv[2]} → {path} (0600; not shown). The server knows it at once."); return 0
     if cmd == "keys":
