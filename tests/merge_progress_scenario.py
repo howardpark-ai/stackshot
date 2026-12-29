@@ -82,21 +82,10 @@ from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import wakes as wakes_svc
-from stackshot.service import telling
 _env.no_publish()
 _env.no_owing_note()
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake"):
-    th = _real_tell(gid, owner, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
-    while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 def recovery_pushes(gid): return [p for p in pushes_to("home-fleet", gid) if "fleet recovery:" in p[1]]
 def look_notices(who, i): return [p for p in pushes_to(who, f"a{i}") if "nothing written for" in p[1]]

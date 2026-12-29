@@ -196,12 +196,11 @@ check("title: no names, a pure call: unscoped is the query, scoped by an address
 from stackshot.web import server
 from stackshot.service import wait_gates as wait_gates_svc
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import text as _wt_text
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 def anchors(**kw): return _wt_anchors._anchors("projects/alpha", who="you@example.com", **kw)
 def stored(): return [e["url"] for e in json.loads((T / "store/anchors.json").read_text()).get("projects/alpha", [])]
 def refuse(name, f, *want):

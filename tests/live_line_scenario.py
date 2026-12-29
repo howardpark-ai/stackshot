@@ -94,7 +94,7 @@ from stackshot.web import server
 from stackshot.web import publish as _web_publish
 from stackshot.core import config as _cfg
 from stackshot.core.instance import NAME
-from stackshot.service import released as released_svc, released_live as rlive_svc, merge_progress as mprog, telling
+from stackshot.service import released as released_svc, released_live as rlive_svc, merge_progress as mprog
 from stackshot.anchors import merge_log as _mlog
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
@@ -103,14 +103,9 @@ _env.no_publish()
 rlive_svc._OWN_REPO[:] = [REPO]
 rlive_svc.HERE = T / "repo"
 pushed = _env.push_log(T)
-THREADS = []; _real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake", result=None):
-    th = _real_tell(gid, owner, note, tag, result)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
+drain = _env.follow_notices()
 def pushes():
-    while THREADS: THREADS.pop(0).join(30)
+    drain()
     return pushed()
 # the hub's merge log: PR #41's body names item 12 (a tie no anchor makes)
 _mlog.path = lambda: T / "state/anchor-hub/merges.jsonl"
