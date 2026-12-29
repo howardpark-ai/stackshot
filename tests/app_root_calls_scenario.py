@@ -53,7 +53,6 @@ def rss_kib(pid):
 
 
 def _board_patches():
-    from stackshot.web.auth import signin as _signin
     import _env
     _env.client_id()
     _env.sign_in("google")

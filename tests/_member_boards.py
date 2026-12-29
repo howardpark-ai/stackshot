@@ -104,7 +104,6 @@ def start_board(name):
     """The server modules, with the fixture's items saved as the server saves them and a canvas on item a1; the sign-in is the board's own."""
     from stackshot.web import server, publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    from stackshot.web.auth import signin as _signin
     from stackshot.service import store as _svcstore, writes as _writes, telling, landed, canvas_write
     _env.no_publish()
     _env.notices()

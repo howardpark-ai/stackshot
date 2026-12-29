@@ -392,7 +392,6 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     from stackshot.web import server, all_boards as _ab, home_rows as _rows, publish as _web_publish
     from stackshot.core import frontdoor_identity as _ident
     from stackshot.service import store as _svcstore, writes as _writes
-    from stackshot.web.auth import signin as _signin
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     _env.no_publish()
     _env.client_id()
