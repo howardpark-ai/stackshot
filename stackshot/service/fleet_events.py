@@ -279,4 +279,4 @@ def fleet_builder() -> str:
 
 def fleet_names() -> dict[str, str]:
     """letter → fleet name, from each machine's live state (a letter with no state stays a letter)."""
-    return {L: _fleet.read(L, "machine").get("fleet") or L for L in _fleet.letters()}
+    return {L: _fleet.current_name(_fleet.read(L, "machine").get("fleet") or L) for L in _fleet.letters()}

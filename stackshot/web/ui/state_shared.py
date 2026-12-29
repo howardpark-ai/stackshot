@@ -153,7 +153,7 @@ def provision_lag(now) -> list[tuple[str, bool]]:
     try:
         from stackshot.fleet import clients as _cl
         st = _cl.load(); ts = now.timestamp()
-        on = {str(m.get("fleet") or k): _cl.online(m, ts) for k, m in st["machines"].items()}
+        on = {name: _cl.online(m, ts) for name, m in _cl.reporting(st).items()}
         return [(h, on.get(h, False)) for h, _, _ in _cl.puller_lag(st)]
     except Exception:
         return []
