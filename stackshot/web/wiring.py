@@ -3,17 +3,16 @@
 The areas under service/ cannot import the surface, so each holds a `Hooks` table that this module fills once with `install`; the tables look up what they reach on the owner module when a hook runs, so a suite that replaces
 a function on its owner reaches the passes. Three steps, called once each by web/server.py at its import, in this order (the order is part of what the server is, and tests/stamp_scenario.py, part `phase_sweep`, pins it):
 
-  install_early(host)   the write path's search step, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
+  install_early()       the write path's search step, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
   build()               the MCP application (web/app.py): FastMCP, the middleware, the tools and the routes, which take their callables from here, late-bound
   install_late()        the hand-off clock's name and the thirteen other hook tables
 
-`server.py` runs as `__main__`, so this module cannot import it: `install_early` is handed the server module, which is the first owner of the `S` the passes written against it read (`pass_host` in the runner's table). Every hook of a table is looked up on the module that owns it
+Every hook of a table is looked up on the module that owns it
 (`_late_in(module, "name")`, a `getattr` when the hook runs), never on the server module: a suite that replaces `_session_id`, `_owed_mark` and the like sets them on `stackshot.web.page_debts`, `_roles_sync_safe` on `stackshot.projects.project_registry`.
 The comments above each table are the server's own, from where the tables were written: "this module" in them is the server module."""
 from __future__ import annotations
 import importlib
 import time             # the clock `_busy_live` reads (`time.time`): a suite that pins the clock sets `time` on this module too
-from types import SimpleNamespace
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
@@ -34,12 +33,10 @@ from stackshot.service import released_live as _rlive
 from stackshot.service import checks_hooks as _checks_hooks
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import github_events as _github_events
-from stackshot.service import retire_passes as _retire_passes
 from stackshot.service import stamp as _stamp_svc
 from stackshot.service import passes_hooks as _passes_hooks
 from stackshot.service import client_reads as _client_reads
 from stackshot.service import recycle as _recycle_svc
-from stackshot.service import merge_progress as _merge_progress
 from stackshot.web import home as _home
 from stackshot.web import home_rows as _home_rows
 from stackshot.web import search as _search
@@ -72,24 +69,14 @@ from stackshot.service import audit_ticks as _audit_ticks
 from stackshot.service import answer as _answer_svc
 from stackshot.web import answers as _answers_mod
 from stackshot.web import page_debts as _pdebts
-from stackshot.web.page_debts import _OWED_LOCK
 from stackshot.web import render as _rmod
 from stackshot.web.ui import state_shared as _state_shared
 from stackshot.router import router_live as _router_live
 from stackshot.projects import pages as _pages
-from stackshot.anchors import event_log as _elog
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
 from stackshot.audit import audit_checks as _ac
-
-_HOST: Any = None       # the server module, set by `install_early`: the first owner of the passes' `S` (`pass_host` below)
-
-# The names the passes written against the server module (model/item_project_pass.py, model/last_activity_pass.py, waits/until_pass.py, waits/members_pass.py) read off their `S` that neither the server module nor service/stamp.py,
-# service/retire_passes.py or service/merge_progress.py carries: the owners of the renderer, the pull-request event log and the merge pass. A suite or a tool that builds its own `stamp.PassHost` names this
-# namespace as its last owner.
-PASS_NAMES = SimpleNamespace(_rmod=_rmod, _elog=_elog, _merge_progress=_merge_progress)
-
 
 def _late_in(module: Any, name: str) -> Callable[..., Any]:
     """A function of its owner module looked up when it is called (not when the table below is built), so a suite that replaces it on the owner reaches the create."""
@@ -144,11 +131,8 @@ def _front_held(*a: Any, **k: Any) -> Any:
     return _fs.held(*a, **k)
 
 
-def install_early(host: Any) -> None:
-    """The first step: the write path's steps, the GitHub mirror's hooks, the default mover, the page gate's switch and the router's and queue's switches. `host` is the server module, the first owner of the passes' `S` (`pass_host`)."""
-    global _HOST
-    _HOST = host
-
+def install_early() -> None:
+    """The first step: the write path's steps, the GitHub mirror's hooks, the default mover, the page gate's switch and the router's and queue's switches."""
     # The one step of a save that sits above service/ (service/writes.py calls the others on their owner modules). Looked up when a save runs, so a suite that replaces it on its owner module reaches the save.
     _writes.install(_writes.Steps(search_touch=lambda gid: _search.touch(gid)))
 
@@ -305,14 +289,14 @@ def install_late() -> None:
         notice_asked=lambda *a, **k: _tool_get._notice_asked(*a, **k),
         notice_report=lambda *a, **k: _tool_get._notice_report(*a, **k),
         owed_brain_skip=_late_in(_pdebts, "_owed_brain_skip"),
-        owed_lock=lambda: _OWED_LOCK,
+        owed_lock=lambda: _pdebts._OWED_LOCK,
         owed_load=_late_in(_pdebts, "_owed_load"),
         owed_readable=_late_in(_pdebts, "_owed_readable"),
         owed_save=_late_in(_pdebts, "_owed_save"),
         owed_settle=_late_in(_pdebts, "_owed_settle"),
         page_ts=lambda *a, **k: _pdebts._page_ts(*a, **k),      # the owner module's own function, looked up at each call: a suite that puts a page's time in place of the real one sets it on page_debts
-        pass_host=lambda: _stamp_svc.PassHost(_HOST, _stamp_svc, _retire_passes, _merge_progress, PASS_NAMES),
         publish=_late_in(_pubmod, "_publish"),
+        renderer=lambda: _rmod,
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_held_only_for_recycle=lambda *a, **k: _rmod.held_only_for_recycle(*a, **k),
         rmod_recycle_due=lambda *a, **k: _rmod.recycle_due(*a, **k),

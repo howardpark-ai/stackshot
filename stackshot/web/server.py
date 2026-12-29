@@ -154,7 +154,7 @@ else:
 
 
 from stackshot.web import wiring as _wiring  # noqa: E402  — the hook tables and the MCP application (web/wiring.py): its three steps run in the order they have always run, `install_early` here, `build` below, `install_late` after it
-_wiring.install_early(sys.modules[__name__])   # the hook tables of the write path and the switches; this module, run as `__main__` in production, is handed over as the first owner of the passes' names
+_wiring.install_early()   # the hook tables of the write path and the switches
 
 
 # ----------------------------------------------------------------------------- MCP surface

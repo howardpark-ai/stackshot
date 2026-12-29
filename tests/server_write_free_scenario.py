@@ -37,7 +37,7 @@ check("1 no other service module keeps one", not any(others.values()), {k: v for
 
 # ---------------------------------------------------------------- 2. tables
 SERVER = parse("web/server.py")
-WIRING = parse("web/wiring.py")        # the tables are installed here (the server hands the module itself to `install_early`, which is what `_late` looks a name up on)
+WIRING = parse("web/wiring.py")        # the tables are installed here
 TABLES = ("_writes", "_telling", "_create_svc", "_gates", "_update_svc", "_runner", "_wake_hooks", "_handoff_hooks", "_stall_hooks", "_checks_hooks", "_passes_hooks", "_foryou_hooks", "_save_hooks", "_item_read")
 STEPS = ("install_early", "install_late")
 is_install = lambda n: isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Attribute) and n.value.func.attr == "install" and isinstance(n.value.func.value, ast.Name)
