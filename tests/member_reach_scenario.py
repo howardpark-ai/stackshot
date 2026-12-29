@@ -40,7 +40,7 @@ from stackshot.web import app_root_session as _app_root, board_home as _board_ho
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.routes import client_api as _client
 from stackshot.web.ui import render_lookup as _lookup
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, outside_reads as _outside
+from stackshot.service import caller_pass as _caller_pass, client_reads as _client_reads, member_scope as _scope, outside_reads as _outside
 
 emails = {p.name: sorted(p.emails)[0] for p in _members.members()}
 ADMIN, MEMBER = emails["Alder"], emails["Birch"]
@@ -58,8 +58,9 @@ check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.RO
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
 CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session
 check("every write of /client/{what} is fleet-wide, listed in member_reach.CLIENT_WRITES, or closed here", not writes - _reach.CLIENT_WRITES - CLOSED_WRITES, sorted(writes - _reach.CLIENT_WRITES))
-dispatcher = next(n for n in parse("stackshot/web/routes/client_api.py").body if getattr(n, "name", "") == _client._client_api_read.__name__)
-reads = compared(dispatcher, "what")
+reads = set()      # a read is answered by a branch of the route's dispatcher, or else by the function it hands every other name to
+for path, fn in (("stackshot/web/routes/client_api.py", _client._client_api_read), ("stackshot/service/client_reads.py", _client_reads._client_get)):
+    reads |= compared(next(n for n in parse(path).body if getattr(n, "name", "") == fn.__name__), "what")
 CLOSED_READS = set()      # reads closed to such a member on purpose
 check("the reads of /client/{what} were found in the dispatcher", len(reads) > 15, sorted(reads))
 check("every read of /client/{what} is listed in member_reach.CLIENT_READS, or closed here", not reads - _reach.CLIENT_READS - CLOSED_READS - set(_outside.READS), sorted(reads - _reach.CLIENT_READS))
