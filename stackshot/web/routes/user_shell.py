@@ -18,7 +18,7 @@ socket or answer is closed with its session, and within RECHECK_SECONDS when the
 
 Each session and socket opened and each refusal is a line of the access log (`_log`), with whose shell it is and who asked, never a ticket, a session or a cookie.
 
-To the machine go two headers it trusts, `X-Forwarded-User` and `X-Stackshot-Proxy-Key` (that machine's own key), with `X-Forwarded-Prefix: /shell`; the browser's cookie, authorization and any
+To the machine go the headers it trusts, the signed-in person's address (`X-Auth-Request-Email`, which a machine set up by salamander's member install reads, and `X-Forwarded-User`) and `X-Stackshot-Proxy-Key` (that machine's own key), with `X-Forwarded-Prefix: /shell`; the browser's cookie, authorization and any
 identity or key header it sent never go, and the certificate must be the record's `cert_file`.
 """
 from __future__ import annotations
@@ -59,6 +59,7 @@ from stackshot.web.routes import sessions_proxy as _sp
 from stackshot.web.ui import member_menu as _menu
 
 PREFIX = "/shell"
+EMAIL_HEADER = "X-Auth-Request-Email"      # the identity header a machine's sign-in check reads (salamander contrib/member/install.sh, SALA_OWNER_IDENTITY_HEADER)
 ENTER = PREFIX + "/enter"
 COOKIE = "__Host-stackshot_shell"
 TICKET_SECONDS = 60
@@ -348,7 +349,7 @@ class _Open:
 
 def _upstream_headers(conn: HTTPConnection, who: str, key: str) -> dict[str, str]:
     """What the machine is told about the caller, ours only: none of these is in the list of the browser's headers that go on."""
-    return {_sp.USER_HEADER: who, _sp.KEY_HEADER: key, _sp.PREFIX_HEADER: PREFIX, **dict(_sp.forwarded_for(conn))}
+    return {EMAIL_HEADER: who, _sp.USER_HEADER: who, _sp.KEY_HEADER: key, _sp.PREFIX_HEADER: PREFIX, **dict(_sp.forwarded_for(conn))}
 
 
 async def _pass_on(request: Request, vm: _conf.VM, token: str, grant: Grant, path: str) -> Response:
