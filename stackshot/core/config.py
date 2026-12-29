@@ -1649,6 +1649,13 @@ def web_client_api_under_name() -> bool:
     return WEB_CLIENT_API_UNDER_NAME.value()
 
 
+def vm_token_held(machine: str, cfg: dict[str, Any] | None = None) -> bool:
+    """Whether the server holds `machine`'s token as a VM's board token on every call: [vm_github] names it and the board serves its client API at its own name. A call that came in by that name holds every
+    token, whatever this says (service/member_scope.py `_board_only`)."""
+    return (machine in VM_GITHUB_MACHINE.read(VM_GITHUB_MACHINE.raw(cfg), ())
+            and WEB_CLIENT_API_UNDER_NAME.read(WEB_CLIENT_API_UNDER_NAME.raw(cfg), False))
+
+
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address, and a value that is a second name beside the board's stored one."""
     v = WEB_PATH_PREFIX.raw(cfg)

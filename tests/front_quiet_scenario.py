@@ -88,7 +88,8 @@ _env.no_owing_note()
 pushes = _env.push_log(T)
 drain = _env.follow_notices()
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 def cli_row(who, started=STARTED, status="idle"):
     """The CLI's own registry row of a pane on this box: an interactive pane with its sessionId and when its process started (ms)."""
     (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "startedAt": int(started * 1000),

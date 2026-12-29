@@ -74,7 +74,8 @@ from stackshot.waits import handoff as H
 _env.no_publish()
 _env.no_owing_note()
 pushed = _env.push_log(T)
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 _stored_roles.follow(pages, T / "store", T / "brain")
 pages.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")

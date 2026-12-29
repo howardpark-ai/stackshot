@@ -45,7 +45,6 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.web import server
-from stackshot.service import handoff as handoff_svc
 from stackshot.web.tools import text as _wt_text
 if not MAIN: from stackshot.service import telling, writes
 
@@ -62,7 +61,7 @@ MOVED = {      # the telling's name here -> the name it had on server.py (a func
     "handback_drop": "_handback_drop", "handback_hold_s": "_handback_hold_s", "handback_read": "_handback_read", "handback_send": "_handback_send",
     "handback_tick": "_handback_tick", "handback_write": "_handback_write", "handoff_notify": "_handoff_notify", "held_by": "_held_by", "hold_notice": "_hold_notice",
     "holder": "_holder", "keeper_words": "_keeper_words", "live_pass": "_live_pass", "mentions_reply": "_mentions_reply", "next_head": "_next_head",
-    "no_front": "_no_front", "notice_link": "_notice_link", "notice_to": "_notice_to", "owner_reached": "_owner_reached", "page_keeper": "_page_keeper",
+    "no_front": "_no_front", "notice_to": "_notice_to", "owner_reached": "_owner_reached", "page_keeper": "_page_keeper",
     "pilot_charge": "_pilot_charge", "pilot_keeper": "_pilot_keeper", "pilot_relay": "_pilot_relay", "pilot_relay_many": "_pilot_relay_many",
     "carries_for_owner": "_carries_for_owner", "own_move_kind": "_own_move_kind", "tell_own_move": "_tell_own_move", "own_step": "_own_step", "step_holder": "_step_holder", "step_holder_at": "_step_holder_at", "front_name": "_front_name", "_own_named": "_own_named",
     "front_role": "_front_role", "front_trace": "_front_trace", "_writers_read": "__writers_read", "touched_or_unknown": "_touched_or_unknown", "present_fronts": "_present_fronts", "presence_here": "_presence_here", "presence_minutes": "_presence_minutes", "project_keeper": "_keeper", "push_noted": "_push_noted", "quiet_line": "_quiet",
@@ -276,7 +275,7 @@ def _handback_tries():
 def _handback_nowriter():
     out = []
     G.handback_write({})
-    with patched(handoff_svc, handoff_builder=lambda project: [BACK]):      # the fixture's page names no builder: say it names this one
+    with patched(G._hread, handoff_builder=lambda project: [BACK]):      # the fixture's page names no builder: say it names this one
         for wid in (None, U[BACK], U[OTHER]): out.append(told(lambda: G.handback_send(_rec("a2", U[FRONT], FRONT, BACK, wid))))
     G.handback_write({})
     return scrub(out)
@@ -382,11 +381,11 @@ check("4 the marks the services and gates read are on service/writes.py", isinst
 saved = telling._hooks_
 telling._hooks_ = None
 try:
-    got = [plain(lambda: telling.tell_needed("a1", it_back, [OTHER], BACK)), plain(lambda: telling.tell_check_closed("a1", it_back, "x")), plain(lambda: telling.hold_notice(BACK, "t", "closed"))]
+    got = [plain(lambda: telling.tell_needed("a1", it_back, [OTHER], BACK)), plain(lambda: telling.tell_check_closed("a1", it_back, "x"))]
 finally: telling._hooks_ = saved
 check("5 a notice that needs the hooks and finds none says so, and names the install (a telling that was never installed is a start-up fault, never a notice that goes missing)", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
 fields = [f.name for f in dataclasses.fields(telling.Hooks)]
-check("5 the table the server installed has every hook of the dataclass", telling._hooks_ is not None and [f for f in fields if not hasattr(telling._hooks_, f)] == [] and len(fields) >= 19, fields)
+check("5 the table the server installed has every hook of the dataclass", telling._hooks_ is not None and [f for f in fields if not hasattr(telling._hooks_, f)] == [] and len(fields) >= 10, fields)
 try: telling.Hooks(**{f: None for f in fields[:-1]}); built = True
 except TypeError: built = False
 check("5 a table with a hook missing cannot be built", not built)

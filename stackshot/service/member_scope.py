@@ -153,7 +153,7 @@ def _board_only(who: str) -> bool:
         return False
     if BY_NAME.get():
         return True
-    return who.removeprefix(MACHINE) in _cfg.VM_GITHUB_MACHINE.value() and _cfg.web_client_api_under_name()
+    return _cfg.vm_token_held(who.removeprefix(MACHINE))
 
 
 def board_held() -> bool:
