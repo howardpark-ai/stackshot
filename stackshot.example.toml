@@ -1365,3 +1365,9 @@ app_dir = ""                                        # the folder with app.json (
 write = []                                          # ["owner/name"]: contents, pull requests and issues write. No workflows, no administration
 read = []                                           # ["owner/name"]: read only. One owner cannot be in both lists
 sessions = []                                       # the session names assigned to that machine. While web.client_api_under_name is on, its token polls and acks for these alone
+[slack_post]                                        # OPTIONAL: the `slack_post` tool, for one agent that runs where no Slack token may be (a VM): the server posts with its own token
+                                                    # (stackshot/service/slack_post.py; docs/configuration-integrations.md). No agent = no tool.
+                                                    # Put it in the one board's own file: a table in an included base is not read.
+agent = ""                                          # the one agent that may post, by the name its agent key was issued for. Needs [agent_keys] mode "observe" or "enforce". Restart to add or drop the tool
+channels = {}                                       # the name a caller gives = the Slack channel's id (it begins with C, G, or D for a direct message with the bot), e.g. { general = "CHANNEL_ID" }. Nothing else can be posted to
+token_file = ''                                     # (single quotes: the suites find [github] token_file by its double ones) a file (`~` allowed, mode 600) holding a Slack bot token with `chat:write`, e.g. "~/.config/stackshot/slack-post.token"; posting is off with no file, or one that holds anything but an `xoxb-` token
