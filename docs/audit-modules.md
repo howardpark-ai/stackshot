@@ -203,7 +203,7 @@ idle like any other and goes to the project's builder.
   mark_handed / mark_none                       the record `metadata.hand_idle` ({"handed_at", "from", "to", "none_at", "mover_told_at"}) that keeps the limits
   handed_recently / none_told_recently          the 24-hour limits
   mover_due / mover_first / mark_mover_told / idle_hours   the hourly tell of the mover of an item no builder was free to take (`MOVER_EVERY`), and which of its tells is the first of a stretch (`MOVER_STRETCH`)
-  skips(items, now, front, queue, same)         [(gid, gate)] of the items with an idle line that the hand-over leaves alone and the `GATE_*` text of the gate that did it (the mover tell tick logs each once an hour)
+  skips(items, now, front, queue, same)         [(gid, gate)] of the items with an idle line that the hand-over leaves alone and the `GATE_*` text of the gate that did it (the mover tell tick logs each once, until the gate changes)
   tell_enabled / tell_due / tell_all             the idle mover's tell (`[audit] mover_tell`, on by default), its own tick that runs whether or not `hand_idle` is on: the same clock, no builder asked for, no item moved (`audit_ticks._mover_tell_tick`)
 ```
 
