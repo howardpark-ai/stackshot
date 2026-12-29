@@ -343,7 +343,7 @@ def tick_phase():
 
 def tick_handoff():
     seen = []
-    during([(HO, "handoff_on", lambda: True), (HO, "handoff_paused", lambda: False), (HO, "handoff_env", lambda now: None), (HO._ho, "plan", lambda items, env: seen.append(items) or []),
+    during([(HO, "handoff_on", lambda: True), (HO, "handoff_paused", lambda: False), (HO, "handoff_env", lambda now: types.SimpleNamespace()), (HO._ho, "plan", lambda items, env: seen.append(items) or []),
             (HO, "handoff_exec", lambda *a, **k: [])], lambda: HO.handoff_tick(time.time()))
     return plain(seen)
 
