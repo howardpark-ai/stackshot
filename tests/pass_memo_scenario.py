@@ -69,7 +69,7 @@ from stackshot.core import runner as _runner
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.projects import projects as _prj
-from stackshot.service import handoff as handoff_svc, handoff_cold as hcold_svc, stall as stall_svc, stall_tick as stalltick_svc, telling
+from stackshot.service import handoff as handoff_svc, handoff_cold as hcold_svc, stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import store as _service_store
 try:
     from stackshot.core import passmemo as PM
@@ -88,17 +88,7 @@ def _cold_stub(msg):
 hcold_svc.COLD_RUNNER = _cold_stub
 PUSHLOG = T / "push.log"
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, who, note, tag="wake"):
-    th = _real_tell(gid, who, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
-    while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 
 # ---- counters on what a pass should do once
 COUNT = {"roles": 0, "unreadable": 0, "opens": {}}

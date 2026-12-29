@@ -1384,7 +1384,6 @@ def part_caller_keys():
     from stackshot.web.routes import client_api as _client_api_mod
     from stackshot.service import projects as _projects_svc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from starlette.testclient import TestClient
     from stackshot.web.colorcombos import WEB_LABEL as WL
@@ -1392,7 +1391,7 @@ def part_caller_keys():
     from cryptography.hazmat.primitives import serialization
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
 
     _src_tag = lambda a: CP._source_tag(a)

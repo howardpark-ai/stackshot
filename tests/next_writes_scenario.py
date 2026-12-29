@@ -675,8 +675,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
 
     # the owner-change notice: the line set, or that lines were removed, never someone else's head line
     told = []
-    _tw = telling.tell_woken
-    telling.tell_woken = lambda gid, to, line, tag="wake": told.append((to, line))
+    put_back = _env.notices(lambda gid, to, line, tag="wake": told.append((to, line)))
     gn = create(f"{ENG}: keeper line", sender=GEN)
     upd(gn, GEN, mover=ENG)      # the notice goes to the item's mover alone
     upd(gn, MAIN, next=f"{MAIN}: my line")
@@ -687,7 +686,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     told.clear(); telling.OWNER_HEARD.clear()      # one notice per item per window
     upd(gn, MAIN, next=f"{ENG}: keeper line")
     check("notice: setting a line identical to another session's says nothing about next", not any("set next:" in l for _, l in told), told)
-    telling.tell_woken = _tw
+    put_back()
 
     # the migration's own write: a nameless line given a name keeps its writer
     gm = _model_ids._norm_id(_wt_create._create(subject="[home] a thing", description=DESC, project=STK, owner=MAIN, next="nameless line").split()[1])     # a line stored before N1: only the server's own write can make one now

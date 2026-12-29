@@ -112,7 +112,6 @@ from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 _cfg.CFG.setdefault("pilot", {})["never_named"] = ["work-osprey", "home-beta"]      # the page keeper is a background agent of its page here; the server names no keeper in an item's needs on its own
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
-from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.model import decision_gates as _dg
 from stackshot.service import checks as checks_svc
@@ -2200,11 +2199,11 @@ _update_svc._update(g4, priority="p3", sender="home-beta"); check("confirmed: a 
 _update_svc._update(g4, ask=ASK, sender="home-beta"); check("confirmed: an ask written alone adds the decision need, a state change: confirm and state clock move", rd(g4)["metadata"].get("needs") == ["decision"] and rd(g4)["confirmed"] > 1000.0 and rd(g4)["state_updated"] > 1000.0, rd(g4))
 t0 = time.time(); _update_svc._update(g4, next="pick one", sender="home-beta"); check("confirmed: a state change sets it with the state clock", rd(g4)["confirmed"] == rd(g4)["state_updated"] >= t0, rd(g4))
 # the confirm tool: confirmed only; no page, no relay; published
-pubs = []; _pub_ = _web_publish._publish; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: pubs.append(1)
+pubs = []; put_back = _env.publishes(lambda: pubs.append(1))
 setf("a1", confirmed=1000.0, updated=2000.0, state_updated=2000.0); before = rd("a1")
 led0 = json.dumps(_web_page_debts._owed_load(), sort_keys=True); n0 = len(wait_push(0)); t0 = time.time()
 res = _wt_complete.stackshot_confirm("a1", sender="work-osprey-main"); after_ = rd("a1"); settle()
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = _pub_
+put_back()
 check("confirm: sets confirmed only (updated, state_updated, metadata, status as they were); the writer stamps beside it (written_at: when the session last wrote the item; mover_wrote_at: when its mover did, and this sender is the mover) are the other fields that move",
       after_["confirmed"] >= t0 and after_.get("written_at", 0) >= t0 and after_.get("mover_wrote_at", 0) >= t0 and {k: v for k, v in after_.items() if k not in ("confirmed", "written_at", "mover_wrote_at")} == {k: v for k, v in before.items() if k not in ("confirmed", "written_at", "mover_wrote_at")}, (before, after_))
 check("confirm: replies 'confirmed <gid> at <time>.' and the item", re.match(r"confirmed a1 at \w{3} \w{3} \d{1,2}(st|nd|rd|th)(?: \d{4})? \d\d:\d\d\.\na1 \[open\] ", res) is not None

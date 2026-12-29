@@ -130,19 +130,8 @@ QUEUED, PAUSED = T / "push-queued.txt", T / "push-paused.txt"
                                f"if os.path.exists({str(PAUSED)!r}) and a[0] in open({str(PAUSED)!r}).read().split():\n    print('queued (paused for a reboot) → ' + a[0]); sys.exit(1)\n"
                                f"print('delivered → ' + a[0])\n")
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-THREADS = []
-_real_tell = telling.tell_woken
 TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
-def _tell(gid, owner, note, tag="wake"):
-    TOLD.append([owner, note])
-    th = _real_tell(gid, owner, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
-    while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
 def pushes(): return [json.loads(l) for l in PUSHLOG.read_text().splitlines()] if PUSHLOG.exists() else []
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 def clear_pushes(): PUSHLOG.unlink(missing_ok=True)

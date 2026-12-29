@@ -102,22 +102,13 @@ from stackshot.service import owner_words as _ow
 from stackshot.web import publish as _web_publish
 from stackshot.web import answers as answers_mod
 from stackshot.notify import foryou_rows as _fy
-from stackshot.service import telling
 _env.no_publish()
 _env.no_owing_note()
 
 # the REAL telling path, with only the push script replaced by one that logs what it was asked to deliver (the front gate and the roles are the real ones)
 PUSHLOG = T / "push.log"
 _pushed = _env.push_log(T)
-TH = []
-_real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake", result=None):
-    th = _real_tell(gid, owner, note, tag)
-    if th: TH.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while TH: TH.pop(0).join(30)
+drain = _env.follow_notices()
 def pushes(): drain(); return _pushed()
 def pushes_to(sid): return [p for p in pushes() if p[0] == sid]
 
