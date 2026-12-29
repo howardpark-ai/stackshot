@@ -81,11 +81,13 @@ def _place_words(place):
         if place.startswith(head):
             return _t(key, host=place[len(head):])
     return place
+_ADDRESS = re.compile(r"https?://[^\s<>\"]+", re.I)      # a box that is one web address; `<id>` marks a placeholder, which opens nothing
 def _cmd_block(text, link=True, label=None, context=""):
     """A command to copy (a step's command or fenced block): its text escaped in a code block, with a Copy button beside it. The one place a command box is drawn. With [steps] owner_shell set, a line
     above the box names where the command runs ("Runs on <machine>", "In PowerShell"); in sala's Shell (owner_shell = "sala-shell") with a valid [steps] shell_url, an "Open shell" link to that page in a new tab
     sits on the line too, when `link` is true (a step with several commands passes it for its first box only). `context` is the text around the command: with sala-shell, `Type at <host>:` in it makes the line "Type at <host>" and draws
-    no link (the command is typed at that machine's own console, not in the Shell). A box with no place to name and no link is the plain box."""
+    no link (the command is typed at that machine's own console, not in the Shell). A box that holds one http(s) address and nothing else has a link on that line that opens it in a new tab; the address stays in the box to copy.
+    A box with no place to name and no link is the plain box."""
     label = _t("home.copy_clipboard") if label is None else label
     place, in_shell = _sc.runs_on(text, context)
     url = _cfg.shell_url() if in_shell and link else ""
@@ -93,6 +95,8 @@ def _cmd_block(text, link=True, label=None, context=""):
     if place or url:
         head = ('<div class="cplace">' + (f'<span>{esc(_place_words(place))}</span>' if place else "")
                 + (f'<a class="cshell" href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_shell"))}</a>' if url else "") + '</div>')
+    if _ADDRESS.fullmatch(text.strip()):      # its own line, not .cplace: that one says where a command runs
+        head += f'<div class="copen"><a href="{esc(text.strip())}" target="_blank" rel="noopener noreferrer">{esc(_t("home.open_address"))}</a></div>'
     return head + f'<div class="cmd"><pre><code>{esc(text)}</code></pre><button type="button" class="b copy" aria-label="{esc(label)}">{esc(_t("js.copy"))}</button></div>'
 def _cmd_blocks(cmds, seen=None, context="", **kw):
     """The boxes of several commands, with the Open shell link on the first box that can carry one: `seen` is a one-item list that says a link is already drawn in the same step (or in the same block of steps), and is

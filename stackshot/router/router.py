@@ -1873,7 +1873,7 @@ def prompt_for(root: str, rows: list[tuple[str, dict[str, Any]]], cx: Context, o
     return "\n".join(lines)
 
 
-def build_argv(system: str | None = None, model_name: str | None = None, lane: str | None = None) -> list[str]:
+def build_argv(system: str | None = None, model_name: str | None = None, lane: str | None = None, env: dict[str, str] | None = None) -> list[str]:
     """The argv of a call. From a login shell (so the CLI finds its own sign-in and PATH as in a pane), with the API
     variables unset after the profile has run: ANTHROPIC_API_KEY, ANTHROPIC_CUSTOM_HEADERS, CLAUDE_CODE_ENTRYPOINT and the
     others in [router] unset_env (`env -u`), and any other ANTHROPIC_* or CLAUDE_CODE_USE_* variable (a provider switch), so the
@@ -1886,35 +1886,36 @@ def build_argv(system: str | None = None, model_name: str | None = None, lane: s
     is empty, so no project source exists either. (--bare would also skip the hooks, but it reads no OAuth sign-in.)
     `lane` (a sala lane name, the audit's `[audit] lane`) puts the CLI on that lane: the command becomes `salamander lane exec <lane> -- <command>`, which
     runs it with the lane's environment (its provider switch, region and model ids) and no other provider's key. The variables above are unset first, so the lane's own
-    land on a clean slate. None (the default, every other call) = the [router] command as it is."""
+    land on a clean slate. None (the default, every other call) = the [router] command as it is. `env` = variables set for the call, after the unset ones are gone (a call's output budget)."""
     names = [n for n in _list("unset_env", ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_ENTRYPOINT"]) if re.fullmatch(r"[A-Z_][A-Z0-9_]*", n)]
     wrap = ["salamander", "lane", "exec", lane, "--"] if lane else []
     cli = ["-p", "--model", model_name or model(), "--tools", "", "--output-format", "json", "--no-session-persistence", "--disable-slash-commands",
            "--strict-mcp-config", "--safe-mode", "--setting-sources", "project", "--system-prompt", RUBRIC if system is None else system, *_list("extra_args", [])]
     unset = " ".join(f"-u {n}" for n in names)
+    put = [f"{k}={v}" for k, v in (env or {}).items()]
     if _conf("login_shell", True) not in (False, "false", "no", "0"):
         script = ('for v in $(compgen -e); do case "$v" in ANTHROPIC_*|CLAUDE_CODE_USE_*) unset "$v";; esac; done; '
                   f'exec env {unset} "$@"')
-        return ["bash", "-l", "-c", script, "stackshot-router", *wrap, *command(), *cli]
-    return ["env", *(a for n in names for a in ("-u", n)), *wrap, *command(), *cli]
+        return ["bash", "-l", "-c", script, "stackshot-router", *put, *wrap, *command(), *cli]
+    return ["env", *(a for n in names for a in ("-u", n)), *put, *wrap, *command(), *cli]
 
 
-def run_call(message: str, system: str | None = None, model_name: str | None = None, lane: str | None = None, timeout: float | None = None) -> dict[str, Any]:
-    """Start one call with `message` on stdin → {status, exit, duration_s, text, usage, cost_usd, api_ms, turns, note}.
+def run_call(message: str, system: str | None = None, model_name: str | None = None, lane: str | None = None, timeout: float | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Start one call with `message` on stdin → {status, exit, duration_s, text, usage, cost_usd, api_ms, turns, stop_reason, note}.
     status: ok (the CLI answered) · timeout (killed after [router] timeout_seconds) · exit (non-zero exit status) · error (the
     CLI's own JSON says is_error) · spawn (could not start) · badjson (stdout is not the CLI's JSON). It runs in an empty
     temporary directory, so no project's CLAUDE.md is read, and in its own process group, which a timeout kills. `system` = another
     system prompt than the router's rubric (the page-debt call, page_debt.py, passes its own); `model_name` = another model than [router] model
     (the re-bullet pass, tools/rebullet_descriptions.py, runs on a Haiku-class one); `lane` = a sala lane to run the call on (the daily board audit passes `[audit] lane`;
     see build_argv), None = the [router] command's own lane, which is what every other call uses; `timeout` = seconds before the call is killed, instead of [router] timeout_seconds
-    (the check on a wait a session sets, self_wait.py, waits for its answer inside a write and takes a short one)."""
-    out: dict[str, Any] = {"status": "spawn", "exit": None, "duration_s": 0.0, "text": "", "usage": {}, "cost_usd": None, "api_ms": None, "turns": None, "note": ""}
+    (the check on a wait a session sets, self_wait.py, waits for its answer inside a write and takes a short one); `env` as in build_argv."""
+    out: dict[str, Any] = {"status": "spawn", "exit": None, "duration_s": 0.0, "text": "", "usage": {}, "cost_usd": None, "api_ms": None, "turns": None, "stop_reason": "", "note": ""}
     t0 = time.monotonic()
     limit = timeout_s() if timeout is None else max(1.0, float(timeout))
     try:
         with tempfile.TemporaryDirectory(prefix=_cfg.ROUTER_CWD_PREFIX) as cwd:
             # [agents_box] ssh set: the same call runs on that box, in an empty temporary directory made there (the prefix the puller knows a router call by) and ended there at the limit
-            p = subprocess.Popen(_ab.argv(build_argv(system, model_name, lane), scratch=_cfg.ROUTER_CWD_PREFIX, remote_timeout=limit + 5), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
+            p = subprocess.Popen(_ab.argv(build_argv(system, model_name, lane, env), scratch=_cfg.ROUTER_CWD_PREFIX, remote_timeout=limit + 5), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd,
                                  start_new_session=True)
             try:
                 stdout, stderr = p.communicate(message, timeout=limit)
@@ -1943,6 +1944,7 @@ def run_call(message: str, system: str | None = None, model_name: str | None = N
         out["cost_usd"] = d.get("total_cost_usd") if isinstance(d.get("total_cost_usd"), (int, float)) else None
         out["api_ms"] = d.get("duration_api_ms") if isinstance(d.get("duration_api_ms"), (int, float)) else None
         out["turns"] = d.get("num_turns") if isinstance(d.get("num_turns"), (int, float)) else None
+        out["stop_reason"] = str(d.get("stop_reason") or "")
     if (why := _ab.unreachable(p.returncode, stderr)):
         out.update(status="spawn", note=_clean(why, 160))         # ssh could not reach the agents' box: the call never ran (logged); the callers retry or fall back as for any call that could not start
     elif p.returncode != 0:

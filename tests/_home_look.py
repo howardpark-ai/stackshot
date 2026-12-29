@@ -325,10 +325,6 @@ def start() -> Env:
     (T / "state/ui-prefs.json").write_text(json.dumps({"users": {ADA: {"lang": "ko"}, DEE: {"lang": "ko"}}}), encoding="utf-8")
 
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     toml = _instance.set_person(toml, "ada")
     board = f"http://127.0.0.1:{server_port}"
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{board}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{board}"'),
@@ -357,9 +353,8 @@ name = "{OTHER}"
 url = "http://127.0.0.1:{stand_port}/mcp"
 token_file = "{tmp}/secrets/{OTHER}-token"
 '''
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, toml, rulebook=False)
     (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 
     BUILD = "00000000-0000-4000-8000-000000000001"
     now = time.time(); H = 3600; D = 86400

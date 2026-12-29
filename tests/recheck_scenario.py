@@ -584,5 +584,21 @@ STATE.write_text(json.dumps(held))
 day(1)
 check("a row that cannot be recorded does not stall the rest", len(asked()) == 1 and len(sent()) == 1 and actions(new_rows()) == ["sent"] and not json.loads(STATE.read_text()).get("judged"), rows()[-2:])
 
+# ---- [recheck] via = "router": the router's command in place of Bedrock
+import importlib  # noqa: E402
+CLI = T / "fake-claude"
+CLI.write_text(f"""#!{sys.executable}
+import json, sys
+sys.stdin.read()
+open({str(T / "fake-claude.seen")!r}, "w").write(" ".join(sys.argv[1:]))
+print(json.dumps({{"result": json.dumps({{"verdict": "right", "reason": "it is a record"}}), "stop_reason": "end_turn", "usage": {{"input_tokens": 5, "output_tokens": 7}}}}))
+""", encoding="utf-8")
+CLI.chmod(0o755)
+cfg.CFG["router"] = {"command": [str(CLI)], "login_shell": False}
+switch(via="router")
+importlib.reload(recheck)          # its own make_model back, in place of the fake above
+reply = recheck.make_model(recheck.settings())("system", "question", 1000)
+check("router: the line check's call goes through the router's command, on its own model", json.loads(reply.text)["verdict"] == "right" and "--model claude-sonnet-5-6" in (T / "fake-claude.seen").read_text(), reply)
+
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

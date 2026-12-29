@@ -133,6 +133,7 @@ async def _item_page(request: Request, gid: str):
 
     def draw() -> str:
         board = rmod.Board(str(_store.STORE))
+        board.admit_test_item(gid)
         kw: dict[str, Any] = {"chips": chips}
         if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
             try:
@@ -255,7 +256,7 @@ _BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tri
 
 def _home_sig() -> tuple:
     """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited), the board's name in the header (a rename) and, for a Korean draw, the stored translations of item text; a change makes the held draws stale at once."""
-    return (_i18n.signature(), _bdm.site_title(), _translate.stamp() if _i18n.current() == _translate.LANG else 0)
+    return (_i18n.signature(), _bdm.site_title(), _translate.stamp(_i18n.current()))
 
 
 def _board_home_draw_locked() -> dict[str, Any]:

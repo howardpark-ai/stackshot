@@ -527,6 +527,40 @@ try:
             check(f"item title, {key} in a shell: scrolled, the title is in view under the header ({b['top']}, under {b['floor']})", b["head"] and abs(b["top"] - b["floor"]) <= 2 and not b["over"], b)
             shot(pg, f"item-title-{key}-shell-scrolled")
             ctx.close()
+        # The panel's width in a shell, which moves the page's `:root` rules onto the fragment's wrapper: the handle drags with a mouse and a finger, and the width is kept when the shell
+        # draws the page again and after a reload.
+        SCOPE = "() => document.querySelectorAll('#host style[data-ss-style]').forEach(s => s.textContent = s.textContent.replace(/:root(?=\\s*\\{)/g, '[data-ss-fragment]'))"
+        WIDE = "() => Math.round(document.getElementById('brief').getBoundingClientRect().width)"
+        ctx = br.new_context(viewport={"width": 1920, "height": 960}, has_touch=True)
+        pg = ctx.new_page(); errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
+        pg.route("**/brief", lambda r: r.fulfill(status=200, content_type="text/html; charset=utf-8", body=FULL["brief"].text))
+        def open_wide():
+            pg.evaluate(MOUNT, "home"); pg.evaluate(SCOPE); pg.evaluate("() => window.SSI_init(document.getElementById('host'))")
+            pg.locator("#host li.irow a.ir-link").first.click(); pg.wait_for_selector("#brief article.bitem")
+        def grip():
+            b = pg.locator("#brief-resize").bounding_box()
+            return b["x"] + b["width"] / 2, 300
+        pg.goto(ORIGIN + "/host", wait_until="load"); open_wide()
+        before = pg.evaluate(WIDE); x, y = grip()
+        pg.mouse.move(x, y); pg.mouse.down(); pg.mouse.move(x - 150, y, steps=8); pg.mouse.up()
+        after = pg.evaluate(WIDE)
+        check(f"shell, mouse: dragging the panel's edge widens it ({before} to {after})", after == before + 150, (before, after))
+        x, y = grip(); cdp = ctx.new_cdp_session(pg)
+        def touch(kind, tx=None):
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [] if tx is None else [{"x": tx, "y": y}]})
+        touch("touchStart", x)
+        for i in range(1, 9):
+            touch("touchMove", x + 100 * i / 8)
+        touch("touchEnd"); pg.wait_for_timeout(150)
+        touched = pg.evaluate(WIDE)
+        check(f"shell, touch: dragging the panel's edge narrows it ({after} to {touched})", touched == after - 100, (after, touched))
+        pg.evaluate("() => { const h = document.getElementById('host'); h.replaceChildren(); window.SSI_init(h); document.documentElement.style.removeProperty('--bw') }"); open_wide()
+        check(f"shell: the page drawn again takes the kept width ({touched})", pg.evaluate(WIDE) == touched, (touched, pg.evaluate(WIDE)))
+        pg.reload(wait_until="load"); open_wide()
+        check(f"shell: after a reload the panel has the kept width ({touched})", pg.evaluate(WIDE) == touched, (touched, pg.evaluate(WIDE)))
+        check(f"shell, width: no script error ({errs[:2]})", not errs, errs)
+        ctx.close()
         # A phone and a touch screen, the home mounted inside the shell's own elements: the sheet's modal state must not reach them (an ancestor made inert takes every touch, the sheet's own included).
         ctx = br.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True)
         pg = ctx.new_page(); errs, asked = [], []

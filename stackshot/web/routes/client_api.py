@@ -82,6 +82,7 @@ from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
 from stackshot.service import vm_github as _vm_github
+from stackshot.service import vm_reads as _vm_reads
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -310,7 +311,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
             return 403, {"error": "machine = the machine of this token"}
         body.pop("text", None)        # free words that the wake would hand the waiting session: the server's own line about the event goes instead
         body.pop("result", None)
-    if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
+    host = str(body.get("host") or "").strip()
+    if verb.own_host and (host.split(".")[0].lower() != machine.split(".")[0].lower() or _scope._board_only(who) and host.lower() != machine.lower()):      # an alert item is marked with the host as written
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
         return 200, {"ok": False}      # as for a session the server does not know
@@ -993,6 +995,8 @@ async def _client_api_read(request: Request, machine: str, what: str):
         status, ctype, body = await run_in_threadpool(_client_get, what, dict(request.query_params))
     else:
         status, ctype, body = _client_get(what, dict(request.query_params))
+    if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
+        status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 

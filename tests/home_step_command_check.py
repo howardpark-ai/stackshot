@@ -7,7 +7,8 @@ words are drawn on screen, above the command box, once.
 The board has a second language (a ko.json of two box words, so a visitor reads Korean pages). A second item's step is an English sentence with a URL to paste, a third's is a command alone: the sentence reads in English
 with "the value below", the command alone takes the page's words. A fourth item's step is a numbered list whose second line says "run the command below", with the command on a line of next of its own, as stored by older
 writes: the page shows four steps, the command box inside the second, and no command-only row on the checklist. A fifth item's steps hand him values with a space in them (a name, a chat message) beside
-one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. A sixth item's step does not say how to do it, its brief does (a line with no label
+one real command: the values are copy boxes with no machine heading, shell link or word "command"; the command keeps all three. The URL's box also has a link that opens it in a new tab, on the home row, the
+item page and the item panel, and no other box has one. A sixth item's step does not say how to do it, its brief does (a line with no label
 and a How to check part): the home row, the panel and the item page each draw both under the step, with nothing to open. A seventh item has a stored Korean translation and a brief that repeats its step before
 saying how to check it: the home row and the item page, read in Korean, draw the step once. An eighth item's main action is only the step (the server's own line),
 beside two other steps of his: all three are drawn. A ninth item's summary is the server's line after two
@@ -28,11 +29,6 @@ with socket.socket() as s:
 BASE = f"http://127.0.0.1:{PORT}"
 
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BASE}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BASE}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
@@ -44,9 +40,7 @@ KO_CMD, KO_VALUE, NOUN_CMD = "[x:command]", "[x:value]", "[x:noun-command]"
 for pat, rep in ((r'(?m)^owner_shell = "[^"]*"', 'owner_shell = "sala-shell"'), (r'(?m)^bash_host = "[^"]*"', 'bash_host = "box-a"'), (r'(?m)^shell_url = "[^"]*"', 'shell_url = "https://shell.example.org"')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml, n = re.subn(r'(?m)^\[ui\].*$', lambda m: f'{m.group(0)}\nlocale_dir = "{tmp}/locales"', toml); assert n == 1, "[ui]"
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, person=True)
 for d in ("store/a", "fleet/a", "state/site", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 OWNER = "00000000-0000-4000-8000-000000000001"
 now = time.time()
@@ -135,7 +129,8 @@ NUMBERED = """(sel) => { const b = document.querySelector(sel); if (!b) return n
   return {count: tops.length, boxed: tops.map(l => l.querySelectorAll('.cmd').length), text: list.innerText, bare}; }"""
 # every copy box of a part of the page: what it holds, the place heading over it, whether that links the shell, and what its button says
 BOXES = """(sel) => [...document.querySelectorAll(sel + ' .cmd')].map(c => { const p = c.previousElementSibling, h = p && p.classList.contains('cplace') ? p : null;
-  return {code: c.querySelector('code').textContent, place: h ? h.textContent : '', link: !!(h && h.querySelector('a')), label: c.querySelector('button').getAttribute('aria-label')}; })"""
+  return {code: c.querySelector('code').textContent, place: h ? h.textContent : '', link: !!(h && h.querySelector('a')),
+  opens: p && p.classList.contains('copen') ? [...p.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.target, a.rel]) : [], label: c.querySelector('button').getAttribute('aria-label')}; })"""
 try:
     from playwright.sync_api import sync_playwright
     if SHOTS: os.makedirs(SHOTS, exist_ok=True)
@@ -176,6 +171,22 @@ try:
                 check(f"{tag}: ... none under a machine heading or a shell link, none called a command", bool(values) and not any(b["place"] or b["link"] or NOUN_CMD in b["label"] for b in values), values)
                 check(f"{tag}: the command keeps its machine heading and the shell link", [bool(b["place"] and b["link"]) for b in boxes if b["code"] == RUN] == [True], boxes)
                 check(f"{tag}: the button name is no box, and only the command line says 'command'", not any(b["code"] == BUTTON for b in boxes) and BUTTON in text and text.count("command below") + len(re.findall(r"command \d below", text)) == 1, text[:600])
+            ctx.route("https://x.example/**", lambda r: r.fulfill(body="opened", content_type="text/html"))
+            for name, path, sel in (("home", "/", "li#task-a-5 .hnext"), ("item step block", "/items/a5", ".istepbody"), ("item checklist", "/items/a5", "ul.inext"), ("item panel", "/", "#brief")):
+                pg.goto(BASE + path)
+                if sel == "#brief": pg.click("li#task-a-5 a.ir-link")
+                pg.wait_for_selector(sel + " .cmd")
+                boxes = pg.evaluate(BOXES, sel)
+                if SHOTS: pg.screenshot(path=os.path.join(SHOTS, f"open-{name.split()[-1]}-a5-{width}.png"), full_page=True)
+                tag = f"{name} at {width} px"
+                links = {b["code"]: b["opens"] for b in boxes}
+                check(f"{tag}: the URL's box, and only it, has a link that opens the address in a new tab", links.get(LINK) == [[LINK, "_blank", "noopener noreferrer"]] and not any(v for k, v in links.items() if k != LINK), links)
+                reached = None
+                link = pg.locator(f'{sel} .copen a[href="{LINK}"]')
+                if link.count():
+                    with ctx.expect_page() as popped: link.first.click()
+                    popped.value.wait_for_load_state(); reached = popped.value.url; popped.value.close()
+                check(f"{tag}: ... and a tap on it reaches that address", reached == LINK, reached)
             for name, path, sel in (("home", "/", "li#task-a-8 .hnext"), ("item", "/items/a8", ".istepbody")):
                 pg.goto(BASE + path); pg.wait_for_selector(sel)
                 got = pg.evaluate(NUMBERED, sel)

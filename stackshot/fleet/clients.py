@@ -364,6 +364,64 @@ def _log_bridge(uuid: str, name: str, old: str, new: str) -> None:
     _access.event("session_bridge", actor=agent if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", agent) else "?", detail={"uuid": uuid, "from": shown(old, a), "to": shown(new, b)})
 
 
+# ---------------------------------------------------------------------------- a session moved to another machine
+# A session's id and name stay with the machine whose record holds them (service/member_scope.py), so a session moved to another one is refused there until an
+# operator releases it (tools/release_session.py). state.json's `released` holds, per case-folded name: {name, to: the machine, ids: its transcript ids,
+# rows: the rows as they were}. It stands until `restore`: meanwhile only the machine `to` is recorded for that name or those ids.
+
+def _released_elsewhere(st: dict[str, Any], letter: str, uuid: str, name: str) -> bool:
+    """Whether a release gives the id `uuid`, or the name reported or on record for it, to another machine than the one of `letter`."""
+    names = {name.casefold(), str((st["sessions"].get(uuid) or {}).get("name") or "").casefold()}
+    return any((uuid in pin["ids"] or key in names) and st["machines"].get(pin["to"], {}).get("letter") != letter for key, pin in st.get("released", {}).items())
+
+
+def release(name: str, to: str, ids: list[str] | None = None, now: float | None = None) -> dict[str, Any]:
+    """Give the one session named `name` to the machine `to`: its rows on every other machine become that machine's, and the rows as they were are saved. `ids`: more
+    transcript ids of the session (the session registry's), held to the same machine. → the release record. Raises ValueError, with nothing written."""
+    now = time.time() if now is None else now
+    key = name.strip().casefold()
+    with _locked():
+        st = load()
+        letter = st["machines"].get(to, {}).get("letter")
+        if not letter:
+            raise ValueError(f"the machine {to} has never checked in here")
+        if key in st.get("released", {}):
+            raise ValueError(f"{name} is already released to {st['released'][key]['to']}; restore it first")
+        named = {u: s for u, s in st["sessions"].items() if str(s.get("name") or "").casefold() == key}
+        rows = {u: dict(s) for u, s in named.items() if s.get("machine") != letter}
+        if not rows:
+            raise ValueError(f"no other machine holds a session named {name}")
+        pin = {"name": name.strip(), "to": to, "at": _iso(now), "ids": sorted({*named, *(ids or [])}), "rows": rows}
+        for u in rows:
+            s = st["sessions"][u]
+            s["machine"] = letter
+            s.pop("by", None)      # the last reporter's vouching does not move with the row
+        st.setdefault("released", {})[key] = pin
+        _write(STATE, st); _materialize(st, now)
+    return pin
+
+
+def restore(name: str, now: float | None = None) -> dict[str, Any]:
+    """Undo `release`: the saved rows come back as they were and the name and ids are no longer held to one machine. → the release record that was removed."""
+    now = time.time() if now is None else now
+    with _locked():
+        st = load()
+        pin = st.get("released", {}).pop(name.strip().casefold(), None)
+        if pin is None:
+            raise ValueError(f"{name} is not released")
+        st["sessions"].update(pin["rows"])
+        _write(STATE, st); _materialize(st, now)
+    return pin
+
+
+def note_owner(name: str, was: str) -> None:
+    """Keep with the release of `name` the machine its ownership record (owners.py) named before, so a restore can name it again."""
+    with _locked():
+        st = load()
+        st["released"][name.casefold()]["owner"] = was
+        _write(STATE, st)
+
+
 def _yield_to(st: dict[str, Any], uuid: str, letter: str, rec: dict[str, Any]) -> None:
     """What a member's machine reported (`member`, set by member_scope.as_reported) gives way to a report that is no member's: another machine's record of the id `uuid` is dropped,
     and the member sessions that hold the cloud session id the report names lose it."""
@@ -381,6 +439,8 @@ def _yield_to(st: dict[str, Any], uuid: str, letter: str, rec: dict[str, Any]) -
 def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None, unfollowed: list[str] | None = None) -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
+        return None
+    if _released_elsewhere(st, letter, uuid, str(rec.get("name") or "").strip()):      # before _yield_to, which would drop a member's row
         return None
     _yield_to(st, uuid, letter, rec)
     held = st["sessions"].get(uuid)
@@ -490,7 +550,7 @@ def seen(machine: str, uuid: str, now: float | None = None) -> bool:
     now = time.time() if now is None else now
     with _locked():
         st = load(); s = st["sessions"].get(str(uuid).lower())
-        if not s:
+        if not s or _released_elsewhere(st, _machine(st, machine)["letter"], str(uuid).lower(), ""):
             return False
         s["seen"] = _iso(now); s.pop("gone", None); _machine(st, machine)["seen"] = _iso(now)
         if (by := s.get("by")) and by["token"] != machine:      # another box touched the record without sending its name (_vouch)
@@ -776,7 +836,11 @@ def sleeping_sessions() -> dict[str, str]:
     """transcript uuid (lowercased) → the time it went to sleep (the `sleeping` ISO string, as the fleet tool wrote it), for every session the store marks asleep: its process has ended while its
     pane stays, and a line addressed to it wakes it. Read with the links (one file read, never raises); only a non-empty string counts, and a session that wakes has no key."""
     session_links()
-    return dict(_LINKS.get("sleep") or {})
+    marks = dict(_LINKS.get("sleep") or {})
+    for pin in load().get("released", {}).values():      # the mark the old machine still publishes speaks for a session that left it
+        for u in pin["ids"]:
+            marks.pop(u, None)
+    return marks
 
 
 def sleeper_names() -> dict[str, str]:

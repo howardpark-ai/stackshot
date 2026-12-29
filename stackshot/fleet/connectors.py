@@ -229,6 +229,9 @@ _GENERATOR = re.compile(r"\bfunction\s*\*|[{},;]\s*(?:(?:static|async)\s+)*\*\s*
 _MAX_DEPTH = 64              # objects and arrays nested deeper than this in one call's args are not read
 _MAX_NUMBER = 1000           # nor is a number written longer than this (Python refuses to print a huge int)
 _CODE_POINT = re.compile(r"\{([0-9a-fA-F]+)\}")
+_ESCAPE = re.compile(r"\\(?:(u\{)|[\s\S])")   # one escape of a string; group 1: it opens a \u{…}
+_STRAY = "a stray bracket"
+_BAD_ESCAPE = "a bad \\u{…} escape"
 
 
 def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
@@ -238,9 +241,10 @@ def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
     with and without regex literals: what only the second reading finds is returned as well, and is a problem."""
     entries = sorted(cat.get("servers") or {}, key=len, reverse=True)
     regexes: list[tuple[int, int]] = []
-    masked, spans = mask(code, regexes)
+    faults: list[str] = []
+    masked, spans = mask(code, regexes, faults=faults)   # only this reading: the other sees a regex's brackets as code
     plain_masked, plain_spans = mask(code, regex_literals=False)
-    problems: list[str] = []
+    problems: list[str] = list(faults)
     for text, parts in ((masked, spans), (plain_masked, plain_spans)):
         if re.search(r"(?<![\w$.])(?:eval|Function)\s*\(", text) or re.search(r"\bnew\s+Function\b", text):
             problems.append("eval/Function")
@@ -258,7 +262,8 @@ def read_script(code: str, cat: dict) -> tuple[list[Call], list[str]]:
             problems.append(why)
     for at, call, why in _codemode_uses(code, plain_masked, entries):
         first = read.get(at)
-        if at in read and (not call or (first and (not call.clean or call.args == first.args))):
+        unclean = call and not call.clean and call.note != _BAD_ESCAPE   # a bad escape alone hides no other args
+        if at in read and (not call or (first and (unclean or call.args == first.args))):
             continue
         problems.append("codemode read differently without regex literals")
         if call:
@@ -295,10 +300,17 @@ def split_entry(ident: str, entries: list[str]) -> tuple[str | None, str]:
     return None, ident
 
 
-def mask(code: str, regexes: list | None = None, regex_literals: bool = True) -> tuple[str, list[tuple[int, int]]]:
+def _code_point(s: str, at: int) -> re.Match | None:
+    """The `{hex}` of a \\u{…} escape at s[at:], or None when it names no code point."""
+    m = _CODE_POINT.match(s, at)
+    return m if m and int(m.group(1), 16) <= sys.maxunicode else None
+
+
+def mask(code: str, regexes: list | None = None, regex_literals: bool = True, faults: list | None = None) -> tuple[str, list[tuple[int, int]]]:
     """The code with every string, template, regex literal and comment blanked (same length, newlines kept), so a scan
     sees only structure (a regex's two slashes become quotes); and the spans of the templates' outermost ${…} parts,
-    which are blanked too. `regexes`, when given, gets the span of every regex literal. No recursion, and time grows
+    which are blanked too. `regexes`, when given, gets the span of every regex literal; `faults` what no valid script
+    has: a closing bracket that closes nothing open, a bad \\u{…} escape in a string. No recursion, and time grows
     with the code's length alone. Without `regex_literals` a `/` never opens one, and a ${…} part has no comments:
     read_script()'s second reading."""
     out = list(code)
@@ -306,8 +318,13 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
     spans: list[tuple[int, int]] = []
     heads: set[int] = set()                  # the ")" that closes an if/while/for/with head: a regex may follow it
     parens: list[str] = []                   # per open "(" of the code being read: the head's keyword, or ""
+    opens: list[str] = []                    # per open bracket of the code being read: the one that closes it
     generator = _GENERATOR.search(code) is not None
     dead: set[tuple[int, bool]] = set()      # (index, in a class) from which no `/` closes a regex on that line
+
+    def fault(what):
+        if faults is not None:
+            faults.append(what)
 
     def blank(a, b):
         for k in range(a, min(b, n)):
@@ -387,8 +404,8 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
                     blank(template + 1, i)
                 template = -1; i += 1
             elif c == "$" and d == "{":
-                subs.append((i, template, depth, parens))
-                template, depth, parens = -1, 0, []
+                subs.append((i, template, depth, parens, opens))
+                template, depth, parens, opens = -1, 0, [], []
                 i += 2
             else:
                 i += 1
@@ -402,6 +419,8 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
             blank(i, j); i = j
         elif c in "'\"":
             j = string_end(i, c)
+            if any(e.group(1) and not _code_point(code, e.end() - 1) for e in _ESCAPE.finditer(code, i + 1, j)):
+                fault(_BAD_ESCAPE)
             blank(i + 1, j); i = j + 1
         elif c == "`":
             template = i; i += 1
@@ -411,6 +430,13 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
             out[i] = out[j] = '"'
             blank(i + 1, j); i = j + 1
         else:
+            if c in "([{":
+                opens.append(")]}"["([{".index(c)])
+            elif c in ")]}":
+                if opens and opens[-1] == c:
+                    opens.pop()
+                elif c != "}" or depth or not subs:      # else it ends the ${…}
+                    fault(_STRAY)
             if c == "(":
                 w, member, before = word(back(i - 1))
                 if w == "await" and word(before)[0] == "for":
@@ -424,7 +450,9 @@ def mask(code: str, regexes: list | None = None, regex_literals: bool = True) ->
                 if depth:
                     depth -= 1
                 else:
-                    start, template, depth, parens = subs.pop()
+                    if opens:
+                        fault(_STRAY)
+                    start, template, depth, parens, opens = subs.pop()
                     if not subs:
                         spans.append((start, i + 1))
             i += 1
@@ -457,7 +485,10 @@ def read_args(code: str, masked: str, pairs: dict[int, int], start: int, end: in
         return {}, True, ""
     if p.peek() != "{":
         return {}, False, "the argument is not an object literal"
-    return p.obj()
+    args, clean, note = p.obj()
+    if p.bad_escape:
+        return args, False, "; ".join(filter(None, (note, _BAD_ESCAPE)))
+    return args, clean, note
 
 
 class _Lit:
@@ -467,6 +498,7 @@ class _Lit:
     def __init__(self, s: str, masked: str, pairs: dict[int, int], start: int, end: int):
         self.s, self.m, self.pairs, self.i, self.n = s, masked, pairs, start, end
         self.depth = 0
+        self.bad_escape = False
 
     def peek(self) -> str:
         return self.s[self.i] if self.i < self.n else ""
@@ -504,7 +536,7 @@ class _Lit:
                 self.i += 1
                 continue
             if c in ")]":                             # nothing below would move past it
-                return out, False, "a stray bracket"
+                return out, False, _STRAY
             if self.s.startswith("...", self.i):
                 clean = False; notes.append("a spread")
                 self.i += 3; self.skip_expr()
@@ -556,7 +588,7 @@ class _Lit:
                 self.i += 1
                 continue
             if c in ")}":                             # nothing below would move past it
-                return out, False, "a stray bracket"
+                return out, False, _STRAY
             if self.s.startswith("...", self.i):
                 clean = False; notes.append("a spread")
                 self.i += 3; self.skip_expr()
@@ -628,11 +660,12 @@ class _Lit:
                     out.append(simple[e]); self.i += 1
                 elif e == "x" and re.match(r"[0-9a-fA-F]{2}", self.s[self.i + 1:self.i + 3]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 3], 16))); self.i += 3
-                elif e == "u" and (m := _CODE_POINT.match(self.s, self.i + 1)) and int(m.group(1), 16) <= sys.maxunicode:
+                elif e == "u" and (m := _code_point(self.s, self.i + 1)):
                     out.append(chr(int(m.group(1), 16))); self.i = m.end()
                 elif e == "u" and re.match(r"[0-9a-fA-F]{4}", self.s[self.i + 1:self.i + 5]):
                     out.append(chr(int(self.s[self.i + 1:self.i + 5], 16))); self.i += 5
                 else:
+                    self.bad_escape |= e == "u" and self.s.startswith("{", self.i + 1)
                     out.append(e); self.i += 1
                 continue
             out.append(c); self.i += 1

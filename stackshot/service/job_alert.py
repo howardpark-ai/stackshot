@@ -52,6 +52,7 @@ from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import job_gap as _job_gap
+from stackshot.service import member_scope as _scope
 from stackshot.service import owner_ok as _owner_ok
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
@@ -564,7 +565,7 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                     done.append(_gh.shown(gid))
     except ToolError as e:
         return 400, {"error": str(e)}
-    if not stale:      # the run is news to an item that waits on `job_ok <unit>` (event_waits.py), outside the alert lock
+    if not stale and not _scope.board_held():      # the run is news to an item that waits on `job_ok <unit>` (not from a board-held token: a wait names no host) (event_waits.py), outside the alert lock
         from stackshot.service import event_waits as _evwaits
         from stackshot.waits import event_waits as _ew
         try:

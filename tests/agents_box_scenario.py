@@ -94,8 +94,19 @@ def setbox(**kw):
         if v is None: sec.pop(k, None)
         else: sec[k] = v
 cfg.CFG.setdefault("agents_box", {})["control_persist"] = 0      # no shared connection in the sections below (the stub ssh ignores it, and a long scratch path would log a line); section 9b turns it on
-FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, stale_seconds=1.0)
+class _Clock:
+    """The clock agentbox reads (its cache, retry and stale windows): it moves by advance(), and by 2 ms at each reading so that a timed span is never empty. A stalled runner between two lines
+    of this suite therefore lets no window run out. Calls to the box, their timeouts and every duration this suite measures stay on the real clock."""
+    def __init__(self): self.now, self.lock = time.monotonic(), threading.Lock()
+    def advance(self, seconds):
+        with self.lock: self.now += seconds
+    def monotonic(self):
+        with self.lock:
+            self.now += 0.002
+            return self.now
 import threading
+CLOCK = ab.time = _Clock()
+FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, stale_seconds=1.0)
 def _idle(timeout=6.0):
     """Wait until no refresh runs: no copy's lock is held and no background copy thread is alive (a thread of the state `fresh()` forgets would otherwise land its failure in the next section's)."""
     GATE.touch()      # a stub held by the "gated" mode lets go when something waits for the copies to end
@@ -108,7 +119,7 @@ def fresh():
     _idle()
     ab._SPECS.clear(); ab._GLOB.clear(); ab._SAID.clear(); ab._DOWN[0] = 0.0; ab._STATE.update(why="", logged=False, stale_logged=False); logs.clear(); levels.clear()
     mode("ok"); CALLS.write_text("")
-def settle(): time.sleep(0.35)      # past cache_seconds
+def settle(): CLOCK.advance(0.35)      # past cache_seconds
 
 # ================================================================ 1. no setting: nothing changes
 setbox(ssh=None)
@@ -256,7 +267,7 @@ with _pm.round_scope():
 check("copy: past round_seconds a folder with a good copy is served as held (no call), a first copy is still made", n1 == n + 1 and n2 == n1, (n, n1, n2))
 # …and a copy past stale_seconds is dropped even then, as outside a round
 third = pathlib.Path(HOME_LOCAL, ".claude/third"); put(".claude/third/1.json", json.dumps(alive))
-time.sleep(1.1)
+CLOCK.advance(1.1)
 with _pm.round_scope():
     ab.mirror_dir(third, ("*.json",), pid_key="pid")
     d = ab.mirror_dir(other, ("*.json",), pid_key="pid")
@@ -282,7 +293,7 @@ check("registered(): the live row, not the dead one", LV.registered({"agent-one"
 mode("down"); logs.clear(); levels.clear()
 settle(); d = ab.mirror_dir(reg, ("*.json",), pid_key="pid")
 check("a box that stopped answering: the last copy still stands", (d / "1.json").exists() and any("agents box:" in l for l in logs), logs)
-time.sleep(1.1); d = ab.mirror_dir(reg, ("*.json",), pid_key="pid")
+CLOCK.advance(1.1); d = ab.mirror_dir(reg, ("*.json",), pid_key="pid")
 check("past stale_seconds the files read as absent, and the log says so", not (d / "1.json").exists() and any("treated as absent" in l for l in logs), logs)
 check("pane_row on the dropped copy: no pane (nothing can be told, as for a session that is not there)", LV.pane_row({"agent-one"}, set(), reg) is None)
 n = ncalls(); ab.mirror_dir(reg, ("*.json",), pid_key="pid")
@@ -488,7 +499,7 @@ got, why = gate(SAY, sess="agent-one")
 check("a session given by name is resolved from the box's registry and its transcript checked", got and got[0]["checked"] and got[0]["session"] == UU, (got, why))
 check("lane record read while the box answers", checks.lane_record("agent-one") == ("subscription-2", ""))
 lanes_mod.path(); _idle()      # the lane-names copy is started by a render reader on a thread
-mode("down"); time.sleep(2.2); resetreg()      # 10 x stale_seconds
+mode("down"); CLOCK.advance(2.2); resetreg()      # 10 x stale_seconds
 got, why = gate(SAY, sess="agent-one")
 check("box down for 10x stale_seconds: a `said` write by session NAME is refused, not stored unchecked", got is None and why.startswith("Refused: said[0] (Acked-by)") and "could not be read from the box" in why, (got, why))
 got, why = gate("merge the refund branch today", sess="agent-one")
@@ -507,7 +518,7 @@ got, why = gate(SAY)
 check("and a session given as a transcript id is refused too (nothing is stored unchecked)", got is None and "Refused" in why, (got, why))
 # older than registry_max_age
 fresh(); resetreg(); mode("ok"); clients.require_links_copy()
-mode("down"); setbox(registry_max_age=0.5); time.sleep(0.8); resetreg()
+mode("down"); setbox(registry_max_age=0.5); CLOCK.advance(0.8); resetreg()
 got, why = gate(SAY, sess="agent-one")
 check("a registry copy older than registry_max_age: refused, saying how old", got is None and "Refused" in why and "old and the agents box has not answered since" in why, (got, why))
 mode("ok"); settle(); resetreg()
@@ -516,7 +527,7 @@ check("the box answers again: the same write goes through, checked", got and got
 setbox(registry_max_age=None)
 # a name the (fresh enough) copy does not hold, the box silent: nothing resolved is no ground for storing unchecked
 NEW = "agent-newer-than-the-copy"
-fresh(); resetreg(); mode("ok"); clients.require_links_copy(); mode("down"); time.sleep(0.4); resetreg()
+fresh(); resetreg(); mode("ok"); clients.require_links_copy(); mode("down"); CLOCK.advance(0.4); resetreg()
 got, why = gate(SAY, sess=NEW)
 check("a name the registry copy lacks while the box is silent: the write is refused, saying the box could not be reached", got is None and why.startswith("Refused: said[0] (Acked-by)") and "could not be read from the box" in why and "does not answer" in why, (got, why))
 got, why = gate("merge the refund branch today", sess=NEW)
@@ -539,7 +550,7 @@ put(".claude/sessions/6.json", json.dumps({**alive, "name": "agent-six", "sessio
 put(".local/state/stackshot/prompts/cse_e6", f"{int(time.time())}\n")
 row = LV.pane_row({"agent-six"}, set(), reg)
 check("before the silence: the pane is idle and the stamp says he is there", row and LV.status(row)[0] == "idle" and LV.is_idle(*LV.status(row)) and telling.presence_here("agent-six", idx={}), (row,))
-mode("down"); time.sleep(0.5); ab.mirror_dir(reg, ("*.json",), pid_key="pid"); ab.prompts_dir()
+mode("down"); CLOCK.advance(0.5); ab.mirror_dir(reg, ("*.json",), pid_key="pid"); ab.prompts_dir()
 row = LV.pane_row({"agent-six"}, set(), reg)
 check("liveness dropped when stale reads as unknown (no row, status empty, not idle), not as a pane that is gone", row is None and LV.status(row) == ("", 0.0) and not LV.is_idle(*LV.status(row)), row)
 check("the prompt stamps dropped when stale read as no stamp (not there)", not list(ab.prompts_dir().glob("*")) and telling.presence_here("agent-six", idx={}) is False)
@@ -562,10 +573,10 @@ check("and so does the transcript locate of the said gate", lo and ncalls() == 1
 setbox(**FAST); fresh(); mode("down")
 for d_ in dirs: ab.mirror_dir(d_, ("*",))
 check("a refusing box: three folders, one call, and ONE error line for the whole mirror", ncalls() == 1 and sum(lv == "ERROR" for lv in levels) == 1, (ncalls(), levels, logs))
-time.sleep(0.4)
+CLOCK.advance(0.4)
 for d_ in reversed(dirs): ab.mirror_dir(d_, ("*",))
 check("after retry_seconds one probe goes through for all three, not one each", ncalls() == 2 and sum(lv == "ERROR" for lv in levels) == 1, (ncalls(), levels))
-mode("ok"); time.sleep(0.4)
+mode("ok"); CLOCK.advance(0.4)
 for d_ in dirs: ab.mirror_dir(d_, ("*",))
 check("the box answers: each folder is copied once, and the log says so once", ncalls() == 5 and sum("answers again" in l for l in logs) == 1 and not ab.down(), (ncalls(), logs))
 # log volume and the bound of the table of texts
@@ -705,7 +716,7 @@ check("a healthy box: the write's lookups are made once, before the lock (3 call
 fresh(); mode("ok"); setbox(**{**FAST, "cache_seconds": 5})
 ab.glob(NOPE); ab.glob(NOPE); n_ = ncalls()
 check("an empty list of files is kept for cache_seconds: one call for two lookups", n_ == 1, n_)
-ab._GLOB[NOPE] = (time.monotonic() - 10, []); ab.glob(NOPE)
+ab._GLOB[NOPE] = (CLOCK.monotonic() - 10, []); ab.glob(NOPE)
 check("…and asked again after cache_seconds", ncalls() == 2, ncalls())
 setbox(**FAST)
 # (4) a refresh under way: a check that needs the box answering waits for its outcome (and is never passed on the copy alone)
@@ -798,7 +809,7 @@ setbox(mirror_dir=None, ssh_options=None, control_persist=0, control_dir=None); 
 
 _real_run = subprocess.run
 class _Fake:
-    def __init__(self, hold=0.05): self.now = 0; self.peak = 0; self.hold = hold; self.lock = threading.Lock(); self.release = threading.Event(); self.entered = threading.Semaphore(0)
+    def __init__(self, hold): self.now = 0; self.peak = 0; self.hold = hold; self.lock = threading.Lock(); self.release = threading.Event(); self.entered = threading.Semaphore(0)
     def __call__(self, *a, **kw):
         with self.lock:
             self.now += 1; self.peak = max(self.peak, self.now)
@@ -810,12 +821,15 @@ class _Fake:
             with self.lock: self.now -= 1
         return subprocess.CompletedProcess(a[0], 0, "ok", "")
 setbox(ssh="agents-box", max_parallel=3, **FAST); fresh()
-fake = _Fake(); subprocess.run = fake
+fake = _Fake(hold=None); subprocess.run = fake      # every call is held until three are inside: the overlap does not depend on how fast the threads start
 try:
     res = []
     def _one(): res.append(ab.run(["true"], timeout=10).stdout)
     ths = [threading.Thread(target=_one) for _ in range(20)]
     for t in ths: t.start()
+    for _ in range(3): fake.entered.acquire(timeout=10)
+    time.sleep(0.05)      # a fourth call, were the cap broken, gets in now
+    fake.release.set()
     for t in ths: t.join(30)
 finally:
     subprocess.run = _real_run

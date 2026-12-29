@@ -400,6 +400,8 @@ def get(*keys: str, default: Any = None, cfg: dict[str, Any] | None = None) -> A
 #     lookup = "/usr/local/bin/where-is {role}"   # a command, run WITHOUT a shell (shlex words, each `~`-expanded, {role} replaced inside the word); it prints the host on its first line
 #     timeout = 5                                  # seconds one lookup may take
 #     cache_seconds = 30                           # an answer is trusted this long
+#     cache_inputs = ["/etc/where.toml"]           # optional: every file the lookup reads, so an answer is also kept on disk for the next process (_host_disk)
+#     cache_skip_env = ["WHERE_*"]                 # optional: with such a variable set, nothing is read from or kept on disk
 # `get()` resolves a word at the leaf it returns (a string, or each string of a list); `host(value)` resolves one value for a reader that took a whole section first.
 # The lookup settings are read from the raw CFG, never through get(): resolving them cannot recurse. Nothing here raises. A role with no good answer (no lookup set, or the
 # first lookup failed) leaves the word itself in place, never "" and never a guess: an unresolved word must fail where it is used (ssh to it fails, a machine list never
@@ -509,6 +511,62 @@ def _host_end(p: "subprocess.Popen[bytes]", reader: "threading.Thread | None") -
             pass
 
 
+def _host_disk(sec: dict[str, Any], tpl: str, role: str) -> tuple[Path, list] | None:
+    """(the file that keeps this answer between processes, what it must be for), or None for no disk cache. Opt-in: `cache_inputs` lists, as absolute paths, every file
+    the lookup reads; each one's stamp is in the key, taken here, BEFORE the lookup runs, so a change during the lookup makes the next call miss. No time limit: a
+    changed input is the only thing that changes the answer. A variable named by `cache_skip_env` (a pattern) redirects the lookup to files the list does not name, and a
+    missing input cannot be stamped: both mean no disk cache."""
+    inputs, skip = sec.get("cache_inputs"), sec.get("cache_skip_env", [])
+    if not isinstance(inputs, list) or not inputs or not isinstance(skip, list):
+        return None
+    import fnmatch
+    import hashlib
+    import json
+    if any(fnmatch.fnmatchcase(name, str(pat)) for pat in skip for name in os.environ):
+        return None
+    stamps = []
+    for raw in inputs:
+        p = os.path.expanduser(raw) if isinstance(raw, str) else ""
+        st = _stat(Path(p)) if os.path.isabs(p) else None
+        if st is None:
+            return None
+        stamps.append([p, list(st)])
+    paths_sec = CFG.get("paths")
+    folder = paths_sec.get("state") if isinstance(paths_sec, dict) else None
+    if not isinstance(folder, str) or not folder:
+        return None
+    name = hashlib.sha256(json.dumps([tpl, role]).encode()).hexdigest()[:16]
+    return Path(os.path.expanduser(folder)) / f"host-lookup-{name}.json", [tpl, role, stamps]
+
+
+def _host_disk_read(disk: tuple[Path, list]) -> str | None:
+    """The host kept for exactly these inputs, or None (no file, another stamp, or anything unreadable)."""
+    import json
+    try:
+        kept = json.loads(disk[0].read_text(encoding="utf-8"))
+        name = kept["host"] if kept["key"] == disk[1] else None
+        return name if isinstance(name, str) and _HOST_NAME.fullmatch(name) else None
+    except Exception:
+        return None
+
+
+def _host_disk_write(disk: tuple[Path, list], name: str) -> None:
+    """Keep a good answer, replacing the file in one step (mode 0600, as mkstemp makes it). A folder that cannot be written keeps nothing."""
+    import json
+    import tempfile
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=disk[0].parent, prefix=".host-lookup.")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"key": disk[1], "host": name}, f)
+        os.replace(tmp, disk[0])
+    except OSError:
+        pass
+    finally:
+        if tmp is not None and os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def _host_resolve(role: str) -> str | None:
     """The host a role names now, or None when there is no good answer: no lookup set, or no lookup of it has worked yet. Cached per role for `cache_seconds`; a failed
     lookup keeps the last good value and is not repeated for HOST_RETRY_SECONDS; one lookup of a role at a time, and no lock is held across it but that role's."""
@@ -541,7 +599,12 @@ def _host_resolve(role: str) -> str | None:
         done, val = peek()              # another thread may have asked while this one waited
         if done:
             return val
-        got, why = _host_lookup(tpl, role, _hosts_number(sec, "timeout", 5.0, False))
+        disk = _host_disk(sec, tpl, role)
+        got, why = (_host_disk_read(disk) if disk else None), ""
+        if got is None:
+            got, why = _host_lookup(tpl, role, _hosts_number(sec, "timeout", 5.0, False))
+            if got is not None and disk:
+                _host_disk_write(disk, got)
         with _HOST_LOCK:
             if got is not None:
                 _HOST_GOOD[key] = (got, _host_clock())
@@ -1214,6 +1277,7 @@ VM_GITHUB_MACHINE = Setting("vm_github", "machine", "", lambda v, _: str(v or ""
 VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
 VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
 VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
+VM_GITHUB_SESSIONS: Setting[Any] = Setting("vm_github", "sessions", [], _as_is)      # judged by service/member_scope.py
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
@@ -1330,7 +1394,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
                                       HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
                                       HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
-                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ,
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS,
                                       CROSSING_REPORT_ENABLED, CROSSING_REPORT_TO, CROSSING_REPORT_SENDER,
                                       REFUSAL_REPORT_ENABLED, REFUSAL_REPORT_TO, REFUSAL_REPORT_TOP, REFUSAL_REPORT_SENDER,
                                       RULEBOOK_ENABLED, RULEBOOK_FILES, RULEBOOK_KEEPER, RULEBOOK_TERMS, RULEBOOK_SERVER, RULEBOOK_SALA, RULEBOOK_HELP_VERBS, RULEBOOK_SENDER, RULEBOOK_SALA_LIB, RULEBOOK_SALA_KEEPER,

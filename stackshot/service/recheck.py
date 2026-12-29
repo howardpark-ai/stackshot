@@ -49,6 +49,7 @@ TRIES = 3               # passes a model that cannot be called, or a message tha
 RETRY_S = 600
 PASS_S = 60
 MERGE_BACKLOG_S = 6 * 3600      # an older line of the merge log is no news
+CLI_TOKENS = 1000       # more than the router's command adds to a call of its own
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class Settings:
     daily_cap: Decimal | None
     settle_s: float
     queue_s: float
+    via: str = ""         # as [translate] via: "router" = the [router] command, anything else = Amazon Bedrock
 
 
 def settings() -> Settings | None:
@@ -73,7 +75,7 @@ def settings() -> Settings | None:
     days = t.get("queue_days", QUEUE_DAYS)
     if isinstance(days, bool) or not isinstance(days, (int, float)) or not 0 <= days <= 90:
         days = QUEUE_DAYS
-    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), wait * 60, days * 86400)
+    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), wait * 60, days * 86400, word("via"))
 
 
 def _say(text: str) -> None:
@@ -366,16 +368,19 @@ def _write(row: dict[str, Any], **more: Any) -> None:
 
 
 def make_model(s: Settings) -> Any:
-    from stackshot.service import translate as _translate  # noqa: PLC0415  — the one Bedrock client of the server
+    from stackshot.service import translate as _translate  # noqa: PLC0415  — the one model client of the server
     # one attempt a call, so a call that fails can have been billed once at most: a later pass is the retry
-    return _translate.bedrock_model(_translate.Settings(s.aws_profile, s.region, s.model, s.daily_cap), retries=0)
+    return _translate.model_of(_translate.Settings(s.aws_profile, s.region, s.model, s.daily_cap, s.via), retries=0)
 
 
 def _judge(model: Any, s: Settings, row: dict[str, Any]) -> bool:
     """Judge one line into `row`. False when the spend cap has no room for the call. A call that raises is charged the most it can have cost."""
     log = _cfg.state("recheck-spend.log")
     asked = _lines.question(row["change"], row["where"], row["line"])
-    worst = _spend.price(s.model, len((_lines.SYSTEM + asked).encode()), _lines.MAX_TOKENS)       # a token is a byte at least
+    most = len((_lines.SYSTEM + asked).encode())       # a token is a byte at least
+    if s.via == "router":
+        most = 2 * (most + CLI_TOKENS)                 # the CLI adds its own prompt, and a cache write costs twice
+    worst = _spend.price(s.model, most, _lines.MAX_TOKENS)
     with _spend.turn(log, _spend.DAILY):
         why = _spend.reason(log, _spend.DAILY, s.daily_cap)
         if not why and _spend.spent(log, _spend.DAILY) + worst > s.daily_cap:
