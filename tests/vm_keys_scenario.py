@@ -3,7 +3,7 @@ member has no seat. The keys are issued with the command the create step runs, o
 What `vm/create.py` asks this server about a bundle (is it this VM's and one member's own; is it ended) is held here against the real answers.
 
     tests/run-suite vm_keys        -> exit 0 / 1"""
-import importlib.util, json, os, pathlib, shutil, socket, subprocess, sys, time
+import importlib.util, json, os, pathlib, re, shutil, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -80,6 +80,17 @@ with mb.Boards("vmkeys-", instance=True) as b:
     rc, out = issue(b.root / "there")
     check("refused: a bundle folder that exists, which is left alone", rc == 1 and (b.root / "there").is_dir() and not records(), (rc, out))
     check("revoke of a machine with no token from here", keys("revoke", "--machine", "vm-one")[0] == 1)
+    cfg, names = shop / "stackshot.toml", shop / "renamed-names.tsv"
+    had = cfg.read_text()
+    changed, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{names}"', had)
+    check("the test board's config names its names table", n == 1, n)
+    names.write_text("lab-vm\tlab-vm\tv\t\t\tid-7\tvm-old\n")
+    cfg.write_text(changed)
+    rc, out = issue(b.root / "renamed", machine="vm-old")
+    check("refused: a former name of a renamed machine", rc == 1 and "lab-vm" in out and not (b.root / "renamed").exists() and not records() and not key_holders(), (rc, out))
+    lines = [x for f in (shop / "state/access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x.get("reason") == "former_name"]
+    check("...and logged once", len(lines) == 1, lines)
+    cfg.write_text(had)
 
     # ---------------------------------------------------------------- the bundle
     def logged():

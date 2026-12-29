@@ -103,18 +103,21 @@ def switched_off_note(cfg: dict[str, Any] | None = None) -> str:
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings | None:
     """The table's settings, or None when `host` or `password_file` is missing or no text (a half-set table is no database). Never raises. `cfg`: a parsed config (the running one when None)."""
-    host, pwf = _cfg.get(TABLE, "host", cfg=cfg), _cfg.get(TABLE, "password_file", cfg=cfg)
+    host, pwf = _cfg.REGISTRY_DB_HOST.raw(cfg), _cfg.REGISTRY_DB_PASSWORD_FILE.raw(cfg)
     if not isinstance(host, str) or not host.strip() or not isinstance(pwf, str) or not pwf.strip():
         return None
-    port = _cfg.get(TABLE, "port", default=5432, cfg=cfg)
+    def set_or_default(s: Any) -> Any:
+        return _cfg.get(TABLE, s.key, default=s.default, cfg=cfg)
+
+    port = set_or_default(_cfg.REGISTRY_DB_PORT)
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         return None
-    dbname, user = _cfg.get(TABLE, "dbname", default="registry", cfg=cfg), _cfg.get(TABLE, "user", default="registry", cfg=cfg)
+    dbname, user = set_or_default(_cfg.REGISTRY_DB_NAME), set_or_default(_cfg.REGISTRY_DB_USER)
     if not isinstance(dbname, str) or not dbname.strip() or not isinstance(user, str) or not user.strip():
         return None
     return Settings(os.path.expanduser(host.strip()), port, dbname.strip(), user.strip(), os.path.expanduser(pwf.strip()),
-                    _number(_cfg.get(TABLE, "connect_timeout_seconds", cfg=cfg), DEFAULT_TIMEOUT, 0.1),
-                    _number(_cfg.get(TABLE, "cache_seconds", cfg=cfg), DEFAULT_CACHE, 0.0))
+                    _number(_cfg.REGISTRY_DB_CONNECT_TIMEOUT.raw(cfg), DEFAULT_TIMEOUT, 0.1),
+                    _number(_cfg.REGISTRY_DB_CACHE.raw(cfg), DEFAULT_CACHE, 0.0))
 
 
 def connect_seconds(s: Settings) -> int:

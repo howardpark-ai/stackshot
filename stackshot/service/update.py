@@ -910,6 +910,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         merged = _asks._next_put(meta, next, next_writer, keeper_was, wipe=call.clear_next, drop_own=next_drop, **put_kw)
         led.wrote(meta, put_kw, steps_old, marked_ix, not (_steps.split(next) or next_drop or call.clear_next))
         if call.clear_next:
+            meta.pop(_hs.OWN_KEY, None)
             meta.pop(_hs.KEY, None)      # the wipe resets what was dropped: the server's line for the summary is made again by the save (owner_steps.ensure)
         merged_note = "".join(f"\n(next: \"{_steps.quoted(e)[:120]}\" is already an open step of {_session_label(w) or w or 'another session'}: it stays as it is, not added a second time)" for e, w in merged)
     if state_change:              # an update, a park or a completion ends the idle record an earlier version stored
@@ -1109,6 +1110,11 @@ def update_unlocked(call: UpdateArgs) -> str:
         _hs.route_writes(meta, call.route_record["own"], call.route_record["sent"], "step" in state_given)      # before the save settles his step: the line the server kept for the step before is not reworded away
     elif step_withdrawn or state_given.get("step"):
         _hs.route_replaced(meta, str(meta.get("owner") or ""), state_given.get("step") or "", str((meta_of(item_was)).get("step") or ""))      # before the save drops lines: a step a session replaced or withdrew is not one a wait dropped
+    if state_given.get("step") and drop_ix:      # step= with the sender's own line of the same words dropped in one call: the line the save makes for step= stands for that line
+        want = _hs.line_of(_holders._owner_want(meta), meta)
+        if any(_hs.same_line(steps_old[i]["text"], want) and _handoff.ho_same(str(steps_old[i].get("writer") or ""), next_writer)
+               for i in set(drop_ix) - _settle.SERVER_MARKS.get() if steps_old[i].get("writer")):
+            meta[_hs.OWN_KEY] = want
     desc_note = ""
     mover_named = "mover" in model_set or "mover" in model_drop or filing_only or _writes.reformat()      # a write that names the mover, or only files (rename, priority, re-bullet): the server flips nothing for it
     unnamed: list[str] = []      # the server's naming of the writer, taken back below: the step hand-over of this write still judges with it

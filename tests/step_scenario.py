@@ -1045,5 +1045,47 @@ for n, (line, span) in enumerate((*ASKED16, TYPEDKO16)):
         check("16 next: a name beside a run word stays inline", span not in shown, shown)
 KW16.clear(); KW16.update(WAS16)
 
+# ================================================================ 17. which of his lines the Your step block draws: the server's line for the summary is one only when a line of his stands for it
+def steps17(i):
+    """The list items of the Your step block on item i's page, as html."""
+    got = re.search(r'<div class="iask istep"><b>Your step</b><div class="istepbody">(.*?)</div></div><form class="ianswer"', page(i, answer=BOX), re.S)
+    return re.findall(r"<li>(.*?)</li>", got.group(1), re.S) if got else []
+def said17(i, *words):
+    """The block holds exactly these steps, in this order, each said by its own item."""
+    got = steps17(i)
+    return len(got) == len(words) and all(w in li for w, li in zip(words, got, strict=True))
+PASTE17, DONE17 = "In Slack, open your DM with Sam and paste the message", "Say done here"
+item(1700, needs=["team-back"], next="team-back: build it")
+upd(1700, step="Send Sam the update on Slack", draft="Hi Sam,\nthe update\n", next=f"Oliver: {PASTE17}\nOliver: {DONE17}\nteam-back: check it")
+got = steps17(1700)
+check("17 draft: the message to paste stays inside the paste step, and the summary is no third step", said17(1700, PASTE17, DONE17) and 'class="draft' in got[0] and 'class="draft' not in got[1], got)
+item(1701, needs=["team-back"], next="team-back: build it")
+upd(1701, step="Connect the spare box and sign it in", next="Oliver: Plug the spare box in\nOliver: Open the settings page\nOliver: Sign in there\nteam-back: check it")
+check("17 summary: three lines of his are the steps; the summary is not a fourth", said17(1701, "Plug the spare box in", "Open the settings page", "Sign in there"), steps17(1701))
+
+A17, B17, C17 = "Open the report page", "Check the two totals", "Settle the open points"
+item(1710, needs=["team-back"], next="team-back: build it")
+upd(1710, step="Look the report over", next=f"Oliver: {A17}\nOliver: {B17}\nOliver: {C17}\nteam-back: check it")
+upd(1710, step=C17, dropped=[f"Oliver: {C17}"])
+check("17 own line replaced: step= and a drop of his own line with the same words in one call draw that step still", said17(1710, A17, B17, C17) and mt(1710).get("owner_step_own") == f"Oliver: {C17}", (steps17(1710), mt(1710)))
+upd(1710, step=C17)
+check("17 own line replaced: …the same step sent again leaves it", said17(1710, A17, B17, C17) and mt(1710)["next"].count(C17) == 1, (steps17(1710), mt(1710)["next"]))
+upd(1710, next=f"Oliver: {A17}\nOliver: {B17}\nteam-back: check it")
+check("17 own line replaced: …a next that leaves it out keeps it, as it keeps the server's line", said17(1710, A17, B17, C17) and mt(1710)["next"].count(C17) == 1, (steps17(1710), mt(1710)["next"]))
+upd(1710, step="Call the office about the report")
+check("17 own line replaced: …a later step= replaces it: no old line, no doubled step", said17(1710, A17, B17) and C17 not in mt(1710)["next"] and mt(1710)["next"].count("Call the office") == 1 and "owner_step_own" not in mt(1710), (steps17(1710), mt(1710)))
+upd(1710, step=C17)
+check("17 own line replaced: …and the same words set again later, with nothing dropped, are a summary again", said17(1710, A17, B17) and "owner_step_own" not in mt(1710), (steps17(1710), mt(1710)))
+item(1711, needs=["team-back"], next="team-back: build it")
+upd(1711, step="Look the report over", next=f"Oliver: {A17}\nOliver: {B17}\nOliver: {C17}\nteam-back: check it")
+upd(1711, step=C17, dropped=[f"Oliver: {C17}"])
+upd(1711, step="none")
+check("17 own line replaced: clearing the step removes it, and its mark", C17 not in mt(1711)["next"] and A17 in mt(1711)["next"] and "owner_step" not in mt(1711) and "owner_step_own" not in mt(1711), mt(1711))
+item(1712, needs=["team-back"], next="team-back: build it")
+upd(1712, step="Look the report over", next=f"Oliver: {A17}\nOliver: {B17}\nOliver: {C17}\nteam-back: check it")
+upd(1712, dropped=[f"Oliver: {C17}"])
+upd(1712, step=C17)
+check("17 own line replaced: dropped in an earlier call, the later step= is a summary and is not drawn", said17(1712, A17, B17), steps17(1712))
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": step scenario,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

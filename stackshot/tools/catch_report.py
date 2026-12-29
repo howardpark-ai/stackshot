@@ -36,19 +36,18 @@ from stackshot.core import atomic as _atomic
 from stackshot.core import statefile as _statefile
 
 SENDER = "stackshot catch report"
-TOP_DEFAULT = 5
+TOP_DEFAULT = _cfg.CATCH_REPORT_TOP.default
 SOURCES = _catches.SOURCES
 
 
 def settings() -> dict[str, Any]:
     """[catch_report] from the instance config, defaults filled in."""
     c = _cfg.get("catch_report") or {}
-    top = c.get("top")
     return {
-        "enabled": c.get("enabled") is True or str(c.get("enabled")).strip().lower() in ("true", "1", "yes"),
-        "to": str(c.get("to") or "").strip() or _cfg.audit_summary_to(),
-        "top": top if isinstance(top, int) and 1 <= top <= 20 else TOP_DEFAULT,
-        "sender": str(c.get("sender") or "").strip() or SENDER,
+        "enabled": _cfg.CATCH_REPORT_ENABLED.of(c),
+        "to": _cfg.CATCH_REPORT_TO.of(c) or _cfg.audit_summary_to(),
+        "top": _cfg.CATCH_REPORT_TOP.of(c),
+        "sender": _cfg.CATCH_REPORT_SENDER.of(c) or SENDER,
     }
 
 

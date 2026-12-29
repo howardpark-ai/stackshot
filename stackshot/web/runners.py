@@ -183,14 +183,9 @@ def _api(repo: str) -> str:
     return f"/repos/{owner}/{repo}"
 
 
-def _current_name(name: str, renamed: dict[str, str] | None = None) -> str:
-    """A machine's current name for any name it goes by (fleet.renamed()); a name no row with an id lists is returned as it is."""
-    return (_fleet.renamed() if renamed is None else renamed).get(name.lower(), name)
-
-
 def _boxes() -> list[str]:
     ren = _fleet.renamed()
-    return list(dict.fromkeys(_current_name(str(b), ren) for b in conf("boxes")))
+    return list(dict.fromkeys(_fleet.current_name(str(b), ren) for b in conf("boxes")))
 
 
 def _now() -> float:
@@ -500,7 +495,7 @@ def _box_of(r: dict[str, Any]) -> str:
       4. the only label left, whatever it is: a machine nobody listed gets a row of its own;
       5. with several unknown labels left, the name's prefix before `-<n>` / `-light-<n>`, else the first label;
     and "other" when nothing is left and the name says nothing.
-    A registration keeps the labels and name it was made with after its machine is renamed, so the answer is the machine's current name (_current_name)."""
+    A registration keeps the labels and name it was made with after its machine is renamed, so the answer is the machine's current name (fleet.current_name)."""
     name = str(r.get("name") or "")
     skip = _GH_LABELS | _ROLE_LABELS | {str(x).lower() for x in (conf("role_labels") or [])}
     cands: list[str] = []
@@ -511,13 +506,13 @@ def _box_of(r: dict[str, Any]) -> str:
     ren = _fleet.renamed()
     named = [c for c in cands if name.startswith(c + "-")]
     if named:
-        return _current_name(max(named, key=len), ren)
+        return _fleet.current_name(max(named, key=len), ren)
     boxes = _boxes()
     spellings = boxes + [old for old, new in ren.items() if new in boxes]
     named = [s for s in spellings if (name.lower() if s in ren else name).startswith(s + "-")]
     if named:
-        return _current_name(max(named, key=len), ren)
-    cands = list(dict.fromkeys(_current_name(c, ren) for c in cands))          # an old and a new label of one machine are one candidate
+        return _fleet.current_name(max(named, key=len), ren)
+    cands = list(dict.fromkeys(_fleet.current_name(c, ren) for c in cands))          # an old and a new label of one machine are one candidate
     known = [b for b in boxes if b in cands]
     if known:
         return known[0]
@@ -525,9 +520,9 @@ def _box_of(r: dict[str, Any]) -> str:
         return cands[0]
     if cands:
         pre = re.sub(r"(?:-light)?-\d+$", "", name)
-        return _current_name(pre, ren) if pre and pre != name else cands[0]
+        return _fleet.current_name(pre, ren) if pre and pre != name else cands[0]
     pre = re.sub(r"(?:-light)?-\d+$", "", name)          # no label names a machine (ci-box-1 carries self-hosted, Linux, X64 and heavy only): the name's prefix before -<n> does, so a new machine needs no config
-    return _current_name(pre, ren) if pre and pre != name else "other"
+    return _fleet.current_name(pre, ren) if pre and pre != name else "other"
 
 
 # ----------------------------------------------------------------------------- the CI switch
@@ -628,7 +623,7 @@ def fleet_boxes() -> list[str]:
     """The machines of the fleet (fleet.names() values, sorted): the only names the Disable / Enable button and the ssh fallback accept. [] when the fleet state cannot be read."""
     try:
         ren = _fleet.renamed()
-        return sorted({_current_name(str(n), ren) for n in _fleet.names().values() if n})
+        return sorted({_fleet.current_name(str(n), ren) for n in _fleet.names().values() if n})
     except Exception:  # noqa: BLE001  — an unreadable fleet state leaves no machine to switch
         return []
 
@@ -638,7 +633,7 @@ def switch_boxes() -> list[str]:
     fleet, such as spare-box, that has its ssh host written down). Sorted. Any other name is refused by the button, the route and switch_box alike."""
     hosts = conf("ssh_hosts")
     ren, boxes = _fleet.renamed(), _boxes()
-    extra = {b for b, h in ((_current_name(str(k), ren), v) for k, v in (hosts.items() if isinstance(hosts, dict) else ())) if h and b in boxes and _BOX_NAME.fullmatch(b)}
+    extra = {b for b, h in ((_fleet.current_name(str(k), ren), v) for k, v in (hosts.items() if isinstance(hosts, dict) else ())) if h and b in boxes and _BOX_NAME.fullmatch(b)}
     return sorted(set(fleet_boxes()) | extra)
 
 
@@ -653,10 +648,10 @@ def _own_name() -> str:
 def _ssh_host(box: str) -> str:
     """The ssh host that reaches a box: [runners.ssh_hosts], else the box's own name when it is a fleet machine other than this one (pool-mode.sh runs `ssh <box>`); "" = none."""
     ren = _fleet.renamed()
-    host = next((v for k, v in (conf("ssh_hosts") or {}).items() if _current_name(str(k), ren) == box and v), None)
+    host = next((v for k, v in (conf("ssh_hosts") or {}).items() if _fleet.current_name(str(k), ren) == box and v), None)
     if host:
         return str(host)
-    return box if box in fleet_boxes() and box != _current_name(_own_name(), ren) else ""
+    return box if box in fleet_boxes() and box != _fleet.current_name(_own_name(), ren) else ""
 
 
 def _read_remote(box: str, host: str, timeout: float) -> dict[str, Any]:
@@ -687,7 +682,7 @@ def forget_switch(box: str) -> None:
 
 def _switch(box: str, dl: float) -> dict[str, Any]:
     """The switch of one box: {ok, mode, held, gate, since} or {ok: False, why: 'unreachable'|'unread', detail}. A remote box is read over ssh, cached per box."""
-    local = _current_name(str(conf("local_box") or ""))
+    local = _fleet.current_name(str(conf("local_box") or ""))
     if local and box == local:
         return _read_local()
     host = _ssh_host(box)
@@ -1746,7 +1741,7 @@ def _machines(runners: list[dict[str, Any]]) -> list[str]:
     rows = known + sorted(have - set(known) - {"other"}) + (["other"] if "other" in have else [])
     try:
         ren = _fleet.renamed()
-        order = {_current_name(n, ren): i for i, n in enumerate(_fleet.machines_order())}       # the fleet state may still hold a former name
+        order = {_fleet.current_name(n, ren): i for i, n in enumerate(_fleet.machines_order())}       # the fleet state may still hold a former name
     except Exception:                                    # an unreadable fleet state leaves the old order
         order = {}
     return sorted(rows, key=lambda b: order.get(b, len(order)))      # stable: unlisted machines keep their old order after the listed ones

@@ -27,6 +27,7 @@ import time
 from typing import Any
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import machine_names as _mn  # noqa: E402
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402
 from stackshot.core.text import one_line
@@ -66,8 +67,9 @@ def load() -> dict[str, list[dict[str, Any]]]:
     except Exception:  # noqa: BLE001
         return {}
     out: dict[str, list[dict[str, Any]]] = {}
+    former = _mn.renamed()
     for page, es in (d.items() if isinstance(d, dict) else ()):
-        rows = [{**e, "machine": e["machine"].strip(), "items": [str(g) for g in e["items"]] if isinstance(e.get("items"), list) and e["items"] else None}
+        rows = [{**e, "machine": _mn.current_name(e["machine"].strip(), former), "items": [str(g) for g in e["items"]] if isinstance(e.get("items"), list) and e["items"] else None}
                 for e in (es if isinstance(es, list) else []) if isinstance(e, dict) and isinstance(e.get("machine"), str) and e["machine"].strip()]
         if rows:
             out[str(page)] = rows
@@ -155,7 +157,11 @@ def counts(store: dict, gid: str, project: str) -> dict[str, tuple[str, bool]]:
 def seen_load() -> dict[str, float]:
     try:
         d = json.load(open(_seen_file(), encoding="utf-8"))
-        return {str(k).lower(): float(v) for k, v in d.items()} if isinstance(d, dict) else {}
+        former, out = _mn.renamed(), {}
+        for k, v in (d.items() if isinstance(d, dict) else ()):
+            key = _mn.current_name(str(k).lower(), former).lower()
+            out[key] = max(float(v), out.get(key, 0.0))
+        return out
     except Exception:  # noqa: BLE001
         return {}
 

@@ -1256,6 +1256,20 @@ def part_job_alert():
         rc, o, e = run("job-ok", "x.service", "host-a", "2026-12-06T02:00:00Z")
         check("client.py job-ok with the server not reached: exit 1 (the caller sends it again), the reason on stderr", rc == 1 and o == "" and e.strip() != "", (rc, o, e))
         down["on"] = False
+
+    # ---- a renamed machine: one item for the unit, whichever of the machine's names reports
+    table = T / "renamed-names.tsv"
+    had = _cfg.CFG["paths"].get("fleet_names")
+    try:
+        st, was = failed(unit="moved.service", host="host-a", time_="2026-12-07T02:00:00Z")
+        table.write_text("lab-a\tlab-a\ta\t\t\tid-1\thost-a\n")
+        _cfg.CFG["paths"]["fleet_names"] = str(table)
+        st2, now_ = failed(unit="moved.service", host="lab-a", time_="2026-12-07T03:00:00Z")
+        check("renamed: a failure under the new name is added to the item the old name opened", (st, st2) == (200, 200) and now_["item"] == was["item"] and now_["failures"] == 2, (was, now_))
+        st3, done = ok(unit="moved.service", host="lab-a", time_="2026-12-07T04:00:00Z")
+        check("renamed: the next success under the new name finds that item too", st3 == 200 and done["closed"] == [was["item"]], (st3, done))
+    finally:
+        _cfg.CFG["paths"]["fleet_names"] = had
     settle()
 
 # ======== part 4: the grace period of a failed run, and the lead the item goes to ========
