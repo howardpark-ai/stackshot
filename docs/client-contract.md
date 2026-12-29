@@ -34,6 +34,22 @@ A board name the machine does not have is refused with the list of boards, befor
 
 A `POST /client/{what}` whose `what` is no write of the server answers 404 `{"error": "no such write: <every write, joined by |>"}`. A `GET /client/{what}` whose `what` is no read answers 404, plain text `no such read: <every read with what it takes, joined by |>`.
 
+## A board behind Cloudflare Access
+
+A machine outside the sign-in reaches the client routes with an Access service token. `client.py` (and so the puller and
+the hooks) reads it from `~/.config/stackshot/access-token.env`, mode 0600, with the lines `CF_ACCESS_CLIENT_ID=...` and
+`CF_ACCESS_CLIENT_SECRET=...`. Environment variables of the same names override the file.
+
+- With both values, a request carries the headers `CF-Access-Client-Id` and `CF-Access-Client-Secret`.
+- They go only over https, to the origin of the machine's own configured address, on paths under `/<board>/client/`. An
+  address with no board name in its path gets none. A redirect never carries them.
+- With neither value, requests are unchanged. With one of the two, neither header is sent and one line on stderr names
+  the missing one.
+- A redirect to the Access sign-in, or a page of HTML in place of the answer, is reported as
+  `Cloudflare Access refused the request`.
+
+The token is a second check in front of the board's own: the client token is still required.
+
 ## Reporting a setup run
 
 A machine that provisions itself (a Windows PC at logon and daily) reports how each run ended, so a failed step shows
