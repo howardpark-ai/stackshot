@@ -159,6 +159,18 @@ filter the host's own outbound traffic: any account on the host can reach every 
 The list of the host's own networks is read at create time. If the host later joins a network with public addresses, remove and
 create the VM again, or add the range to the set in `firewall.nft` and restart the unit.
 
+### Changing the server address, or letting one VM call another
+
+```
+sudo vm/create.py firewall NAME [--server IP:PORT] [--calls VM]... [--called-by VM]... [--no-peers] [--apply]
+```
+
+It makes the VM's rules again and loads them; the guest is not restarted. `--server` replaces the one server address. No VM reaches
+another until both ends say so: `--calls B` on A lets A's guest call B's port 8443, and `--called-by A` on B lets that call in. Each
+option replaces its list, one that is not given leaves it as recorded, and `--no-peers` empties both. The way back is the same command
+with the old address and `--no-peers`. `remove` refuses a VM that another one still names, and `adopt` refuses a record with peers.
+A `--server-name` entry in the guest's `/etc/hosts` is not rewritten.
+
 ## Setting a host up
 
 Once, by whoever administers the machine.
