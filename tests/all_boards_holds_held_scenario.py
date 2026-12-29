@@ -77,7 +77,7 @@ def fake_urlopen(req, timeout=0):
     if board in REFUSES: raise urllib.error.HTTPError(req.full_url, 404, "x", {}, io.BytesIO(b"no such thing"))
     if GATE:
         try: GATE[0].wait()
-        except threading.BrokenBarrierError: raise urllib.error.URLError("the boards were asked one after another")
+        except threading.BrokenBarrierError as e: raise urllib.error.URLError("the boards were asked one after another") from e
     if u.path in ("/client/inbox-waiting", "/client/inbox-holds", "/client/open-records"): return _Resp(200, json.dumps({"keys": [], "holds": [], "items": [], "now": 1}))
     if body and "ack" in body and board in FAILACK: raise urllib.error.HTTPError(req.full_url, 500, "x", {}, io.BytesIO(b"server error"))
     if u.path == "/client/holds": return _Resp(200, HOLDS[board])
