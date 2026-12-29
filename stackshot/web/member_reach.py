@@ -42,6 +42,7 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "item-record"),           # one item in full
     ("GET", "asks-named"),            # the standing asks a message named
     ("GET", "page-ts"),               # whether a project page is owed a write
+    ("GET", "inbox-waiting"),         # whether a line waits for a session it takes lines for, yes or no (service/client_reads.py refuses any other key)
 })
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
