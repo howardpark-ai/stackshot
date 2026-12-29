@@ -48,7 +48,6 @@ from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions
-from stackshot.service import answer_handover as _answer_handover
 from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
