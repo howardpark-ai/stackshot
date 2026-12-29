@@ -130,7 +130,11 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
             offered = [f[0] for f in _answers._option_forms(item)] or [o["label"] for o in _hooks().yesno_options(item)]
             if _answers._split_letter(item, choice)[0] not in offered:
                 return 400, {"error": f"the item offers no option {choice[:80]!r}: nothing was recorded", "options": offered}, shown, "nooption"
-        code = _answer_svc._answer(gid, choice, text, "answer", VIA, None, who, ref, [], drop)
+        try:
+            code = _answer_svc._answer(gid, choice, text, "answer", VIA, None, who, ref, [], drop)
+        finally:
+            from stackshot.web import all_boards as _ab      # at the call, as the page's answer route
+            _ab.drop()      # the member's own write: no rows from before it are served
     return (409 if code in _STALE else 200), {"sent": code}, shown, code
 
 

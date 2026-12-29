@@ -165,6 +165,7 @@ gq_since=""   # ghq_read: the second the PR's merge-queue entry was made (GitHub
 MERGEABLE_WAIT="${RELEASE_WAIT_MERGEABLE:-180}"   # seconds GitHub may say mergeable UNKNOWN (it recomputes after main moves) before the release gives up; read every 10 s
 LOCK_FILE="${DEPLOY_LOCK_FILE:-$LOGDIR/deploy.lock}"      # next to the other release state; DEPLOY_LOCK_FILE / DEPLOY_LOCK_WAIT let the tests point elsewhere
 LOCK_WAIT="${DEPLOY_LOCK_WAIT:-900}"                      # seconds: a deploy takes seconds to a few minutes (healthz waits up to 180 s), so 15 min is a stuck one
+[ -z "$DEPLOY_REQUEST" ] || LOCK_WAIT=$((LOCK_WAIT + 1500))   # the deploy unit may wait that long for GitHub's hourly reads (tools/deploy_unit.py READ_WAIT): a release behind it waits for the lock, it does not fail
 REGEN_MAX="${RELEASE_REGEN_MAX:-1}"                      # regenerations (2a) at most in one release: a second conflict after the first push may be a real one, and a loop is never the answer
 SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$ENGINE/tools/snapshot_regen.py}"   # the helper that mends a conflict on generated files alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
 SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$ENGINE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
@@ -1624,13 +1625,38 @@ merges_between() {   # $1..$2 on main's line: $merges_n of them, $merges_arr as 
     merges_n="${#l[@]}"; merges_list=""; merges_arr=("${l[@]}")
     [ "$merges_n" -eq 0 ] || merges_list="$(printf '%s\n' "${l[@]}" | short_merges)"
 }
-rollback_by_hand() {   # $1 = the commit to go back to: the command that does by hand what deploy_run <sha> rollback does here, quoted to be pasted into a shell
+deploy_host_ok() { [[ "$DEPLOY_SSH" =~ ^[A-Za-z0-9_][A-Za-z0-9._@:-]*$ ]]; }   # a command is printed only for a host deploy_run would connect to: "-o..." pasted into ssh would be an option
+request_by_hand() {   # $1 = the target, $2 = the rollback, as shell words: what deploy_request asks of the unit, to paste in $HERE. It writes the request, starts the unit and prints the unit's result
+    printf '%s' "id=\$(python3 tools/deploy_unit.py write $1 $2) && { ssh $DEPLOY_SSH 'systemctl $REQUEST_FLAG start $REQUEST_UNIT'; ssh $DEPLOY_SSH \"cd ~/stackshot && python3 tools/deploy_unit.py result \$id\"; }"
+}
+rollback_by_hand() {   # $1 = the commit to go back to: the command that does by hand what deploy_run <sha> rollback does, quoted to be pasted into a shell
     local cmd=./deploy.sh q="'\\''" w words=""
     if never_rollback "$1"; then no_rollback_words "$1"; return 0; fi
-    if [ -n "$DEPLOY_REQUEST" ]; then printf '%s' "by hand, in $HERE: python3 tools/deploy_unit.py write $1 $1 && ssh $(printf '%q' "$DEPLOY_SSH") 'systemctl $REQUEST_FLAG start $REQUEST_UNIT'"; return 0; fi
+    if [ -n "$DEPLOY_SSH" ]; then
+        deploy_host_ok || { printf '%s' "no rollback command: [release] deploy_ssh is not an ssh host name"; return 0; }
+        if [ -n "$DEPLOY_REQUEST" ]; then printf '%s' "by hand, in $HERE: $(request_by_hand "$1" "$1")"; return 0; fi
+        printf '%s' "by hand: ssh $DEPLOY_SSH 'cd ~/stackshot && L=\"\$(python3 stackshot/core/config.py state releases)/deploy.lock\" && mkdir -p \"\$(dirname \"\$L\")\" && flock -w $LOCK_WAIT \"\$L\" env DEPLOY_LOCK_FILE=\"\$L\" DEPLOY_ROLLBACK=1 DEPLOY_TO=$1 ./deploy.sh'"; return 0
+    fi
     [ -z "$ROLLBACK_CMD" ] || cmd="bash -c '${ROLLBACK_CMD//\'/$q}'"
     for w in "${DEPLOY_ENV[@]}"; do words+="$(printf '%q' "$w") "; done
     printf '%s' "by hand, in $HERE: flock $LOCK_FILE env ${words}DEPLOY_ROLLBACK=1 DEPLOY_TO=$1 $cmd"
+}
+deploy_by_hand() {   # $1 = when or how ("by hand", "once ..."): the words that ask for a forward deploy of main's tip by hand, by the route deploy_run takes
+    local cmd w words="" script=tools/deploy_unit.py
+    if [ -z "$DEPLOY_SSH" ]; then
+        for w in "${DEPLOY_ENV[@]}"; do words+="$(printf '%q' "$w") "; done
+        printf '%s %s' "${words:+env $words}./deploy.sh" "$1"; return 0
+    fi
+    deploy_host_ok || { printf '%s' "$1: no command, [release] deploy_ssh is not an ssh host name"; return 0; }
+    if [ -z "$DEPLOY_REQUEST" ]; then cmd="ssh $DEPLOY_SSH 'cd ~/stackshot && ./deploy.sh'"
+    else   # the rollback the unit is asked for is picked when the command is pasted, by deploy_request's rule: last-good when the live history has it, else the live commit; "-" when that is not older than the target
+        cmd="cd $(printf '%q' "$HERE") && git fetch origin main && t=\$(git rev-parse origin/main)"
+        cmd+=" && { { g=\$(cat $(printf '%q' "$LAST_GOOD")) && b=\$(git rev-parse -q --verify \"\$g^{commit}\") && git merge-base --is-ancestor \"\$b\" HEAD && git cat-file -e \"\$b:$script\"; } 2>/dev/null || b=\$(git rev-parse HEAD); }"
+        cmd+=" && { { [ \"\$b\" != \"\$t\" ] && git merge-base --is-ancestor \"\$b\" \"\$t\" && git cat-file -e \"\$b:$script\"; } 2>/dev/null || b=-; }"
+        cmd+=" && $(request_by_hand '"$t"' '"$b"')"
+        [ -z "$CHECKOUT_UNIT" ] || cmd+=" && ssh $DEPLOY_SSH 'systemctl --no-ask-password start $CHECKOUT_UNIT'"
+    fi
+    printf '%s: `%s`' "$1" "$cmd"
 }
 head_log() { cksum < "$(git rev-parse --git-path logs/HEAD)" 2>/dev/null; return 0; }   # HEAD's reflog, summed: every move of HEAD adds a line, a move and the way back included. Empty when it cannot be read
 rollback_moved() {   # $1 = the target. After a rollback command that exited 0: is the live checkout there? A command that ignores DEPLOY_ROLLBACK exits 0 and moves nothing. Sets $rb_stayed (the words) and returns 1 when it is not
@@ -1700,7 +1726,7 @@ rollback() {   # main's run failed on $verified, deployed at the merge: go back 
         echo "#$pr (main's tests failed on ${m:0:7})" > "$LOGDIR/pr-$b.rolledback"
         echo "$(date -u +%FT%TZ) rolled back with #$pr's failure; it is merged but not live" >> "$LOGDIR/pr-$b.log"
         EV_PRS="$b" stage_event rolled_back "" "" "with #$pr"
-        tell "[release] PR #$b was rolled back with #$pr's failure (main's tests failed on ${m:0:7}, main is live at ${good:0:7}); it is merged but not live; it goes live with the next release once main is fixed, or ./deploy.sh once main's tip run is green · log $LOGDIR/pr-$b.log"
+        tell "[release] PR #$b was rolled back with #$pr's failure (main's tests failed on ${m:0:7}, main is live at ${good:0:7}); it is merged but not live; it goes live with the next release once main is fixed, or $(deploy_by_hand "once main's tip run is green") · log $LOGDIR/pr-$b.log"
     done
     [ -z "$units" ] || units="; left installed: $units (the rolled-back commits added them), disable by hand if needed"
     fail "main's tests" "${live_later:+LIVE via a later deploy, }rolled back to ${good:0:7} · $mg_why$covered$removed$units; a rollback does not undo data or state changes the rolled-back commits made; main still holds the failing merge, fix forward or revert it$follow_note · $recyc"
@@ -2191,7 +2217,7 @@ queue_after_fail() {   # fail(): what the failure does to the queue, by $q_fail 
                q_locked q_pause "$1" "${q_riders:-}"
                say "release queue: paused (PR #$pr failed at $1 after its merge): no new release starts; release.sh queue --resume once main is fixed"
                q_read; q_note="; the release queue is paused$([ "${#q[@]}" -eq 0 ] || echo " with ${#q[@]} queued (${q[*]})"): release.sh queue --resume once main is fixed"
-               [ -z "${q_riders:-}" ] || q_note="$q_note; rolled back with it, merged and not live: $q_riders; they go live with the next release once main is fixed, or ./deploy.sh once main's tip run is green" ;;
+               [ -z "${q_riders:-}" ] || q_note="$q_note; rolled back with it, merged and not live: $q_riders; they go live with the next release once main is fixed, or $(deploy_by_hand "once main's tip run is green")" ;;
         merged) [ $qstart = 1 ] || return 0   # stopped by a pause that was there already (q_paused_deploy_stop): the PR is merged, so it leaves the queue; the pause is the earlier failure's and is left as it is
               q_locked q_leave_merged; say "release queue: PR #$pr is merged and was not deployed because the queue is paused; release.sh queue --resume once main is fixed"
               q_note="; merged and not deployed because the release queue is paused: release.sh queue --resume once main is fixed" ;;
@@ -2218,7 +2244,7 @@ q_paused_deploy_stop() {   # in run(), under the deploy lock, before a deploy: a
     fi
     [ "$qstart" = 1 ] && [ -f "$QUEUE.paused" ] || return 0
     exec 9>&-; q_fail=merged
-    fail "queue paused" "the release queue was paused ($(head -1 "$QUEUE.paused")) while this release waited to deploy: the PR is merged and not deployed; the next release's deploy carries it once main is fixed, or ./deploy.sh by hand"
+    fail "queue paused" "the release queue was paused ($(head -1 "$QUEUE.paused")) while this release waited to deploy: the PR is merged and not deployed; the next release's deploy carries it once main is fixed, or $(deploy_by_hand "by hand")"
 }
 q_leave_merged() { q_in_queue "$pr" || return 0; q_unqueue "$pr"; q_log "PR #$pr is merged and was not deployed: the queue is paused; it left the queue"; }
 q_paused_stop() {   # in run(), before the PR is enqueued: a pause stops a release the queue had started already (it was started before the pause). It fails as a pre-merge skip, reason "queue paused", no hand-off
@@ -2250,7 +2276,7 @@ live_check_byhand() {   # $1 = the commit the release deployed, $2 = the commit 
     [ -z "$to" ] || [ -z "$dep" ] || case "$dep" in "$to"*) to="" ;; esac   # the record is the commit this release deployed: going back to it moves nothing
     if never_rollback "$to"; then no_rollback_words "$to"; return 0; fi
     to="${to:-<the commit before ${dep:0:7}; none is recorded in $LAST_GOOD>}"
-    if [ -n "$DEPLOY_REQUEST" ]; then rollback_by_hand "$to"; return 0; fi   # [release] deploy_request: a deploy.sh typed here would not reach the server
+    if [ -n "$DEPLOY_SSH" ]; then rollback_by_hand "$to"; return 0; fi   # [release] deploy_ssh: a deploy.sh typed here would not reach the server
     echo "by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=$to ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)"
 }
 lc_pause_file() {   # under the queue's lock: $1 = the words. The pause of an earlier failure keeps its own words
@@ -2634,7 +2660,7 @@ qg_after_fail() {   # fail() of a group release: what the failure does to the re
               q_note="; stopped before any merge, still first in the release queue: release.sh queue --resume once main is fixed" ;;
         pause) q_locked qg_pause_locked "$1" pause; say "release queue: paused (the group of PRs ${prs[*]} failed at $1 after the merge): no new release starts; release.sh queue --resume once main is fixed"
                q_read; q_note="; the release queue is paused$([ "${#q[@]}" -eq 0 ] || echo " with ${#q[@]} queued (${q[*]})"): release.sh queue --resume once main is fixed"
-               [ -z "${q_riders:-}" ] || q_note="$q_note; rolled back with it, merged and not live: $q_riders; they go live with the next release once main is fixed, or ./deploy.sh once main's tip run is green" ;;
+               [ -z "${q_riders:-}" ] || q_note="$q_note; rolled back with it, merged and not live: $q_riders; they go live with the next release once main is fixed, or $(deploy_by_hand "once main's tip run is green")" ;;
         none) q_locked qg_unqueue_merged; qg_handoff "ended with main's run not read"; q_note="; the release queue goes on (main's run not being read is not a failure of the code)" ;;
     esac
 }
@@ -2722,9 +2748,9 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     lose_pr() {   # $1 = a PR the queue merged, $2 = what is known: no commit can be named for it, so this group cannot deploy it: reported merged, not live; the others go on
         local k keep=()
         lost_prs+=("$1"); for k in "${live_prs[@]}"; do [ "$k" = "$1" ] || keep+=("$k"); done; live_prs=("${keep[@]}"); gfailed=1
-        plog "$1" "FAILED at merge commit: $2: merged, not live (./deploy.sh by hand)"
+        plog "$1" "FAILED at merge commit: $2: merged, not live ($(deploy_by_hand "by hand"))"
         EV_PRS="$1" stage_event failed "" "" "merge commit: $2"
-        tell "[release] PR #$1 was merged by the merge queue but its merge commit is not known: merged, not live (./deploy.sh by hand once main's tip run is green) · log $LOGDIR/pr-$1.log"
+        tell "[release] PR #$1 was merged by the merge queue but its merge commit is not known: merged, not live ($(deploy_by_hand "by hand once main's tip run is green")) · log $LOGDIR/pr-$1.log"
         q_fail=pause; mqh_clear "$1"
     }
     adopt_merged() {   # $1 = a PR the queue gave up on, ejected ("pull request is merged") or has not answered for. Returns 0 when GitHub says it is merged (the queue merged it in a push with the earlier ones, or an earlier run of the group did) and it then goes out
@@ -2756,7 +2782,7 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
         pst="$(pr_state "$m")"
         case "$pst" in
             "MERGED "*) mqh_clear "$m"; merged_prs+=("$m"); shas+=("${pst#MERGED }"); premerged="${premerged:+$premerged }#$m"; gsay "PR #$m is merged already (${pst#MERGED }): it is deployed with this group and not handed to the merge queue again" ;;
-            MERGED) member_fail "$m" "pr state" "the PR is merged but GitHub names no merge commit for it: merged, not live (./deploy.sh by hand)" ;;
+            MERGED) member_fail "$m" "pr state" "the PR is merged but GitHub names no merge commit for it: merged, not live ($(deploy_by_hand "by hand"))" ;;
             CLOSED) member_fail "$m" "pr state" "the PR is closed" ;;
             *) addprs+=("$m") ;;
         esac
@@ -2883,7 +2909,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     q_fail=pause   # from here a failure is one of merged PRs
     set_live
     # ---- what the queue merged goes out together. The merge commit is the one every other is an ancestor of (the chain merges one PR a push, each on top of the last)
-    fetch_retry || fail "merge commit" "the merge queue merged $(mn) but main cannot be fetched to find its merge commit; merged, not live (./deploy.sh by hand)"
+    fetch_retry || fail "merge commit" "the merge queue merged $(mn) but main cannot be fetched to find its merge commit; merged, not live ($(deploy_by_hand "by hand"))"
     local s7 c T="" M="" ok i hd land; local -a fulls=() uniq
     for i in "${!merged_prs[@]}"; do   # a PR GitHub named no merge commit for (head:<oid>) is found on main now that main is fetched
         case "${shas[$i]}" in head:*) ;; *) continue ;; esac
@@ -2897,7 +2923,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     mapfile -t uniq < <(printf '%s\n' "${shas[@]}" | sort -u)
     for s7 in "${uniq[@]}"; do
         c="$(git rev-parse --verify --quiet "$s7^{commit}" 2>/dev/null)"
-        [[ "$c" =~ ^[0-9a-f]{40,64}$ ]] || fail "merge commit" "the merge queue's merge commit $s7 is not a commit this checkout knows after fetching main (or the abbreviation is ambiguous); merged, not live (./deploy.sh by hand)"
+        [[ "$c" =~ ^[0-9a-f]{40,64}$ ]] || fail "merge commit" "the merge queue's merge commit $s7 is not a commit this checkout knows after fetching main (or the abbreviation is ambiguous); merged, not live ($(deploy_by_hand "by hand"))"
         fulls+=("$c")
     done
     T="$(git rev-parse origin/main 2>/dev/null)"
@@ -2905,11 +2931,11 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         ok=1; for k in "${fulls[@]}"; do git merge-base --is-ancestor "$k" "$c" || ok=0; done
         [ $ok = 0 ] || { M="$c"; break; }
     done
-    [ -n "$M" ] || fail "merge commit" "the merge commits the queue reported (${uniq[*]}) are not in one line; merged, not live (./deploy.sh by hand)"
-    git merge-base --is-ancestor "$M" "$T" || fail "merge commit" "the merge commit ${M:0:7} is not in main's history (tip ${T:0:7}); merged, not live (./deploy.sh by hand)"
+    [ -n "$M" ] || fail "merge commit" "the merge commits the queue reported (${uniq[*]}) are not in one line; merged, not live ($(deploy_by_hand "by hand"))"
+    git merge-base --is-ancestor "$M" "$T" || fail "merge commit" "the merge commit ${M:0:7} is not in main's history (tip ${T:0:7}); merged, not live ($(deploy_by_hand "by hand"))"
     gsay "merged by the merge queue: $(mn) at ${M:0:7} (main's tip ${T:0:7}); deploying them once"
     stage_event merged merged "$M"
-    take_lock "merged, not live (./deploy.sh by hand once it is free)"
+    take_lock "merged, not live ($(deploy_by_hand "by hand once it is free"))"
     # the same gate as a release through GitHub's queue (deploy_gate): the salamander merge queue tested exactly the tree it merged (its group's run on the queue branch), so M deploys at once when the live checkout is behind it,
     # a last-good commit is recorded and nothing since it failed on main; a closed gate waits for main's tests. M already in the live checkout (a later release deployed past it) deploys nothing
     local cur; cur="$(git rev-parse HEAD)"
@@ -2928,7 +2954,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         fast_note="; the deploy gate was closed ($gate_why), so the deploy waited for main's tests"
         exec 9>&-   # the wait for main's run is outside the lock, as for a release alone
         main_green pre "$M"
-        take_lock "merged, not live (./deploy.sh by hand once it is free)"
+        take_lock "merged, not live ($(deploy_by_hand "by hand once it is free"))"
     fi
     out=""; rc=0
     if [ $live_now = 1 ]; then boards_live; boards_pause "$live_pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"; restarted=nothing
@@ -3001,7 +3027,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     if main_green post "$verified"; then
         pending_clear
         if [ -n "$mg_notlive" ]; then
-            tell "[release] $live_pr: main's tests passed on ${verified:0:7}, but it is not live ($mg_notlive); it goes live with the next release once main is fixed, or ./deploy.sh once main's tip run is green · log $glog"
+            tell "[release] $live_pr: main's tests passed on ${verified:0:7}, but it is not live ($mg_notlive); it goes live with the next release once main is fixed, or $(deploy_by_hand "once main's tip run is green") · log $glog"
             return $gfailed
         fi
         [ -z "$audit_note" ] || tell "[release] $live_pr deployed at ${verified:0:7}${audit_note} · log $glog"
@@ -3277,11 +3303,11 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     # the head branch goes after the merge, never with it: the open PRs based on it are retargeted to main first (one is closed when the PR it was based on merges)
     retarget_and_delete_branch "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefName") or "")')" \
         "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("isCrossRepository") is True)')"
-    fetch_retry || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but main cannot be fetched from origin to deploy it (merged, not deployed; ./deploy.sh by hand)"
+    fetch_retry || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but main cannot be fetched from origin to deploy it (merged, not deployed; $(deploy_by_hand "by hand"))"
     git cat-file -e "$mergeoid^{commit}" 2>/dev/null || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but that commit is not among the commits fetched from main (merged, not deployed; look at main by hand)"
     # 4. the deploy takes the deploy lock, so two releases never deploy at once; the waits above are outside it. fd 9 is closed for every
     # child of the deploy (a service a deploy leaves behind must never inherit the lock); it is released when deploy.sh returns.
-    take_lock "merged, not deployed (./deploy.sh by hand once it is free)"
+    take_lock "merged, not deployed ($(deploy_by_hand "by hand once it is free"))"
     local cur; cur="$(git rev-parse HEAD)"
     git merge-base --is-ancestor "$mergeoid" "$cur" || q_paused_deploy_stop   # a release that deploys nothing (4a) is not stopped by a pause
     if git merge-base --is-ancestor "$mergeoid" "$cur"; then   # 4a
@@ -3299,7 +3325,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         exec 9>&-
         main_green pre "$mergeoid"
         [ -z "$mg_untested" ] || fast_note=""   # deployed with no test of main ([wait] no_checks_grace_s): merge_note says so
-        take_lock "merged, not deployed (./deploy.sh by hand once it is free)"
+        take_lock "merged, not deployed ($(deploy_by_hand "by hand once it is free"))"
         q_paused_deploy_stop   # a rollback during the wait for main's tests paused the queue, a failed deploy paused deploys
         cur="$(git rev-parse HEAD)"   # the live commit now: another release may have deployed while this one waited for main's tests, and a failed deploy goes back to this one
     fi
@@ -3390,7 +3416,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     if main_green post "$verified"; then
         pending_clear
         if [ -n "$mg_notlive" ]; then   # another release's failure rolled this one back while it waited: it passed, and is not live
-            tell "[release] PR #$pr: main's tests passed on ${verified:0:7}, but it is not live ($mg_notlive); it goes live with the next release once main is fixed, or ./deploy.sh once main's tip run is green · log $log"
+            tell "[release] PR #$pr: main's tests passed on ${verified:0:7}, but it is not live ($mg_notlive); it goes live with the next release once main is fixed, or $(deploy_by_hand "once main's tip run is green") · log $log"
             return 0
         fi
         [ -z "$audit_note" ] || tell "[release] PR #$pr deployed at ${verified:0:7}${audit_note} · log $log"

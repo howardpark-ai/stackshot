@@ -61,11 +61,13 @@ def git(cwd, *args, **kw):
 
 class Api(http.server.BaseHTTPRequestHandler):
     """main's push runs as GitHub lists them. Every commit's run passed unless `runs` says otherwise: sha -> None (no run), or (status, run conclusion, tests step's conclusion). `answer` = (code, headers, body) replaces every reply."""
-    runs, ids, asked, answer = {}, {}, [], None
+    runs, ids, asked, answer, once = {}, {}, [], None, []
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         Api.asked.append(url.path + ("?" + url.query if url.query else ""))
+        if Api.once:
+            return self.reply(*Api.once.pop(0))
         if Api.answer:
             return self.reply(*Api.answer)
         if url.path.endswith("/actions/workflows/tests.yml/runs"):
@@ -223,7 +225,7 @@ def judged(world):
             w.write(*args)
             r = w.run()
             check(f"refused: {name}{how}", r.returncode == 1 and words in r.stdout and w.head() == base and w.deploys() == [] and w.state("last-good") == "", (r.stdout, w.deploys()))
-    spent = (403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 600)}, "{}")
+    spent = (403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 3000)}, "{}")
     for name, answer, words in (("the hourly reads are used up", spent, "hourly reads without a token (resets in "), ("GitHub answers 500", (500, {}, "{}"), "GitHub answered 500"),
                                 ("an answer that is not JSON", (200, {}, "<html>"), "cannot be read"), ("an answer with no run list", (200, {}, "{}"), "is not a list of runs and jobs")):
         Api.answer = answer
@@ -231,6 +233,14 @@ def judged(world):
         r = w.run()
         check(f"refused: {name}", r.returncode == 1 and words in r.stdout and w.head() == base and w.deploys() == [], (r.stdout, r.stderr, w.deploys()))
     Api.answer = None
+    Api.once, Api.asked[:] = [(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 1)}, "{}")], []
+    Api.runs.pop(new)      # its run passed again
+    w.write(new, base)
+    began = time.monotonic()
+    r = w.run()
+    check("the hourly reads come back soon: the unit waits for the reset, reads again and deploys", r.returncode == 0 and w.head() == new and len(Api.asked) == 3 and Api.asked[0] == Api.asked[1] and time.monotonic() - began >= 5 and "reading again in" in r.stdout, (r.stdout, Api.asked))
+    git(w.server, "reset", "--quiet", "--hard", base)
+    (w.d / "state/last-good").unlink(missing_ok=True)
     for name, run in (("a later step failed, the tests step passed", ("completed", "failure", "success")), ("a green run with its step results not filled in", ("completed", "success", None))):
         git(w.server, "reset", "--quiet", "--hard", base)
         (w.d / "state/last-good").unlink(missing_ok=True)      # or `new` is known and not asked about
@@ -256,7 +266,7 @@ def judged(world):
     w.run()
     newest = w.commit("broken")
     git(w.server, "pull", "--quiet", "--ff-only")      # a broken commit is live; last-good is `new`
-    spent = (403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 600)}, "{}")
+    spent = (403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(int(time.time()) + 3000)}, "{}")
     Api.answer, Api.asked[:] = spent, []
     w.write(new, new)
     r = w.run()

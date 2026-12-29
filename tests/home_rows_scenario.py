@@ -398,6 +398,7 @@ decided the Done chip's words (and every other word of the rows) for the other: 
         drawn.append((viewer, _i18n.current()))
         return {"v": _rows.VERSION, "chip": _i18n.t("home.step_done"), "viewer": viewer}
     _rows._draw = fake_draw
+    _rows.ASKED_SECONDS = 0      # this part counts its reads' draws: no key is redrawn on its own (home_rows_newest)
 
     def read(viewer, lang):
         with _i18n.use(lang):
@@ -710,4 +711,132 @@ def part_home_rows_redraw():
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "home_rows", [("home_groups", part_home_groups, []), ("home_look_rules", part_home_look_rules, []), ("home_rows_lang", part_home_rows_lang, []), ("home_rows_redraw", part_home_rows_redraw, [])])
+def part_home_rows_newest():
+    """A draw slower than a reader can wait (stackshot/web/home_rows.py `read`).
+
+  1  writes keep landing and each draw is slow: every read returns the newest finished rows within the limit, marked with their draw time, and they advance from draw to draw
+  2  a write with a draw inside the limit shows on the next read, unmarked
+  3  after clear() no rows from before it are returned: the read waits for its draw, and a draw begun before clear() is never the fallback
+  4  a key read lately is redrawn after a write with no reader asking
+  5  the all-boards page takes marked rows as a late board's, with their time
+  6  a POST from a page and an answer from the app are a person's writes: no rows from before either are returned"""
+    import json, pathlib, threading, time
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance, _env
+    tmp = _scratch.mkdtemp(prefix="home-rows-newest-"); T = pathlib.Path(tmp)
+    _env.write(tmp, _instance.set_person(_instance.apply(_instance.base_toml()), "ada"), require_marks=False, rulebook=False)
+    for d in ("store/a", "fleet/a", "state", "brain", "touch"):
+        (T / d).mkdir(parents=True, exist_ok=True)
+    (T / "store/projects.json").write_text('{"pages": {}}')
+    sys.path.insert(0, STACK)
+
+    from stackshot.web import server, home_rows as R, all_boards, all_boards_view, board_home      # server wires the hooks
+    from stackshot.core import store
+    _env.no_publish(); _env.no_push(); _env.notices()
+
+    ran, fails = [], []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond:
+            fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""), flush=True)
+
+    drawn, slow = [], [0.0]
+    def fake_draw(viewer, page=1, closed_rows=True, cards=True):
+        drawn.append(viewer); n = len(drawn)
+        time.sleep(slow[0])
+        return {"v": R.VERSION, "n": n}
+    R._draw = fake_draw
+    R.WAIT_SECONDS, R.REDRAW_AFTER, asked = 0.3, 0.2, getattr(R, "ASKED_SECONDS", 0)
+    R.ASKED_SECONDS = 0      # no redraw but check 4's
+
+    def settle():
+        end = time.monotonic() + 10
+        while R._draws and time.monotonic() < end:
+            time.sleep(0.01)
+
+    def write():
+        store._write_item(T / "w.json", {})
+        board_home._board_home_drop()
+
+    def timed():
+        t0 = time.monotonic()
+        d = R.read("")
+        return round(time.monotonic() - t0, 2), d["n"], d.get("drawn")
+
+    def fresh():
+        slow[0] = 0.0; settle(); R.clear(); drawn.clear()
+
+    # 1
+    fresh(); R.read("")
+    slow[0] = 1.0
+    stop = threading.Event()
+    def writing():
+        while not stop.wait(0.05):
+            write()
+    w = threading.Thread(target=writing, daemon=True); w.start()
+    time.sleep(0.1)
+    seen = []
+    for _ in range(10):
+        seen.append(timed()); time.sleep(0.2)
+    stop.set(); w.join(5)
+    check("1 every read returns within the limit", max(x[0] for x in seen) < 0.8, seen)
+    check("1 the rows advance from draw to draw", [x[1] for x in seen] == sorted(x[1] for x in seen) and len({x[1] for x in seen}) >= 3, seen)
+    check("1 old rows are marked with their draw time", all(x[2] and time.time() - 60 < x[2] <= time.time() for x in seen), seen)
+
+    # 2
+    fresh(); a = R.read(""); write(); b = R.read("")
+    check("2 a write with a fast draw shows on the next read, unmarked", b["n"] == a["n"] + 1 and "drawn" not in b, (a, b))
+
+    # 3
+    fresh(); R.read(""); slow[0] = 1.0; R.clear()
+    got = timed()
+    check("3 after clear() the read waits for its draw", got[0] >= 0.9 and got[1] == 2 and got[2] is None, got)
+    fresh(); R.read(""); slow[0] = 1.0; write()
+    before = threading.Thread(target=R.read, args=("",), daemon=True); before.start(); time.sleep(0.1)
+    R.clear()
+    got = timed()
+    check("3 rows of a draw begun before clear() are not returned after it", got[1] == 3 and got[2] is None, (got, drawn))
+    write()
+    got = timed()
+    check("3 and the draw begun since is the fallback", got[0] < 0.8 and got[1] == 3 and got[2], (got, drawn))
+    before.join(10)
+
+    # 4
+    fresh(); R.ASKED_SECONDS = asked; getattr(R, "_asked", {}).clear()
+    R.read(""); settle(); write()
+    end = time.monotonic() + 5
+    while len(drawn) < 2 and time.monotonic() < end:
+        time.sleep(0.05)
+    settle(); time.sleep(1.2)
+    check("4 a key read lately is redrawn after a write, once", len(drawn) == 2, drawn)
+    check("4 and the next read takes those rows", R.read("")["n"] == 2 and len(drawn) == 2, drawn)
+    R.ASKED_SECONDS = 0
+
+    # 5
+    then = time.time() - 600
+    got = all_boards._with_last("ada@example.com", "ada", all_boards.Read("b", "Board B", all_boards.OK, {"drawn": then, "counts": {}, "new": 0}), 1, "en", (True, True), 1, "", None)
+    said = all_boards_view.notice([got], lambda at: f"<{int(at)}>")
+    check("5 the page calls such a board late, with the rows' time", got.at == then and not got.quiet and f"&lt;{int(then)}&gt;" in said, (got, said))
+
+    # 6
+    from starlette.testclient import TestClient
+    from stackshot.web import client_answer
+    from stackshot.service import store as svcstore
+    (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "one", "description": "- a thing", "status": "open", "updated": time.time(),
+        "metadata": {"owner": "team-back", "mover": "ada", "needs": ["decision"], "ask": "Decide: ship it? · Recommend: yes · Stakes: low · By: Fri"}}))
+    client_answer.refusal = lambda machine: None
+    client = TestClient(server.mcp.http_app())
+    def app_answer():
+        status, out = client_answer.post("m", {"key": "a1", "choice": "", "text": "a word back", "ref": client_answer._answers._question_ref(svcstore._load("a1"))})
+        check("6 the app's answer is recorded", status == 200, (status, out))
+    for what, post in (("a POST from a page", lambda: client.post("/for-you/seen", data={"id": "all"})), ("an answer from the app", app_answer)):
+        fresh(); R.read(""); slow[0] = 1.0; post()
+        got = timed()
+        check(f"6 {what}: the next read waits for its draw, no rows from before", got[0] >= 0.9 and got[2] is None, got)
+
+    settle()
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "home_rows", [("home_rows_newest", part_home_rows_newest, []), ("home_groups", part_home_groups, []), ("home_look_rules", part_home_look_rules, []), ("home_rows_lang", part_home_rows_lang, []), ("home_rows_redraw", part_home_rows_redraw, [])])

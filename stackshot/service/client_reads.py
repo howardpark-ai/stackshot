@@ -82,7 +82,7 @@ _LOCALE_READS = ("items", "involved", "your-move", "requests", "for-you", "holds
 def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) -> tuple[int, str, str]:
     """A list read's answer with its rows' text in the asked language (English: the answer as it is)."""
     status, ctype, body = got
-    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
+    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale else got
 
 
 def _held() -> bool:
@@ -239,6 +239,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         keys = [k.strip() for k in str(params.get("key") or "").split(",") if k.strip()]
         if not keys or len(keys) > 20:
             return 400, "text/plain", "key = the session's name, or its name and transcript id separated by a comma"
+        if _scope.board_held() and not _scope.takes_every(_scope.CALLER.get(), keys):      # the whole call, so a key of another's is never half answered
+            return 403, "text/plain", "key = sessions this machine takes lines for"
         asked = [k for k in keys if _scope.own(k)] if _held() else keys
         return 200, "application/json", json.dumps({**_inbox_holds.waiting(asked), "keys": keys}, ensure_ascii=False)
     if what == "requests":              # the items filed from a handoff message, open and lately closed (service/request_item.py)
