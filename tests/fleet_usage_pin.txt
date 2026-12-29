@@ -1,7 +1,7 @@
 client.py — one machine's half of stackshot (the design doc). Stdlib only, so it
 runs on every box.
 
-  client.py mint <machine> [--rotate] [--member <member> [--operations]] [--jobs-only]
+  client.py mint <machine> [--rotate] [--keep-marks | --member <member> [--operations]] [--jobs-only]
                                 on the server box: a new token for that machine. The server keeps only its SHA-256, in
                                 <secrets>/clients.json; the token is written to <secrets>/client-tokens/<machine>.token (0600)
                                 for provisioning to carry to that box, and is never printed. Minting for the server box itself
@@ -587,8 +587,9 @@ runs on every box.
                                 the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it, but without `pr_ref`), in one call:
                                 {"session", "total": how many open items it has, "truncated": true when the answer left some out (at most 300 records and about 4 MB), "unreadable": [ids of items whose file does not read], "items": [{id, shown, record, anchors}]}.
                                 A closed item is not in it. 400 a bad key, 503 an anchors file that does not read. Reads only.
-                                With `--board all`: one call for every board of this machine -> {"session", "own": this machine's board, "boards": {name: the answer above}}. A board that cannot be called or does not
-                                answer fails the whole call ([status] text naming it, exit 1): no partial answer is printed.
+                                With `--board all`: one call for every board of this machine -> {"session", "own": this machine's board, "boards": {name: the answer above}}. The boards are asked side by side. A board that
+                                cannot be called or does not answer is not in "boards": the answer also has "unreachable": [names] and "note", and the exit is 1. What that board holds is unknown, never nothing: an item
+                                found on a board that answered is held, but "no item" cannot be said. No board answered: the [status] text naming each, exit 1.
   client.py get consents <member>
                                 the items whose consent is state A for that member, which the member's personal board watches and tells a verdict (post consent-verdict): {"consents": [{item, anchor, condition, member, source}]},
                                 no text of the source. [] while `[consent] enforce_from` is unset, on a personal board and for a member with no `personal_board`. 400 no member. Reads only.

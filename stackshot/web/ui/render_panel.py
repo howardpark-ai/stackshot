@@ -130,7 +130,7 @@ class PanelMixin:
     def canvas_row(self, rec) -> str:
         """One canvas on the list page: number, title and last update, then the item it belongs to; the whole card opens the canvas (kit.py `.cvrow`)."""
         n = rec["number"]
-        title = _translate.canvas_title(n, rec["title"]) if _i18n.current() == _translate.LANG else rec["title"]
+        title = _translate.canvas_title(n, rec["title"], _i18n.current())
         item = ""
         if rec["item"]:
             try:

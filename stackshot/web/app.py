@@ -24,6 +24,7 @@ from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _sign
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.ui import search as _ui_search
+from stackshot.web import home_rows as _home_rows
 from stackshot.web.board_home import _board_home_drop, use_links_open as _use_links_open, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
@@ -342,6 +343,7 @@ def _custom_route_ro(path, methods, **kw):
             if refused := await _member_refusal(request, route):
                 return refused
             path = request.url.path
+            persons = request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report")      # a write from a page of the board
             _timing.page(fn.__name__)
             if not _ro.is_read_only():
                 grant = await _app_root.grant_for(request)      # None for nearly every request: the sala app's cookie at the root, for the owner (web/app_root_session.py)
@@ -353,9 +355,11 @@ def _custom_route_ro(path, methods, **kw):
                         await _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
+                    if persons:      # the person's next read of the rows shows it, so none drawn before is served (web/home_rows.py); however the handler ended
+                        _home_rows.clear()
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
                     resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp))))))), request, grant, cookie)))
-                if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
+                if persons:      # the home is drawn again on its next read
                     _board_home_drop()
                 return resp
             if request.method not in ("GET", "HEAD", "OPTIONS") or path in _RO_REFUSED_PATHS:

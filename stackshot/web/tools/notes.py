@@ -300,7 +300,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["at"], r["gid"]))
 
 
-def _holds_report(locale: str = "en") -> str:
+def _holds_report(locale: str = "") -> str:
     """The unexplained holds as the client prints them: one line each, for the item's mover to release one by one. `locale` ko: each line's title in the Korean the translator stored (service/client_words.py), else as stored."""
     rows = _holds_unexplained()
     words = _client_words.Words(locale)
