@@ -36,6 +36,14 @@ def is_door_back(name: str) -> bool:
         return False
 
 
+def is_back_to_front(sender: str, to: str, reg: dict | None = None) -> bool:
+    """Is this a line from the back session to the front agent whose door it stands at? False on any failure."""
+    try:
+        return is_door_back(sender) and _anc.same_session(to, door_front(reg))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def door_for(agent: str, reg: dict | None = None) -> str:
     """The back session a message or notice for `agent` goes to instead, when `agent` is the board's front agent (anchors.sole_front, else the name `[front] agent` or the board's record gives: `door_front`) and the board's `back` field names one; else "".
     Whether that session can take a line now is not asked: a line it cannot take waits for it (push.hold_for_back), it never goes to the front agent.

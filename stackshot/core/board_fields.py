@@ -19,6 +19,8 @@ FRONT, BACK, AUDIT_AGENT, BUILDER = "front", "back", "audit_agent", "builder"
 FRONT_AGENT = "front_agent"
 IDS = "board_ids"                                        # the record's top-level key beside `board`: {field: {"id": permanent session id, "name": the name it was stored with}}
 ID_FIELDS = (FRONT, BACK)
+UNFOLLOWED = "unfollowed"                               # on a `board_ids` entry: the field reads the stored name and no session is looked up for it (projects/project_verbs.py board_forget_ids)
+ID_OF: Callable[[str], str | None] | None = None        # a name -> the permanent id of the one session that goes or went by it, unless retired; fleet/sessions_registry.py sets it
 NAME_OF: Callable[[str], str | None] | None = None      # permanent id -> the session's name now; fleet/sessions_registry.py sets it (core/ may not import it)
 WHY_NOT: Callable[[str, str, str], str] | None = None   # (permanent id, stored name, name now) -> why the registry does not let the field follow, "" when it does; set beside NAME_OF
 ENTRIES = "projects"                                     # the record's top-level key of the project entries (projects/project_registry.py SECTION)
@@ -72,18 +74,27 @@ def parse(section: Any) -> dict[str, Any]:
 
 
 def ids_of(flds: Mapping[str, Any], kept: Any) -> dict[str, str]:
-    """{field: session id} of the `board_ids` value `kept` that still belongs to the names `flds` (a parsed `board` section) stores. Anything else in it is ignored, never a damaged record."""
+    """{field: session id} for the names `flds` (a parsed `board` section) stores: the id the `board_ids` value `kept` holds for that name, else the one the registry gives the name now (ID_OF: a field stored before the ids, or while
+    the registry did not know the session). An entry marked UNFOLLOWED for the stored name gives none. Anything else in `kept` is ignored, never a damaged record."""
     out: dict[str, str] = {}
     for k in ID_FIELDS:
+        name = flds.get(k)
+        if not name:
+            continue
         e = kept.get(k) if isinstance(kept, Mapping) else None
-        if isinstance(e, Mapping) and flds.get(k) and e.get("name") == flds[k] and _name_ok(e.get("id")):
-            out[k] = e["id"]
+        e = e if isinstance(e, Mapping) and e.get("name") == name else {}
+        if e.get(UNFOLLOWED):
+            continue
+        sid = e.get("id") if _name_ok(e.get("id")) else (ID_OF(name) if ID_OF else None)
+        if sid:
+            out[k] = sid
     return out
 
 
-def keep(flds: Mapping[str, Any], ids: Mapping[str, str]) -> dict[str, dict[str, str]]:
-    """The `board_ids` value that stores `ids` beside the names of `flds`."""
-    return {k: {"id": sid, "name": flds[k]} for k, sid in ids.items() if sid and k in flds}
+def keep(flds: Mapping[str, Any], ids: Mapping[str, str], kept: Any = None) -> dict[str, dict[str, Any]]:
+    """The `board_ids` value that stores `ids` beside the names of `flds`; an UNFOLLOWED mark of `kept` (the value before the write) stays with its name."""
+    marks = {k: dict(e) for k, e in kept.items() if isinstance(e, Mapping) and e.get(UNFOLLOWED) and flds.get(k) and e.get("name") == flds[k]} if isinstance(kept, Mapping) else {}
+    return {**marks, **{k: {"id": sid, "name": flds[k]} for k, sid in ids.items() if sid and k in flds}}
 
 
 def _taken(field: str, now: str, flds: Mapping[str, Any], out: Mapping[str, Any], ents: Any) -> str:
@@ -194,6 +205,12 @@ def fields() -> dict[str, Any]:
 def stored_front(record: Path | None = None) -> str:
     """The front as the record file `record` (None: this board's) writes it, not brought up to a new name; "" with none. The name stays reserved (service/member_scope.py) while readers get the followed one."""
     return str((_stored(record) if record else _cached())[0].get(FRONT) or "")
+
+
+def stored_names() -> set[str]:
+    """The front and back names as this board's record writes them (stored_front, for both): they stay reserved while readers get the followed ones."""
+    flds = _cached()[0]
+    return {str(flds[k]) for k in ID_FIELDS if flds.get(k)}
 
 
 def _cached() -> tuple[dict[str, Any], Any, Any]:

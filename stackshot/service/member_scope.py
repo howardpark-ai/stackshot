@@ -362,7 +362,7 @@ def _same(ref: str, name: str) -> bool:
 
 def _anothers_agent(name: str, p: _members.Person | None) -> bool:
     """Whether `name`, in any case, is an agent of this board that is not the member `p`'s: one the record lists or holds pending, or the roster places here. A record entry names the member it
-    belongs to (`member`, written when their machine listed it). The front the board's record writes is one of them too, though the roster lists the name its session has now. An agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
+    belongs to (`member`, written when their machine listed it). The front and back names the board's record writes are among them too, though the roster lists the names their sessions have now. An agent that names none is the board owner's, who is a member here only on a personal board. One listed as `p`'s (`[[members]] agents`)
     is theirs. A record or a roster that cannot be read makes every name someone else's. For a token held to the board and no member (`_BOARD`) none is."""
     if p is _BOARD:
         return False
@@ -374,7 +374,7 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
         roster = _roster_read.load_roster()
         low = {s.casefold() for s in _spellings(name, roster)}
         listed = _records_of(low, entries)
-        if not listed and _bf.stored_front().casefold() not in low and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
+        if not listed and not low & {n.casefold() for n in _bf.stored_names()} and not any(e.board == roster.board and low & {x.casefold() for x in (n, *e.aliases)} for n, e in roster.entries.items()):
             return False
         owner = p is not None and _cfg.board_kind() == "personal" and p == _members.first()
         return p is None or any(_members.person_of(m) != p if (m := str(a.get("member") or "")) else not owner for a in listed or [{}])

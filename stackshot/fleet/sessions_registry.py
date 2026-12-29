@@ -358,6 +358,7 @@ def _not_followed(sid: str, was: str, now: str) -> str:
 
 _bf.NAME_OF = display_name       # the board's front and back fields follow their session's name (core/board_fields.py)
 _bf.WHY_NOT = _not_followed
+_bf.ID_OF = lambda name: None if retired(name) else resolve(name)      # a field stored with no id follows its name's session too
 _bf.CARRIERS = lambda name: {sid for spelt in spellings(name) for sid in carriers(spelt)}      # a name a new board would take (core/board_create.py)
 
 
