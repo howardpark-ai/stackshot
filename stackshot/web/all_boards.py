@@ -4,7 +4,7 @@
 no other: a board the person is not on is never asked and never named. Each is the answer of that board's own home lists (`home_rows.read`: the counts and the rows the board's own home page draws, as markup), as its state:
 
   ok       the board answered (`data` holds it)
-  slow     no answer inside TIMEOUT_SECONDS
+  slow     no answer inside TIMEOUT_SECONDS, or an answer whose rows the board could not redraw in time (`drawn`, home_rows.read: `data` holds them, `at` is when they were drawn)
   closed   the board did not accept a connection
   refused  the board answered that the caller may not read it (401, 403: for instance it no longer lists the person)
   away     this server has no way to ask the board (no `[frontdoor]` entry for it, or no identity secret)
@@ -144,18 +144,27 @@ def _with_last(address: str, member: str, got: Read, page: int, lang: str, rows:
     """`got`, of the read that began as number `start`, as the page draws it: a good read is remembered unless a later-begun one already is, an unreachable board carries the last known data (`_last_known`), a board that will not be read loses it."""
     key = (address, got.id, page, lang, rows)
     if got.ok:
+        data, late = got.data, got
+        drawn = data.get("drawn")      # rows the board could not redraw in time (home_rows.read): the page calls the board late and says when they are from
+        if type(drawn) in (int, float) and 0 < drawn <= time.time() + 60:
+            late = Read(got.id, got.name, SLOW, data, drawn, _quiet(drawn))
+        else:
+            drawn = None
         if start < _refused.get(key[:2], 0) or (key in _last and start < _last[key][0]):
-            return got
+            return late
         if start < _forgotten.get(address, 0) or (address, session) in _over:      # signed out since this read began, or asked by a session that was ended: nothing is kept of it
-            return got
+            return late
+        if drawn and key in _last and drawn < _last[key][1]:      # never newer rows replaced with older
+            return late
         _last.pop(key, None)      # re-inserted last, so the oldest is the first to go
-        _last[key] = (start, time.time(), got.data, may)
-        if page == 1:
+        _last[key] = (start, drawn or time.time(), got.data, may)
+        if page == 1 and not drawn:      # the copy on disk and the counts are stamped with the time they are put
             _kept_rows.put(address, got.id, _kind(lang, rows), may, got.data)
         while len(_last) > CACHE_MAX:
             _last.pop(next(iter(_last)))
-        if not any(k[:2] == key[:2] and v[0] > start for k, v in _last.items()):      # another page's later-begun read has the newer counts
+        if not drawn and not any(k[:2] == key[:2] and v[0] > start for k, v in _last.items()):      # another page's later-begun read has the newer counts
             _counts.put(member, got.id, got.data["counts"], got.data["new"])
+        return late
     elif got.state in UNREACHABLE:
         at, data, whole = _last_known(member, key) or (None, None, False)
         return Read(got.id, got.name, got.state, data, at, whole and _quiet(at))
