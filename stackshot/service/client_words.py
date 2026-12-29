@@ -1,8 +1,8 @@
-"""client_words.py: the client API's item text in the language a caller asks for (`locale=ko`), taken from the translations service/translate.py keeps (docs/item-translation.md).
+"""client_words.py: the client API's item text in the language a caller asks for (`locale=en|ko`), taken from the translations service/translate.py keeps (docs/item-translation.md).
 
-The one source of the Korean is that cache; a caller that shows Korean keeps no copy of its own. `asked(params)` reads the `locale` query parameter of a read: absent, empty or `en` is English (every answer is then
-what it was before the parameter existed, byte for byte), `ko` is Korean, anything else is a refusal. `Words` gives the Korean of one stored text of an item, or the text itself when none is stored yet, so a
-field not translated yet stands in English and no field is ever empty because of it. Nothing here writes. `localize_rows` does the same for the rows of the list reads (`items`, `involved`, `your-move`), `localize_for_you`
+The one source of the Korean is that cache; a caller that shows Korean keeps no copy of its own. `asked(params)` reads the `locale` query parameter of a read: absent or empty is the text as stored (every answer is then
+what it was before the parameter existed, byte for byte), `en` is English and `ko` is Korean, anything else is a refusal. `Words` gives one stored text of an item in that language, or the text itself when none is stored, so a
+field not translated yet stands as written and no field is ever empty because of it. Nothing here writes. `localize_rows` does the same for the rows of the list reads (`items`, `involved`, `your-move`), `localize_for_you`
 for the lines of the For you list, and `Words.within` for a line of the server's own words that has an item's text inside it (a For you row, a hold's line)."""
 from __future__ import annotations
 
@@ -16,43 +16,43 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import translate as _translate
 from stackshot.service.store import _load
 
-LOCALES = ("en", _translate.LANG)
-REFUSAL = "locale = en (the default) or " + _translate.LANG
+LOCALES = (_translate.EN, _translate.LANG)
+REFUSAL = "locale = en or ko (absent: the text as stored)"
 
 
 def asked(params: Mapping[str, Any]) -> str | None:
-    """The language a read asks for, "en" or "ko"; None for a value that names neither."""
-    v = str(params.get("locale") or "en").strip().lower()
-    return v if v in LOCALES else None
+    """The language a read asks for, "en" or "ko", or "" when it names none; None for a value that is neither."""
+    v = str(params.get("locale") or "").strip().lower()
+    return v if not v or v in LOCALES else None
 
 
 class Words:
-    """The Korean of the stored texts of items, read from the cache once for each item. Built for a language: for "en" it gives every text back unchanged and reads nothing."""
+    """The stored texts of items in one language, read from the cache once for each item. Built for no language (""), it gives every text back unchanged and reads nothing."""
 
-    def __init__(self, locale: str = "en") -> None:
-        self.on = locale == _translate.LANG
+    def __init__(self, locale: str = "") -> None:
+        self.locale = locale
+        self.on = locale in LOCALES
         self._have: dict[str, dict[str, str]] = {}
 
     def __call__(self, gid: str, text: Any) -> Any:
-        """`text` (as the item stores it) in Korean when the item has it translated, else `text` itself."""
+        """`text` (as the item stores it) in the language asked when the item has it translated, else `text` itself."""
         if not self.on or not isinstance(text, str) or not text.strip():
             return text
         have = self._have.get(gid)
         if have is None:
             have = self._have[gid] = self._stored(gid)
-        return _translate.kept(have, text) or text
+        return _translate.kept(have, text, self.locale) or text
 
-    @staticmethod
-    def _stored(gid: str) -> dict[str, str]:
-        """The item's cache, or nothing while it is an open decision whose Korean is not all stored (translate.held): the whole item stands in English, never a mix."""
-        have = _translate.cached(gid)
+    def _stored(self, gid: str) -> dict[str, str]:
+        """The item's cache, or nothing while it is an open decision whose Korean is not all stored (translate.held): the whole item stands as written, never a mix."""
+        have = _translate.cached(gid, self.locale)
         if not have:
             return have
         try:
             item = _load(gid)
         except (ToolError, ValueError, TypeError):
             return have
-        return {} if _translate.held(gid, item, have) else have
+        return {} if _translate.held(gid, item, have, self.locale) else have
 
     def title(self, gid: str, subject: Any) -> str:
         """The subject without its filing prefix, in Korean when translated."""
