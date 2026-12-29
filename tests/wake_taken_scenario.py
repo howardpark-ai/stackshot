@@ -248,4 +248,16 @@ check("8 a page key whose stand-in nothing knows: the lead has it", got == ["lea
 chain(keeper="zz-nobody", lead="lead")
 fleet(asleep=("mover",)); snapshot(lead=("idle", "idle")); p, u, h = wake()
 check("7 a fallback rung nothing knows is not awake: the lead has the wake", sent_to(p) == ["lead"] and "knows it" in u[0][3], (p, u))
+def ghost():
+    """A live session in the registry that no heartbeat carries: it reads as awake, and the send path refuses it."""
+    f = T / "links/a/session-registry.json"; d = json.loads(f.read_text()); gid = "00000000-0000-4000-8000-000000000099"
+    d["sessions"][gid] = {"id": gid, "name": "ghost", "state": "live", "aliases": [], "transcripts": []}
+    f.write_text(json.dumps(d)); _sr.reset()
+chain(keeper="ghost", lead="lead")
+fleet(asleep=("mover", "lead")); ghost(); snapshot(); got = alert("mover")
+check("8 a name: the taker is one the send path refuses: sent to the configured recipient as before", got == ["mover"], got)
+_telling.stand_in_keeper = lambda k, *a, **kw: "ghost"
+fleet(asleep=("lead",)); ghost(); snapshot(); got = alert("projects/x")
+check("8 a page key: the taker is one the send path refuses: the alert goes by the page key as before, not refused", not any(g.startswith("refused") for g in got), got)
+_telling.stand_in_keeper = lambda k, *a, **kw: "mover"
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)
