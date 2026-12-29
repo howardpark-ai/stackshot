@@ -64,6 +64,7 @@ from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
+from stackshot.service import other_board as _other_board
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -335,7 +336,7 @@ def _dead_recipient(to: str, cands: list[dict[str, Any]], idx: dict[str, dict[st
         if not all(whys):
             return
         why = whys[0]
-    board = _request_item_svc.works_on(name)
+    board = _other_board.works_on(name)
     if board:
         why = f"it works on the {board} board"
     if name and idx.get(to) is cands[0] and any(r.get("name") == name and r is not cands[0] and _lv.running(r) for r in idx.values()):
@@ -345,14 +346,14 @@ def _dead_recipient(to: str, cands: list[dict[str, Any]], idx: dict[str, dict[st
         refused = (f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive. "
                    f"Send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
         if board:
-            refused = (f"Refused: {name!r} {_request_item_svc.works_there(name, board)}. "
+            refused = (f"Refused: {name!r} {_other_board.works_there(name, board)}. "
                        f"On this board, send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
         if _rr.takes_other(proj, name):
             raise _Retired(refused, name, proj, why)      # the router can pass it to another agent of the page: `_message` sends it there
         raise Refused("no-receiver", refused)                          # the page's only agent is this one: no receiver, the refusal goes back to the sender
     live = sorted({str(r.get("name")) for r in idx.values() if r.get("name") and _lv.present(r)})
     near = difflib.get_close_matches(name, live, n=3, cutoff=0.6)
-    lead = (f"{name!r} {_request_item_svc.works_there(name, board)}. On this board, no project page" if board
+    lead = (f"{name!r} {_other_board.works_there(name, board)}. On this board, no project page" if board
             else f"{name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive, and no project page")
     raise Refused("dead-recipient", f"Refused: {lead} that reaches someone else could be told for it "
                     f"(a project is addressed as to=projects/<slug>). " + (f"Did you mean {', '.join(near)}? " if near else "") + f"Panes right now: {', '.join(live) or 'none'}.")
@@ -1007,7 +1008,7 @@ def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bo
     if origin or auth == "server" or fyi or question or reply_to.strip() or not raw or len(raw) > _hooks().msg_max():
         return none
     try:
-        board = _request_item_svc.asker_board(sender)
+        board = _other_board.asker_board(sender)
         if not board or not _hands_off_unrecorded(raw, _anc.session_roles()) or _only_informs(raw):
             return none
         idx = _sr._sessions_index()
@@ -1539,9 +1540,9 @@ _FORWARDING: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_fo
 def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth: str, origin: str, fyi: bool) -> str:
     """A message to a retired session (or a name no pane has) goes to the project it belongs to, as a message to the page key (the router rules it); the sender's reply says so in front of the usual
     answer ("held for the router — the router rules notice <id> …"), so it knows the receiver is retired and where the message went."""
-    board = _request_item_svc.works_on(name)
+    board = _other_board.works_on(name)
     if _NO_REDIRECT.get():
-        raise Refused("reroute-to-retired", f"Refused: {name!r} {_request_item_svc.works_there(name, board)}" if board else f"Refused: {name!r} is retired ({why})")
+        raise Refused("reroute-to-retired", f"Refused: {name!r} {_other_board.works_there(name, board)}" if board else f"Refused: {name!r} is retired ({why})")
     token = _FORWARDING.set(True)
     try:
         got = _message(project, raw, sender, auth, origin, fyi)

@@ -83,7 +83,7 @@ from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_keys as _agent_keys, messaging as _messaging, telling
 from stackshot.web import server  # noqa: F401  — installs the save hooks a send and a filing need
 from stackshot.web.tools import update as _wt_update
-from stackshot.service import checks as _checks, member_scope as _scope, request_item as _request_item
+from stackshot.service import checks as _checks, member_scope as _scope, request_item as _request_item, other_board as _other_board
 from fastmcp.exceptions import ToolError
 
 _env.no_publish()
@@ -295,11 +295,11 @@ check("11 the mover rule says it too", guarded.startswith("Refused") and "side-a
 check("11 nothing reaches the moved session", not got("side-asker"), pushes())
 held_was, _scope.restricted = _scope.restricted, lambda who: True
 try:
-    hidden = _request_item.works_on("side-asker")
+    hidden = _other_board.works_on("side-asker")
 finally:
     _scope.restricted = held_was
-check("11 a caller held to this board is told no board name", hidden == "" and _request_item.works_on("side-asker") == "side-board", hidden)
-check("11 an agent of this board is on no other", _request_item.works_on("builder") == "", _request_item.works_on("builder"))
+check("11 a caller held to this board is told no board name", hidden == "" and _other_board.works_on("side-asker") == "side-board", hidden)
+check("11 an agent of this board is on no other", _other_board.works_on("builder") == "", _other_board.works_on("builder"))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
