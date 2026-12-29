@@ -4,6 +4,7 @@ from stackshot.web.ui.render_state import RELEASE_LIST, mockup_url
 from stackshot.web.ui.render_js import _ABOX_JS, _ANSWER_JS, _CARDS_JS, _COPY_JS, _HOME_JS, _LACT_JS, _SENDKEY_JS, _TICK_JS
 from stackshot.model import ask_ref as _askref, last_activity as _lastact
 from stackshot.web.ui import attach as _attach
+from stackshot.web.ui.lookup_shared import NO_AGENT as NO_AGENT
 from stackshot.web.ui.render_chrome import _every_m
 from stackshot.web import home as _home, i18n as _i18n, runners as _runners
 from stackshot.web.i18n import t as _t
@@ -165,7 +166,6 @@ def _run_stale_s(): return 3 * max(float(_runners.conf("panel_refresh_s")), _eve
 
 # The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
 # and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
-NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
 
 WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is waiting for its ruling"), "ok": ("ok", "all heard"),
          "none": ("—", "nothing watched")}

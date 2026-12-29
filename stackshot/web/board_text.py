@@ -50,7 +50,7 @@ WATCH = {"bad": ("broken", "needs a person"), "wait": ("waiting", "a notice is w
 
 
 class TextViews:
-    """board.md and the brief, drawn from the model the Board that inherits this loaded."""
+    """board.md and the brief, drawn from the model the Board that inherits this loaded. The pages' Board takes phase_counts and brief from here (ui/render_brief.py)."""
 
     def phase_counts(self):
         """The counts board.md's head and the brief draw: {open, your_move, agents, alive, waiting}, from home_pairs. Every open item is alive or waiting; an alive item is the owner's move or an agent's (agents includes the home page's Queued for release),

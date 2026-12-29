@@ -1,19 +1,17 @@
 """ui/render_item.py — the item page: its History and log, the answer, files, Sent blocks, the owner and mover rows, the page itself and its wait and more blocks. ItemMixin is one of the mixins of Board (render.py): its methods are moved here unchanged and read the module-level helpers this module imports."""
 import datetime
-import json
-import os
 import re
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _view
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl
-from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
+from stackshot.core import config as _cfg, members as _members
 from stackshot.service import memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
-from stackshot.web import i18n as _i18n, item_history as _ihist, itempage as _ip, wait_words as _ww
+from stackshot.web import i18n as _i18n, itempage as _ip, wait_words as _ww
 from stackshot.model import consent as _consent
 from stackshot.model import actor_names as _actors
 from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
@@ -29,10 +27,10 @@ from stackshot.web.render import icon_href
 from urllib.parse import quote
 from stackshot.web.ui.render_parts import HISTORY_CAP, HIST_NEXT_CLIP, _KIND_ORDER, _SENT_KEYS, _SENT_SHARED, _card_order, _cards_html, _named_only, _ref_field
 from stackshot.core import timing as _timing
-from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
 from stackshot.model.item import is_completed, is_open, meta_of
 from stackshot.model.answer_code import AnswerKind
+from stackshot.web.history_view import HistoryViews
 
 
 class ItemMixin:
@@ -48,41 +46,7 @@ class ItemMixin:
     def admit(self, row):
         """`item()` finds `row` for the rest of the draw, though no row list holds it (a test item on its own page)."""
         self._index()[row["gid"]] = row
-    def item_versions(self, r):
-        """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
-        it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).
-        → [(epoch seconds, dict)]: a version's time is the later of its own `updated` and `confirmed` clocks (the confirm tool
-        moves `confirmed` alone), else its commit time. One `git log` and one
-        `git cat-file --batch`; a store outside git, or git failing, → [] (the page then shows no history). A version that holds the old needs value (legacy_owner.py) reads it as
-        `decision`, so History compares old and new versions in the same words; nothing is written."""
-        d = self.data_dir; rel = os.path.relpath(r["_path"], d)
-        legacy = _lo.name_from_owner(_cfg.owner())     # an old commit keeps the old needs value for good: it reads as `decision`, as the live store now holds it
-        def git(*args, inp=None):
-            return _proc.git(d, *args, input=inp, timeout=10)
-        try:
-            got = _ihist.commits(d, rel)              # git log --follow, kept per item with the HEAD it was read at (item_history.py)
-            if got is None: return []
-            commits = list(got)      # newest first
-            commits.reverse(); out = []
-            if commits:
-                buf = git("cat-file", "--batch", inp="".join(f"{sha}:{path}\n" for sha, _c, path in commits).encode()).stdout; i = 0
-                for _sha, ct, _path in commits:
-                    nl = buf.find(b"\n", i)
-                    if nl < 0: break
-                    hdr = buf[i:nl].split(); i = nl + 1
-                    if len(hdr) < 3 or hdr[1] != b"blob": continue          # "<name> missing"
-                    n = int(hdr[2]); body = buf[i:i + n]; i += n + 1
-                    try: v = json.loads(body)
-                    except Exception: continue
-                    if isinstance(v, dict): v = _lo.history_version(v, legacy); out.append((_vtime(v) or float(ct), v))
-        except Exception:
-            return []
-        try: cur = json.load(open(r["_path"], encoding="utf-8"))
-        except Exception: cur = None
-        if isinstance(cur, dict): cur = _lo.history_version(cur, legacy)
-        if isinstance(cur, dict) and (not out or out[-1][1] != cur):
-            out.append((_vtime(cur) or os.path.getmtime(r["_path"]), cur))
-        return out
+    item_versions = HistoryViews.item_versions
     def hist_field(self, r, field, text, suffix=""):
         """One text field's change as a History bullet and its fold (item model section 8, the field named, never the whole field re-dumped) → (bullet html, fold html).
         next: the new text's first line, clipped to HIST_NEXT_CLIP characters (markdown as the Next list reads it), with a closed fold for the rest when there is any; ask, options,
