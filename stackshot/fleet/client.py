@@ -1303,7 +1303,9 @@ def _get_ready(what: str, key: str, timeout: float, machine_token: bool = False,
             with _local.urlopen(req, timeout=timeout) as r:
                 if refused := _access_refusal(req, r.status, r): return 0, refused      # a sign-in page answered 200: the board was not reached
                 return r.status, r.read() if raw else _scrub(r.read().decode("utf-8", "replace"), pas)
-        except urllib.error.HTTPError as e: return e.code, _access_refusal(req, e.code, e) or _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code, call)
+        except urllib.error.HTTPError as e:
+            try: return e.code, _access_refusal(req, e.code, e) or _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code, call)
+            except Exception as cut: return e.code or 0, _fail(cut, pas)      # an error body cut off or stalled: this board's failure, never a crash of the whole read
         except Exception as e: return 0, _fail(e, pas)
     return send
 
