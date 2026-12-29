@@ -2,7 +2,7 @@
 (no board's name, no `?board=`, no board's search box or Projects panel); this is what only a browser shows. The two pages are drawn by the real app (a made-up board `northwind` and its one member, in a temporary
 folder, no live store, no network) and served from a loopback server that answers the page and the logo's file (the real icon) and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
 
-  - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
+  - opens under the account title (`stackshot`, the title's link goes to `/`), not under the board's name;
   - the top bar of every page here (also the board home and Closed) holds no theme, language, account, log-out or notification control, and the board pages keep their count cards and chips;
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
   - draws no Projects section in the side panel;

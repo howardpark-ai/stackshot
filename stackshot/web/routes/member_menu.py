@@ -6,7 +6,7 @@ that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. 
 personal board sends them there. The Shell row of a person with a machine of their own leads to `/shell` (routes/user_shell.py). Nothing here reads a board's items, and nothing here links, proxies
 or passes on a sala screen or the owner's shell.
 
-The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot: <name>` title is taken out), at its foot the account row, whose popup
+The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot` title is taken out), at its foot the account row, whose popup
 holds the sign-in address, the theme, the language and sign out."""
 from __future__ import annotations
 

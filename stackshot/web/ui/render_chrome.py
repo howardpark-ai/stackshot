@@ -65,7 +65,7 @@ def state_fold(sid: str, title: str, n: int, body: str, which: str) -> str:
 # text colour and is underlined only on hover and keyboard focus (.site in the CSS). On the home page it also clears a #hash: a click on a link to "/" there
 # loads the page without it. `src` is the logo's address: the home page's is relative (its markup is published as a file), the others' absolute.
 def _account_title(src: str) -> str:
-    """The landing page's title, `stackshot: <display name>`, a link to `/` (my_boards_links.account_title); '' on a server with no sign-in, which keeps the board's own title."""
+    """The landing page's header title, `stackshot`, a link to `/` (my_boards_links.account_title); '' on a server with no sign-in, which keeps the board's own title."""
     from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
     return _mbl.account_title(src)
 def _viewer_is_admin() -> bool:

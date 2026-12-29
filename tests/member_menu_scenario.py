@@ -2,7 +2,7 @@
 has sala) and the boards `shop` and `barn` behind the same address; zed is on `shop`, pia on both, neither on `main`.
 
   - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them (less sala's "(in preparation)" on a row stackshot has a page for);
-  - the frame is the owner's: the fold button, the icon and the account name at the menu's head, no `stackshot: <name>` title, and at its foot the account row with the sign-in address, theme, language and sign out;
+  - the frame is the owner's: the fold button, the icon and the account name at the menu's head, no `stackshot` header title, and at its foot the account row with the sign-in address, theme, language and sign out;
   - every row and popup entry of the record that is not the admins' is drawn for a member, and no admin one;
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
@@ -233,7 +233,7 @@ def frame(boards, who, address):
     check(f"{who} {address}: every row and account entry that is not the admins' is drawn, and no admin one", not missing and not shown, (missing, shown))
     nav = text.split('<nav id="mm"', 1)[-1].split("</nav>", 1)[0]
     check(f"{who} {address}: the fold button, the icon and the account name head the menu", all(w in nav for w in ('id="mm-fold"', 'class="mm-mark" href="/"', f'<span class="mm-l">{who}</span>')), nav[:600])
-    check(f"{who} {address}: no `stackshot: <name>` title on the page", 'class="site acct-n"' not in text)
+    check(f"{who} {address}: no `stackshot` header title on the page", 'class="site acct-n"' not in text)
     check(f"{who} {address}: sign out is the popup's alone, no second link on the page", text.count('href="/ui/logout"') == 1, text.count('href="/ui/logout"'))
     said = re.findall(r'id="mm-email">([^<]*)<', nav)
     check(f"{who} {address}: the account row opens a popup with their own sign-in address", 'popovertarget="mm-pop"' in nav and said == [f"{who}@example.invalid"], said)

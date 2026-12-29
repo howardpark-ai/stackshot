@@ -327,7 +327,7 @@ class PanelMixin:
         return (f'{css}<header class="top">\n{_panel_btn()}\n<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def account_header(self) -> str:
-        """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
+        """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
         from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
         on = _mbl.enabled()
         self.no_board = on      # the page belongs to no board: no search box over one board, no Projects panel of one board's
