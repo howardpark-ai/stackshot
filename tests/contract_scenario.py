@@ -778,7 +778,7 @@ with TestClient(app) as c:
     check("…while the server cannot be asked nothing is dropped", "(no project)" in kept_ and "(no project)" in pg.load_state(sid).get("touches", {}), (kept_, pg.load_state(sid)))
     pg.save_state(sid, {"touches": {"(no project)": {"ts": int(time.time()), "task": "a9"}}})
     out = io.StringIO(); real_csid = os.environ.get("CLAUDE_CODE_SESSION_ID"); os.environ["CLAUDE_CODE_SESSION_ID"] = sid   # the caller is the session that owes it
-    with contextlib.redirect_stdout(out): rc_ = pg.main(["pages.py", "clear", "(no project)"])
+    with contextlib.redirect_stdout(out): rc_ = pg.main(["clear", "(no project)"])
     if real_csid is None: os.environ.pop("CLAUDE_CODE_SESSION_ID")
     else: os.environ["CLAUDE_CODE_SESSION_ID"] = real_csid
     check("no project: `clear \"(no project)\"` clears the literal key (no norm())", rc_ == 0 and not pg.load_state(sid).get("touches")

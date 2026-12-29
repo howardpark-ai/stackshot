@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import sys
 import time
-from typing import Any, Callable
+from typing import Any
 
 from fastmcp.exceptions import ToolError
 

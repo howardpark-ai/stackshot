@@ -14,8 +14,8 @@ from stackshot.model import ref_links as _reflinks   # the reference links of a 
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui import under
-from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN,   # the ask line, its options
-                                        _watcher_ask, mockup_hit, options_of, parse_ask)   # and the mockup rule (model/ask_shape.py): server.py's write gate uses them too
+from stackshot.model.ask_shape import (ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX,   # the ask line, its options
+                                        mockup_hit, options_of, parse_ask)   # and the mockup rule (model/ask_shape.py): server.py's write gate uses them too
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
 from pathlib import Path
 from stackshot.web.ui.render_text import age_words, esc

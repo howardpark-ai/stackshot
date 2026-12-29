@@ -160,7 +160,8 @@ def cli_row(who, status, at, name=None, started=None, kind="interactive", pid=No
     `kind` is the row's kind (interactive: a pane; anything else is no pane), `pid` its process (default: this one, which is alive), `file` a second row's file name, `sid` a session id other than the pane's."""
     (T / f"cli/{file or f'{os.getpid()}-{who}.json'}").write_text(json.dumps({"pid": pid or os.getpid(), "sessionId": sid or U[who], "name": name or who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000),
                                                                               "kind": kind, **({"startedAt": int(started * 1000)} if started is not None else {})}))
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 OWN = model.item_person().name
 ZONE_OFFSET = 4 * 3600      # the instance zone is Asia/Dubai: UTC+4, no daylight saving
 FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))

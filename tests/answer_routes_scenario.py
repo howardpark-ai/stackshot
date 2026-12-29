@@ -749,7 +749,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.core import config as _config
-    from stackshot.service import answer as answer_svc, update as update_svc, telling, handoff as handoff_svc
+    from stackshot.service import answer as answer_svc, update as update_svc, telling
     from stackshot.waits import held
     from stackshot.router import routing
     from stackshot.service import contacts as contacts_svc, github_events as ghev
@@ -758,7 +758,8 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     _env.no_owing_note()
     pushes = _env.push_log(T)
     drain = _env.follow_notices()
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     def cli_row(who):
         """The CLI's own registry row of a pane on this box: an interactive pane with its sessionId."""
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": "idle", "startedAt": int((now0 - 3600) * 1000),

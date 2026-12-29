@@ -21,7 +21,7 @@ structure change that removes it; an entry whose import is gone must be deleted 
 docs/layout.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
 A literal relative `import_module(".render", "stackshot.web")` is resolved against its literal package argument.
 It also reads the hook tables web/wiring.py fills (`_x.install(_x.Hooks(field=...))`). A table in DOWN_ONLY_TABLES carries only what its module cannot import: every field reaches web/ or a package outside the layers, never
-service/, the domain or core (those are imported and called). A table is added to the list when its last flat field is gone, and never leaves it.
+service/, the domain or core (those are imported and called). A table is added to the list when its last flat field is gone, and never leaves it. FLAT_TODAY names the fields of the others.
 Not seen: an import whose argument is not a literal string (a name, a format), a relative import_module whose package is not a literal, and a name reached by
 attribute from a module that imported it.
 
@@ -180,7 +180,9 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks", "stackshot.service.wake_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks", "stackshot.service.wake_hooks", "stackshot.service.passes_hooks")
+# The one table with flat fields left, and exactly which: the telling cannot import these, since each sends through the telling or asks it who is a front agent. A field leaves this list when its cycle is cut; none joins it.
+FLAT_TODAY = {"stackshot.service.telling": ["admission_pick", "handoff_pushed", "handoff_told_text"]}
 def hook_tables(src, mods):
     """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` (the save's table is `Steps`) of a wiring source"""
     tree = ast.parse(src)
@@ -242,6 +244,10 @@ check("core/, the domain packages and service/ import nothing of audit/, tools/,
 tables = hook_tables(sources["stackshot.web.wiring"][2], real_mods)
 for t in DOWN_ONLY_TABLES:
     check(f"{t}: its hook table is filled by web/wiring.py and every field reaches above service/ (import what sits lower and call it)", tables.get(t) and not flat_hooks(tables[t]), (sorted(tables), flat_hooks(tables.get(t, {}))))
+
+for t, names in FLAT_TODAY.items():
+    check(f"{t}: its hook table is filled by web/wiring.py, and the fields that reach at or below service/ are exactly the listed ones", tables.get(t) and flat_hooks(tables[t]) == names, flat_hooks(tables.get(t, {})))
+check("every hook table web/wiring.py fills is held by one of the two checks above", set(tables) == set(DOWN_ONLY_TABLES) | set(FLAT_TODAY), sorted(set(tables) ^ (set(DOWN_ONLY_TABLES) | set(FLAT_TODAY))))
 
 back = [(path, line, t) for path, _, line, t, _ in g if (path, t) in CUT]
 check("an import cycle already cut stays cut", not back, back)
