@@ -663,6 +663,18 @@ Covers:
     got = probed(False, [], url="http://127.0.0.1:1/demo-board")
     check("live: the same url with client_api_under_name off is probed", got == (["tok-vm"], [], []), got)
     (SECRETS / "client-tokens" / "host-a-vm.token").unlink(); (SECRETS / "clients.json").write_text(real_record)
+    def minting(what: tuple) -> bool:
+        tried_, lines, sk = what
+        return tried_ == [] and sk == [] and len(lines) == 1 and "no client-tokens" in lines[0][1] and "mint" in lines[0][2]
+    (SECRETS / "client-tokens").rename(SECRETS / "client-tokens.aside"); (SECRETS / "client-tokens").mkdir()
+    got = probed(True, [], url="http://127.0.0.1:1/demo-board")
+    check("live: a [client] url at the board's name with no token file is still the FAIL that says to mint one", minting(got), got)
+    (SECRETS / "clients.json").write_text(json.dumps({"host-a-jobs": {"sha256": "y", "jobs_only": True}}))
+    (SECRETS / "client-tokens" / "host-a-jobs.token").write_text("tok-jobs\n")
+    for under, url in ((False, "http://127.0.0.1:1"), (True, "http://127.0.0.1:1/demo-board")):
+        got = probed(under, [], url=url)
+        check(f"live: jobs-only tokens alone, client_api_under_name {under}, are the FAIL that says to mint one", minting(got), got)
+    shutil.rmtree(SECRETS / "client-tokens"); (SECRETS / "client-tokens.aside").rename(SECRETS / "client-tokens"); (SECRETS / "clients.json").write_text(real_record)
     nourl, _ = chk.live_problems(cfg | {"client": {"url": ""}}, "demo-board", main_config=MAIN)
     check("live: an empty [client] url is a FAIL route line with a fix, not a skip",
           any(w == "route /client/*" and "[client] url is empty" in what and fix for w, what, fix in nourl), nourl)
