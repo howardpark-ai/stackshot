@@ -8,7 +8,7 @@
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
 Every issue says what the key is, with `--mark` or in the environment variable `STACKSHOT_KEY_MARK` (the two may not differ); without it no key is issued, and nothing is taken from the earlier key. `ordinary` is a key of a session on a host.
-`vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, and nothing else (service/vm_held.py),
+`vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, write again an open decision it raised, and nothing else (service/vm_held.py),
 and it reaches no personal brain. A mark is changed only by issuing again.
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     issue = sub.add_parser("issue", help="issue a key (printed once on stdout)")
     issue.add_argument("agent")
-    issue.add_argument("--mark", choices=_store.MARKS, help="required (or STACKSHOT_KEY_MARK): vm-held for a key held inside a VM, which never acts for a member (it reads, creates items, sends messages as itself, and changes only its own items with no member step or decision open); ordinary for any other")
+    issue.add_argument("--mark", choices=_store.MARKS, help="required (or STACKSHOT_KEY_MARK): vm-held for a key held inside a VM, which never acts for a member (it reads, creates items, sends messages as itself, and changes only its own items with no member step or decision open, and may write again an open decision it raised); ordinary for any other")
     issue.add_argument("--member", help="mark the key as this member's own agent (an agent of theirs on this board): it is held to this member's own sessions and also reaches this board's personal brain, which must list this member alone. A later issue without it keeps the mark; only revoke drops it")
     sub.add_parser("revoke", help="remove an agent's key").add_argument("agent")
     sub.add_parser("list", help="the agents that hold a key")
