@@ -3,7 +3,7 @@
 The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model on Amazon Bedrock;
 `stackshot translate --backfill` does the same for the items that were there before. Nothing here writes an item file. The result is one file per item, `<state>/translations/ko/<id>.json`:
 
-    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}}
+    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}, "lines": {<sha256 of a line>: {<role>: <its Korean>}}}
 
 so an edited string has a new key and is translated again, and deleting the folder undoes everything. What a model must not touch (code, links, ids, names) is swapped for placeholders before the call
 (`prepare`), and an answer that lost any of it is thrown away (`Prepared.restore`). Item text goes to the model as data in the user turn, as numbered lines.
@@ -45,8 +45,10 @@ from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_completed
+from stackshot.model.needs import _waits_decision
 
 LANG = "ko"
+RESERVE = Decimal("0.2")        # the part of the daily cap only the open decisions on the owner's move may spend
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
 MAX_TRIES = 3               # failed answers of one string in one round; after them the string is parked
 RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
@@ -474,17 +476,34 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> 
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if is_completed(item) or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+    return bool(missing_shown(gid, item, have))
+
+
+def _decision_view(item: dict[str, Any]) -> dict[str, Any]:
+    """The part of an item a decision is read from: subject, ask, step, brief, options and reference links."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+
+
+def missing_shown(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> list[str]:
+    """The strings a decision is read from that would be sent and have no Korean yet."""
+    shown = _decision_view(item)
     have = cached(gid) if have is None else have
     labels = short_labels(shown)
-    names = None
+    names, missing = None, []
     for source in item_strings(shown):
         if (not wants(source) and source not in labels) or kept(have, source) is not None:
             continue
         names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map()).sent:
-            return True
-    return False
+            missing.append(source)
+    return missing
+
+
+def on_owners_move(item: dict[str, Any]) -> bool:
+    """Is this an open item that waits for the owner's decision (with or without listed options)? A test item is none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return not is_completed(item) and not _cstore.is_test(item) and _waits_decision(meta)
 
 
 def short_labels(item: dict[str, Any]) -> set[str]:
@@ -629,6 +648,18 @@ def item_context(item: dict[str, Any], source: str) -> str:
     return "\n".join(out)
 
 
+def _form_fault(text: str, out: str, role: str, polite: bool) -> str:
+    """Why the Korean `out` of the line `text` does not have the register or the form its `role` asks for; "" when it has."""
+    if polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
+        return "plain register"
+    end = out.rstrip(" .!?")
+    if role in _STATED and end.endswith(_NOT_A_TITLE) and not _as_said(text, out):
+        return "a statement where a title or a choice is meant"
+    if role in _UNASKED and end.endswith(_REQUEST) and not end.endswith(_HONORIFIC) and not _as_said(text, out):
+        return "a request where no one is asked"
+    return ""
+
+
 @dataclass
 class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
@@ -641,6 +672,7 @@ class Prepared:
     role: str = ""              # what the string is in its item, a key of ROLES, or ""
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
     option: bool = False        # the string is an option's label or line
+    source: str = ""            # the field's English, when its lines' Korean is stored by itself too (`_store_lines`)
     names: frozenset[str] = frozenset()         # the names that were put behind marks
 
     def system(self) -> str:
@@ -736,12 +768,8 @@ class Prepared:
                 raise Rejected("a digit is lost")
             if commentary(text, out):
                 raise Rejected("the model's own words came with the translation")
-            if self.polite and _plain(_unquoted(out, text)) and not _plain_source(text):      # Korean with an English word in it may stay as plain as its writer wrote it
-                raise Rejected("plain register")
-            if self.role in _STATED and out.rstrip(" .!?").endswith(_NOT_A_TITLE) and not _as_said(text, out):
-                raise Rejected("a statement where a title or a choice is meant")
-            if self.role in _UNASKED and out.rstrip(" .!?").endswith(_REQUEST) and not out.rstrip(" .!?").endswith(_HONORIFIC) and not _as_said(text, out):
-                raise Rejected("a request where no one is asked")
+            if fault := _form_fault(text, out, self.role, self.polite):
+                raise Rejected(fault)
             for who in _board_people(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
@@ -798,6 +826,53 @@ class Prepared:
 
 # A span an author wants left as written, in any language view: `{keep}text{/keep}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
 # (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
+def _lines_of(source: str, parts: list[Any]) -> Iterator[tuple[int, str, str]]:
+    """(index, list or heading marker, rest) of each line of `source` that is sent; `parts` is its `prepare`, one entry a line."""
+    for i, (line, part) in enumerate(zip(source.strip().split("\n"), parts, strict=True)):
+        if not isinstance(part, str):
+            prefix, body = _PREFIX.match(line.rstrip()).groups()
+            yield i, prefix, body.strip()
+
+
+def _reuse(prepared: Prepared, have: dict[str, Any]) -> bool:
+    """Put the stored Korean in the place of each line of the field that has one, so that only new and changed lines are sent. A stored line that does not fit the field's role is sent again. True when any was put."""
+    put = False
+    for i, prefix, body in _lines_of(prepared.source, prepared.parts):
+        made = have["lines"].get(key(body), {})       # {role it was translated under: Korean}; a field with a role takes its own only
+        said = made.get(prepared.role) if prepared.role else next(iter(made.values()), None)
+        ko = said if isinstance(said, str) and said.strip() and not commentary(body, said) else kept(have["strings"], body)
+        if ko is not None and "\n" not in ko and key(body) not in have["redo"] and not _form_fault(body, ko, prepared.role, True):
+            prepared.parts[i] = prefix + ko
+            put = True
+    return put
+
+
+def _labeled(source: str, out: str) -> Iterator[tuple[str, str]]:
+    """(English, Korean) of each part of an ask, which a page also draws without its label. Nothing when the Korean is not cut the same way."""
+    label = re.compile(f"^(?:Decide|Recommend|Stakes|By|[{chr(0xAC00)}-{chr(0xD7A3)} ]{{1,12}}):\\s*(?=\\S)")
+    a, b = source.split(_ASK_SEP), out.split(_ASK_SEP)
+    if _ASK_LABEL.match(source) and len(a) == len(b):
+        for x, y in zip(a, b, strict=True):
+            if _ASK_LABEL.match(x) and (m := label.match(y)):
+                yield _ASK_LABEL.sub("", x).strip(), y[m.end():].strip()
+
+
+def _store_lines(c: dict[str, Any], prepared: Prepared, out: str) -> None:
+    """Keep each line of the stored field `out`, and each part of an ask, by its own English under `lines` with the role it was translated under, so that a later or another field holding the same text sends it no more. They are
+    not entries of `strings`: a field takes one only through `_reuse`, under its own role and checks, and an option never does."""
+    a, b = prepared.source.strip().split("\n"), out.split("\n")
+    if len(a) != len(b) or len(a) != len(prepared.parts):
+        return
+    for line, got in zip(a, b, strict=True):
+        prefix, body = _PREFIX.match(line.rstrip()).groups()
+        body, ko = body.strip(), got[len(prefix):].strip()
+        if not got.startswith(prefix) or not _LATIN.search(body) or not _HANGUL.search(ko):      # a line kept as written, or left in English
+            continue
+        for english, korean in [(body, ko), *_labeled(body, ko)]:
+            if english and _HANGUL.search(korean):
+                c["lines"].setdefault(key(english), {})[prepared.role] = korean
+
+
 def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
     """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
     held: dict[str, str] = {}
@@ -917,9 +992,11 @@ def _read(path: Path) -> dict[str, Any]:
         d = json.loads(path.read_text(encoding="utf-8"))
         parked = d.get("parked")
         redo = d.get("redo")        # the strings to be made again: the stored Korean stands until the new one is accepted
-        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else []}
+        lines = d.get("lines")
+        lines = {k: v for k, v in lines.items() if isinstance(v, dict)} if isinstance(lines, dict) else {}
+        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}, "redo": list(redo) if isinstance(redo, list) else [], "lines": lines}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"strings": {}, "tries": {}, "parked": {}, "redo": []}
+        return {"strings": {}, "tries": {}, "parked": {}, "redo": [], "lines": {}}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -936,7 +1013,7 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _read(d / f"{gid}.json")
         yield value
-        for table in ("parked", "redo"):
+        for table in ("parked", "redo", "lines"):
             if not value[table]:
                 del value[table]            # a file with nothing parked or to be made again is written as it always was
         _write(d / f"{gid}.json", value)
@@ -956,8 +1033,17 @@ class Translator:
         self.usd = Decimal(0)
         self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
+        self.urgent = False                     # set while an open decision's own strings are sent: they may spend the part of the daily cap kept for them
 
-    def item(self, gid: str, item: dict[str, Any]) -> bool:
+    def decision(self, gid: str, item: dict[str, Any]) -> bool:
+        """Translate what a decision is read from, and only that, under the whole daily cap. Returns as `item`."""
+        self.urgent = True
+        try:
+            return self.item(gid, item, only=set(item_strings(_decision_view(item))))
+        finally:
+            self.urgent = False
+
+    def item(self, gid: str, item: dict[str, Any], only: set[str] | None = None) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
         self.waits.pop(gid, None)
         if _cstore.is_test(item):
@@ -969,7 +1055,7 @@ class Translator:
         roles = item_roles(item)
         options = {s.strip() for s in _shown_labels(item) + [o.get("line") for o in _all_options(item)] if isinstance(s, str)}
         for source in item_strings(item):
-            if not wants(source) and source not in labels:
+            if (not wants(source) and source not in labels) or (only is not None and source not in only):
                 continue
             done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, ""), option=source in options) and done
         return done
@@ -980,14 +1066,19 @@ class Translator:
         have = _read(cache_dir() / f"{gid}.json")
         if kept(have["strings"], source) is not None and k not in have["redo"]:
             return True
-        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
-            return True
-        if self.unsaved[gid, k] >= MAX_TRIES:
-            return False                    # not sent again by this process; after a restart the item is still due
-        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
+        prepared =(prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
         prepared.context, prepared.events, prepared.role, prepared.option = context, events, role, option
         prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
+        if put is None and not prepared.held and len(prepared.parts) == len(source.strip().split("\n")):
+            prepared.source = source
+            if not option and k not in have["redo"] and _reuse(prepared, have) and not prepared.sent:     # every line is stored: no call
+                self._save(gid, k, prepared, prepared.join([]))
+                return True
+        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):      # after the reuse: stored lines settle a string that is out of tries
+            return True
+        if self.unsaved[gid, k] >= MAX_TRIES:
+            return False                    # not sent again by this process; after a restart the item is still due
         return not prepared.sent or self._string(gid, k, prepared, put)
 
     def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
@@ -1109,7 +1200,9 @@ class Translator:
                 held.enter_context(_spend.turn(log, self.kind))
             except OSError as e:
                 raise Stop(f"the spend log cannot be locked: {e}") from None
-            why = _spend.reason(log, self.kind, self.cap())
+            cap = self.cap()
+            keep = cap * RESERVE if cap is not None and self.kind == _spend.DAILY and not self.urgent else Decimal(0)
+            why = _spend.reason(log, self.kind, cap, keep)
             if why:
                 raise Stop(why)
             try:
@@ -1180,15 +1273,7 @@ class Translator:
                 text = self._per_line(prepared)          # once: its single-line answers are not asked again
             except OptionRejected as e:
                 text = self._option_again(gid, prepared, e)
-            with _cache(gid) as c:
-                if put is None:
-                    c["strings"][k] = text
-                else:
-                    put(c, text)
-                c["tries"].pop(k, None)
-                c["parked"].pop(k, None)
-                if put is None and k in c["redo"]:
-                    c["redo"].remove(k)
+            self._save(gid, k, prepared, text, put)
         except Rejected as e:
             if isinstance(e, NameRejected):
                 self.fixes[gid, k] = e.names
@@ -1197,8 +1282,23 @@ class Translator:
             raise
         except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
             return self._failed(gid, k, e.__class__.__name__)
-        self.stored += 1
         return True
+
+    def _save(self, gid: str, k: str, prepared: Prepared, text: str, put: Callable[[dict[str, Any], str], None] | None = None) -> None:
+        """Store a field's Korean, and each of its lines by itself."""
+        with _cache(gid) as c:
+            remade = k in c["redo"]
+            if put is None:
+                c["strings"][k] = text
+            else:
+                put(c, text)
+            c["tries"].pop(k, None)
+            c["parked"].pop(k, None)
+            if put is None and remade:
+                c["redo"].remove(k)
+            if prepared.source:
+                _store_lines(c, prepared, text)
+        self.stored += 1
 
     def _failed(self, gid: str, k: str, why: str) -> bool:
         rounds = 0
@@ -1263,6 +1363,9 @@ class Watcher:
         self.parked: dict[str, float] = {}      # item -> when its earliest parked string is due: the items the file scan will not meet again because their files are old
         self.scanned = False
         self.said = ""
+        self.decisions: dict[str, Path] = {}      # items to look at before the others: maybe an open decision on the owner's move that lacks Korean
+        self.peeked: dict[Path, float] = {}
+        self.later: dict[str, float] = {}         # item -> when a decision that failed is tried again
 
     def _scan(self) -> None:
         """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), canvases with a current page and open items with an untranslated reference link label."""
@@ -1284,11 +1387,36 @@ class Watcher:
                 if rec is not None and rec["current"] is not None:
                     self.parked.setdefault(gid, 0.0)
         with contextlib.suppress(OSError):
-            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, and every open decision on the owner's move, however old
                 item = _load(path)
                 with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and on_owners_move(item):
+                        self.decisions[gid] = path
                     if item is not None and _links_missing(gid, item):
                         self.parked[gid] = 0.0
+
+    def _decision_pass(self, translator: Translator, start: float) -> bool:
+        """The open decisions on the owner's move first, what they are read from only: a pass that stops later (the cap but for the part kept for them) has done them. False when a call may no longer be made."""
+        for gid, path in list(self.decisions.items()):
+            if self.later.get(gid, 0) > start:
+                continue
+            try:
+                item = _load(path)
+                if item is None or not on_owners_move(item) or not missing_shown(gid, item):
+                    del self.decisions[gid]
+                    continue
+                done = translator.decision(gid, item)
+            except Stop as e:
+                self._say(str(e))
+                return False
+            except OSError:
+                raise
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
+            if not done:
+                self.later[gid] = time.time() + WAIT_S
+        return True
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
@@ -1361,7 +1489,14 @@ class Watcher:
             self._scan()
             self.scanned = True
         handled: set[str] = set()
-        for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
+        changed = sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S)
+        for mtime, gid, path in changed:
+            if not gid.startswith("canvas-") and self.seen.get(path) != mtime and self.peeked.get(path) != mtime:
+                self.peeked[path] = mtime
+                self.decisions[gid] = path
+        if not self._decision_pass(translator, start):
+            return WAIT_S
+        for mtime, gid, path in changed:
             if self.seen.get(path) == mtime:
                 continue
             if self.retry_at.get(path, 0) > start:

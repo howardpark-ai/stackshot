@@ -36,7 +36,7 @@ def author_says_wrong(texts: list[str]) -> str:
     """The sentence in which the author of a write says the ask is wrong or moot, "" when none does. `texts` is the NEW text of the write (see `new_lines`): all of it, taken together, must be exactly
     one sentence of the closed shape, "the|this|my ask is wrong|moot|stale|void|obsolete|no longer needed|no longer valid" or "this|my question is ..." (with "now" or "anymore" at most after it), with at
     most one list bullet ("- ") before it and a full stop after it. Any other new line or sentence, a label, a quote, a hedge, a question or another language leaves the ask standing."""
-    lines = [" ".join(ln.split()) for t in texts for ln in str(t or "").splitlines() if ln.strip()]
+    lines = [one_line(ln) for t in texts for ln in str(t or "").splitlines() if ln.strip()]
     if len(lines) != 1:
         return ""
     body = re.sub(r"^-\s+", "", lines[0])
@@ -114,7 +114,7 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
 
 def _draft_text(meta: dict[str, Any] | None) -> str:
     v = (meta or {}).get("draft")
-    return " ".join(v.split()) if isinstance(v, str) else ""
+    return one_line(v) if isinstance(v, str) else ""
 
 
 def _head_of(meta: dict[str, Any] | None) -> dict[str, Any] | None:

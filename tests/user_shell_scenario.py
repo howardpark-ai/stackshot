@@ -154,7 +154,7 @@ from stackshot.web.auth import render_cookie as _render, signin as _signin
 from stackshot.web.routes import user_shell as _shell
 
 _signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.sign_in("google")
 _shell.RECHECK_SECONDS = 0.2
 from starlette.requests import Request
 from starlette.testclient import TestClient
@@ -312,9 +312,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("one person's ticket on another's address: refused", r.status_code == 403 and "set-cookie" not in r.headers, r.status_code)
     _, _, ticket = handover(BEA)
     real_now = _signin._ui_now
-    _signin._ui_now = lambda: real_now() + _shell.TICKET_SECONDS + 1
+    put_back = _env.clock(lambda: real_now() + _shell.TICKET_SECONDS + 1, "signin")
     r, _ = enter(BEA_AT, ticket)
-    _signin._ui_now = real_now
+    put_back()
     check("an expired ticket: refused", r.status_code == 403, r.status_code)
     _, _, ticket = handover(BEA)
     r, _ = enter(BEA_AT, "x" * _shell.MAX_TICKET_BODY)
@@ -555,19 +555,19 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # ------------------------------------------------------------ the sign-in ends with no request that says so
     def later(seconds, call):
-        _signin._ui_now = lambda: real_now() + seconds
+        put_back = _env.clock(lambda: real_now() + seconds, "signin")
         try:
             return call()
         finally:
-            _signin._ui_now = real_now
+            put_back()
     mine = open_shell(BEA, BEA_AT, exp=time.time() + 1800)
     check("a shell session lasts while its sign-in does", later(1700, lambda: answers(BEA_AT, mine)) == (200, True))
     check("and ends with it", later(1900, lambda: answers(BEA_AT, mine)) == (401, False), later(1900, lambda: answers(BEA_AT, mine)))
     long = open_shell(BEA, BEA_AT, exp=time.time() + 30 * 86400)
     check("a shell session of a long sign-in ends after its own 12 hours", (later(12 * 3600 - 60, lambda: answers(BEA_AT, long)), later(12 * 3600 + 60, lambda: answers(BEA_AT, long))) == ((200, True), (401, False)))
     _cfg.CFG["user_vms"] = records(WS_PORTS)
-    code = closed_by(lambda: setattr(_signin, "_ui_now", lambda: real_now() + 1900), open_shell(BEA, BEA_AT, exp=time.time() + 1800))
-    _signin._ui_now = real_now
+    code = closed_by(lambda: _env.clock(lambda: real_now() + 1900, "signin"), open_shell(BEA, BEA_AT, exp=time.time() + 1800))
+    _env.clock(real_now, "signin")
     check("an open socket is closed when its sign-in runs out", code == 1008, code)
     _cfg.CFG["user_vms"] = records()
     mine, key_file = open_shell(BEA, BEA_AT), T / "secrets/ui-session.key"
@@ -680,11 +680,11 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             check(f"{method} {path} with {label} ends nobody's", r.status_code == 200 and got, r.status_code)
     del _cfg.CFG["sala_app"]
     mine = open_shell(BEA, BEA_AT)
-    _signin._auth_mode = lambda: "off"
+    _env.sign_in("off")
     r, got = req("GET", "/shell", board=cookie(BEA))
     r2, got2 = req("GET", BEA_AT + "/shell/", shell=mine)
     check("a board that asks for no sign-in has no shell", r.status_code == 404 and r2.status_code == 404 and not got + got2, (r.status_code, r2.status_code))
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     del _cfg.CFG["user_vms"]
     r, got = req("GET", "/shell", board=cookie(BEA))
     r2, got2 = req("GET", BEA_AT + "/shell/", shell=mine)

@@ -67,7 +67,6 @@ def part_refusal_report():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.core import call_log as CL; from stackshot.tools import refusal_report as RR; from stackshot.core import config as CFG; from stackshot.model import ids as _model_ids; from stackshot.service import create as create_svc
     from stackshot.service import update as _update_svc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.web import middleware as _wmw
     from stackshot.web.tools import complete as _wt_complete
@@ -76,7 +75,7 @@ def part_refusal_report():
     from stackshot.service import telling
     from fastmcp.exceptions import ToolError
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     telling.front_sender = lambda who: False
     CALLS = T / "state/calls"
     def lines(month=None):

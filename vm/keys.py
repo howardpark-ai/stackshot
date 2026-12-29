@@ -64,7 +64,11 @@ def issue(machine: str, member: str, front: str, back: str, url: str, bundle: Pa
     bundle.mkdir(mode=0o700)
     minted = False
     try:
-        token_copy = _client.mint(machine, member)
+        try:
+            token_copy = _client.mint(machine, member)
+        except _client.FormerName:
+            _client._log_command_mint(machine, "former_name")
+            raise
         minted = True
         _client._log_command_mint(machine)
         records = _client._clients()      # the agents go on the token's record before their keys exist, so `revoke` finds every one
@@ -86,18 +90,21 @@ def issue(machine: str, member: str, front: str, back: str, url: str, bundle: Pa
 def revoke(machine: str) -> list[str] | None:
     """The agents whose keys ended with `machine`'s token; None when nothing made here names `machine`. The keys say which VM they were made for, so a `client mint --rotate` or `revoke`
     by hand, which drops the token's record of them, loses none. The keys go first: a failure leaves what names them."""
-    record = _client._clients().get(machine) or {}
+    try: record, unread = _client._clients().get(machine) or {}, None
+    except _client.Unreadable as e: record, unread = {}, e      # the keys on file still name their VM
     agents = list(record.get("agents") or [])
     agents += [str(k["agent"]) for k in _store.listing() if k.get("member") and k.get("machine") == machine and k["agent"] not in agents]
     if not agents:
+        if unread:
+            raise unread
         return None
     for a in agents:
         _store.revoke(a)
-    _client.command_revoke(machine)
-    try:      # `_clients` reads a record it cannot read as an empty one, and then nothing was revoked
+    try:      # a record that is gone reads as an empty one, and then nothing was revoked
+        _client.command_revoke(machine)
         json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise Refused(f"the keys of {', '.join(agents)} are ended, but the token record cannot be read, so the token of {machine} is not confirmed ended: fix the record, then run this again") from None
+    except (OSError, ValueError) as e:
+        raise Refused(f"the keys of {', '.join(agents)} are ended, but the token of {machine} is not confirmed ended. Fix this, then run again: {type(e).__name__}: {e}") from e
     return agents
 
 

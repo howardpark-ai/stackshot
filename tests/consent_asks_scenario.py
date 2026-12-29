@@ -82,12 +82,11 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     from stackshot.service import telling, consent_ask as CA
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update, create as _wt_create
     from stackshot.model import consent as K
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
@@ -480,12 +479,11 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
     from stackshot.web.ui import render as ui_render
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []      # (item, the line, how it was sent)
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note, "woken")))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note, "turn"))
@@ -726,7 +724,6 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     from stackshot.web import publish as _web_publish
     from stackshot.web import i18n as _i18n
     from stackshot.web import client_item as _client_item
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.ui import render as ui_render
     from stackshot.web.ui import answer_frame as frame
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update, get as _wt_get
@@ -735,7 +732,7 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     from stackshot.model import consent_step as CS
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
@@ -961,13 +958,12 @@ A shared board of two members; member-a has a personal board, member-b has none.
     from stackshot.web import answers as _web_answers
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
     from stackshot.fleet import client
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append(gid))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None

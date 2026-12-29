@@ -265,6 +265,16 @@ with TestClient(app) as web:
     for label, name in (("a 300-character name", "n" * 300), ("the name .", "."), ("the name ..", "..")):
         r = post("client-mint", {"name": name})
         check(f"client-mint: {label} is 400 and writes nothing", r.status_code == 400 and client._clients() == before, (r.status_code, r.text[:200]))
+    (T / "renamed.tsv").write_text("lab-new\tlab-new\tn\t\t\tid-9\tbox-never\n")
+    _had = client._cfg.CFG["paths"].get("fleet_names")
+    client._cfg.CFG["paths"]["fleet_names"] = str(T / "renamed.tsv")
+    try:
+        r = post("client-mint", {"name": "box-never"})
+        check("client-mint: a former name of a renamed machine is 409, naming the current one, and writes nothing",
+              r.status_code == 409 and "lab-new" in r.text and client._clients() == before, (r.status_code, r.text[:200]))
+        check("client-mint: that refusal is logged once", len(logged(tool="client-mint", reason="former_name")) == 1)
+    finally:
+        client._cfg.CFG["paths"]["fleet_names"] = _had
     pass_token, pass_name = _form_pass.issue("alpha-main")
     for what in _outside.ACCESS:
         r = web.post(f"/client/{what}", content=b"[1]", headers={**H(OPS), "Content-Type": "application/json"})

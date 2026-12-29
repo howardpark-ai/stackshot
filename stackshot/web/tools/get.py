@@ -132,7 +132,7 @@ def stall_lines(m: dict[str, Any], now: float) -> list[str]:
     return out
 
 
-def _fmt(item: dict[str, Any], brief: bool = False) -> str:
+def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
     m = meta_of(item)
     out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {_anc.notice_title(item)}"]
     mt = m.get("moved_to")
@@ -308,12 +308,21 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     try:                                     # the anchors that count for this item: those scoped to it on any project's page (a page other than the item's own project is named) + its project's project-wide ones
         project = str(m.get("project") or "")
         pa = _ascope.anchor_scope(_anc.load(), str(item.get("gid") or item.get("id")), project, wide=True)
-        if pa:
-            out.append("anchors (any project): " + " · ".join(f"{e['url']} [{'items: ' + ', '.join(e['items']) if e.get('scoped') else 'project-wide'}"
-                                                 + (f"; held by {', '.join(x for x in e['pages'] if x != project)}" if any(x != project for x in e["pages"]) else "") + "]" for e in pa))
+        rows = [e for e in pa if e.get("scoped") or not reply]      # a write reply: the item's own; the page's project-wide ones, the same on every write and hundreds on a big page, only counted
+        words = [f"{e['url']} [{'items: ' + ', '.join(e['items']) if e.get('scoped') else 'project-wide'}"
+                 + (f"; held by {', '.join(x for x in e['pages'] if x != project)}" if any(x != project for x in e["pages"]) else "") + "]" for e in rows]
+        if len(rows) < len(pa):
+            words.append(f'{len(pa) - len(rows)} project-wide not listed (anchors(project="{project}") lists them)')
+        if words:
+            out.append("anchors (any project): " + " · ".join(words))
     except Exception:
         pass
     return "\n".join(out)
+
+
+def fmt_reply(item: dict[str, Any]) -> str:
+    """`_fmt` as a create, update, complete or confirm reply carries it: the project-wide anchors of the item's page are counted, not listed (get lists them)."""
+    return _fmt(item, reply=True)
 
 
 def _drawn_steps(m: dict[str, Any], closed: bool = False, keeper: str = "") -> list[dict[str, Any]]:

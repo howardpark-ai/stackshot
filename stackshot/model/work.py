@@ -21,6 +21,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import bullet_text as _bt
 from stackshot.model import steps as _steps
 from stackshot.core.nums import float_or_zero as _ts
+from stackshot.core.text import one_line
 
 STATES = ("defined", "assigned", "in progress", "done")
 TEXT_MAX = 40            # a status line is a few words
@@ -48,7 +49,7 @@ def legacy_lines(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
     for x in v:
         if not isinstance(x, dict):
             continue
-        text = re.sub(r"\s+", " ", str(x.get("text") or "")).strip()
+        text = one_line(x.get("text"))
         if not text:
             continue
         st = str(x.get("state") or "defined").strip().lower()
@@ -154,7 +155,7 @@ def parse(spec: Any) -> dict[str, Any]:
     bad = [str(k) for k in spec if k not in KEYS and k != "id"]      # an empty `id` (checked above) is let through and ignored
     if bad:
         raise ValueError(f"work: unknown key{'s' if len(bad) > 1 else ''} {', '.join(bad)}; the keys are {', '.join(KEYS)}")
-    text = re.sub(r"\s+", " ", str(spec.get("text") or "")).strip()
+    text = one_line(spec.get("text"))
     cut = 0
     if len(text) > TEXT_MAX:          # over the limit: cut at the last whole word that fits (the caller tells the writer); a first word over the room is refused
         was, text = len(text), _bt.cut_words(text, TEXT_MAX) or ""

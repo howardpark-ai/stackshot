@@ -136,10 +136,10 @@ import uvicorn
 from stackshot.web import server, i18n
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import answer as answer_svc
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, answers as _web_answers
+from stackshot.web import publish as _web_publish, answers as _web_answers
 from stackshot.web.auth import signin as _signin
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 answer_svc._answer_deliver = lambda *a, **k: time.sleep(1.0) or []      # a send takes a second, so the state "under way" can be seen
 

@@ -3,7 +3,7 @@ member has no seat. The keys are issued with the command the create step runs, o
 What `vm/create.py` asks this server about a bundle (is it this VM's and one member's own; is it ended) is held here against the real answers.
 
     tests/run-suite vm_keys        -> exit 0 / 1"""
-import importlib.util, json, os, pathlib, shutil, socket, subprocess, sys, time
+import importlib.util, json, os, pathlib, re, shutil, socket, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -80,6 +80,17 @@ with mb.Boards("vmkeys-", instance=True) as b:
     rc, out = issue(b.root / "there")
     check("refused: a bundle folder that exists, which is left alone", rc == 1 and (b.root / "there").is_dir() and not records(), (rc, out))
     check("revoke of a machine with no token from here", keys("revoke", "--machine", "vm-one")[0] == 1)
+    cfg, names = shop / "stackshot.toml", shop / "renamed-names.tsv"
+    had = cfg.read_text()
+    changed, n = re.subn(r'(?m)^fleet_names = "[^"]*"', f'fleet_names = "{names}"', had)
+    check("the test board's config names its names table", n == 1, n)
+    names.write_text("lab-vm\tlab-vm\tv\t\t\tid-7\tvm-old\n")
+    cfg.write_text(changed)
+    rc, out = issue(b.root / "renamed", machine="vm-old")
+    check("refused: a former name of a renamed machine", rc == 1 and "lab-vm" in out and not (b.root / "renamed").exists() and not records() and not key_holders(), (rc, out))
+    lines = [x for f in (shop / "state/access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x.get("reason") == "former_name"]
+    check("...and logged once", len(lines) == 1, lines)
+    cfg.write_text(had)
 
     # ---------------------------------------------------------------- the bundle
     def logged():
@@ -289,10 +300,19 @@ with mb.Boards("vmkeys-", instance=True) as b:
         check(f"create.py keeps the VM while the token record {what}", "has not refused" in said, said)
         check(f"key: refused while the token record {what}", connect("shop", key[FRONT])[0] == 401)
     clients.write_text("not json")
+    rc, out = keys("revoke", "--machine", "vm-none")
+    check("revoke of a machine with no keys over such a record says it cannot be read", rc == 1 and "cannot be read" in out and clients.read_text() == "not json", (rc, out))
     rc, out = keys("revoke", "--machine", "vm-one")
     check("revoke over a record that cannot be read says the token is not confirmed ended", rc == 1 and "not confirmed ended" in out and clients.read_text() == "not json", (rc, out))
+    rc, out = issue(b.root / "over-bad", machine="vm-two")
+    check("issue over a record that cannot be read makes nothing and leaves it", rc == 1 and "cannot be read" in out and clients.read_text() == "not json" and not (b.root / "over-bad").exists(), (rc, out))
     clients.write_text(good)
     check("... and the keys it was asked to end are ended", not key_holders(), key_holders())
+    lock = shop / "state/clients/lock"      # a folder in the lock file's place: `forget` fails over a record that reads well
+    lock.unlink(missing_ok=True); lock.mkdir(parents=True)
+    try: rc, out = keys("revoke", "--machine", "vm-one")
+    finally: lock.rmdir()
+    check("revoke that fails beside a readable record gives the real cause", rc == 1 and "not confirmed ended" in out and "IsADirectoryError" in out and "cannot be read" not in out and "vm-one" in records(), (rc, out))
     rc, out = keys("revoke", "--machine", "vm-one")
     check("... and run again over the record put right, it ends the token", rc == 0 and not records(), (rc, out, list(records())))
 

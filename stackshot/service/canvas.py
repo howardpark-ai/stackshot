@@ -40,6 +40,7 @@ from stackshot.core import readonly as _ro
 from stackshot.core import xlock as _xlock
 from stackshot.model.ids import _norm_id
 from stackshot.core import atomic as _atomic
+from stackshot.core.text import one_line
 
 PATH = "/canvas"                      # the one place the address is written: <board>/canvas/<number>[/versions/<id>], and /raw after either for the page itself
 VERB = "canvas-import"                # the /client/<verb> of the import
@@ -267,7 +268,7 @@ def _text(v: Any, name: str, most: int) -> str:
         return ""
     if not isinstance(v, str):
         raise _Refused(f"{name} is text")
-    out = " ".join("".join(c if c.isprintable() else " " for c in v).split())
+    out = one_line("".join(c if c.isprintable() else " " for c in v))
     if len(out) > most:
         raise _Refused(f"{name} is at most {most} characters")
     return out

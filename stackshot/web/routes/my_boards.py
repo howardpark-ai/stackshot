@@ -81,7 +81,9 @@ def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
     got = _routes_canvas.lookup(request.query_params.get("canvas") or "", request.query_params.get("v") or None)
     if got is None:
         return not_found(request)
-    return HTMLResponse(_ui_canvas.shell(got[0], got[1], in_shell=True), headers=_HEADERS)
+    from stackshot.web.ui import item_words as _item_words
+    with _item_words.reading(request.cookies):      # an item switched to its original takes its canvas with it
+        return HTMLResponse(_ui_canvas.shell(got[0], got[1], in_shell=True), headers=_HEADERS)
 
 
 def view_redirect(request: Request, path: str) -> Response | None:
