@@ -25,8 +25,12 @@ def title(page: str = "", board: str = "") -> str:
 
 
 def board_name() -> str:
-    """This server's board as a title names it: its own name (core/behind_door_members.py), else the instance's configured title or name; "" when that is the product's own word, which the ending already says."""
-    name = _bdm.own_name() or str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "").removeprefix(_bdm.SITE_PREFIX)
+    """The board of the page being drawn, as a title names it: the one the request names (routes/my_boards_links.py `page_board`), "" for a request that names none or another on a server with the `/` shell.
+    A server with no shell and no name of its own for the board gives the instance's configured title or name. "" too when that is the product's own word, which the ending already says."""
+    from stackshot.web.routes import my_boards_links as _links      # at the call: it imports the page renderers, which import this module
+    name = _links.page_board()
+    if not name and not _links.enabled():
+        name = str(_cfg.get("instance", "title") or _cfg.get("instance", "name") or "").removeprefix(_bdm.SITE_PREFIX)
     return "" if name == SITE else name
 
 

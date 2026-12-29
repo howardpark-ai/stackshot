@@ -9,6 +9,7 @@ import html
 import re
 from urllib.parse import quote, urlencode
 
+from fastmcp.server.dependencies import get_http_request
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
@@ -102,6 +103,16 @@ def resolve_board(request: Request) -> str:
     if request.scope.get("board_own_address"):
         return own_name()
     return own_name() if named_boards(request) == {own_name()} else ""
+
+
+def page_board() -> str:
+    """The board of the page being drawn, for its tab title (web/page_title.py, which no route hands a request): what `resolve_board` gives the request being served. A server that offers no shell holds
+    one board and no address chooses one, and a draw behind no request (a background draw of the home) is of this server's store: both are this board's."""
+    try:
+        request = get_http_request()
+    except RuntimeError:
+        return own_name()
+    return resolve_board(request) if enabled() else own_name()
 
 
 def render_read(request: Request) -> bool:

@@ -262,7 +262,7 @@ def expect(seen, extra, lang):
     check(f"[{lang}] the item's brief keeps its id and title first", on("a1 · Water the <beds> & pots") in [v for k, v in seen.items() if k[2].endswith("/brief")],
           [v for k, v in seen.items() if k[2].endswith("/brief")])
     check(f"[{lang}] the canvas keeps its number and title first", on(f"{t('canvas.name', n=1)} · Seed <map>") in titles, sorted(titles))
-    check(f"[{lang}] the answer frame", on(t("frame.title")) in titles, sorted(titles))
+    check(f"[{lang}] the answer frame, asked at its bare address, names no board", off(t("frame.title")) in titles, sorted(titles))
     check(f"[{lang}] the Shell entry, the app's sign-in and the setup page",
           extra["the Shell entry page"] == off(t("menu.shell")) and extra["the app's sign-in landing page"] == off(t("app_signin.done_title")) and extra["the setup page"] == off(t("join.title")), extra)
 
@@ -281,6 +281,21 @@ with TestClient(app, base_url=BASE, raise_server_exceptions=False) as c:
             expect(seen, drawn(c, lang), lang)
     icon = c.get("/favicon.svg")
     check("the icon the pages name is served", icon.status_code == 200 and "svg" in icon.headers.get("content-type", ""), icon.status_code)
+
+# a title's board is the one the request names (routes/my_boards_links.py resolve_board): the answer frame answers at an address that names none, or the other board on this server's front door
+from stackshot.web import page_title as _page_title
+with TestClient(app, base_url=BASE, follow_redirects=False) as c:
+    fresh = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600, "iat": time.time() + 10}))      # the walk's sign-out ended the earlier sign-ins
+
+    def frame_at(addr):
+        r = c.get(addr, headers={**BROWSER, "cookie": f"{_signin._UI_COOKIE}={fresh}"})
+        found = TITLE.search(r.text)
+        return html.unescape(found[1]) if found else (r.status_code, r.text[:200])
+    for addr, want in ((f"/items/a1/answer-frame?lang=en&board={BOARD}", f"{_i18n.t('frame.title', 'en')} - {BOARD} - stackshot"),
+                       ("/items/a1/answer-frame?lang=en", f"{_i18n.t('frame.title', 'en')} - stackshot"), ("/items/a1/answer-frame?lang=en&board=orchard", f"{_i18n.t('frame.title', 'en')} - stackshot")):
+        got = frame_at(addr)
+        check(f"{addr}: titled with the board the request names, and no other", got == want, got)
+check("a draw behind no request (the home's background draw) is titled with this server's board", _page_title.board_name() == BOARD, _page_title.board_name())
 
 # every file that writes a whole page takes its title and icon from web/page_title.py, the pages no walk can reach among them
 for path in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.py")):
