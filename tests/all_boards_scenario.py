@@ -105,7 +105,7 @@ git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 logging.disable(logging.INFO)
 TITLE_RE = re.compile(r'<title>stackshot: [^<@]+</title>')
-ACCT_RE = re.compile(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">[^<@]+</span></a></p>')
+NOTITLE_RE = re.compile(r'<div class="hbar noname">(?!<(?:p|h1) class="site)')      # the header of a page with chips draws no title
 fails, ran = [], []
 
 
@@ -372,7 +372,7 @@ try:
               links == [("/", "all")] + [(f"/?board={n}", n) for n in ("main", "barn", "lag", "bad", "nope", "gone", "ghost")] and 'href="/" aria-current="page">all' in chips and chips.count("aria-current") == 1, chips[:500])
         links_only = re.sub(r'<span class="xp".*?</span></span>', "", chips, flags=re.S)
         check("the chips row is not a form, and its one button is the `?` of the totals", "<button" not in links_only and "<form" not in chips and "data-" not in links_only and chips.count("<button") == 1 and 'data-xp="totals"' in chips)
-        check("the stackshot logo links to /", re.search(r'<a href="/"><img class="logo"', page) is not None, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
+        check("the header draws no title and so no logo; the `all` chip is the way to /", '<div class="hbar noname">' in page and '<img class="logo"' not in page, re.findall(r'<a href="[^"]*"[^>]*><img class="logo"', page))
         order = boards_in(page)
         check("the boards the page names are the file's, in its order (a board with rows in some state, and each grey one)", order == ["main", "barn", "lag", "bad", "nope", "gone", "ghost"], order)
         main_s, side_s = part(page, "main"), part(page, "barn")
@@ -1060,7 +1060,7 @@ try:
                 r = preq("/?board=main", ADA)
                 one = r.text
                 check("/?board=main is the landing page filtered to this board, in place: 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
-                check("... the header title is `stackshot: <name>`, no board name: no tag, no repeated heading line, no empty row under the chips", ACCT_RE.search(one) is not None and TITLE_RE.search(one) is not None
+                check("... the header draws no title and the tab reads `stackshot: <name>`: no tag, no repeated heading line, no empty row under the chips", NOTITLE_RE.search(one) is not None and TITLE_RE.search(one) is not None
                       and 'class="btag"' not in one and 'class="bhead"' not in one and '<div class="bnote">' not in one and 'data-xp="totals"' not in one and '<h1 class="sr">main</h1>' in one, re.findall(r"<title>.*?</title>|<p class=\"site\">.*?</p>", one))
                 check("... one section, this board's, drawn by the same renderer: its rows, decision cards, note box, Done chip", [x[0] for x in states_of(one)] == STATE_IDS and not re.search(SUB, one) and "main#" in boards_html(one) and 'class="hanswer" data-cards' in one and 'name="act" value="done"' in one and 'class="abox"' in one, re.findall(r'<section id="([^"]*)"', one))
                 check("... the cards count this board alone", cards(one) == [MAIN[k] for k in KEYS], cards(one))
@@ -1083,15 +1083,15 @@ try:
                 r = preq("/", ADA); allp = r.text
                 tips = re.search(r'<nav class="bchips".*?</nav>', preq("/", ADA).text, re.S).group(0)
                 check("/ with several boards: the one `?` that explains the totals sits in the chips row (a click opens it, Esc closes it), and no empty row of its own is drawn", tips.count('data-xp="totals"') == 1 and tips.count("<button") == 1 and 'aria-expanded="false"' in tips and '<div class="bnote">' not in preq("/", ADA).text and preq("/", ADA).text.count('class="bhead"') >= 2)
-                check("/ is the same page for every board: `stackshot: <email>` as its title, no tag, every board's section, the chips as plain links to /<board>",
-                      TITLE_RE.search(allp) is not None and 'class="btag"' not in allp and ACCT_RE.search(allp) is not None and boards_in(allp)[:2] == ["main", "barn"]
+                check("/ is the same page for every board: `stackshot: <name>` as its tab title, no title in the header, no tag, every board's section, the chips as plain links to /<board>",
+                      TITLE_RE.search(allp) is not None and 'class="btag"' not in allp and NOTITLE_RE.search(allp) is not None and boards_in(allp)[:2] == ["main", "barn"]
                       and links_of(allp)[:3] == [("/", "all"), ("/?board=main", "main"), ("/?board=barn", "barn")] and 'href="/" aria-current="page">all' in allp, links_of(allp)[:3])
                 # a combination
                 for n in STAND: HITS[n].clear()
                 _ab.clear()
                 r = preq("/?board=barn,main", ADA); two = r.text
                 check("?board=a,b is a combination: those boards only, in the file's order, `stackshot: <email>`, no tag", r.status_code == 200 and boards_in(two) == ["main", "barn"] and TITLE_RE.search(two) is not None and 'class="btag"' not in two, re.findall(r'<section id="([^"]*)"', two))
-                check("... the header's title is the same for a combination, with no board name in it", ACCT_RE.search(two) is not None and '<h1 class="sr">main, barn</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
+                check("... a combination draws no title either", NOTITLE_RE.search(two) is not None and '<h1 class="sr">main, barn</h1>' in two, re.findall(r'<p class="site">.*?</p>', two))
                 for label, pg_ in (("/", allp), ("/?board=barn,main", two), ("/?board=main", one)):
                     check(f"{label}: one control, the chips: no ▾ menu at all (the page draws no Log out icon either), no board row and no check mark, so the page shows one selection (the chips'), which the title names",
                           re.search(r'<nav class="bchips"', pg_) is not None and 'class="bmi cur"' not in pg_ and 'class="bmi" role="menuitem" href' not in pg_ and "&#10003;" not in pg_ and 'class="bmi' not in pg_ and pg_.count('id="logout-open"') == 0, label)

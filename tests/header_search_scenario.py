@@ -120,7 +120,7 @@ def header_of(page):
 
 def parts_of(header):
     """Which of the header's parts it draws, in their order (the board links and the connection strip are a page's own)."""
-    marks = (("panel", 'id="panel-open"'), ("title", 'class="hbar"'), ("counts", '<nav class="hcards"'), ("search", BOX))
+    marks = (("panel", 'id="panel-open"'), ("title", 'class="site'), ("counts", '<nav class="hcards"'), ("search", BOX))
     return [name for _at, name in sorted((header.find(mark), name) for name, mark in marks if mark in header)]
 
 
@@ -132,7 +132,7 @@ def get(c, who, path, **headers):
     return r.text
 
 
-FULL, WITHOUT = ["panel", "title", "counts", "search"], ["panel", "title", "counts"]
+FULL, WITHOUT = ["counts", "search"], ["counts"]      # no title, and no side panel: a member's never, the owner's only with Advanced on, which this stand-in does not answer
 app = server.mcp.http_app()
 try:
     _ui.PREFIX = "/" + NAME
@@ -154,7 +154,7 @@ try:
         held = _cfg.CFG.pop("sessions_proxy")
         try:
             page = get(c, ADA, f"/{NAME}/items/a1")
-            check("a server that serves no app: the owner has no other search, so the header keeps the box", parts_of(header_of(page)) == FULL, parts_of(header_of(page)))
+            check("a server that serves no app: the owner has no other search, so the header keeps the box, and there is no Advanced setting to hold the panel back", parts_of(header_of(page)) == ["panel", *FULL], parts_of(header_of(page)))
         finally:
             _cfg.CFG["sessions_proxy"] = held
 finally:

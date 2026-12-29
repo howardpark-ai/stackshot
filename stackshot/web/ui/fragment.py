@@ -123,9 +123,9 @@ _STYLE = re.compile(r"<style>.*?</style>", re.S)
 _TITLE = re.compile(r"<title>(.*?)</title>", re.S)
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 _FRAME = re.compile(r'<div id="panel-edge".*?<div id="panel-scrim"></div>', re.S)
-_SITE = re.compile(r'<(h1|p) class="site(?: acct-n)?">.*?</\1>', re.S)      # the header's site title, in each form render_chrome.py and my_boards_links.py draw it
+_SITE = re.compile(r'<(h1|p) class="site">.*?</\1>', re.S)      # the header's site title, in each form render_chrome.py and my_boards_links.py draw it
 _BOARD_VIEW = re.compile(r"/(?:items/[^/]+/?)?")      # the paths the shell draws as its board view: the home and an item page
-_ACCOUNT_TITLE = '<p class="site acct-n">'      # the title of a header on a server of several boards (my_boards_links.account_title)
+_ACCOUNT_TITLE = '<div class="hbar noname">'      # a header that draws no title: the board view's and an account page's on a server of several boards (render_panel.py `page_header`)
 _PANEL_OPEN = re.compile(r'<button\b[^>]*\bid="panel-open"[^>]*>.*?</button>', re.S)      # by its id: its labels are in the page's language
 
 

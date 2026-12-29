@@ -5,7 +5,7 @@ import html as H
 import re
 from stackshot.web.ui.render_js import (_ANSWER_JS, _APP_HEAD, _AUDIT_GROUPS, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _FOLD_JS, _HDR_JS, _HOME_JS, _LACT_JS,
     _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TICK_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _account_title, _audit_js, _audit_word, _frame_open, _panel_btn,
+from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _audit_js, _audit_word, _frame_open, _panel_btn,
     _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, _viewer_is_machine_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
 from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
@@ -326,8 +326,9 @@ class PanelMixin:
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
         css = f"<style>{_abv.HEADER_CSS}</style>" if chips and chips_css else ""      # the look of the shell's header (chips, account title, log-out dialog): a page that draws the chips carries the rules for them (the all-boards page has them in its head: chips_css=False)
-        acct = (chips or account) and _account_title(icon_href("favicon.svg"))      # the title of a page with chips or of an account page (`account`: Runners, Audits): the account; 
-        return (f'{css}<header class="top">\n{_panel_btn()}\n<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
+        from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
+        noname = bool(chips or account) and _mbl.enabled()      # a page with chips or of an account draws no title: the row keeps the rendered line alone
+        return (f'{css}<header class="top">\n{_panel_btn()}\n<div class="hbar{" noname" if noname else ""}">{"" if noname else _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
@@ -517,8 +518,8 @@ class PanelMixin:
         # no card gets a separate alert card, in a column of its own at the end. The cards are the fleet's machines (the publisher, then the others by letter), or, while a machine list is drawn, the list's.
         if not _viewer_is_admin():      # the admin's sections (Machines, Runners, Anchor hub, Audit) are empty for everyone else, and nothing behind them is read (the routes that feed them refuse too: web/auth/admin.py)
             return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": "", "projects-panel": "" if self.no_board else projects_panel_html()}
-        if not _viewer_is_machine_admin():      # an admin of this board who does not run the instance: the Anchor hub and Audit, no Machines and no Runners (members.is_machine_admin_viewer)
-            return {"machines": "", "runners": "", "anchorhub": receivers_html(), "audit-panel": audit_html(), "projects-panel": "" if self.no_board else projects_panel_html()}
+        if not _viewer_is_machine_admin():      # an admin of this board who does not run the instance: Audit, no Machines, no Runners and no Anchor hub (members.is_machine_admin_viewer)
+            return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": audit_html(), "projects-panel": "" if self.no_board else projects_panel_html()}
         _fleet_cards = [FLEET.get(L, _t("panel.mach.cloud") if L == "c" else L) for L in _COLS]
         _orphans = [c for L in sorted(self.mfacts) if L not in _COLS for c in orphan_alert_cards(L)]       # a failed machine the panel draws no card for
         _lv = _mpanel.view(now.timestamp())      # None: no fleet manager is paired, the panel is what it was
