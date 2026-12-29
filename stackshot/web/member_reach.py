@@ -50,7 +50,7 @@ VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 # and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
-    "/", "/.well-known/assetlinks.json", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
+    "/", "/.well-known/assetlinks.json", "/agents", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
     "/app-update/{rest:path}", "/audit/status", "/audits", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
     "/canvas/{n}/versions/{id}", "/canvas/{n}/versions/{id}/raw", "/chat", "/client/canvases/{n}", "/client/colors/combos", "/client/colors/combos/delete",
     "/client/for-you/seen", "/client/items/{key}", "/client/items/{key}/files/{id}/{name}", "/client/{what}", "/closed", "/colors/combos", "/colors/combos/delete",
