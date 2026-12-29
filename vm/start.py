@@ -2,12 +2,16 @@
 """vm/start.py: run inside a user VM, as the account that runs everything, after vm/agents.py: install the agent software and start the member's two agents (docs/user-vm.md).
 
   python3 vm/start.py --board NAME --email ADDR --origin https://HOST [--signins DIR] [--guest-dir DIR] [--managed-settings DIR]
+                      [--bedrock-profile NAME --bedrock-region REGION --daily-model-usd USD --model-day-start HH:MM+HH:MM]
 
 In order: `stackshot client install` (the VM's own token, from its sign-ins), salamander (cloned to ~/salamander at a pinned commit when it is not there) and its
 `contrib/member/install.sh`, then `sala spawn NAME-cos` and `sala spawn NAME-cos-back`. It refuses, before anything is changed, while an input or something it needs is missing.
 It may be run again: an agent whose tmux session is there is not started again, and one whose session holds no
 `claude` of its name is reported, left as it is, and makes the exit non-zero. What it ran is in <XDG state>/stackshot-vm/start.log; no key or token is written there or
-put on a command line. Exit 0, 1 for a refusal or a failure, 2 for a bad call."""
+put on a command line.
+
+The four `--bedrock-*` and daily-stop options go together, and pay for the agents through Amazon Bedrock (vm/agents.py): salamander's install gets the daily stop,
+its config gets the profile and region and turns the automatic lane fallback off, and its default lane becomes `bedrock` before an agent is started. Exit 0, 1 for a refusal or a failure, 2 for a bad call."""
 from __future__ import annotations
 
 import argparse
@@ -22,16 +26,19 @@ import sys
 import time
 from pathlib import Path
 
-from agents import MANAGED, settings_files, signed_in
+from agents import MANAGED, Bedrock, bedrock_of, bedrock_options, settings_files, shaped, signed_in
 from create import GUEST_DIR, SHAPES, SIGNINS, Refused, line_of
 
 SALAMANDER_URL = "https://github.com/howardpark-ai/salamander"
-SALAMANDER_COMMIT = "f6c964ba0ac70dab37ea276157e2e01bbf823424"  # what a first install runs; salamander's own daily timer moves it forward from there
+SALAMANDER_COMMIT = "9dfad6fce6d38a8a7441585cce6a342439e33366"  # what a first install runs; salamander's own daily timer moves it forward from there
 PROGRAMS = ("tmux", "python3", "git", "claude", "uv", "ttyd", "caddy")
 STEP_WAIT = 900
 UP_WAIT = 10  # seconds for claude's session file to follow a spawn
 EMAIL = r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+"  # the two shapes salamander's install takes
 ORIGIN = r"https://[A-Za-z0-9.-]+(:[0-9]+)?"
+USD = r"[1-9][0-9]{0,5}(\.[0-9]{1,2})?|0\.([1-9][0-9]?|0[1-9])"  # salamander's shapes for its daily stop
+DAY_START = r"([01][0-9]|2[0-3]):[0-5][0-9][+-](0[0-9]|1[0-4]):[0-5][0-9]"
+LANE_BEGIN, LANE_END = "# >>> vm/start.py bedrock >>>", "# <<< vm/start.py bedrock <<<"
 
 
 class Log:
@@ -121,6 +128,20 @@ def keep_across_restarts(home: Path, root: Path, env: dict, log: Log) -> None:
     log.run(["systemctl", "--user", "enable", "sala-restore.service"], env)
 
 
+def bedrock_lane(home: Path, bedrock: Bedrock, log: Log, env: dict) -> None:
+    """salamander's bedrock lane as the default: the profile and region in its config, outside its install's own block, then `sala lane default`"""
+    config = home / ".config/salamander/config"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    text = config.read_text() if config.exists() else ""
+    text = re.sub(f"(?ms)^{LANE_BEGIN}$.*?^{LANE_END}\n", "", text)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    new = config.with_name("config.new")
+    new.write_text(f"{text}{LANE_BEGIN}\nSALA_LANE_BEDROCK_PROFILE={bedrock.profile}\nSALA_LANE_BEDROCK_REGION={bedrock.region}\nSALA_LANE_FALLBACK_AUTO=off\n{LANE_END}\n")
+    new.replace(config)
+    log.run([home / ".local/bin/sala", "lane", "default", "bedrock"], env)
+
+
 def start(a: argparse.Namespace, environ) -> None:
     if os.geteuid() == 0:
         raise Refused("run this as the account that runs the agents, not as root")
@@ -150,7 +171,7 @@ def start(a: argparse.Namespace, environ) -> None:
         if not key.is_file():
             raise Refused(f"{key} is not there: run `python3 vm/agents.py --board {a.board}` first")
         secrets.append(line_of(key, SHAPES["agent-keys"]))
-    signed_in(env, settings_files(home, a.managed_settings))
+    signed_in(env, settings_files(home, a.managed_settings), a.bedrock)
 
     (state / "stackshot-vm").mkdir(parents=True, exist_ok=True)
     log = Log(state / "stackshot-vm/start.log", secrets)
@@ -163,9 +184,12 @@ def start(a: argparse.Namespace, environ) -> None:
             # --no-diff: the account's Claude Code settings may hold anything, and what is printed is logged
             log.run([stackshot, "client", "install", "--url", url, "--token-file", token.absolute(), "--no-diff"], env)
             root = fetch_salamander(home, log, env)
+            stop = ["--daily-model-usd", a.daily_model_usd, "--model-day-start", a.model_day_start] if a.bedrock else []
             log.run([root / "contrib/member/install.sh", "--board", a.board, "--email", a.email, "--origin", a.origin, "--proxy-key-file", files["relay.key"],
-                     "--tls-cert", files["tls.crt"], "--tls-key", files["tls.key"], "--mcp-url", f"{url}/mcp"], env)
+                     "--tls-cert", files["tls.crt"], "--tls-key", files["tls.key"], "--mcp-url", f"{url}/mcp", *stop], env)
             keep_across_restarts(home, root, env, log)
+            if a.bedrock:
+                bedrock_lane(home, a.bedrock, log, env)
             sessions = Path(env.get("CLAUDE_CONFIG_DIR") or home / ".claude") / "sessions"
             down = []
             for side, name in zip(("front", "back"), names, strict=True):
@@ -196,25 +220,24 @@ def start(a: argparse.Namespace, environ) -> None:
         log.say(f"done: {names[0]} and {names[1]}. This log: {log.path}")
 
 
-def shaped(pattern: str, what: str):
-    def read(value: str) -> str:
-        if not re.fullmatch(pattern, value):
-            raise argparse.ArgumentTypeError(f"not {what}")
-        return value
-    return read
-
-
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="vm/start.py", description="Install the agent software in a user VM and start the member's two agents.")
     ap.add_argument("--board", required=True, type=shaped(r"[a-z0-9][a-z0-9-]{0,38}", "a board name: lowercase letters, digits and dashes, 39 at most"),
                     help="the member's board: the agents are NAME-cos and NAME-cos-back")
     ap.add_argument("--email", required=True, type=shaped(EMAIL, "one e-mail address"), help="the member's address: the only one the VM's web page lets in")
     ap.add_argument("--origin", required=True, type=shaped(ORIGIN, "https://HOST"), help="the address the member's browser opens")
+    bedrock_options(ap)
+    ap.add_argument("--daily-model-usd", type=shaped(USD, "US dollars above 0, such as 40 or 12.50"), help="with Bedrock: model use is refused past this many US dollars a day")
+    ap.add_argument("--model-day-start", type=shaped(DAY_START, "a time and its offset from UTC, such as 00:00+09:00"), help="with Bedrock: when that day begins")
     ap.add_argument("--signins", type=Path, default=Path(GUEST_DIR) / SIGNINS, help="where the VM's sign-ins are (default: %(default)s)")
     ap.add_argument("--guest-dir", type=Path, default=Path(GUEST_DIR), help="where the VM's relay key and certificate are (default: %(default)s)")
     ap.add_argument("--managed-settings", type=Path, default=Path(MANAGED), help="the machine's managed Claude Code settings folder (default: %(default)s)")
+    a = ap.parse_args(argv)
+    a.bedrock = bedrock_of(ap, a)
+    if not (bool(a.bedrock) == bool(a.daily_model_usd) == bool(a.model_day_start)):
+        ap.error("--bedrock-profile, --bedrock-region, --daily-model-usd and --model-day-start go together")
     try:
-        start(ap.parse_args(argv), os.environ)
+        start(a, os.environ)
     except (Refused, OSError) as e:
         print(f"vm/start: {e}", file=sys.stderr)
         return 1

@@ -60,7 +60,8 @@ def machine():
            f"sala = pathlib.Path(os.environ['HOME']) / '.local/bin/sala'\nsala.parent.mkdir(parents=True, exist_ok=True)\nshutil.copy(ROOT / 'sala', sala)\nprint('key is {RELAY}')\n"
            "sys.exit(int(os.environ.get('INSTALL_RC', '0')))")
     # as `sala spawn` does: the session first, then claude in it, then its name; SALA_FAILS names one that stops before the name (a first-run question, say)
-    script(ROOT / "sala", f"pane, claude = {panes!r}[args[1]]\n(ROOT / 'tmux' / args[1]).write_text(str(pane))\n"
+    script(ROOT / "sala", "if args[0] == 'lane':\n    sys.exit(int(os.environ.get('LANE_RC', '0')))\n"
+           f"pane, claude = {panes!r}[args[1]]\n(ROOT / 'tmux' / args[1]).write_text(str(pane))\n"
            "reg = pathlib.Path(os.environ['HOME']) / '.claude/sessions'\nreg.mkdir(parents=True, exist_ok=True)\nfailed = os.environ.get('SALA_FAILS') == args[1]\n"
            "(reg / f'{claude}.json').write_text(json.dumps({'name': 'unnamed' if failed else args[1]}))\nsys.exit(1 if failed else 0)")
     (ROOT / "repo/contrib/member/settings.py").write_text(f"import json, sys\nopen({str(CALLS)!r}, 'a').write(json.dumps(['settings.py', *sys.argv[1:]]) + '\\n')\n")
@@ -104,7 +105,7 @@ given = dict(zip(by["install.sh"][::2], by["install.sh"][1::2], strict=True))
 check("the member install gets the given address, the browser's address, the board's and the VM's three files",
       given == {"--board": "pat", "--email": "pat@example.test", "--origin": "https://pat.example.test", "--mcp-url": URL + "/mcp", "--proxy-key-file": str(GUEST / "relay.key"),
                 "--tls-cert": str(GUEST / "tls.crt"), "--tls-key": str(GUEST / "tls.key")}, given)
-check("salamander is put at the pinned commit", any(c[0] == "git" and c[-1] == "f6c964ba0ac70dab37ea276157e2e01bbf823424" and "reset" in c for c in calls), calls)
+check("salamander is put at the pinned commit", any(c[0] == "git" and c[-1] == "9dfad6fce6d38a8a7441585cce6a342439e33366" and "reset" in c for c in calls), calls)
 check("the tmux server and the restore at start are turned on", ["systemctl", "--user", "enable", "--now", "tmux.service"] in calls and ["systemctl", "--user", "enable", "sala-restore.service"] in calls, calls)
 log = HOME / ".local/state/stackshot-vm/start.log"
 text = log.read_text()
@@ -172,6 +173,68 @@ refused("a program is missing", "not installed: caddy", spoil=lambda: (BIN / "ca
 refused("no stackshot checkout", "git clone https://github.com/howardpark-ai/stackshot", spoil=lambda: shutil.rmtree(HOME / "stackshot"))
 refused("no token in the VM", "client.token", spoil=lambda: (GUEST / "signins/client.token").unlink())
 refused("no relay key", "relay.key", spoil=lambda: (GUEST / "relay.key").unlink())
+
+# paid through Amazon Bedrock: a made-up credentials file in the made-up home, and no claude.ai sign-in
+AWS_SECRET = "made-up-aws-secret"
+BASE = ("--board", "pat", "--email", "pat@example.test", "--origin", "https://pat.example.test")
+PAID = {"--bedrock-profile": "member", "--bedrock-region": "us-east-1", "--daily-model-usd": "12.50", "--model-day-start": "00:00+09:00"}
+FULL = (*BASE, *(x for pair in PAID.items() for x in pair))
+NOBODY = {"loggedIn": False, "authMethod": "none"}
+CONFIG = HOME / ".config/salamander/config"
+
+
+def creds():
+    path = HOME / ".aws/credentials"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"[member]\naws_access_key_id = made-up-id\naws_secret_access_key = {AWS_SECRET}\n"); path.chmod(0o600)
+
+
+machine()
+creds()
+CONFIG.parent.mkdir(parents=True); CONFIG.write_text("SALA_KEPT=1")
+rc, out, calls = run(*FULL, says=NOBODY)
+check("with Bedrock a run ends well with no claude.ai sign-in", rc == 0 and not any(c[0] == "claude" for c in calls), (rc, out))
+check("the default lane is set after the install and before any agent is started",
+      steps(calls) == ["client-install", "git", "git", "member-install", "sala lane default", "trust front", "sala spawn pat-cos", "trust back", "sala spawn pat-cos-back"], steps(calls))
+given = next((c[1:] for c in calls if c[0] == "install.sh"), [])
+check("the member install gets the daily stop as given", given[-4:] == ["--daily-model-usd", "12.50", "--model-day-start", "00:00+09:00"], given)
+check("it asks salamander for the bedrock lane", ["sala", "lane", "default", "bedrock"] in calls, calls)
+block = "SALA_LANE_BEDROCK_PROFILE=member\nSALA_LANE_BEDROCK_REGION=us-east-1\nSALA_LANE_FALLBACK_AUTO=off\n"
+config = CONFIG.read_text()
+check("the config gets the profile, the region and no automatic fallback, beside what was there", config.startswith("SALA_KEPT=1\n") and block in config, config)
+text = (HOME / ".local/state/stackshot-vm/start.log").read_text()
+held = [str(p.relative_to(HOME)) for p in HOME.rglob("*") if p.is_file() and AWS_SECRET in p.read_text(errors="replace")]
+check("the AWS key is not printed, logged, passed on a command line or copied", AWS_SECRET not in out + text + json.dumps(calls) and held == [".aws/credentials"], (held, out))
+rc, out, calls = run(*FULL, says=NOBODY)
+check("run again, the config holds one block", rc == 0 and CONFIG.read_text() == config, (rc, out, CONFIG.read_text()))
+
+# the page's way back: its command takes this step's lines out of the config and nothing else
+page = pathlib.Path(STACK, "docs/user-vm.md").read_text()
+undo = [line for line in page.splitlines() if line.startswith("sed -i ") and "start.py bedrock" in line]
+if undo:
+    subprocess.run(["/bin/bash", "-c", undo[0]], env={"HOME": str(HOME), "PATH": "/usr/bin:/bin"}, check=True, timeout=30)
+check("the page's command to leave Bedrock takes this step's lines out of the config and keeps the rest", len(undo) == 1 and CONFIG.read_text() == "SALA_KEPT=1\n", (undo, CONFIG.read_text()))
+
+machine()
+creds()
+rc, out, calls = run(*FULL, says=NOBODY, extra={"LANE_RC": "1"})
+check("a lane salamander refuses starts no agent", rc == 1 and not any(c[:2] == ["sala", "spawn"] for c in calls), (rc, out))
+
+machine()
+creds()
+rc, out, calls = run()
+check("without the option the config and the lane are left alone", rc == 0 and not CONFIG.exists() and not any(c[:2] == ["sala", "lane"] for c in calls)
+      and "--daily-model-usd" not in next(c for c in calls if c[0] == "install.sh"), (rc, out, calls))
+
+refused("Bedrock set without the option", "CLAUDE_CODE_USE_BEDROCK is set here", spoil=creds, extra={"CLAUDE_CODE_USE_BEDROCK": "1"})
+refused("with Bedrock, no credentials file", "holds no [member] profile", *FULL, says=NOBODY)
+for var in ("ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX", "AWS_BEARER_TOKEN_BEDROCK"):
+    refused(f"with Bedrock, {var} is set", var, *FULL, says=NOBODY, spoil=creds, extra={var: "made-up"})
+for flag in PAID:
+    refused(f"with Bedrock, no {flag}", "go together", *BASE, *(x for pair in PAID.items() if pair[0] != flag for x in pair), code=2, spoil=creds)
+for flag, value in (("--daily-model-usd", "0"), ("--daily-model-usd", "off"), ("--model-day-start", "00:00"), ("--bedrock-region", "x y")):
+    refused(f"with Bedrock, {flag} {value}", flag, *BASE, *(x for pair in {**PAID, flag: value}.items() for x in pair), code=2, spoil=creds)
+
 
 # the first boot's script, and what cloud-init is told
 spec = create.Spec("u1", 1, "192.0.2.10", 443, "", "ssh-ed25519 A", 2, 4096, 20, 20, 24001, [], "member")

@@ -35,7 +35,7 @@ def signins(names=None, mode=0o600):
     return d
 
 
-def run(board="pat", says=MINE, extra=None, folder=None, fresh=True, files=None, cwd=None):
+def run(board="pat", says=MINE, extra=None, folder=None, fresh=True, files=None, cwd=None, args=()):
     home = ROOT / "home"
     if fresh:
         shutil.rmtree(home, ignore_errors=True)
@@ -48,7 +48,7 @@ def run(board="pat", says=MINE, extra=None, folder=None, fresh=True, files=None,
         path = (ROOT if rel.startswith("managed/") else home) / rel
         path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
     env = {"HOME": str(home), "PATH": f"{bin_}:/usr/bin:/bin", "SAYS": says if isinstance(says, str) else json.dumps(says), **(extra or {})}
-    r = subprocess.run([sys.executable, os.path.join(STACK, "vm/agents.py"), "--board", board, "--signins", str(folder or ROOT / "signins"), "--managed-settings", str(managed)],capture_output=True, text=True, env=env, timeout=60, cwd=cwd)
+    r = subprocess.run([sys.executable, os.path.join(STACK, "vm/agents.py"), "--board", board, "--signins", str(folder or ROOT / "signins"), "--managed-settings", str(managed), *args],capture_output=True, text=True, env=env, timeout=60, cwd=cwd)
     return r.returncode, r.stdout + r.stderr, home
 
 
@@ -149,6 +149,62 @@ refused("a key file that holds something else", "is not what")
 signins()
 rc, out, home = run(board="../pat")
 check("a board name that is a path is a bad call", rc == 2 and not left(home), (rc, out))
+
+# paid through Amazon Bedrock: a made-up credentials file in the made-up home, and no claude.ai sign-in
+signins()
+SECRET = "made-up-aws-secret"
+CREDS = f"[member]\naws_access_key_id = made-up-id\naws_secret_access_key = {SECRET}\n"
+BEDROCK = ("--bedrock-profile", "member", "--bedrock-region", "us-east-1")
+NOBODY = {"loggedIn": False, "authMethod": "none"}
+
+
+def closed(path, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_text(CREDS); path.chmod(mode)
+
+
+def bedrock(args=BEDROCK, mode=0o600, **how):
+    home = ROOT / "home"
+    shutil.rmtree(home, ignore_errors=True); home.mkdir()
+    if mode is not None:
+        closed(home / ".aws/credentials", mode)
+    return run(says=NOBODY, args=args, fresh=False, **how)
+
+
+rc, out, home = bedrock()
+check("with Bedrock no claude.ai sign-in is needed", rc == 0 and (home / ".local/state/salamander/agent-keys/pat-cos.key").is_file(), (rc, out))
+check("the next step carries the Bedrock options", "--bedrock-profile member --bedrock-region us-east-1 --daily-model-usd USD --model-day-start HH:MM+HH:MM" in out, out)
+check("the AWS key is not printed or copied", SECRET not in out and [str(p.relative_to(home)) for p in home.rglob("*") if p.is_file() and SECRET in p.read_text()] == [".aws/credentials"], out)
+
+
+def bedrock_refused(name, want, rc_want=1, **how):
+    rc, out, home = bedrock(**how)
+    check(f"with Bedrock, refused with nothing written: {name}", rc == rc_want and want in out and not (home / ".local").exists() and SECRET not in out, (rc, out))
+
+
+bedrock_refused("no credentials file", "holds no [member] profile", mode=None)
+bedrock_refused("another profile only", "holds no [other] profile", args=("--bedrock-profile", "other", "--bedrock-region", "us-east-1"))
+bedrock_refused("a credentials file others can read", "open to other accounts", mode=0o640)
+for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_BEDROCK_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "AWS_ACCESS_KEY_ID", "AWS_BEARER_TOKEN_BEDROCK",
+            "AWS_PROFILE", "AWS_SHARED_CREDENTIALS_FILE", "CLAUDE_CODE_SKIP_BEDROCK_AUTH"):
+    bedrock_refused(f"{var} is set", f"{var} is set here", extra={var: "made-up"})
+    if var.startswith("AWS_"):
+        bedrock_refused(f"settings set {var}", f"sets {var}", files={".claude/settings.json": json.dumps({"env": {var: "made-up"}})})
+for key in ("awsAuthRefresh", "awsCredentialExport", "apiKeyHelper"):
+    bedrock_refused(f"settings name {key}", f"sets {key}", files={".claude/settings.json": json.dumps({key: "made-up"})})
+bedrock_refused("hooks turned off, and the daily stop with them", "disableAllHooks, which turns the daily stop off", files={".claude/settings.json": json.dumps({"disableAllHooks": True})})
+bedrock_refused("hooks turned off for the back agent", "disableAllHooks", files={"cos/back/.claude/settings.local.json": json.dumps({"disableAllHooks": True})})
+bedrock_refused("only managed hooks run, so the daily stop would not", "allowManagedHooksOnly, which turns the daily stop off", files={"managed/managed-settings.json": json.dumps({"allowManagedHooksOnly": True})})
+rc, out, home = run(files={"managed/managed-settings.json": json.dumps({"allowManagedHooksOnly": True})})
+check("without Bedrock only managed hooks may run", rc == 0, (rc, out))
+rc, out, home = run(files={".claude/settings.json": json.dumps({"disableAllHooks": True})})
+check("without Bedrock hooks may be off", rc == 0, (rc, out))
+rc, out, home = bedrock(files={".claude/settings.json": json.dumps({"disableAllHooks": False})})
+check("with Bedrock hooks named as on pass", rc == 0, (rc, out))
+bedrock_refused("a stored API key", "stored API key", files={".claude.json": json.dumps({"primaryApiKey": "made-up"})})
+bedrock_refused("a profile without a region", "go together", rc_want=2, args=BEDROCK[:2])
+bedrock_refused("an administrator's profile", "administrator", rc_want=2, args=("--bedrock-profile", "MyAdmin", "--bedrock-region", "us-east-1"))
+bedrock_refused("a region that is none", "an AWS region", rc_want=2, args=("--bedrock-profile", "member", "--bedrock-region", "x; y"))
+refused("Bedrock without the option, with its profile there", "CLAUDE_CODE_USE_BEDROCK is set here", extra={"CLAUDE_CODE_USE_BEDROCK": "1"}, files={".aws/credentials": CREDS})
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)
