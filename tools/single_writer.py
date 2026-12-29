@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """tools/single_writer.py: a file one step writes is not edited by hand in a pull request.
 
-    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
+    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE] [--static]
 
 `.github/single-writer-files` lists the generated files.
+--static (the pre-push hook and tools/prepush): leave tests/tool_text.snapshot/ to CI, whose check imports the tree's code.
 
 Full notes: docs/tool-notes.md, "tools/single_writer.py".
 
@@ -93,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--head", required=True)
     ap.add_argument("--repo", type=Path, default=ROOT)
     ap.add_argument("--list", type=Path, help=f"the list (default {LIST_REL} in --repo)")
+    ap.add_argument("--static", action="store_true", help=f"run no code of the branch's package: {SNAPSHOT} is not judged (on a host, outside a builder's VM)")
     a = ap.parse_args(argv)
     lf = a.list or a.repo / LIST_REL
     listed = read_list(lf.read_text(encoding="utf-8")) if lf.is_file() else []
@@ -106,9 +108,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     unjudged: list[str] = []
+    skipped: list[str] = []
 
     def verify(path: str) -> bool | None:
         cmd, _ = GENERATORS[path]
+        if a.static and path == SNAPSHOT:    # `tool_text.py check` imports stackshot.web.server from --repo
+            skipped.append(path)
+            return None
         try:
             r = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, timeout=900)
         except (OSError, subprocess.SubprocessError) as e:
@@ -127,7 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     if not bad:
         if unjudged:
             return 2
-        print(f"single_writer: ok ({len(listed)} file(s) listed; none edited by hand).")
+        note = "".join(f"; {p} not judged here (its check runs the branch's code): CI's single-writer job does" for p in skipped)
+        print(f"single_writer: ok ({len(listed)} file(s) listed; none edited by hand{note}).")
         return 0
     print("single_writer: a file written by one step was changed by something else.\n")
     print("\n".join(f"  {b}" for b in bad))

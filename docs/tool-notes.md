@@ -294,7 +294,7 @@ with `#` are ignored). A file is listed only when GENERATORS below knows the com
 A line that ends in `/` is a folder one generator writes: every file under it is listed by it.
 
 ```text
-    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
+    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE] [--static]
 ```
 
 For the change from the fork point of --base and --head to --head, in the checkout of --repo (the checkout is the tree the PR lands as, which is what CI has):
@@ -307,6 +307,11 @@ Exit 0 passes, 1 fails (the output names the file and the command that refreshes
 unreadable repository, a generator check that could not run (it timed out, was killed, or exited with a code other than 0 and 1), or a crash here. A file found
 wrong beside one that could not be judged exits 1. CI fails on any code but 0; the pre-push hook stops a push on 1 only. A repository with no list file, or an empty
 list, passes.
+
+`--static` is for a run on a host (the pre-push hook and `tools/prepush`), where the branch may come from a builder's VM and none of its package may run there:
+tests/tool_text.snapshot/ is not judged (its check, `tool_text.py check`, imports `stackshot.web.server` from --repo), the last line says so, and CI's
+`single-writer` job, which runs without the flag, judges it. The hook also runs its own checkout's copy of this script, not the pushed commit's.
+`tool_text.py touched` compares the two commits' snapshot files as text and imports nothing of the tree.
 
 ## tools/snapshot_regen.py
 

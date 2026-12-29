@@ -250,7 +250,7 @@ def main(argv=None):
     report.script(*lint)
     report.script("tool text", "tools/tool_text.py", "touched", "--base", base, "--head", "HEAD", "--repo", ROOT,
                 *(["--body-file", body] if body else []))
-    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT)
+    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT, "--static")
     lint_ratchet(report, base)
     type_ratchet(report, base)
     if a.title is not None:
