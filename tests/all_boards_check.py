@@ -109,14 +109,14 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
 _mb.enabled = _mbl.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
-page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS), "ada@example.invalid")      # the app puts the signed-in person's address in on the way out (app.py _board_menu)
-page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
+page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
+page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",))      # `/?board=main`: the same renderer, one board
 def shell_page(path, query):
     """The page of a shell view as the server draws it for the scope the query names: `/` and `/closed`, every board (no `board=`) or the named subset, in the file's order."""
     from urllib.parse import parse_qs
     names = [n for v in parse_qs(query).get("board", []) for n in v.split(",") if n]
     scope = tuple(r.name for r in READS if r.name in names)
-    return _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed")), "ada@example.invalid")
+    return _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed"))
 
 
 def search_page(query):
@@ -126,7 +126,7 @@ def search_page(query):
     from stackshot.web.ui import render as _R, search as _S
     q = QueryParams(query)
     html = _S.results_html(_R.Board(str(T / "store")), str(q.get("q") or ""), q, chips=_view.chips([r.name for r in READS], _mbl._scope_href, ("main",)))
-    return _mb.with_account(_view.item_links(html, "main", _ui.PREFIX), "ada@example.invalid")
+    return _view.item_links(html, "main", _ui.PREFIX)
 
 
 def run_shard(name):
@@ -594,7 +594,7 @@ with sync_playwright() as p:
     named = lambda b: json.loads(re.sub(link, f"/?board={b}&amp;canvas=", drawn(b)))      # each board's rows name that board in the address
     mine, theirs = named("main"), lambda b: _rows.checked(named(b), b)
     reads = [_ab.Read("main", "main", "ok", mine), _ab.Read("barn", "barn", "ok", theirs("barn")), _ab.Read("shed", "shed", "ok", theirs("shed"))]
-    HOME[0] = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in reads), member=True, reads=reads), "ada@example.invalid")
+    HOME[0] = _mb.page(tuple((r.id, r.name) for r in reads), member=True, reads=reads)
     # the same line in the side panel, on the item page and on the item's full view in the shell, for an item of another board (that board's server draws these, so no row check runs on them)
     from stackshot.web.ui import brief as _brief, render as _render
     B = _render.Board(str(T / "store"))

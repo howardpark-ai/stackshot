@@ -79,7 +79,7 @@ _mb.enabled = _mbl.enabled = lambda: True
 def draw(path, query):
     scope = tuple(n for v in re.findall(r"(?:^|&)board=([^&]*)", query) for n in v.split(",") if n)
     reads = asyncio.run(_ab.read_all(WHO, frozenset(scope) if scope else None))
-    return _mb.with_account(_mb.page(BOARDS, member=True, reads=reads, scope=scope, closed=(path == "/closed")), WHO)
+    return _mb.page(BOARDS, member=True, reads=reads, scope=scope, closed=(path == "/closed"))
 
 
 class H(http.server.BaseHTTPRequestHandler):
