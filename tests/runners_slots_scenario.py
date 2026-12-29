@@ -99,7 +99,7 @@ h = view_hosts().get("test-host-a", {})
 check("one run holds a slot, two wait; the dead and the finished are left out", len(h.get("running", [])) == 1 and len(h.get("waiting", [])) == 2, h)
 check("slots in use out of the total read from the record", "1 of 7 slots in use" in html and "2 waiting" in html, html)
 check("the session, the cut-down command and its length are shown", "made-up-builder" in html and "run-suite board_demo" in html and f'data-since="{int(T0 - 125)}">2m' in html, html)
-check("missing fields are said", "session not recorded" in html and "command not shown" in html, html)
+check("waiting runs are a count with the longest wait, not rows", html.count("<li ") == 1 and f'longest <span class="since" data-since="{int(T0 - 40)}">' in html, html)
 check("the explanation opens on a click alone", 'data-xp="runners-slots" data-xp-click' in html, html)
 
 # ---- a second host, and the total's shapes --------------------------------------------------------------------------
@@ -118,7 +118,7 @@ put("20260101T000000Z-0a1b2c3d.json", session="made-up-builder", label="made-up-
 put("20260101T000001Z-0a1b2c3e.json", session="made-up-builder", label="made-up-repo: command", host="test-host-a", state="waiting", queued_at=iso, started_at=None, pid=os.getpid())
 (D / "tmp1234.tmp").write_text("{")
 html = reread()
-check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting" in html and "made-up-repo: pytest" in html and "made-up-repo: command" in html, html)
+check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting" in html and "made-up-repo: pytest" in html and "made-up-repo: command" not in html, html)
 check("the times with a Z are read", [r["since"] for r in S.latest()["hosts"]["test-host-a"]["running"]] == [T0 - 90], S.latest())
 
 # ---- never 0 when it cannot be read ---------------------------------------------------------------------------------
@@ -127,6 +127,7 @@ html = reread()
 check("a record that does not parse: the count is not given as 0", "0 of 7" not in html and "not readable" in html and "could not be read: 1" in html, html)
 fresh(); put("r1.json", host="test-host-a", state="running", started_at=T0, pid=os.getpid())
 html = reread()
+check("missing fields of a run are said", "session not recorded" in html and "command not shown" in html, html)
 check("no total: said as not readable", "1 slots in use, total not readable" in html, html)
 fresh(); html = reread()
 check("an empty folder: not readable, no figure", "Test slots are not readable." in html and "slots in use" not in html, html)

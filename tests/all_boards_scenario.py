@@ -122,6 +122,7 @@ from starlette.testclient import TestClient
 import uvicorn
 
 from stackshot.web import server, all_boards as _ab, all_boards_view as _view, home_rows as _rows, i18n as _i18n, publish as _web_publish
+_rows.ASKED_SECONDS = 0      # this suite counts the draws and Boards of its requests: no key is redrawn on its own (home_rows_scenario.py, part_home_rows_newest)
 from stackshot.web.answers import _answer_token
 from stackshot.core import behind_door_members as _dm, frontdoor_identity as _ident
 from stackshot.service import store as _svcstore, writes as _writes
@@ -130,7 +131,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 with _writes.ITEM_LOCK:
     for k in ("1", "2", "3", "4", "5", "6", "7", "8"):

@@ -8,7 +8,7 @@ A session runs on the old machine, then moves to a builder VM (a board-held toke
   4  restore   the old rows come back as they were, and the pin is gone
 
     tests/run-suite release_session      -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, datetime
+import contextlib, io, json, os, pathlib, sys, datetime, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -47,7 +47,7 @@ from stackshot.projects import pages as _pages
 _stored_roles.follow(_pages, T / "store", T / "brain")
 _pages.cmd_registry(quiet=True)
 from stackshot.core import config as _cfg
-from stackshot.fleet import clients as _clients, inbox as _inbox, owners as _owners, sessions_registry as _sr
+from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners, push as _push, sessions_registry as _sr
 from stackshot.service import member_scope as _scope
 from stackshot.web.routes import client_api as _api
 
@@ -201,6 +201,36 @@ poll("vmbox", (SID, NAME)); held("the VM's own heartbeat")
 check("the VM's poll keeps the session", _scope.may_take(VM, SID, NAME) and not rows()[SID].get("gone"), rows()[SID])
 taken = _inbox.take(_owners.deliverable("vmbox", {SID: NAME}))
 check("the VM is handed every line of the session and no other", sorted(str(x) for d in taken for x in d["ids"]) == sorted(set(NOW) - {str(lines[2])}), taken)
+
+# the released session sleeps on its new machine: that machine's poll says so, and the old machine's mark stays ignored
+NAP_AT = "2026-10-22T01:00:00Z"
+_clients.checkin("vmbox", [], sleeping={SID: NAP_AT, OTHER_SID: NAP_AT})
+view = lambda: json.loads((_clients.VIEW / letter("vmbox") / "sessions.json").read_text())
+check("released sleeper: the new machine's mark is honored", _clients.sleeping_sessions().get(SID) == NAP_AT and view()[SID].get("sleeping") == NAP_AT and not view()[SID].get("gone"), view().get(SID))
+check("released sleeper: and marks no row another machine holds", OTHER_SID not in _clients.sleeping_sessions(), _clients.sleeping_sessions())
+poll("oldbox", *HEARTBEAT); held("a released sleeper, the old heartbeat replayed")
+# a line sent to it two hours after it fell asleep waits in the inbox for the wake; the same id with no mark is past the grace and refused
+def send_after(marks):
+    then = time.time() - 7200
+    _clients.checkin("vmbox", [{"uuid": SID, "name": NAME, "name_source": "user"}], now=then)
+    _clients.checkin("vmbox", [], now=then + 60, sleeping=marks)
+    _clients.checkin("vmbox", [], sleeping=marks)
+    before, out = len(_inbox._items()), io.StringIO()
+    with contextlib.redirect_stdout(out):
+        served = _push.inbox_serves(SID)
+        if served:
+            _push.deliver(SID, "a line for the sleeper", "stackshot")
+    return served, len(_inbox._items()) - before, out.getvalue()
+
+
+got = send_after({})
+check("released, gone past the grace, no mark: the inbox does not serve it", got[:2] == (False, 0), got)
+got = send_after({SID: NAP_AT})
+check("released sleeper past the grace: a line sent to its id waits in the inbox", got[:2] == (True, 1) and "inbox" in got[2], got)
+check("released sleeper: and the VM is told a line waits for it", _scope.may_take(VM, SID, NAME) and _inbox_holds.waiting([SID, NAME])["waiting"])
+
+poll("vmbox", (SID, NAME))
+check("released sleeper: woken", SID not in _clients.sleeping_sessions() and not view()[SID].get("sleeping"), view()[SID])
 
 # ---- only the server runs it: no client route names it, for the VM's token or another
 record = _clients.load()["released"]

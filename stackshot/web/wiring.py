@@ -254,9 +254,8 @@ def install_late() -> None:
     ))
 
     # What the wake passes, the watchers and the event waits reach above the service layer (service/wakes.py, service/watching.py and service/event_waits.py call what sits lower themselves): the renderer's answers, the publish, the
-    # session ids and the time zone; and the item's mover model, still hooked.
+    # session ids and the time zone.
     _wake_hooks.install(_wake_hooks.Hooks(
-        item_mover_model=_late_in(_item_read, "_item_mover_model"),
         publish=_late_in(_pubmod, "_publish"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
