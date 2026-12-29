@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
+from stackshot.web import page_title as _pt
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
 from stackshot.core import config as _cfg
@@ -44,8 +45,8 @@ from stackshot.web.ui import brief_assets as _brief, colortool as _ct, explain a
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved names, still read as `my_boards.<name>` by the renderers, the routes and the tests
     PATH, ROOT, LOGOUT, LOGIN, _HEADERS, enabled,
-    ACCT, acct_slot, account_title,
-    account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
+    account_title,
+    account_name, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
     _SENT, render_read, bare_item, item_at, own_item, shell_item, unprefixed_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
     full_redirect, named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere, before_move,
@@ -165,10 +166,10 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
 def _page(boards: tuple[tuple[str, str], ...], member: bool, reads: list | None, scope: tuple[str, ...], closed: bool, _own: Callable[[str], bool]) -> str:
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("boards.closed.title" if closed else "boards.title"))      # `closed`: the review of a combination (closed_review), the same page with a body of its own
-    tab = f"stackshot: {acct_slot()}" if member and enabled() and reads and boards else title      # the tab reads like the header: `stackshot: <display name>` (with_account fills it)
     named = len(boards) > 1     # a person on several boards: the title names what the chips select (`all`, the one board, or the combination), once, and the ▾ menu holds the account alone (a person on one board keeps the instance's title and the board's tag)
     label = ", ".join(scope) if scope else _i18n.t("boards.all")
-    head, board = _head(tab, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
+    name = scope[0] if len(scope) == 1 else ""      # the one board the page shows; none or several is a page of no board
+    head, board = _head(_i18n.t("boards.closed.title") if closed else "" if name else _i18n.t("boards.title"), name, brief=bool(reads and boards))      # the brief's width script goes with the rows it opens from (the all-boards view)
     board.no_board = not member or not is_own_scope(scope)      # a page that names not exactly this board (or is for someone who is no member of it) draws no search over, and no Projects of, one board
     top = ""
     tail = live = conn = panel = ""
@@ -206,23 +207,21 @@ def signed_out_page() -> str:
     """What `/ui/logout` answers once the session is gone: the shared shell, no text of any board, one link back to the sign-in."""
     from stackshot.web.ui import render as R
     title = html.escape(_i18n.t("signout.title"))
-    head, _board = _head(title)
+    head, _board = _head(_i18n.t("signout.title"))
     return (rootward(head) + R._frame_open(pinned=False) + f'<h1>{title}</h1><p>{html.escape(_i18n.t("signout.text"))}</p>'
             f'<p><a href="{LOGIN}">{html.escape(_i18n.t("signout.again"))}</a></p></main></div>' + R._THEME_JS + '</body></html>')
 
 
-def _head(title: str | None, brief: bool = False):
-    """The shared page shell's head (fonts, colors, both themes) with `title` already escaped (None: the Board's own, `stackshot: <name>`), and the Board that draws the rest. `brief`: the item brief's
+def _head(page_name: str, board_name: str = "", brief: bool = False):
+    """The shared page shell's head (fonts, colors, both themes) titled `page_name` of board `board_name` (web/page_title.py), and the Board that draws the rest. `brief`: the item brief's
     width script too (ui/brief_assets.py HEAD), for a page that draws the brief's panel."""
     from stackshot.core import store as _store
     from stackshot.web.ui import render as R
     board = _rows.kept_board() or R.Board(str(_store.STORE))      # `/` has just loaded the store for its own rows: the same Board draws the page around them
-    if title is None:
-        title = html.escape(board.title)
     font_css = str(_cfg.get("instance", "font_css") or "")
     head = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
-            f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(page_name, board_name)}'
+            + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
             + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + (_brief.HEAD if brief else "") + f'<style>{board._css()}{_view.CSS}</style></head>')
     return head, board
 
@@ -238,7 +237,7 @@ def refusal_page(words: tuple[str, str], status: int = 404) -> Response:
     title, say, link = (html.escape(_i18n.t(k)) for k in (*words, "boards.unknown.link"))
     font_css = str(_cfg.get("instance", "font_css") or "")
     page = (f'<!doctype html><html lang="{html.escape(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_i18n.t(words[0]), inline=True)}'
             + (f'<link rel="stylesheet" href="{html.escape(font_css)}">' if font_css else "")
             + f'<style>{R.Board._css(None)}</style></head>' + R._frame_open(pinned=False)
             + f'<header class="top"><div class="hbar"><p class="site"><a href="/"><img class="logo" src="{R.icon_href("favicon.svg")}" alt="" aria-hidden="true">stackshot</a></p></div></header>'

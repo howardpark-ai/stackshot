@@ -28,6 +28,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
+from stackshot.web import page_title as _pt
 from stackshot.core import sala_app_config as _conf
 from stackshot.service.caller_pass import RateLimit, _source
 from stackshot.web import sala_owner as _sala
@@ -100,8 +101,8 @@ def _done_page() -> Response:
     """The landing address of the app's verified link, for a browser that stays on it. The one-time code is after the `#`, which no browser sends, so the page is the same for everybody: no script,
     no link, nothing from elsewhere."""
     page = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{escape(t("app_signin.done_title"))}</title><p>{escape(t("app_signin.done_text"))}</p>')
-    return HTMLResponse(page, headers={**_NO_STORE, "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'"})
+            f'{_pt.head(t("app_signin.done_title"))}<p>{escape(t("app_signin.done_text"))}</p>')
+    return HTMLResponse(page, headers={**_NO_STORE, "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; img-src 'self'"})
 
 
 async def passthrough(request: Request) -> Response:
