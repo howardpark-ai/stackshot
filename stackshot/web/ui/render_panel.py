@@ -34,7 +34,7 @@ class PanelMixin:
     """The project page, Projects and the summary panel: Board's methods, moved here unchanged (render.py)."""
     def project_items(self, k):
         """The project page's Items section → (open count without the verifying ones, completed count, HTML, verifying count): the open items of the row and its sub-pages (the items sessions_html counts:
-        sub-pages rolled up as on the index) in the home page's four lists, Your move, On agent, Queued for release and Waiting (home_lists: the same classification, home.classify, and the same sorts), each row
+        sub-pages rolled up as on the index) in the home page's lists, Your move, On agent, Nobody on it, Queued for release and Waiting (home_lists: the same classification, home.classify, and the same sorts), each row
         drawn by the home page's home_row (goal · next step or ask · mover · age, the Waiting fields; a Your move row opens with one top line, number · title · age, and names no mover;
         flags=True keeps the stale ⚠ and the "waits for recycle" badge the project page's lines carried). A list with no item is left out. Then the items completed in the last 14 days, their group folded by default, drawn by done_row, an item on a sub-page carrying the
         sub-page's name on its who line. Each list is a fold (data-fold "project.items.<list>", one choice per viewer for every project page, as the board's folds)."""
@@ -197,7 +197,7 @@ class PanelMixin:
         sep = "&" if "?" in base else "?"
         mark = ' aria-current="page"'
         tabs = "".join(f'<a class="otab{" call" if s.key == "mine" and c[s.key] else ""}{"" if c[s.key] else " zero"}" href="{e(base + sep + "state=" + s.key)}" data-state="{s.key}"'
-                       f'{mark if s is cur else ""}><span>{e(_ui.title(s.kind))}</span><b>{c[s.key]}</b></a>' for s in _open.STATES)
+                       f'{mark if s is cur else ""}><span>{e(_ui.title(s.kind))}</span><b>{c[s.key]}</b></a>' for s in _open.shown(c))
         pairs = lists[cur.which]
         body = (self.scope_sections(f"open.{cur.key}", pairs, lambda p: self.home_row(p[0], p[1], cur.which, named=True), row=lambda p: p[0]) if pairs
                 else f'<p class="empty">{e(_t(cur.empty))}</p>')

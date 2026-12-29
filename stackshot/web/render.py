@@ -535,12 +535,12 @@ class Board(HistoryViews, TextViews, SharedLookups):
         return self._scoped if gid is None else self._scoped.get(str(gid), [])
 
     def home_pairs(self, rows=None):
-        """The open rows in the home page's three lists, sorted as the home page sorts them: {your-move, agents, waiting} -> [(row, model)] (home.classify, home.sort_*). The one classification: the home page, board.md and the brief count and list from it."""
+        """The open rows in the home page's three lists, sorted as the home page sorts them: {your-move, agents, idle, waiting} -> [(row, model)] (home.classify, home.sort_*). The one classification: the home page, board.md and the brief count and list from it."""
         rows = [r for r in (self.rows if rows is None else rows) if r.get("status") != "completed"]
         lists = _home.classify(rows, self.mod_of)
-        return {_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
-                _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
-                _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key)}
+        return _home.split_idle({_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
+                                 _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
+                                 _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key)}, self.now.timestamp())
 
     def your_move(self) -> list:
         """The whole Your move group as the client read `your-move` serves it: one dict per item, in the group's own order (`home_pairs`, the call the home page's group, board.md and the brief draw from; the brief

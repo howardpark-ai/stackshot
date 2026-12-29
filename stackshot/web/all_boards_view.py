@@ -39,8 +39,8 @@ CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its ow
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
 JS = "<script>" + asset("all-boards.js").removesuffix("\n") + "</script>"
 
-_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
-_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
+_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "idle": "nobody-on-it", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
+_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "idle": _kit.IDLE, "release": _kit.RELEASE, "waiting": _kit.WAITING}
 _WHY = {_ab.SLOW: "boards.state.slow", _ab.CLOSED: "boards.state.closed", _ab.REFUSED: "boards.state.refused", _ab.AWAY: "boards.state.away", _ab.ERROR: "boards.state.error"}
 UNKNOWN = chr(0x2013)      # the dash a count is drawn as when it is not known
 _e = html.escape
@@ -218,7 +218,7 @@ def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str],
     is no sub-section: its rows sit under the heading."""
     from stackshot.web.ui import groups as _grp, render_chrome as _chrome
     sid = _ANCHOR[which]
-    shown = [rd for rd in reads if rd.data is not None and rd.data["counts"][which]]
+    shown = [rd for rd in reads if rd.data is not None and rd.data["counts"].get(which)]
     blocks = []
     for rd in shown:
         rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
@@ -289,5 +289,8 @@ def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of:
 def body(reads: list[_ab.Read], own_of: Callable[[str], bool], when: Callable[[float], str], heading: str = "") -> str:
     """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: the four state sections, then the boards that did not
     answer. `own_of(name)` whether this server serves the board, `heading` the page's one h1 (the list's title unless the page is scoped)."""
-    states = "".join(state_section(w, reads, lambda n: not own_of(n), when) for w in _rows.LISTS)
+    lists = list(_rows.LISTS)
+    if _ab.totals(reads).get(_rows.IDLE):
+        lists.insert(lists.index("agents") + 1, _rows.IDLE)
+    states = "".join(state_section(w, reads, lambda n: not own_of(n), when) for w in lists)
     return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">' + notice(reads, when) + states + "".join(off_section(r) for r in reads if r.data is None) + "</div>" + JS)

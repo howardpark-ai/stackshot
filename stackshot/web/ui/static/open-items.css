@@ -3,4 +3,5 @@ a.otab{display:flex;align-items:baseline;justify-content:space-between;gap:6px;m
 a.otab:hover{text-decoration:none;border-color:var(--fg)}a.otab:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 a.otab span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}a.otab b{font-size:17px;font-variant-numeric:tabular-nums}
 a.otab[aria-current=page]{border-color:var(--acc);border-width:2px;padding:7px 11px;font-weight:600}a.otab.zero b{color:var(--mut)}a.otab.call b{color:var(--call)}
-@media(max-width:600px){nav.otabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}
+nav.otabs:has(>:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:600px){nav.otabs,nav.otabs:has(>:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}}

@@ -41,7 +41,7 @@ def _load() -> dict[str, dict[str, dict[str, Any]]]:
         members = json.loads(path().read_text(encoding="utf-8"))["members"]
         oldest = time.time() - MAX_AGE_SECONDS
         return {m: {b: e for b, e in boards.items()
-                    if isinstance(e["at"], float) and e["at"] >= oldest and _whole(e["new"]) and all(_whole(e["counts"][k]) for k in _KEYS)}
+                    if isinstance(e["at"], float) and e["at"] >= oldest and _whole(e["new"]) and all(_whole(e["counts"][k]) for k in _KEYS) and _whole(e["counts"].get(_rows.IDLE, 0))}
                 for m, boards in members.items()}
     except FileNotFoundError:
         return {}
@@ -67,18 +67,23 @@ def _save(members: dict[str, dict[str, dict[str, Any]]]) -> None:
             os.unlink(tmp)
 
 
+def _picked(counts: dict[str, int]) -> dict[str, int]:
+    """The counts that are kept: _KEYS, and Nobody on it where the board sent it."""
+    return {k: counts[k] for k in _KEYS + ((_rows.IDLE,) if _rows.IDLE in counts else ())}
+
+
 def get(member: str, board: str) -> tuple[float, dict[str, Any]] | None:
     """(when the board sent them, {"counts", "new"}) for `member` and `board`, or None."""
     with _lock:
         e = _load().get(member, {}).get(board)
-    return None if e is None else (e["at"], {"counts": {k: e["counts"][k] for k in _KEYS}, "new": e["new"]})
+    return None if e is None else (e["at"], {"counts": _picked(e["counts"]), "new": e["new"]})
 
 
 def put(member: str, board: str, counts: dict[str, int], new: int) -> None:
     """Keep the counts `board` has just sent for `member`."""
     if not member:
         return
-    entry = {"at": time.time(), "new": new, "counts": {k: counts[k] for k in _KEYS}}
+    entry = {"at": time.time(), "new": new, "counts": _picked(counts)}
     with _lock:
         members = _load()
         had = members.get(member, {}).get(board)

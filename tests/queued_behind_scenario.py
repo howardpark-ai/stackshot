@@ -51,6 +51,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
 from stackshot.web import server, home, wiring
+home.unattended = lambda item, now: False      # this suite is about queueing; which silent rows leave On agent for Nobody on it is idle_group's
 from stackshot.service import answer as answer_svc
 from stackshot.service import event_activity as event_activity_svc
 from stackshot.service import audit_ticks as audit_ticks_svc

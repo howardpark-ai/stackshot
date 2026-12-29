@@ -103,18 +103,18 @@ class HomeMixin:
         if more: what += f' <span class="dim">{esc(_t("wait.more", n=more))}</span>'
         return what + (f": {esc(w.event)}" if w.event else "")
     def home_pairs(self, rows=None):
-        """The open rows (default: every open item of the board) in the three lists, sorted as the page says: {your-move, agents, waiting} → [(row, model)].
+        """The open rows (default: every open item of the board) in the three lists, sorted as the page says: {your-move, agents, idle, waiting} → [(row, model)].
         Your move oldest first; On agent oldest first by the age the row shows; Waiting by end date."""
         rows = [r for r in (self.rows if rows is None else rows) if r.get("status") != "completed"]
         with _timing.phase("classify"):
             lists = _home.classify(rows, self.mod_of, self.viewer)
         with _timing.phase("sort"):
-            return {_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
-                    _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
-                    _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key, same_ref)}
+            return _home.split_idle({_home.YOUR_MOVE: _home.sort_your_move(lists[_home.YOUR_MOVE], sort_key, same_ref),
+                                     _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
+                                     _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key, same_ref)}, self.now.timestamp())
     def list_title(self, which):
         """The heading of one of the four lists, the home page's own words (ui/kit.py title)."""
-        return {_home.YOUR_MOVE: _ui.title(_ui.YOUR_MOVE), _home.AGENTS: _ui.title(_ui.AGENT), RELEASE_LIST: _ui.title(_ui.RELEASE), _home.WAITING: _ui.title(_ui.WAITING)}[which]
+        return {_home.YOUR_MOVE: _ui.title(_ui.YOUR_MOVE), _home.AGENTS: _ui.title(_ui.AGENT), RELEASE_LIST: _ui.title(_ui.RELEASE), _home.WAITING: _ui.title(_ui.WAITING), _home.IDLE: _ui.title(_ui.IDLE)}[which]
     def queued_release_ids(self):
         """The ids of the items linked to a pull request whose release is in the release script's queue (ui/releasing.py: that release is running; the link is an anchor, an open step's proof or an open step's words): read once per Board, one systemctl call, no GitHub call."""
         if getattr(self, "_rel_ids", None) is None:
@@ -134,10 +134,11 @@ class HomeMixin:
         lists = self.home_pairs(rows)
         if rows is None: _timing.count("openrows", sum(map(len, lists.values())))
         q = self.queued_release_ids()
-        both = lists[_home.AGENTS] + lists[_home.WAITING]
+        both = lists[_home.AGENTS] + lists[_home.IDLE] + lists[_home.WAITING]
         out = {p[0]["gid"] for p in both if p[0]["gid"] in q}      # the items of those two lists whose release runs; On agent and Waiting hold each item once, so a gid names one pair
         lists[RELEASE_LIST] = [p for p in both if p[0]["gid"] in out]
         lists[_home.AGENTS] = [p for p in lists[_home.AGENTS] if p[0]["gid"] not in out]
+        lists[_home.IDLE] = [p for p in lists[_home.IDLE] if p[0]["gid"] not in out]
         lists[_home.WAITING] = [p for p in lists[_home.WAITING] if p[0]["gid"] not in out]
         if rows is None: self._lists = lists
         return lists
@@ -677,10 +678,10 @@ class HomeMixin:
         age = self.stamp(t0, "ir-age" + (f" {cls}" if cls else ""), label=label) if t0 else ""      # every list's age says what it counts
         theirs = which == _home.WAITING and mod.state == _model.ALIVE      # another member's move, listed in the viewer's Waiting
         if which == _home.WAITING and not theirs: age = self.wait_end_slot(mod, t0)      # Waiting is sorted by end date, so its slot shows the end date; the age is the hover
-        act = self.act_parts(r, labelled=True) if which == _home.AGENTS else None      # On agent: the age is the time since the item's last activity, with the pill and what it was under the mover; an item with no record keeps the old age and has no line
+        act = self.act_parts(r, labelled=True) if which in (_home.AGENTS, _home.IDLE) else None      # On agent and Nobody on it: the age is the time since the item's last activity, with the pill and what it was under the mover; an item with no record keeps the old age and has no line
         if act: age = act[0]
         who = []
-        if which in (_home.AGENTS, RELEASE_LIST):      # Queued for release rows are On agent rows: the mover, or the hand-off not yet taken
+        if which in (_home.AGENTS, _home.IDLE, RELEASE_LIST):      # Queued for release rows are On agent rows: the mover, or the hand-off not yet taken
             mv = mod.mover or (mod.wait.mover if mod.wait else "")      # a waiting item in the queue (its release runs) shows its own mover, else the wait's; with neither, home_mover draws the dim "no mover" word, never a blank who line
             ho = _ho.record_of(r)
             front, _b = self.agent_roles(self.row_of(proj_key(r))) if proj_key(r) else ({}, {})
@@ -803,6 +804,7 @@ class HomeMixin:
             return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
                     + card(home_href + "#your-move", " call", _ui.title(_ui.YOUR_MOVE), totals[_home.YOUR_MOVE])
                     + card(home_href + "#agents-at-work", "", _ui.title(_ui.AGENT), totals[_home.AGENTS])
+                    + (card(home_href + "#nobody-on-it", "", _ui.title(_ui.IDLE), totals[_home.IDLE]) if totals.get(_home.IDLE) else "")
                     + card(home_href + "#queued-release", "", _ui.title(_ui.RELEASE), totals[RELEASE_LIST], _t("home.queued_tip"), short=_t("home.queued_short"))
                     + card(home_href + "#waiting-list", "", _ui.title(_ui.WAITING), totals[_home.WAITING])
                     + card(closed_href, "" if totals["closed"] else " zero", _ui.word(_ui.CLOSED), totals["closed"], _t("home.closed_tip") + (_t("home.closed_tip_new", n=totals["new"]) if totals["new"] else ""), new=totals["new"]) + '</nav>')
@@ -811,6 +813,7 @@ class HomeMixin:
         return (f'<nav class="hcards" id="counts" aria-label="{esc(_t("home.counts"))}">'
                 + card(at + "#your-move", " call", _ui.title(_ui.YOUR_MOVE), len(lists[_home.YOUR_MOVE]))
                 + card(at + "#agents-at-work", "", _ui.title(_ui.AGENT), len(lists[_home.AGENTS]))
+                + (card(at + "#nobody-on-it", "", _ui.title(_ui.IDLE), len(lists[_home.IDLE])) if lists[_home.IDLE] else "")
                 + card(at + "#queued-release", "", _ui.title(_ui.RELEASE), len(lists[RELEASE_LIST]), _t("home.queued_tip"), short=_t("home.queued_short"))
                 + card(at + "#waiting-list", "", _ui.title(_ui.WAITING), len(lists[_home.WAITING]))
                 + card(self._closed_at(), "" if nd else " zero", _ui.word(_ui.CLOSED), nd, _t("home.closed_tip") + (_t("home.closed_tip_new", n=nl) if nl else ""), new=nl)

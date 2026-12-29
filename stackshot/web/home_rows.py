@@ -38,6 +38,7 @@ WAIT_SECONDS = 2.0           # a read that has finished rows to fall back to wai
 ASKED_SECONDS = 600.0        # a key read this lately is redrawn after a write with no reader asking
 REDRAW_AFTER = CACHE_SECONDS      # and not before its newest rows are this old
 POLL_SECONDS = 0.5           # how often the redrawing thread, and a read past WAIT_SECONDS with nothing to return yet, look again
+IDLE = "idle"                # the Nobody on it list: in the answer only while it holds something, so not in LISTS; a board of an older release sends none
 CLOSED = "closed"            # the fifth list: what the board closed in the last 14 days (the Closed card); not an actionable list, so not in LISTS
 CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LANDED = "landed"            # the sixth list, in `lists` only: the closes not cleared yet (the New section of the board's Closed page), each with its own Clear form; its count is `new`. A board of an older release sends none
@@ -279,6 +280,9 @@ def _lists(viewer: str, page: int, closed_rows: bool, cards: bool) -> dict[str, 
         for name in LISTS:
             out["counts"][name] = len(lists[name])
             out["lists"][name] = [board.home_row(r, mod, name) for r, mod in lists[name][:ROWS_MAX]] if cards else []
+        if lists[IDLE]:
+            out["counts"][IDLE] = len(lists[IDLE])
+            out["lists"][IDLE] = [board.home_row(r, mod, IDLE) for r, mod in lists[IDLE][:ROWS_MAX]] if cards else []
         out["counts"][CLOSED] = len(board.done)
         page = min(max(page, 1), pages_of(len(board.done)))      # the page of the Last 14 days list asked for (`closed_page` in the answer says which one is drawn; a board of an older release sends none and draws the first)
         out["closed_page"] = page
@@ -471,7 +475,7 @@ def _whole(d: Any) -> list[tuple[str, list]] | None:
         if type(d["new"]) is not int or d["new"] < 0:
             return None
         out = []
-        for name in LISTS + (CLOSED,):
+        for name in LISTS + (CLOSED,) + ((IDLE,) if IDLE in d["lists"] else ()):
             n, rows = d["counts"][name], d["lists"][name]
             if type(n) is not int or n < 0 or not isinstance(rows, list) or len(rows) > min(n, ROWS_MAX):
                 return None

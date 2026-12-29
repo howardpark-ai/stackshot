@@ -289,4 +289,6 @@ def totals(reads: list[Read]) -> dict[str, int]:
     """{list: sum of the counts of the boards there is data for}: each board's own count added, never a count made from rows, and nothing from a board with no data."""
     out = {k: sum(r.data["counts"][k] for r in reads if r.data is not None) for k in _rows.LISTS + (_rows.CLOSED,)}
     out["new"] = sum(r.data["new"] for r in reads if r.data is not None)
+    if idle := sum(r.data["counts"].get(_rows.IDLE, 0) for r in reads if r.data is not None):
+        out[_rows.IDLE] = idle
     return out

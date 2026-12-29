@@ -80,6 +80,7 @@ logging.disable(logging.INFO)
 from stackshot.model import last_activity as la
 from stackshot.web import i18n, home
 from stackshot.web.ui import render
+home.unattended = lambda item, now: False      # this suite is about the rows of one list; which silent rows leave it for Nobody on it is idle_group's
 
 def board():
     b = render.Board(str(T / "store"), now=NOW)

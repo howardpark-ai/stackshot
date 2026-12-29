@@ -26,12 +26,13 @@ from stackshot.web.ui import asset
 # ----------------------------------------------------------------------------- the state words
 YOUR_MOVE, AGENT, WAITING, DONE, DROPPED, SUPERSEDED, CLOSED = "you", "agent", "wait", "done", "dropped", "superseded", "closed"
 RELEASE = "release"     # an agent's item whose pull request is in the release script's queue (ui/releasing.py): it leaves On agent for Queued for release
+IDLE = "idle"          # the list of agents' items nobody is working on (web/home.py split_idle): a heading and a count, never a state word of one item; its cards are On agent cards
 NEW = "new"            # the edge of a close on the Closed page's New section: green, whatever its outcome
 EDGES = (YOUR_MOVE, AGENT, RELEASE, WAITING, NEW)      # the kinds whose color a card's left edge takes: orange Your move, blue On agent, purple Queued for release, grey Waiting, green New on Closed
 _KINDS = (YOUR_MOVE, AGENT, RELEASE, WAITING, DONE, DROPPED, SUPERSEDED, CLOSED)
 WORDS = {k: _i18n.EN[f"state.{k}"] for k in _KINDS}      # the English state words; word() says them in the request's language (string table keys state.<kind>)
 TITLES = {k: WORDS[k] for k in (YOUR_MOVE, AGENT, RELEASE, WAITING)}        # the home page's section headings and count cards (the board's own count words); title() says them in the request's language
-_OF_LIST = {"your-move": YOUR_MOVE, "agents": AGENT, "waiting": WAITING}              # home.py's list names → a state kind
+_OF_LIST = {"your-move": YOUR_MOVE, "agents": AGENT, "idle": AGENT, "waiting": WAITING}              # home.py's list names → a state kind
 _OF_OUTCOME = {"done": DONE, "dropped": DROPPED, "superseded": SUPERSEDED}            # a close's outcome → a state kind (anything else is a plain "Closed")
 
 

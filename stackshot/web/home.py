@@ -27,6 +27,7 @@ from stackshot.model import line_forms as _forms
 from stackshot.model import actor_names as _actors
 from stackshot.model import consent_step as _consent_step
 from stackshot.model import member_gates as _mgates
+from stackshot.model import last_activity as _lastact
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import queued as _queued
@@ -38,6 +39,7 @@ from stackshot.model.item import is_completed, meta_of
 
 YOUR_MOVE, AGENTS, WAITING = "your-move", "agents", "waiting"
 LISTS = (YOUR_MOVE, AGENTS, WAITING)
+IDLE = "idle"        # "Nobody on it": the rows of AGENTS that nobody is working on (split_idle), drawn as their own list directly after it
 AMBER_S = 2 * 86400.0          # Your move: the age turns amber past two days
 RED_S = 5 * 86400.0
 WATCHED_BY = {"time": "the scheduler", "relay": "the scheduler", "anchor": "the anchor module", "item": "the server", "event": "the server"}      # model section 4's table: who notices the wake event      # i18n: skip  (English keys of watcher_word, which routes them)
@@ -192,6 +194,27 @@ def classify(rows: list[dict[str, Any]], derive: Callable[[dict[str, Any]], "_mo
         if not which:
             mod, which = _model.Model(_model.ALIVE), AGENTS
         out[which].append((r, mod))
+    return out
+
+
+def unattended(item: dict[str, Any], now: float) -> bool:
+    """Is nobody working on this agent's item? Its row reads "idle over 1 h" (model/last_activity.py `red`, the reading that paints the pill; a parked item draws none) and no step status in progress says a
+    build subagent is on it (audit/silence.py `subagent_running`, what the idle hand-over asks). An item with no activity record carries no mark."""
+    if item.get("status") != "open" or _wt.is_parked(item) or not _lastact.red(item, now):
+        return False
+    from stackshot.audit import silence as _silence  # noqa: PLC0415  (the audit's modules: not loaded for a row that is not red)
+    return not _silence.subagent_running(item, now)
+
+
+def split_idle(lists: dict[str, list], now: float) -> dict[str, list]:
+    """The sorted lists with the unattended rows of AGENTS in a list of their own, IDLE, which follows AGENTS; each keeps the order it came in."""
+    out: dict[str, list] = {}
+    for name, pairs in lists.items():
+        out[name] = pairs
+        if name == AGENTS:
+            flags = [unattended(r, now) for r, _m in pairs]
+            out[AGENTS] = [p for p, f in zip(pairs, flags, strict=True) if not f]
+            out[IDLE] = [p for p, f in zip(pairs, flags, strict=True) if f]
     return out
 
 

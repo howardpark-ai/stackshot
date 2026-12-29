@@ -31,12 +31,18 @@ STATES = (
     State("waiting", _home.WAITING, _ui.WAITING, "home.empty.waiting"),
 )
 KEYS = tuple(s.key for s in STATES)
+IDLE = State("idle", _home.IDLE, _ui.IDLE, "")      # Nobody on it, after `active`: not one of STATES, because it is drawn only while its list holds something (`shown`, which never needs its empty line)
+
+
+def shown(c: dict[str, int]) -> tuple[State, ...]:
+    """The tabs of the counts `c`: STATES, with Nobody on it after On agent while it holds something."""
+    return (*STATES[:2], IDLE, *STATES[2:]) if IDLE.key in c else STATES
 
 
 def counts(lists: dict) -> dict[str, int]:
     """{mine, active, release, waiting, total} from the home's lists (Board.home_lists): the length of each list, `total` their sum, which is the number of open items (each is in exactly one list)."""
-    out = {s.key: len(lists[s.which]) for s in STATES}
-    out["total"] = sum(out[k] for k in KEYS)
+    out = {s.key: len(lists[s.which]) for s in (*STATES[:2], IDLE, *STATES[2:]) if s != IDLE or lists[s.which]}
+    out["total"] = sum(out.values())
     return out
 
 
@@ -47,8 +53,8 @@ def default(c: dict[str, int]) -> str:
 
 def pick(c: dict[str, int], asked: str) -> State:
     """The tab to draw: the one `asked` names, the default for no name or one that is none of the four."""
-    key = asked if asked in KEYS else default(c)
-    return next(s for s in STATES if s.key == key)
+    key = asked if any(s.key == asked for s in shown(c)) else default(c)
+    return next(s for s in shown(c) if s.key == key)
 
 
 CSS = "\n" + asset("open-items.css")

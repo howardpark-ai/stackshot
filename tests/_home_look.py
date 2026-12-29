@@ -259,6 +259,7 @@ KOR = {
     "brief.result.superseded": "\uacb0\uacfc \u00b7 \ud569\uccd0\uc9d0",   # Result · Merged
     "state.done": "\uc644\ub8cc",   # Done
     "state.release": "\ub9b4\ub9ac\uc2a4 \ub300\uae30",   # Queued for release
+    "state.idle": "\uc190 \ub193\uc740 \ud56d\ubaa9",   # Nobody on it
     "state.wait": "\ub300\uae30 \uc911",   # Waiting
     "state.you": "\ub0b4 \ucc28\ub840",   # Your move
 }

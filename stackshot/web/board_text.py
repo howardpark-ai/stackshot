@@ -59,11 +59,12 @@ class TextViews:
     """board.md and the brief, drawn from the model the Board that inherits this loaded."""
 
     def phase_counts(self):
-        """The counts board.md's head and the brief draw: {open, your_move, agents, alive, waiting}, from home_pairs. Every open item is alive or waiting; an alive item is the owner's move or an agent's (agents includes the home page's Queued for release),
-        so open = your_move + agents + waiting, alive = your_move + agents."""
+        """The counts board.md's head and the brief draw: {open, your_move, agents, alive, waiting}, plus idle (Nobody on it) when it holds something, from home_pairs. Every open item is alive or waiting; an alive item is the owner's move or an agent's (agents includes the home page's Queued for release),
+        so open = your_move + agents + idle + waiting, alive = your_move + agents + idle."""
         p = self.home_pairs()
         ym, ag, wt = (len(p[k]) for k in (_home.YOUR_MOVE, _home.AGENTS, _home.WAITING))
-        return {"open": ym + ag + wt, "your_move": ym, "agents": ag, "alive": ym + ag, "waiting": wt}
+        idle = len(p[_home.IDLE])
+        return {"open": ym + ag + idle + wt, "your_move": ym, "agents": ag, "alive": ym + ag + idle, "waiting": wt, **({"idle": idle} if idle else {})}
 
     def brief(self) -> str:
         """The few lines a session sees at start."""
@@ -71,7 +72,8 @@ class TextViews:
         T = self.phase_counts(); pairs = self.home_pairs()
         n_basis = sum(1 for r in self.agent if _dw.basis_wait(r, self.now.timestamp(), after_open) is not None)    # the items the board lists as waiting for a wake that states its reason
         stale = sum(1 for r in self.needs + self.agent + self.held if r.get("_fresh") == "stale")   # every open item; a parked one is held and never stale
-        lines = [f"Board: {T['open']} open ({T['your_move']} your move, {T['agents']} on agents, {T['waiting']} waiting), {len(self.done)} completed in 14d"
+        nobody = f", {T['idle']} nobody on it" if T.get("idle") else ""
+        lines = [f"Board: {T['open']} open ({T['your_move']} your move, {T['agents']} on agents{nobody}, {T['waiting']} waiting), {len(self.done)} completed in 14d"
                  + (f" · {stale} stale" if stale else "")
                  + (f" · {len(self.undelivered)} with an undelivered notice" if self.undelivered else "") + "."]
         lines += _wc.lines()                      # step 4b: what changed in the tools in the last 7 days (whatschanged.py)
@@ -81,7 +83,7 @@ class TextViews:
         lines += [f"  newly parked (24 h): {rid_full(r)} {self.titled(r)} [{self.lab(r)}] · {self.new_hold_words(r)}" for r in nh[:8]]
         if len(nh) > 8: lines.append(f"  … and {len(nh) - 8} more newly parked")
         if T["open"]:
-            lines.append(f"  alive {T['alive']} (your move {T['your_move']}, agents {T['agents']}) · waiting {T['waiting']}")
+            lines.append(f"  alive {T['alive']} (your move {T['your_move']}, agents {T['agents']}{nobody}) · waiting {T['waiting']}")
             # held doing items that wait for their wake (dated_wait.held_wait) and doing items whose wake stands on a wait_basis (dated_wait.basis_wait) are left out on purpose: the line's advice (park it, or write the step that can run now) does not apply to an item already on hold
             ndated = sum(1 for r in self.needs + self.agent + self.held if _dw.of(r, self.now.timestamp()) is not None and _dw.basis_wait(r, self.now.timestamp(), after_open) is None)      # the other way a stored doing item reads as waiting: every open step is dated for a later day (dated_wait.py)
             if n_basis: lines.append(f"  {n_basis} of the doing items have a date that states its reason (wait_basis): the board lists them as waiting until that date, whatever the stored state says")
@@ -164,7 +166,8 @@ class TextViews:
         _T = self.phase_counts()
         _head_cols = _cols + (['c'] if FLEET else [])   # the cloud is listed beside a named fleet only
         _machines = f" · machines: {' · '.join(_mver(L) for L in _head_cols)}" if _head_cols else ""
-        print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents · {_T['waiting']} waiting{_machines} · rendered by stackshot_"); print()
+        _nobody = f" · {_T['idle']} nobody on it" if _T.get("idle") else ""
+        print(f"_{_T['open']} open · {_T['your_move']} your move · {_T['agents']} on agents{_nobody} · {_T['waiting']} waiting{_machines} · rendered by stackshot_"); print()
         _pk = {x.get("name"): x for x in _v}
         def _cell(name, L):
             v = _pk.get(name) or {}
@@ -209,7 +212,8 @@ class TextViews:
             ks = [k for k in sorted(by_proj, key=lambda k: (k == "", proj_title(k).lower())) if proj_scope(k) == sc]
             if not ks: continue
             print(f"### {sc}"); print()
-            print("| project | agents | watch | open | your move | on agents | waiting |"); print("|---|---|---|---|---|---|---|")
+            apart = (_home.IDLE,) if _T.get("idle") else ()
+            print("| project | agents | watch | open | your move | on agents |" + (" nobody on it |" if apart else "") + " waiting |"); print("|---|---|---|---|---|---|---|" + ("---|" if apart else ""))
             for k in ks:
                 rs = by_proj[k]; u = proj_mirror(k); t = proj_title(k)
                 pl = f"[{t}]({u})" if u else (t if k else "_no project_")
@@ -219,11 +223,12 @@ class TextViews:
                     sess = ("" if short or not is_agent else "+ ") + ref(short or l, lu) + (f" ({flag})" if flag else "")
                     head = f"| {pl} | {sess} | {ach or '—'} | {len(rs)} |" if i == 0 else f"|  | {sess} |  |  |"
                     cell = lambda w, lrs=lrs: m_ids([r for r in lrs if lk.get(r["gid"]) == w and not is_parked(r)], held=[r for r in lrs if lk.get(r["gid"]) == w and is_parked(r)])
-                    print(f"{head} {cell(_home.YOUR_MOVE)} | {cell(_home.AGENTS)} | {cell(_home.WAITING)} |")
+                    print(f"{head} " + " | ".join(cell(w) for w in (_home.YOUR_MOVE, _home.AGENTS, *apart, _home.WAITING)) + " |")
             print()
         m_section("Your move", [r for r, _m in lists[_home.YOUR_MOVE]], "_nothing waits on you_", lead=pv_line)
         m_section("Waiting", [r for r, _m in lists[_home.WAITING]], "_nothing is waiting_")
         m_section("On agents", [r for r, _m in lists[_home.AGENTS]], "_no agent has an open item_")
+        if lists[_home.IDLE]: m_section("Nobody on it", [r for r, _m in lists[_home.IDLE]], "")
         print(); print("## Completed (last 14 days)"); print()
         if done:
             for r in done:

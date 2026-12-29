@@ -267,6 +267,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         BL = {"counts": self.home_counts(lists), "status": f'<div id="status">{status}</div>',
               "your-move": self.home_section("your-move", _ui.title(_ui.YOUR_MOVE), lists[_home.YOUR_MOVE], _home.YOUR_MOVE, _t("home.empty.your_move")),
               "agents-at-work": self.home_section("agents-at-work", _ui.title(_ui.AGENT), lists[_home.AGENTS], _home.AGENTS, _t("home.empty.agents")),
+              "nobody-on-it": "\n" + self.home_section("nobody-on-it", _ui.title(_ui.IDLE), lists[_home.IDLE], _home.IDLE, "") if lists[_home.IDLE] else "",
               "queued-release": self.home_section("queued-release", _ui.title(_ui.RELEASE), lists[RELEASE_LIST], RELEASE_LIST, _t("home.empty.release")),
               "waiting-list": self.home_section("waiting-list", _ui.title(_ui.WAITING), lists[_home.WAITING], _home.WAITING, _t("home.empty.waiting")),
               **self.panel_blocks()}
@@ -287,7 +288,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
 {self.page_header(counts=BL["counts"], h1=True, conn=conn, rstamp=rstamp)}
 {BL["status"]}
 {BL["your-move"]}
-{BL["agents-at-work"]}
+{BL["agents-at-work"]}{BL["nobody-on-it"]}
 {BL["queued-release"]}
 {BL["waiting-list"]}
 </main>

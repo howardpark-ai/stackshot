@@ -279,6 +279,7 @@
   "state.you": "Your move",
   "state.agent": "On agent",
   "state.release": "Queued for release",
+  "state.idle": "Nobody on it",
   "state.wait": "Waiting",
   "state.done": "Done",
   "state.dropped": "Dropped",
