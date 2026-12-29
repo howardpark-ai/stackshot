@@ -81,10 +81,14 @@ The VM's host keeps the token and the address beside `vm.json` (root, mode 600).
 token and the keys, mode 600: `user-data` is root's, and so is the seed while the guest is off, but while it runs libvirt gives the
 seed to the hypervisor's account (below). To end the sign-ins, on the board's host: `python3 vm/keys.py revoke --machine VM`.
 The two keys work only while the VM's token is on the board's record, so `client.py revoke` or a `mint --rotate` of it stops them too.
+A key issued again by hand (`agent_keys.py issue`) stays tied to that token, and once the token is ended none is issued until
+`agent_keys.py revoke AGENT`.
 
 - `remove` and `rebuild` go on only once the board refuses the VM's token, so end the sign-ins first. A board that does not answer,
-  or answers anything else, is no refusal, and neither is a board that cannot read its token record. If that board is gone for good,
-  delete `client.token` and `client.url` in the VM's folder.
+  or answers anything else, is no refusal, and neither is a board that cannot read its token record. The board calls a token ended only
+  when it got a `Bearer` value of the exact shape `client.py mint` makes and its record holds no such token. So a proxy that drops the
+  header, cuts the token, adds to it or sends another scheme ends nothing; one that puts another token of that shape in its place is
+  not told from an ended token. If that board is gone for good, delete `client.token` and `client.url` in the VM's folder.
 - A rebuild keeps the data disk, and with it whatever copies of the old sign-ins the account holds: they are dead once ended. For new
   ones, run `issue` again after `revoke` and give the folder to `rebuild --signins`.
 - A VM that moved to another host keeps its sign-ins: remove the copy left behind with `remove --moved`, which asks nothing.
