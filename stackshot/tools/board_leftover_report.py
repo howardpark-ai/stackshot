@@ -6,7 +6,7 @@ Stage 1 (every board `boards.listing()` finds), one line for each board and a to
   agents          the agents on the `agents` map of a project of the board's own record (`boards.agent_boards`; an archived project is skipped)
   off name        of those, the ones whose name does not start with `<board name>-` (`page_agents.off_names`, asked for that board: the same exemptions, `[board] name_exempt`, a personal board's user agent
                   and an agent another board's own roles hold). A board with no name of its own is not checked (shown as `-`)
-  on two boards   of those, the ones another board lists too (`board_check.on_two_boards`: the check `stackshot board check` and the audit make)
+  on two boards   of those, the ones another board lists too (`board_check.on_two_boards`, the check `stackshot board check` makes: a personal board's user agent is left out)
   changed cells   the dry run of moving the agent lists into the board's own record: an agent entry the move would add. Two sources, both read from the board's own files and nothing written:
                   a pending agent of an active project that has an entry (`pending_agents` of the record file) the entry does not list yet, and a session of the board's own roles (`roles-own.json` of its
                   state folder, an entry that is not renamed away) that no project of its record lists and that is no personal board's user agent. Not a cell: a session whose project is an archived entry of
