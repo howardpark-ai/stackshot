@@ -26,6 +26,36 @@ DATA_SERIAL, DATA_LABEL = "stackshot-data", "stackshot-home"
 GUEST_DIR = "/etc/stackshot-vm"
 DISKS = ("os.qcow2", "data.qcow2", "seed.iso")      # what libvirt hands to the hypervisor's user while the guest runs
 LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one thing forwarded to it
+# what the member's agents run on (docs/user-vm.md): Ubuntu's own packages, and the two GUEST_SETUP downloads
+PACKAGES = ["tmux", "python3", "git", "caddy", "ttyd", "curl", "ca-certificates"]
+GUEST_SETUP_PATH = "/usr/local/sbin/stackshot-guest-setup"
+CLAUDE_VERSION, CLAUDE_KEY_SHA256 = "2.1.358-1", "bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6"
+UV_VERSION, UV_SHA256 = "0.14.0", "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+GUEST_SETUP = f"""#!/bin/bash
+# vm/create.py made this: cloud-init runs it as root on the first boot of a system disk. What it downloads is checked before it is used.
+set -euo pipefail
+account=$1
+# the packages start services of their own that nothing here uses: a web server on port 80, a terminal with a login prompt
+for unit in caddy.service ttyd.service; do systemctl disable --now "$unit" || echo "no $unit to disable"; done
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+# Claude Code, from Anthropic's apt repository: apt checks each package against this key, and the key is checked here
+curl -fsSL --retry 5 -o claude.asc https://downloads.claude.ai/keys/claude-code.asc
+echo "{CLAUDE_KEY_SHA256}  claude.asc" | sha256sum -c --quiet
+install -D -m 644 claude.asc /etc/apt/keyrings/claude-code.asc
+echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/latest latest main" >/etc/apt/sources.list.d/claude-code.list
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 install -y claude-code={CLAUDE_VERSION}
+# uv: the release's own archive
+curl -fsSL --retry 5 -o uv.tar.gz https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz
+echo "{UV_SHA256}  uv.tar.gz" | sha256sum -c --quiet
+tar -xzf uv.tar.gz
+install -m 755 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/
+# last: from here the account's units start at boot (a rebuild finds them on the data disk), and they need claude and uv
+loginctl enable-linger "$account"            # the agents run while nobody is logged in, and the account has no sudo to ask for it
+"""
+
 PEER_PORT = 22                            # ssh, the one thing a peer VM may call on a guest (`firewall --calls`)
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
@@ -391,6 +421,7 @@ def user_data(spec, cert, key, relay_key, signins=None):
 
     files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")] if spec.keys else []
     files += [secret(f"{SIGNINS}/{f}", line + "\n", "0600", spec.account) for f, line in (signins or {}).items()]
+    files.append({"path": GUEST_SETUP_PATH, "content": GUEST_SETUP, "permissions": "0755"})
     if spec.server_name:
         files.append({"path": "/etc/hosts", "content": f"{spec.server} {spec.server_name}\n", "append": True})
     data = {
@@ -406,6 +437,9 @@ def user_data(spec, cert, key, relay_key, signins=None):
         # No nofail: a disk that cannot be mounted fails the boot
         "mounts": [[f"LABEL={DATA_LABEL}", "/home", "ext4", "defaults", "0", "2"]],
         "write_files": files,
+        "package_update": True,
+        "packages": PACKAGES,
+        "runcmd": [[GUEST_SETUP_PATH, spec.account]],
     }
     return "#cloud-config\n" + json.dumps(data, indent=1) + "\n"
 

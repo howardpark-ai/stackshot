@@ -1003,7 +1003,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
 # item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
-# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. So have the cap on a wait's date and wait_basis (service/gates.py gate_cap and gate_wait_basis). Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1488,6 +1488,29 @@ _SAY_BOX_ONLINE = {
                "check-in, that is after {until}; otherwise hand the item to the step that follows, or wait for something that has not happened"),
 }
 
+_SAY_WAIT_CAP = (
+    "a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
+    "A longer one needs {member}'s words behind it: ask {member} to answer on the item (his answer there counts until the item moves again); "
+    "or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
+    "(checked against the transcript, a message from the last {cap:g} days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
+    "pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
+
+_SAY_WAIT_BASIS = {
+    "completed": "a completed item waits for nothing; wait_basis goes with an open item's wake",
+    "no_wake": ("wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
+                "give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {member}'s words give) and the basis with it"),
+    "not_needed": ("wait_basis is not needed: this wake ({wake}) is {days:.0f} days out, within the {cap:g} days a wait may run "
+                   "([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none"),
+    "too_far": ("wait_basis stands for a wake at most {most} days from now, and this wake ({wake}) is {days:.0f} days out. "
+                "A wait that long is not a basis for the cap but a date to set again nearer the time"),
+    "length": "wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got {got}",
+    "date": ("wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day ({day}) to "
+             "{window} days after it: {why}. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; "
+             "a date years off, or one that is not on the calendar, is a way around the rule. "
+             "The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". "
+             "Send the same call again with wait_basis={example}, the date being the day the wait ends"),
+}
+
 _SAY_ITEM_ANSWERED = {
     "missing": "item_answered names {item}, which does not exist",
     "own": "{item} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)",
@@ -1610,6 +1633,8 @@ def rules() -> tuple[Rule, ...]:
         Rule("event_wait", None, _SAY_EVENT_WAIT, on=CALLED),
         Rule("anchor_wait", None, _SAY_ANCHOR_WAIT, on=CALLED),
         Rule("wait_list", None, _SAY_WAIT_LIST, on=CALLED),
+        Rule("wait_cap", None, _SAY_WAIT_CAP, on=CALLED),
+        Rule("wait_basis", None, _SAY_WAIT_BASIS, on=CALLED),
     )
 
 

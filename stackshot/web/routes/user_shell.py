@@ -1,5 +1,6 @@
 """user_shell.py (web/routes): a person's shell on their own virtual machine, and on nothing else.
 
+    GET /shell?arg=<session>        on the board's address, with [sessions_proxy] chat_at_root: the instance owner's terminal page (routes/sessions_proxy.py)
     GET /shell                      on the board's address: for a signed-in person with a record in `[user_vms]` (core/user_vm_config.py), a page that hands them over to their own shell address
     POST /shell/enter               on the person's shell address: takes the one-time ticket of that page and starts a shell session for this address
     HTTP and WebSocket /shell/...   on the person's shell address: passed on to the listener of their own machine
@@ -184,7 +185,12 @@ def _page(body: str, status: int = 200) -> Response:
 
 
 async def shell(request: Request) -> Response:
-    """`GET /shell` on the board's address."""
+    """`GET /shell` on the board's address. With `?arg=` while the sessions manager's pages are at the root it is the instance owner's terminal page, passed on with every check of
+    `/sessions/terminal` (routes/sessions_proxy.py root_page); this way takes no query of its own."""
+    if "arg" in request.query_params:
+        from stackshot.web.routes import sessions_proxy as _sessions      # here, not at the top: it is that module's page
+        if _sessions.chat_at_root():
+            return await _sessions.root_page(request)
     if _off() or request.scope.get("board_own_address"):
         return _text(404, "not found")
     who, signin = _signin._ui_signed_address(request), request.cookies.get(_signin._UI_COOKIE, "")
