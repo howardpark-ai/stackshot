@@ -428,6 +428,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     record_mover_write(item, before, str(sender or "").strip(), author)
     _stamp_activity(item, before, writer, author, activity, activity_at)      # the activity clock: only a real write about the work moves it (an audit's write and a bare confirm do not)
     _asks._ask_stamp(item, before, writer)      # who wrote the ask and when (metadata.ask_rec), on a save that changes it
+    _vm.mark(gid, before, item)      # …and, for a VM-held key's write, the key's own agent
     _handoff.handoff_on_save(gid, before, item, writer, author)      # step 2: the writer touches the item (a hand-off to it is taken); a new mover is a hand-off record
     _handoff.handoff_his_over(gid, item, author, quiet)     # his hand-off ends with his answer, or when the item is no longer his to move
     _handoff.handoff_follow(gid, before, item, writer, author, quiet)      # the record follows the mover whatever changed it: the server's own save, a script's, his answer; a stale open record ends

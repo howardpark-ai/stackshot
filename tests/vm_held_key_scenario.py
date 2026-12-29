@@ -187,6 +187,67 @@ put(9, mover=ME, next=f"{ME}: build it")
 allowed("name a pull request in an own step", "update", {"item_id": "a9", "next": f"{ME}: read [the pull request]({PULL}22)", "sender": ME})
 check("refused: update adds no anchor", PULL + "22" not in anchored(), anchored())
 
+# ---- 2c an open decision the agent raised itself: it may write it again (draft, ask, options); no other agent may, and no answer to the old text counts for the new one
+from stackshot.service import answer as _answer_svc
+from stackshot.web import answers as _web_answers
+ASK = "Decide: send the draft to the vendor · Recommend: send · Stakes: a week of delay · By: no date"
+ASK2 = "Decide: send the new draft to the vendor · Recommend: send · Stakes: a week of delay · By: no date"
+OPTS = [{"label": "Send", "line": "The draft goes to the vendor.", "recommended": True}, {"label": "Hold", "line": "Nothing goes out.", "recommended": False}]
+FRESH = {"ask": ASK2, "options": OPTS, "draft": "Hello, new text."}
+def meta_at(i): return json.loads(stored(i))["metadata"]
+def ref_of(i): return _web_answers._question_ref(json.loads(stored(i)))
+def raise_decision(i):
+    put(i, mover=ME, next=f"{ME}: build it")
+    e = call("update", {"item_id": f"a{i}", "needs": "decision", "ask": ASK, "options": OPTS, "draft": "Hello, old text.", "sender": ME}); check(f"decision: a{i} is raised", e == "" and meta_at(i).get("ask") == ASK, e)
+def answered(i, ref): return str(_answer_svc._answer(f"a{i}", "Send", "", "answer", "board", None, MEMBER, ref))
+def revision_lines(): return [r for r in map(json.loads, raw_log().splitlines()) if r["event"] == "agent_key_allowed" and r["reason"] == vm_held.RULE]
+
+as_key(held_key()); raise_decision(20); old_ref = ref_of(20); n = len(revision_lines())
+for label, args in (("draft alone", {"draft": "Hello, new text."}), ("ask with no options", {"ask": ASK2, "draft": "Hello, new text."}), ("options alone", {"options": OPTS}),
+                    ("withdraw the ask", {"ask": "none"}), ("withdraw the draft", {**FRESH, "draft": "none"})):
+    refused(f"own decision, {label}", "update", {"item_id": "a20", **args}, [20])
+for label, args in (("tick the step", {"done": [2]}), ("say the member's words", {"said": SAID}), ("change the title too", {"subject": "[home] another"}), ("take it off", {"clear_ask": True})):
+    refused(f"own decision, {label}", "update", {"item_id": "a20", **FRESH, **args}, [20])
+refused("own decision, confirm", "confirm", {"item_id": "a20"}, [20])
+refused("own decision, complete", "complete", {"item_id": "a20", "outcome": "done", "outcome_text": "it works"}, [20])
+e = call("update", {"item_id": "a20", "sender": ME, **FRESH}); check("own decision: the raiser writes it again", e == "", e)
+m = meta_at(20)
+check("own decision: the new text stands on the member's move", (m.get("ask"), m.get("draft"), "decision" in m.get("needs", [])) == (ASK2, "Hello, new text.", True), m)
+check("own decision: one access line for the change", len(revision_lines()) == n + 1, len(revision_lines()) - n)
+new_ref = ref_of(20)
+before = stored(20); got = answered(20, old_ref); check("an answer for the old text is refused", "stale" in got.lower() and stored(20) == before, got)
+got = answered(20, ""); check("an answer that names no question is refused after a revision", "stale" in got.lower() and stored(20) == before, got)
+e = call("update", {"item_id": "a20", "sender": ME, **FRESH, "draft": "Hello, third text."}); check("own decision: the same ask with a new draft", e == "" and meta_at(20)["draft"] == "Hello, third text.", e)
+got = answered(20, new_ref); check("…and the answer to the draft before it is refused", "stale" in got.lower(), got)
+got = answered(20, ref_of(20)); check("the answer to the standing text counts", "stale" not in got.lower() and "decision" not in meta_at(20).get("needs", []), got)
+before = stored(20); e = call("update", {"item_id": "a20", "sender": ME, **FRESH}); check("an answered decision is not written again", "VM-held" in e and stored(20) == before, e)
+
+# another VM-held agent, and a decision another session raised on an item the agent moves
+raise_decision(21)
+ks.board_name = lambda: "main"
+ak.load_world = lambda: ak.World(board="main", board_of={ME: "main", THEM: "main", "home-other": "main"}.get, is_person=lambda w: False)
+as_key(ks.issue("home-other", mark=ks.VM_HELD))
+refused("another VM agent's decision", "update", {"item_id": "a21", **FRESH}, [21])
+as_key(ks.issue(ME, mark=ks.VM_HELD))
+for i, rec in ((22, {"by": THEM}), (23, {"by": ME}), (24, None)):
+    put(i, mover="the owner", then=ME, needs=["decision"], ask=ASK, options=OPTS, next=f"{ME}: build it", **({"ask_rec": {**rec, "at": time.time(), "text": ASK}} if rec else {}))
+    refused(f"a decision the server did not record as this key's ({rec})", "update", {"item_id": f"a{i}", **FRESH}, [i])
+put(26, mover="the owner", then=THEM, needs=["decision"], ask=ASK, options=OPTS, next=f"{ME}: build it", ask_rec={"by": ME, "key": ME, "at": time.time(), "text": ASK})
+refused("its own decision on an item another session has taken over", "update", {"item_id": "a26", **FRESH}, [26])
+# a session outside the VM changes the raised decision's draft under the same ask: it is that session's text now
+raise_decision(25); as_key(ks.issue(THEM, mark=ks.ORDINARY))
+e = call("update", {"item_id": "a25", "ask": ASK, "options": OPTS, "draft": "Their text.", "sender": THEM}); check("another session rewrites the draft", e == "" and meta_at(25)["draft"] == "Their text.", e)
+as_key(ks.issue(ME, mark=ks.VM_HELD))
+refused("a decision another session rewrote", "update", {"item_id": "a25", **FRESH}, [25])
+# a decision raised by create is the creator's too; a completed item is nobody's to rewrite
+e = call("create", {"subject": "A third new thing works", "project": "projects/alpha", "description": GOAL, "goal": "A thing, finished when it works", "needs": "decision", "ask": ASK, "options": OPTS, "draft": "Hello, old text.", "sender": ME})
+made = next((p for p in (T / "store").glob("*/*.json") if "A third new thing" in p.read_text()), None)
+made_id = f"{made.parent.name}{made.stem}" if made else ""
+check("decision: created with it", e == "" and made is not None, e)
+e = call("update", {"item_id": made_id, "sender": ME, **FRESH}); check("own decision: raised by create, written again", e == "" and json.loads(made.read_text())["metadata"].get("draft") == "Hello, new text.", e)
+d = json.loads(made.read_text()); d["status"] = "completed"; made.write_text(json.dumps(d))
+before = made.read_text(); e = call("update", {"item_id": made_id, "sender": ME, **FRESH, "draft": "Late."}); check("a completed item's decision is not rewritten", e != "" and made.read_text() == before, e)
+
 # ---- 4 an ordinary key, and one from before the marks
 def unlimited(label, key):
     as_key(key); put(6, mover=THEM, next=f"{ME}: build it"); put(7, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")
