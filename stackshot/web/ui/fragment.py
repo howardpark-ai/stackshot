@@ -176,6 +176,8 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     # id lookups made through a variable (the brief's `$` helper, the landing update's list of parts): the fragment's own, as the literal ones are (_BY_ID, _BY_HASH)
     ("function $(s,r){return (r||document).querySelector(s)}", "function $(s,r){return (r||(s.charAt(0)==='#'?SSI_in():document)).querySelector(s)}"),
     ("var o=document.querySelector(q),n=D.querySelector(q)", "var o=(q.charAt(0)==='#'?SSI_in():document).querySelector(q),n=D.querySelector(q)"),
+    # the redraw notes what the fragment itself holds, never a shell's element of the same class or id
+    ("var e=document.querySelector(q);if(e)stamp(e)", "var e=SSI_in().querySelector(q);if(e)stamp(e)"),
     # a late answer for a fragment the shell already replaced swaps nothing
     ("function apply(t){var D=new DOMParser()", "function apply(t){if(!B.isConnected)return 'busy';var D=new DOMParser()"),
     # a sent answer opens the item (or the page with the sent notice) through the shell; with no one to take it the form is simply given back

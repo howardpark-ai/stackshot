@@ -919,7 +919,7 @@ check("header: the board's title carries stackshot's icon, decorative, at the fa
       re.search(r'<h1 class="site"><a href="/"><img class="logo" src="' + re.escape(_fav) + r'" alt="" aria-hidden="true">', qh) is not None and f'<link rel="icon" href="{_fav}"' in qh
       and "h1 .logo,.site .logo{width:1.2em;height:1.2em;" in bq._css(), _fav)
 check("top sections: the home page remembers its folds as every page does (its script is the shared fold script, the swap carries the live open state over and hands a fresh fold to the stored one, and it reads no storage itself)",
-      "localStorage.getItem(K+k)" in ui_render._FOLD_JS and "localStorage.setItem(K+k,v)" in ui_render._FOLD_JS and "if(k in f){if(d.open!==f[k])d.open=f[k]}else if(window.stackshotFold)window.stackshotFold(d);d._fs=d.open" in ui_render._LIVE_JS
+      "localStorage.getItem(K+k)" in ui_render._FOLD_JS and "localStorage.setItem(K+k,v)" in ui_render._FOLD_JS and "if(k in f){if(d.open!==f[k])d.open=f[k]}else if(window.stackshotFold)window.stackshotFold(d);d._fs=d.open" in ui_render._REDRAW_JS
       and "localStorage" not in ui_render._LIVE_JS and "<script>" + ui_render._FOLD_JS + "</script>" in qh)
 import _colors as _C1; _qh_full, qh = qh, _C1.without_colortool(qh)      # the color tool's library (shared/colortool.js) watches data-theme with a MutationObserver: the next check reads the page without its script blocks
 check("board: the pre-paint fold script is in the head, as on the item and project pages, so a remembered fold is applied before the first paint",
@@ -947,7 +947,7 @@ check("panel sections: the Machines cards share one set of three columns (the ma
 check("panel sections: the fold script (not the panel's own scripts) keeps Machines, Runners, Anchor hub and Audit per browser, and the in-place swap keeps each fold as it is on screen",
       "stackshot.fold" not in ui_render._PANEL_JS and "sessionStorage" not in ui_render._PANEL_JS and "localStorage" not in ui_render._AUDIT_JS and "sessionStorage" not in ui_render._AUDIT_JS
       and "#panel" not in ui_render._FOLD_JS and _pj == ui_render._PANEL_JS
-      and "o.querySelectorAll('details.fold').forEach(function(d){f[d.getAttribute('data-fold')]=d.open})" in ui_render._LIVE_JS and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in ui_render._LIVE_JS
+      and "o.querySelectorAll('details.fold').forEach(function(d){f[d.getAttribute('data-fold')]=d.open})" in ui_render._REDRAW_JS and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in ui_render._REDRAW_JS
       and "stackshot.fold." not in ui_render._LIVE_JS and "audit-panel" not in ui_render._FOLD_JS, ui_render._PANEL_JS[:200])
 check("sections: a hash to a section or to a line inside one opens it; the three counts' links do too", "el.closest('details.fold')" in _js.replace("el.closest&&el.closest", "el.closest") and "el.querySelector('details.fold')" in _js
       and "addEventListener('hashchange'" in _js and all(f'href="#{h}"' in qh[qh.find('id="counts"'):qh.find("</nav>", qh.find('id="counts"'))] for h in ("your-move", "agents-at-work", "waiting-list")), _js)
@@ -1115,9 +1115,9 @@ _fj = ui_render._FOLD_JS
 check("scope groups: on load a fold rendered open closes on a stored '0'; a closed one (a section) still opens only on '1'",
       "var v=get(d.getAttribute('data-fold'));if(d.open){if(v==='0')d.open=false}else if(v==='1')d.open=true" in _fj and "get(d.getAttribute('data-fold'))==='1')d.open=true" not in _fj, _fj)
 check("scope groups: the in-place swap carries each fold's live state both ways (a closed group stays closed, an open one open)",
-      "o.querySelectorAll('details.fold').forEach(function(d){f[d.getAttribute('data-fold')]=d.open})" in ui_render._LIVE_JS
-      and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in ui_render._LIVE_JS and "localStorage" not in ui_render._LIVE_JS[ui_render._LIVE_JS.find("function swap"):ui_render._LIVE_JS.find("function apply")]
-      and "if(f[d.getAttribute('data-fold')])d.open=true" not in ui_render._LIVE_JS, ui_render._LIVE_JS[ui_render._LIVE_JS.find("function swap"):][:400])
+      "o.querySelectorAll('details.fold').forEach(function(d){f[d.getAttribute('data-fold')]=d.open})" in ui_render._REDRAW_JS
+      and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in ui_render._REDRAW_JS and "localStorage" not in ui_render._REDRAW_JS
+      and "if(f[d.getAttribute('data-fold')])d.open=true" not in ui_render._REDRAW_JS, ui_render._REDRAW_JS[ui_render._REDRAW_JS.find("function swap"):][:400])
 check("scope groups: a hash to a line opens every fold around it; to a section, just the section",
       "if(el.matches&&el.matches('section')){var s=el.querySelector('details.fold');if(s&&!s.open)s.open=true}" in _fj
       and "else for(var d=el.closest&&el.closest('details.fold');d;d=d.parentElement&&d.parentElement.closest('details.fold'))if(!d.open)d.open=true;" in _fj, _fj)
@@ -2358,7 +2358,7 @@ check("errors: a redirect (sign-in) or a non-OK answer of the page itself counts
       "if(!r.ok||r.redirected)throw 0" in L and "typeof d.ts!=='number'){draw();return}" in L and ".catch(function(){if(!out)down=true})" in L
       and "if(r.status===401){out=true;throw 0}" in L and "if(r.status===401){out=true;down=false;w.stop();draw()}" in L)
 check("errors: a newer render updates the page in place; busy (focus, selection, typed text, an open side-panel menu) holds only the block it is in, which then gets the banner when it itself changed",
-      "if(tried===ts){newer=true;return}return update(ts)" in L and "if(busy(o)){stuck=true;return}" in L and "if(!later&&!stuck){if(BM)" in L and "return stuck?'busy':later?'later':'done'" in L
+      "if(tried===ts){newer=true;return}return update(ts)" in L and "var why=held(o,n,D);if(why){" in ui_render._REDRAW_JS and "if(!held){if(BM)" in L and "return held||'done'" in L
       and "else if(k==='busy')newer=true" in L and "if(busy())return 'busy';throw 0" in L and "function busy(r){r=r||document;" in L
       and "#panel[data-pbusy],#panel-menu:not([hidden])" in L and "INPUT|TEXTAREA|SELECT" in L and "r.contains(a)" in L and "r.contains(g.anchorNode)" in L)
 check("errors: no reload loop — a stamp already reloaded for only gets the banner; no stamp on the page never reloads",
@@ -2377,8 +2377,8 @@ check("live: an event goes through seen() (the typing / field / selection deferr
 check("in place: a different shell (a deploy's script or style), a different block set or a missing block falls back to the reload",
       "if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}" in L and "Object.keys(V).join(' ')){if(busy())return 'busy';throw 0}" in L and "if(!o||!n){if(busy())return 0;throw 0}" in L)
 check("in place: only a changed block is swapped; a block with a popover open waits; folds, the live audit line and the scroll are kept",
-      "if(V[k]===W[k])return;" in L and "if(o.querySelector('details:not(.fold)[open]')){later=true;return}" in L
-      and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in L and "if(oa&&na)na.parentNode.replaceChild(oa,na)" in L and "if(window.scrollY!==y)window.scrollTo(0,y)" in L)
+      "P.filter(function(p){return V[p[0]]!==W[p[0]]})" in L and "if(o.querySelector('details:not(.fold):not(.istepabout)[open]'))return 'later'" in ui_render._REDRAW_JS
+      and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in ui_render._REDRAW_JS and "if(oa&&na)na.parentNode.replaceChild(oa,na)" in ui_render._REDRAW_JS and "window.scrollBy(0,by)" in ui_render._REDRAW_JS)
 check("in place: the render stamp and the 'as of' move only when every block is in; the page scripts hear stackshot:swapped",
       "R=S;M.content=String(S)}" in L and "document.dispatchEvent(new Event('stackshot:swapped'))" in L
       and "document.addEventListener('stackshot:swapped',hdr)" in he and "document.addEventListener('stackshot:swapped',function(){tick();rcv()})" in he)
@@ -2490,7 +2490,7 @@ for _rx, _sub in ui_render._VOLATILE: _av = _rx.sub(_sub, _av)
 check("audit on: _VOLATILE takes the whole card (rows, button, message) out of the Audit block's fingerprint, the fold around it stays",
       _av.startswith('<section id="audit-panel"><details class="fold" data-fold="audit-panel" open><summary><h2 class="hdr">Audit</h2></summary></details><button type="button" class="pgrip" id="pgrip-audit-panel"') and 'id="audit"' not in _av, _av)
 check("audit on: the card keeps the ids the page script finds it by (#audit, #audit-now, .a-txt, .a-msg) and the live swap carries the live card over by #audit",
-      all(x in ha for x in ('id="audit"', 'id="audit-now"', 'class="a-txt"', 'class="a-msg"')) and "o.querySelector('#audit')" in ui_render._LIVE_JS
+      all(x in ha for x in ('id="audit"', 'id="audit-now"', 'class="a-txt"', 'class="a-msg"')) and "o.querySelector('#audit')" in ui_render._REDRAW_JS
       and "E=document.getElementById('audit')" in AJ and "N=document.getElementById('audit-now')" in AJ and "T=E.querySelector('.a-txt')" in AJ and "E.querySelector('.a-msg')" in AJ)
 # findings in the log: counted by group over the last 24 hours, older ones left out, the group's number marked
 _LOG.write_text("\n".join(json.dumps(r) for r in (

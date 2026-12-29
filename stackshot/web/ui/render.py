@@ -9,7 +9,7 @@ from stackshot.web.ui import PREFIX, under   # the (empty) root prefix: every ad
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui.render_css import _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _ABOX_CSS, _RUN_CSS   # the page CSS constants (render_css.py), under the names this module always had
 from stackshot.web.ui.render_js import (_THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS,
-    _STAMP_JS, _COPY_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
+    _STAMP_JS, _COPY_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _REDRAW_JS, _AUDIT_JS,
     _PANEL_DOCK_PX)   # the page scripts and head blocks (render_js.py), under the names this module always had
 from stackshot.core.store import is_test, load_dir   # a test item is read by no list; a letter folder's items by id, through the cached reader
 from stackshot.web.ui.render_text import (next_steps, sentences, nested_html, when_words, age_words, link_label, dur, ago, landed_ago, esc, esc_dq, _update_word,
@@ -290,6 +290,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
 {BL["agents-at-work"]}
 {BL["queued-release"]}
 {BL["waiting-list"]}
+<script>{_REDRAW_JS}</script>
 </main>
 {_panel_frame(BL)}
 </div>

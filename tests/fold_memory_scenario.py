@@ -336,7 +336,8 @@ if not shutil.which("node"):
     check("node is available for the fold simulation", False)
 else:
     live = r2._LIVE_JS
-    swap_src = live[live.index("function swap(o,n){"):live.index("function apply(t)")]
+    redraw = r2._REDRAW_JS      # what replaces a block or a row in the live page
+    swap_src = redraw[redraw.index("function swap(o,n){"):redraw.index("function place(")]
     head_js = FH[len("<script>"):-len("</script>")]
     payload = json.dumps({"pages": html, "head": head_js, "fold": FJ, "swap": swap_src, "panel": sorted(PANEL_KEYS)})
     sp = subprocess.run(["node", "-e", SIM], input=payload, capture_output=True, text=True, timeout=120)
@@ -366,7 +367,7 @@ else:
         check("a hashchange to a section opens it and keeps the hash; a hash that names nothing changes nothing", hh["hashchangeOpens"] and hh["unknownIgnored"], hh)
         check("a hash opens its section as soon as the body script has run, before the load event (not only after the page has loaded)", hh["opensBeforeLoad"], hh)
         sw = o["swap"]
-        check("the live swap (the real function from _LIVE_JS): the old block's on-screen state is kept, a fold the old block did not have gets its stored state, the store is unchanged, other blocks are left alone",
+        check("the live swap (the real function from _REDRAW_JS): the old block's on-screen state is kept, a fold the old block did not have gets its stored state, the store is unchanged, other blocks are left alone",
               sw["keepsLive"] and sw["freshGetsStored"] and sw["storeIntact"] and sw["otherBlockKept"], sw)
         check("after a swap a toggle of the swapped-in fold is recorded (the delegated listener), and a swap with nothing stored writes nothing", sw["keepsRecording"] and sw["noStoreNoWrite"], sw)
 
