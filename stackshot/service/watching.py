@@ -47,6 +47,7 @@ from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_open, meta_of
+from stackshot.core.text import one_line
 
 
 
@@ -132,7 +133,7 @@ def watch_ask(gid: str, meta: dict[str, Any], what: str) -> tuple[str, list[dict
     if kept is not None:
         return kept
     sent_pending = _draft.to_send({"metadata": meta})
-    was = " ".join(str(meta.get("ask") or "").replace(" \u00b7 ", ", ").split())      # an ask that did not parse is still the question the item had: it goes in the Stakes
+    was = one_line(str(meta.get("ask") or "").replace(" \u00b7 ", ", "))      # an ask that did not parse is still the question the item had: it goes in the Stakes
     shaped = lambda stakes: _shaped(stakes, _watch.END_QUESTION.format(item=_gh.shown(gid)))
     ask = shaped(_watch.END_SENT_PENDING) if sent_pending else shaped(_clip_line(f"it was waiting on: {was}", 120)) if was else shaped(_clip_line(what, 90))
     if _hooks().rmod_parse_ask(ask) is None:

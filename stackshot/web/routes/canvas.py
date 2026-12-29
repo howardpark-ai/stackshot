@@ -30,6 +30,7 @@ from stackshot.web import live as _live
 from stackshot.web import i18n as _i18n
 from stackshot.web.auth.signin import _ui_guard
 from stackshot.web.ui import canvas as _ui_canvas, under
+from stackshot.web.ui import item_words as _item_words
 
 _METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]      # every one answered here, so a refusal says why
 NOT_YET = "refused: canvases are not created or edited through the board before the cutover; this address reads them"
@@ -118,7 +119,8 @@ async def canvas_shell(request: Request):
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
     if (shell := _mb.canvas_redirect(request, got[0]["number"], got[1])) is not None:      # `/<board>/canvas/<n>` is `/?board=<board>&canvas=<n>` in the `/` shell, for a canvas the store has
         return shell
-    return HTMLResponse(_ui_canvas.shell(got[0], got[1]))
+    with _item_words.reading(request.cookies):      # an item switched to its original takes its canvas with it
+        return HTMLResponse(_ui_canvas.shell(got[0], got[1]))
 
 
 async def canvas_list(request: Request):

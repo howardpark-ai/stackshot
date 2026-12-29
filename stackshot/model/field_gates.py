@@ -35,6 +35,7 @@ from stackshot.model import title_label as _tl
 from stackshot.model import title_short as _ts
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import ask_shape as _ask
+from stackshot.core.text import one_line
 
 
 # ----------------------------------------------------------------------------- gates (all deterministic)
@@ -54,7 +55,7 @@ def _close_reason_max() -> int:
 def _fit(text: str, limit: int) -> str:
     """Free text as one line of at most `limit` characters (0 = no limit): whitespace collapsed, cut at a word with an ellipsis that is counted. For what the server writes itself,
     where a gate must never refuse it (a close's reason, a subject it builds)."""
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     if not limit or len(t) <= limit:
         return t
     room = max(limit - 2, 1)
@@ -300,7 +301,7 @@ def fit_subject(text: str) -> str:
     """A subject the server builds itself (a script's item, a job's alert), said short instead of cut: whole clauses within [subject] max_length, never a mark of a cut (title_short.short), so a gate never refuses
     it and none is stored clipped. The text with its spaces collapsed when it fits. For a session's own subject the gate refuses a long one and asks for a reword."""
     lim = _subject_max()
-    return _ts.short(text, lim) or re.sub(r"\s+", " ", str(text or "")).strip()[:lim or None]
+    return _ts.short(text, lim) or one_line(text)[:lim or None]
 
 
 def fix_bare_urls(description: str, stored: str | None = None, session: bool = False) -> str:

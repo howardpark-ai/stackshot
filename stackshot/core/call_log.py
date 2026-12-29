@@ -330,7 +330,7 @@ def record(tool: str, ok: bool, *, item: str = "", sender: str = "", why: str = 
         if told:
             row["note"] = told
     h_kind, h_how = handled_of(fixes) if ok and tool == "message" else ("", "")
-    one_item, one_sender = re.sub(r"\s+", " ", str(item or "")).strip()[:40], re.sub(r"\s+", " ", str(sender or "")).strip()[:80]
+    one_item, one_sender = one_line(item)[:40], one_line(sender)[:80]
     if not ok or fixes:
         row["item"], row["sender"] = one_item, one_sender
     elif req >= 0:
@@ -341,21 +341,21 @@ def record(tool: str, ok: bool, *, item: str = "", sender: str = "", why: str = 
     if req >= 0:
         row["req"] = int(req)
         if ok and tool == "message" and to and not h_kind:          # a message that went through names its target too: the retry of a refused message is matched on it
-            row["to"] = re.sub(r"\s+", " ", str(to)).strip()[:TO_MAX]
+            row["to"] = one_line(str(to))[:TO_MAX]
     if h_kind:          # a message the relay handled where it once refused: the refusal site's kind, the target and what was done, so the weekly count can show it as handled
-        row["to"] = re.sub(r"\s+", " ", str(to or "")).strip()[:TO_MAX]
+        row["to"] = one_line(to)[:TO_MAX]
         row["kind"] = re.sub(r"[^a-z0-9-]+", "-", h_kind.lower()).strip("-")[:40]
         row["outcome"] = "handled"
         row["how"] = re.sub(r"[^a-z0-9-]+", "-", h_how.lower()).strip("-")[:HOW_MAX]
     if not ok:
         if call and not row["item"]:
             row["call"] = re.sub(r"\s+", "", str(call))[:16]
-        why = re.sub(r"\s+", " ", str(why or "")).strip()
+        why = one_line(why)
         row["why"] = why if len(why) <= WHY_MAX else why[:WHY_MAX - 1].rstrip() + "…"
         if rlen >= 0:
             row["rlen"] = int(rlen)
         if to:
-            row["to"] = re.sub(r"\s+", " ", str(to)).strip()[:TO_MAX]
+            row["to"] = one_line(str(to))[:TO_MAX]
         if kind:
             row["kind"] = re.sub(r"[^a-z0-9-]+", "-", str(kind).lower()).strip("-")[:40]
         if text and str(text).strip():
