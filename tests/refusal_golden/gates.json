@@ -482,6 +482,9 @@
  "gates/waits-time-shape": [
   "ToolError: Refused: waits[1]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM, a real date (got 'soon')"
  ],
+ "gates/waits-time-shape-at-gate": [
+  "ToolError: Refused: waits[1]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM (+04), a real date (got 'soon')"
+ ],
  "gates/waits-with-single-wait": [
   "ToolError: Refused: waits is a wait on a list and does not go with wait_kind: put each thing waited on in a line of waits and the backstop day in until (waits=[{\"kind\": \"anchor\", \"anchor\": \"<url>\", \"event\": \"<what is expected there>\"}, {\"kind\": \"item\", \"after\": \"<board name>#N\"}], wait_mode=\"all\", until=\"YYYY-MM-DD\" (kinds time | anchor | item | relay | event; 2 to 8 lines; until is the backstop day)); clear_wait=true ends a wait on its own"
  ],
