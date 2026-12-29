@@ -16,7 +16,7 @@ view holds the server's own clients alone: the fleet-state store and the merge w
 link excepted: it is the fleet tool's, see "Session links" below).
 
 machine.json   {letter, fleet, claude, checked, master, `master_session`, online: {ok, since}, source[, setup, updates, stackshot]}   (below)
-sessions.json  {uuid: {name, url, seen, machine[, `previous_name`, `renamed_at`, status, gone, sleeping]}}   (url: the fleet tool's link, below; sleeping: its mark of a sleeper, below)
+sessions.json  {uuid: {name, url, seen, machine[, `previous_name`, `renamed_at`, status, gone, sleeping]}}   (url: the fleet tool's link, below; sleeping: the mark of a sleeper, below)
 The files are rewritten only when a fact changes (the times alone never do it), because a new mtime republishes the board.
 
 Identity apart from presence (without it a pane relaunch would leave the board drawing owners as raw
@@ -31,7 +31,8 @@ names it as owner (its uuid or its name), so the store cannot grow without bound
 A sleeper is neither: the fleet tool puts a session that has been idle for a while to sleep (its process ends, its pane stays, a line addressed
 to it wakes it) and marks its row in the links store below with `sleeping`, the ISO time it went to sleep. Such a session is in no puller's poll,
 so a row with a non-empty `sleeping` is kept from `gone`, from the hook TTL and from the horizon for as long as the mark is there, and the view's row
-carries `sleeping`; stackshot only reads the mark, never writes it and never wakes anyone. A sleeper has no puller to report a rename either: the fleet tool's rename of a sleeping
+carries `sleeping`; stackshot only reads the mark, never writes it and never wakes anyone. A machine whose store the server does not read says the same of its own sessions in its poll
+(`sleeping`, puller 16): that mark is kept on the row of this state, for rows that machine holds alone, and also for a session released to it. A sleeper has no puller to report a rename either: the fleet tool's rename of a sleeping
 session republishes its link row under the new name, so the view's row takes its name from that row (`sleeper_names`; the name it held before becomes `previous_name`). When the mark goes the normal rules start from that moment.
 A sleeper last reported from a box that was later retired (`[fleet] retired_letters`) would keep that box's letter for ever, since no puller reports a sleeper: where the
 agents' box (`[agents_box] ssh`) names a machine of the view that is not retired, such a row is read as that machine's (`sleeper_homes`: in the view, so in every reader, and in

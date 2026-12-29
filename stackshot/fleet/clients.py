@@ -395,6 +395,7 @@ def release(name: str, to: str, ids: list[str] | None = None, now: float | None 
         for u in rows:
             s = st["sessions"][u]
             s["machine"] = letter
+            s.pop("sleeping", None)      # the old machine's word; the new one says it again if so
             s.pop("by", None)      # the last reporter's vouching does not move with the row
         st.setdefault("released", {})[key] = pin
         _write(STATE, st); _materialize(st, now)
@@ -488,6 +489,7 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         else:
             s.pop("stopped", None)
     s["machine"] = letter; s["seen"] = _iso(now); s["via"] = via
+    s.pop("sleeping", None)                                                  # it reports, so it is awake
     if rec.get("member"):
         s["member"] = True
     else:
@@ -560,12 +562,15 @@ def seen(machine: str, uuid: str, now: float | None = None) -> bool:
 
 
 def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] | None = None, partial: bool = False,
-            now: float | None = None) -> dict[str, Any]:
+            now: float | None = None, sleeping: Any = None) -> dict[str, Any]:
     """A puller's poll: the machine is alive, and these are the sessions live on it. The list replaces what the server knew
     of that machine unless `partial` (a puller told to serve only some): a session not on it is marked gone and stays as
     last known (its identity; a pane between its /exit and its resume during a recycle comes back under the same id). A session
-    the fleet tool's store marks asleep (`sleeping`: no process, its pane stays) is in no poll and is not marked gone for it."""
+    the fleet tool's store marks asleep (`sleeping`: no process, its pane stays) is in no poll and is not marked gone for it.
+    `sleeping`: the puller's own {transcript uuid: time it went to sleep}. It is taken for rows this machine already holds and
+    for no other, and stands until the machine reports the session live or a full poll no longer lists it."""
     now = time.time() if now is None else now
+    slept = {str(u).strip().lower(): str(t)[:40] for u, t in sleeping.items() if _ts(t)} if isinstance(sleeping, dict) else {}
     with _locked():
         st = load(); m = _machine(st, machine)
         if not _lv.puller_online(m, now):
@@ -588,7 +593,12 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
         if not partial:
             for u, s in st["sessions"].items():
                 if s.get("machine") == m["letter"] and u not in keep:
+                    s.pop("sleeping", None)
                     s.setdefault("gone", _iso(now))      # (_expire, below, lifts it again from a sleeper: no process to poll is no sign it is gone)
+        for u, since in slept.items():
+            s = st["sessions"].get(u)
+            if s and s.get("machine") == m["letter"] and u not in keep:
+                s["sleeping"] = since
         _expire(st, now)
         _write(STATE, st); _materialize(st, now); flag_lag(st)
         out = dict(m)
@@ -680,7 +690,7 @@ def _expire(st: dict[str, Any], now: float) -> None:
     draw that owner. A session the fleet tool's store marks asleep (`sleeping_sessions`) is neither marked gone nor forgotten: it
     stays present until the mark goes."""
     live = {m["letter"] for m in st["machines"].values() if _lv.puller_online(m, now)}
-    asleep = sleeping_sessions()
+    asleep = sleeping_sessions(st)
     for u, s in st["sessions"].items():
         if u in asleep:                       # asleep, not gone: never expired while the store marks it, and a stamp set before the mark was read is lifted; when the mark goes, the normal rules start from that moment
             s.pop("gone", None); s["seen"] = _iso(now)      # its sign of life is the mark itself: `seen` follows it, so a hook-only sleeper that wakes or loses its mark starts its TTL from that moment
@@ -704,7 +714,7 @@ def sessions_on(machine: str) -> dict[str, dict[str, Any]]:
     st = load(); m = st["machines"].get(machine)
     if not m:
         return {}
-    home = sleeper_homes(st, sleeping_sessions())
+    home = sleeper_homes(st, sleeping_sessions(st))
     return {u: ({**s, "machine": home[u]} if u in home else s) for u, s in st["sessions"].items() if home.get(u, s.get("machine")) == m["letter"]}
 
 
@@ -743,7 +753,7 @@ def sleeper_homes(st: dict[str, Any], asleep: dict[str, str]) -> dict[str, str]:
     gone = _flt.not_drawn()
     if not gone or not asleep:
         return {}
-    rows = [u for u, s in st["sessions"].items() if s.get("machine") in gone and u.strip().lower() in asleep]
+    rows = [u for u, s in st["sessions"].items() if s.get("machine") in gone and u.strip().lower() in asleep and not _lv.sleeping(s)]
     if not rows:
         return {}
     to = _agents_letter(st, gone)
@@ -832,14 +842,18 @@ def session_links() -> dict[str, str]:
     return out
 
 
-def sleeping_sessions() -> dict[str, str]:
-    """transcript uuid (lowercased) → the time it went to sleep (the `sleeping` ISO string, as the fleet tool wrote it), for every session the store marks asleep: its process has ended while its
-    pane stays, and a line addressed to it wakes it. Read with the links (one file read, never raises); only a non-empty string counts, and a session that wakes has no key."""
+def sleeping_sessions(st: dict[str, Any] | None = None) -> dict[str, str]:
+    """transcript uuid (lowercased) → the time it went to sleep (an ISO string), for every session asleep: its process has ended while its pane stays, and a line addressed to it wakes it.
+    Two sources: the fleet tool's link store (one file read, never raises), and what the machine that holds a row said in its own poll (`checkin`), honored while that machine is on record.
+    Only a non-empty string counts, and a session that wakes has no key. `st`: the state in hand, when it is newer than the file."""
     session_links()
     marks = dict(_LINKS.get("sleep") or {})
-    for pin in load().get("released", {}).values():      # the mark the old machine still publishes speaks for a session that left it
+    st = load() if st is None else st
+    for pin in st.get("released", {}).values():      # the mark the old machine still publishes speaks for a session that left it
         for u in pin["ids"]:
             marks.pop(u, None)
+    letters = {m.get("letter") for m in st["machines"].values()}
+    marks.update({u: _lv.sleeping(s) for u, s in st["sessions"].items() if _lv.sleeping(s) and s.get("machine") in letters})
     return marks
 
 
@@ -867,7 +881,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
     operator = str(_cfg.get("fleet", "operator_session") or "")        # the one way to name the operator session
     out: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     links = session_links()
-    asleep = sleeping_sessions(); sleep_name = sleeper_names()
+    asleep = sleeping_sessions(st); sleep_name = sleeper_names()
     home = sleeper_homes(st, asleep)                      # a sleeper stored under a retired box's letter is read under the agents' machine's
     for name, m in sorted(st["machines"].items(), key=lambda kv: _checked_in(kv[1])):      # one card per letter: the record that checked in last is written last
         L = m["letter"]; on = _lv.puller_online(m, now)
@@ -881,7 +895,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
                 r["machine"] = L
             if u.strip().lower() in asleep:                   # asleep: present, never gone (a stamp left from before the mark was read is not shown), with the time it went to sleep
                 r.pop("gone", None); r["sleeping"] = asleep[u.strip().lower()]
-                nm = sleep_name.get(u.strip().lower())        # renamed while it slept: the link row has the name it has now, the server's record the one it went to sleep under
+                nm = None if _lv.sleeping(s) else sleep_name.get(u.strip().lower())        # renamed while it slept: the link row has the name it has now, the server's record the one it went to sleep under
                 if nm and nm != r["name"]:
                     if r["name"]:
                         r["previous_name"] = r["name"]
