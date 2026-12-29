@@ -801,7 +801,7 @@ async def client_write(request: Request):
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
         facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
-        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")))
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")), sleeping=body.get("sleeping"))
         if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
             _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
