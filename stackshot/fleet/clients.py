@@ -416,7 +416,8 @@ def _released_elsewhere(st: dict[str, Any], letter: str, uuid: str, name: str) -
 
 def release(name: str, to: str, ids: list[str] | None = None, now: float | None = None) -> dict[str, Any]:
     """Give the one session named `name` to the machine `to`: its rows on every other machine become that machine's, and the rows as they were are saved. `ids`: more
-    transcript ids of the session (the session registry's), held to the same machine. → the release record. Raises ValueError, with nothing written."""
+    transcript ids of the session (the session registry's), held to the same machine. A moved row the old machine had stopped reporting counts as gone from now, not from that stop: one the new machine
+    never reports is dead again only [client] dead_after_minutes later. → the release record. Raises ValueError, with nothing written."""
     now = time.time() if now is None else now
     key = name.strip().casefold()
     with _locked():
@@ -436,6 +437,8 @@ def release(name: str, to: str, ids: list[str] | None = None, now: float | None 
             s["machine"] = letter
             s.pop("sleeping", None)      # the old machine's word; the new one says it again if so
             s.pop("by", None)      # the last reporter's vouching does not move with the row
+            if s.get("gone"):      # the old machine's word too: the time without a report counts from now on the new one, until its poll says more
+                s["gone"] = _iso(now)
         st.setdefault("released", {})[key] = pin
         _write(STATE, st); _materialize(st, now)
     return pin

@@ -16,10 +16,11 @@ from typing import Any
 from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
+from stackshot.core.machine_names import renamed as _renamed
 from stackshot.service import decision_figure as _figure
 from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, retired, since, switch_boxes, switch_enabled, unused, with_since
+from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, retired, shown_names, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
 from stackshot.web.ui import asset, explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
@@ -75,7 +76,7 @@ def _tag(col: str) -> str:
     return _i18n.t("runners.shared", name=col[:-len(ORG_MARK)]) if col.endswith(ORG_MARK) else col
 
 
-def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
+def _li(x: dict[str, Any], now: float, tag: str = "", names: dict[str, str] | None = None) -> str:
     """One runner: a dot, its name, its state word and what goes with it (the job it is on; why it is offline or disabled). `tag` is the repo list it came from, when the page has more than one."""
     st = x["state"]
     if st == "running":
@@ -95,7 +96,7 @@ def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
     else:
         cls, word, tail = "idle", "idle", ""
     tg = f' <span class="rtag">{_e(tag)}</span>' if tag else ""
-    return (f'<li class="rn {cls}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(x["name"])}</b> '
+    return (f'<li class="rn {cls}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e((names or {}).get(x["name"], x["name"]))}</b> '
             f'<span class="rst">{_e(_i18n.t("runners.st." + word))}</span>{tg}{" " + tail if tail else ""}</li>')
 
 
@@ -445,12 +446,13 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap, now) + recent_html(snap, now))
     failed = snap.get("failed") or []
+    names = shown_names([x["name"] for x in snap["runners"]], _renamed())
     body = []
     for b in boxes:
         mine = sorted((x for x in snap["runners"] if x["box"] == b), key=lambda x: (cols.index(x["repo"]) if x["repo"] in cols else len(cols), _natural(x["name"])))
         sw = swm.get(b) or {"ok": False, "why": "unread"}
         state, scls, dim = _machine_state(mine, sw)
-        lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "") for x in mine]
+        lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "", names) for x in mine]
         for r in cols:                                   # a list GitHub could not give: its runners on this machine are unknown, said once on the row
             if (r in failed or (r.endswith(ORG_MARK) and "org:" + r[:-len(ORG_MARK)] in failed)) and not any(x["repo"] == r for x in mine):
                 lis.append(f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>')
