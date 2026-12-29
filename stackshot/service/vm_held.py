@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextvars
 import dataclasses
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, NoReturn
@@ -24,6 +25,7 @@ from stackshot.model import ask_shape as _ask_shape
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model import timeline as _timeline
+from stackshot.core.text import one_line
 from stackshot.model.item import is_open, meta_of
 from stackshot.service import agent_keys as _keys
 from stackshot.service import measure_stamps as _measures
@@ -47,6 +49,8 @@ ALLOWED: dict[str, frozenset[str] | None] = {      # None: a tool that only read
     "complete": frozenset("description happened item_id outcome outcome_text reason sender superseded_by".split()),
 }
 _CANVAS_READS = ("read", "history", "list")
+_HEAD_WORDS = {"from": "sender", "to": "recipients", "cc": "recipients", "subject": "subject", "attachments": "attachments", "in_gmail_draft": "Gmail draft"}      # a draft_head key as the member reads it
+_SERVER_WORDS = re.compile(r"^(?:Changed: [^.]*\.|Nothing changed\.) ")      # what `_say_changed` puts before the writer's sentence
 _QUESTION = frozenset({"ask", "options", "draft", "draft_head", "links"})      # what of an open decision its raiser may write again
 _REVISION = _QUESTION | {"happened", "item_id", "sender", "agent"}      # …and every argument such a call may carry
 _UNSENT = {f.name: f.default for f in dataclasses.fields(UpdateArgs) if f.default is not dataclasses.MISSING}      # what `update` reads as not passed; any other value, an empty one too, is acted on or may be
@@ -178,12 +182,40 @@ def check_save(gid: str, shown: str, before: dict[str, Any] | None, after: dict[
         _refuse(call.agent, call.tool, "member-record", f"and this write would change a member's step or words already recorded on {shown}. Leave those as they are: no done, dropped or reword on a member's step.")
 
 
+def _repeats(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """Did this write add no sentence, or the writer's own last one again (the server's words before it aside, and a cut end allowed for)?"""
+    had, has = _timeline.entries(before)[-1:], _timeline.entries(after)[-1:]
+    if not had or had == has:
+        return had == has
+    said, new = _SERVER_WORDS.sub("", had[0]["text"]), has[0]["text"] if has else ""
+    return new.startswith(said[:-1]) if said != had[0]["text"] and said.endswith("…") else new == said
+
+
+def _changed_parts(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """The parts of the question this write changed, in the words of the timeline line, read from the stored values and never from the call."""
+    head, was = after.get("draft_head") or {}, before.get("draft_head") or {}
+    parts = [("question", one_line(after.get("ask")) != one_line(before.get("ask"))), ("choices", after.get("options") != before.get("options")),
+             ("message text", after.get("draft") != before.get("draft")),      # as stored: a line break moved is a change too
+             *((word, head.get(key) != was.get(key)) for key, word in _HEAD_WORDS.items()), ("links", (after.get("links") or []) != (before.get("links") or []))]
+    return list(dict.fromkeys(word for word, moved in parts if moved))
+
+
+def _say_changed(before: dict[str, Any], meta: dict[str, Any]) -> None:
+    """Put the changed parts before the writer's sentence in the timeline entry this write added: the writer picks the sentence, the server says what moved. The sentence is cut to fit, the parts never."""
+    entries = _timeline.entries(meta)
+    parts = _changed_parts(before, meta)
+    head = f"Changed: {', '.join(parts)}. " if parts else "Nothing changed. "
+    said, room = entries[-1]["text"], _timeline.MAX - len(head)
+    entries[-1]["text"] = head + (said if len(said) <= room else said[:room - 1].rstrip() + "…")
+    meta[_timeline.KEY] = entries
+
+
 def _check_revised(call: Call, shown: str, before: dict[str, Any], after: dict[str, Any]) -> None:
     """What the revising write saves, whatever form its arguments took: the decision still asked, no part of it emptied, and (on its first save) a new timeline entry."""
     gone = [k for k in sorted(_QUESTION) if before.get(k) and not after.get(k)]
     if gone or "decision" not in [str(n).lower() for n in _as_list(after.get("needs"))]:
         _refuse(call.agent, call.tool, "emptied", f"and this write would empty part of the decision open on {shown}. Send the new value of what changed; a part cannot be removed.")
-    if not call.logged and _timeline.entries(after)[-1:] == _timeline.entries(before)[-1:]:
+    if not call.logged and _repeats(before, after):
         _refuse(call.agent, call.tool, "no-happened", f"and `happened` repeats the last sentence on {shown}: say what changed this time.")
 
 
@@ -199,6 +231,7 @@ def mark(gid: str, before: dict[str, Any] | None, after: dict[str, Any]) -> None
         rec.update(key=call.agent, revised=True)
         if not call.logged:
             call.logged = True
+            _say_changed((before or {}).get("metadata") or {}, meta)
             asked = meta.get(_measures.ASKED) or []
             if len(asked) == len(((before or {}).get("metadata") or {}).get(_measures.ASKED) or []):      # the save's own stamp added none: the same words asked again
                 meta[_measures.ASKED] = [*asked, time.time()]

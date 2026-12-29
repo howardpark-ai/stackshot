@@ -248,7 +248,22 @@ e = call("update", {"item_id": "a30", "sender": ME, **FRESH, "draft_head": {"to"
 asked = meta_at(30).get("asked_at") or []
 check("own decision: unsent defaults are no argument", e == "", e)
 check("own decision: a rewrite puts the question to the member anew, once", len(asked) == len(before_asked) + 1 and asked[-1] >= t0, (before_asked, asked))
-check("own decision: what happened is on the timeline", "The recipient changed" in json.dumps(meta_at(30)), meta_at(30))
+def last_line(i): return meta_at(i)["timeline"][-1]["text"]
+check("own decision: what happened is on the timeline", last_line(30) == "Changed: recipients. The recipient changed", last_line(30))
+def rewrite_line(label, said, want, **change):
+    e = call("update", {"item_id": "a30", "sender": ME, **{**FRESH, "draft_head": meta_at(30)["draft_head"], **change}, "happened": said})
+    check(f"timeline line, {label}", e == "" and last_line(30) == want, (e, last_line(30)))
+head = meta_at(30)["draft_head"]
+rewrite_line("a recipient changed under a misleading sentence", "Fixed a typo", "Changed: recipients. Fixed a typo", draft_head={**head, "to": "third@example.org"})
+rewrite_line("every part", "Rewrote it", "Changed: question, choices, message text, recipients, subject, links. Rewrote it", ask=ASK, options=[OPTS[0], {**OPTS[1], "line": "Nothing is sent."}],
+             draft="Hello, another text.", draft_head={"to": "fourth@example.org", "subject": "The offer"}, links=[{"label": "Offer", "url": "https://example.org/offer2"}])
+rewrite_line("line breaks of the message alone", "Tidied", "Changed: message text. Tidied", ask=ASK, options=meta_at(30)["options"], draft="Hello,\nanother text.")
+rewrite_line("nothing changed", "Asking again", "Nothing changed. Asking again", ask=ASK, options=meta_at(30)["options"], draft=meta_at(30)["draft"])
+long = "A" * 160
+e = call("update", {"item_id": "a30", "sender": ME, **{**FRESH, "ask": ASK, "options": meta_at(30)["options"], "draft": "Short.", "draft_head": meta_at(30)["draft_head"]}, "happened": long})
+check("timeline line: a long sentence is cut, never the changed parts", e == "" and last_line(30).startswith("Changed: message text. AAA") and last_line(30).endswith("…") and len(last_line(30)) == 160, (e, last_line(30)))
+untouched("the same long sentence again", {"happened": long, "ask": ASK, "options": meta_at(30)["options"], "draft": "Short."})
+e = call("update", {"item_id": "a30", "sender": ME, **{**FRESH, "draft_head": meta_at(30)["draft_head"]}, "happened": "The recipient changed"}); check("timeline line: an older sentence may be said again", e == "", e)
 untouched("the same sentence again", {"happened": "The recipient changed"}, want_line=True)
 
 # another VM-held agent, and a decision another session raised on an item the agent moves
