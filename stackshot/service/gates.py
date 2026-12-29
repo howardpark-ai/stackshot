@@ -1912,11 +1912,11 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         named = [x for x in (_model.norm_who(am.get("mover")), _model.norm_who(am.get("then")), *_needs_sessions(am)) if x and not (dflt and _handoff.ho_same(x, dflt) and _anc.same_session(x, _model.norm_who(am.get("then"))) and not _anc.same_session(x, _model.norm_who(am.get("mover"))))]
         if not any(_handoff.ho_same(to, x) for x in named):      # a session the write did not name (the project's builder or -main agent, which an item with no mover falls to) is no hand-off the writer made
             return
-        why = _handoff.handoff_pane(to)
+        why = _handoff.handoff_taker_pane(to)
         if not why:
             return
         project = str((meta_of(after)).get("project") or "")
-        live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_pane(n)]
+        live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_taker_pane(n)]
     except Exception as e:  # noqa: BLE001
         print(f"handoff: {gid} send-time check failed, writing as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return

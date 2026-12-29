@@ -338,6 +338,7 @@ class Env:
     cold_call: bool = True
     inbox_grace: float = 10.0                                                # minutes after a line was queued (the inbox, a paused or unreachable pane) that it counts as read, when no ack is seen
     pane: Callable[[str], str] = lambda who: ""                              # "" when the session may have a live pane, else why not (the message tool's dead-pane rule)
+    retired: Callable[[str], bool] = lambda who: False                       # a retired session takes no item, whatever its pane reads
     status: Callable[[str], tuple[str, float]] = lambda who: ("", 0.0)       # (busy | idle | shell | "", when the status last changed, epoch s) from the CLI's registry
     started: Callable[[str], float] = lambda who: 0.0                        # when the session's live process started (epoch s; 0.0 when unknown) from the CLI's registry: a start after the delivery is a relaunch
     background: Callable[[str], list[str]] = lambda project: []              # the project's builder alone (a list of one, or none)
@@ -376,7 +377,7 @@ def clock_start(r: dict[str, Any], env: Env) -> float:
     d = r.get("delivered_at")
     if d:
         return float(d)
-    q = r.get("queued_at")
+    q = r.get("queued_at") or r.get("failed_at")      # a notice that could not be delivered to a pane that is there is timed as one that waits
     return float(q) + env.inbox_grace * 60 if q else 0.0
 
 
@@ -394,12 +395,10 @@ def relaunched(r: dict[str, Any], env: Env, who: str) -> str:
 
 
 def _due(r: dict[str, Any], env: Env, who: str, clock_only: bool = False) -> str:
-    """Why this open, untaken hand-off is due now ("" when it is not): two failed pushes, the clock, or the recipient's turn that ended with no write (not when `clock_only`: a front
+    """Why this open, untaken hand-off is due now ("" when it is not): the clock, or the recipient's turn that ended with no write (not when `clock_only`: a front
     agent's turn ends with every conversation it has with its owner, so a peer hand-off is timed by the take minutes alone)."""
     start = clock_start(r, env)
     if not start:
-        if int(r.get("attempts") or 0) >= 2 and not r.get("queued_at"):
-            return f"a push to {env.label(who)} failed twice"
         return ""
     if env.now < start:
         return ""
@@ -424,12 +423,12 @@ def next_step(item: dict[str, Any], r: dict[str, Any] | None, old: str, why: str
     origin = clean((r or {}).get("origin") or sender)
     if int((r or {}).get("steps") or 0) < MAX_STEPS:
         for name in env.background(clean(meta.get("project"))):
-            if is_session_name(name) and not is_tried(name) and not env.pane(name):
+            if is_session_name(name) and not is_tried(name) and not env.retired(name) and not env.pane(name):
                 return Step("move", gid, why, old, name, "redirect", sender if is_session_name(sender) else "")
         cold = (r or {}).get("cold") if isinstance((r or {}).get("cold"), dict) else None
         if env.cold_call and cold_ok and not cold and not env.peer(item, old):      # a peer front agent's item is never put to the cold call: its `close` and `ask_owner` answers would take the item from a mover nobody asked
             return Step("cold", gid, why, old, sender=sender if is_session_name(sender) else "")
-        if allow_return and is_session_name(origin) and not is_tried(origin) and not env.is_front(origin, clean(meta.get("project"))) and not env.pane(origin):
+        if allow_return and is_session_name(origin) and not is_tried(origin) and not env.is_front(origin, clean(meta.get("project"))) and not env.retired(origin) and not env.pane(origin):
             return Step("move", gid, why, old, origin, "return", origin)
     reasons = [why]
     if not env.background(clean(meta.get("project"))):
@@ -440,7 +439,7 @@ def next_step(item: dict[str, Any], r: dict[str, Any] | None, old: str, why: str
 
 
 def _enter(gid: str, who: str, why: str, env: Env, gone: bool = True) -> Step:
-    """The step that brings an item to the one ladder (`env.ladder`): a due hand-off asks the mover again first; a mover whose pane is gone, or whose pushes failed, has nothing to ask and starts at the cold call."""
+    """The step that brings an item to the one ladder (`env.ladder`): a due hand-off asks the mover again first; a mover whose pane is gone has nothing to ask and starts at the cold call."""
     return Step("enter", gid, why, who, via="gone" if gone else "")
 
 
@@ -448,7 +447,7 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
     """What the pass does now, over the open items (`items` {gid: item}). Pure: nothing is changed. Only an item with a hand-off record made by this machinery is looked at (an item
     from before the deploy is the migration's, step 4: see `gone_unrecorded`; with `env.cover_all`, the [model] switchover, an item with no record is looked at for its gone mover too), alive, with a session as its mover and that mover the record's:
       - the mover's session is gone (the dead-pane rule), on an item written within `gone_days`: down section 5 without the sender; or
-      - the hand-off was delivered (or queued, plus the inbox grace) and not taken in `minutes`, or the mover's turn ended with no write, or two pushes failed: down section 5, the
+      - the hand-off was delivered (or queued, plus the inbox grace) and not taken in `minutes`, or the mover's turn ended with no write: down section 5, the
         sender last.
     Not looked at: the owner as mover (never times out), a hand-off already taken, one with a cold call running, one whose recovery was already asked; a front agent's item is exempt from the
     clock and the turn end (a peer's hand-off in a front-only project, `env.peer`, is not: it is clocked by the take minutes alone), not from the gone mover.
@@ -493,7 +492,7 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
             continue
         start = clock_start(r, env)
         if env.ladder and not gone:
-            out.append(_enter(gid, who, due, env2, gone=int(r.get("attempts") or 0) >= 2 and not r.get("delivered_at")))      # the one ladder: the mover is asked again first (the ask), then the pane is looked at after the look time, the cold call, the builder; two failed pushes mean the ask cannot reach it, so it starts at the cold call
+            out.append(_enter(gid, who, due, env2, gone=False))      # the one ladder: the mover is asked again first (the ask), then the pane is looked at after the look time, the cold call, the builder
             continue
         if due and not gone and not r.get("reminded_at") and start and env.now - start < env.minutes * 60 and env.remind(item, who):
             continue                   # due only by the turn-end rule: a background agent that will be reminded waits for the clock, so the reminder's "in N minutes" is true

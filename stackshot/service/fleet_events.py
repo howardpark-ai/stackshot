@@ -142,7 +142,7 @@ def inbox_flag_tick(now: float | None = None) -> list[str]:
 
 
 def _usable(name: str) -> bool:
-    """Can a call to this session be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not marked gone. `name` may be the session's permanent id or an old
+    """Can a call to this session be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not gone past the grace (a relaunch under way is not gone). `name` may be the session's permanent id or an old
     name as well: the page is read under the name it lists the session by now."""
     if not name:
         return False
@@ -151,7 +151,7 @@ def _usable(name: str) -> bool:
         if _sr.retired(name) or (roles.get(_sr._role_name(roles, name)) or {}).get("retired"):
             return False
         row = _sessions_index().get(_sr.resolve(name) or name)
-        return row is None or _lv.running(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row marked gone says so
+        return row is None or _lv.present(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row gone past the grace says so
     except Exception:  # noqa: BLE001
         return True
 
@@ -223,6 +223,8 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
         byid = idx.get(_sr.resolve(name) or name)
         rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") == name] + ([byid] if isinstance(byid, dict) else [])
         if rows and not any(_lv.running(r) for r in rows):
+            if any(_lv.present(r) for r in rows):
+                return True, ""      # being relaunched: the line waits for the new process
             return False, "its pane is gone"
         slept = next((_lv.sleeping(r) for r in rows if _lv.sleeping(r)), "")
         if slept and not any(_lv.running(r) and not _lv.sleeping(r) for r in rows):

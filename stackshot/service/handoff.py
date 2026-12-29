@@ -151,6 +151,13 @@ def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
     return whys[0] if all(whys) else ""
 
 
+def handoff_taker_pane(who: str, idx: dict[str, Any] | None = None) -> str:
+    """`handoff_pane` for a session that is to be given work: a retired one takes none, whatever its heartbeat row still reads."""
+    if _sr.retired(who):
+        return "a retired session"
+    return handoff_pane(who) if idx is None else handoff_pane(who, idx)
+
+
 def handoff_registered(who: str, idx: dict[str, Any] | None = None) -> bool:
     """Is there a row in the CLI's registry on this box for the session `who`, of any kind and of a live process (`liveness.registered`)? The names and ids are `handoff_pane_row`'s."""
     w = str(who or "").strip()
@@ -306,7 +313,7 @@ def handoff_env(now: float) -> "_ho.Env":
             reminded[key] = handoff_reminder_target(who, cells["roles"], front=key[1])
         return reminded[key]
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
-                   gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
+                   gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx), retired=_sr.retired,
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
                    exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
                    ladder=_laddersvc.ladder_on(), laddered=lambda g, w, at: _laddersvc.laddered(g, w, now, at))
@@ -529,7 +536,7 @@ def handoff_pushed(gids: str, owner: str, outcome: str, why: str = "") -> None:
     """Called by tell_woken when a push to `owner` about these items is over: `outcome` is push.py's last line (delivered … | queued … | inbox …), or "failed". A delivered push
     makes the open hand-off to that session delivered now (its clock starts); one that waits (`inbox`, `queued`: the machine is away, the pane is not reachable now, a reboot's pause)
     is neither delivered nor failed: the puller's ack makes it delivered (handoff_acked), else the clock starts [model] handoff_inbox_grace_minutes after it was queued; only a
-    refusal or an error is a failure: sent once more, and a second failure sends the item down section 5 with the sender told on the item (a front agent that is not clocked, one handed the item by the server in a step hand-over or an orphan
+    refusal or an error is a failure: sent once more, and a second failure sends an item whose mover's pane is gone down section 5 with the sender told on the item; while the pane is there the item stays and the take clock runs from that failure (a front agent that is not clocked, one handed the item by the server in a step hand-over or an orphan
     hand-over, is neither sent it again nor laddered: the failure is a History line and the item stays with it; a peer's hand-off is clocked, so it is retried once and then laddered). Never raises."""
     if not handoff_on():
         return
@@ -553,6 +560,10 @@ def handoff_pushed(gids: str, owner: str, outcome: str, why: str = "") -> None:
                     changed = bool(act)
                     if act and handoff_exempt(it, owner):      # a front agent that is not clocked (the notice of a front-only project's step hand-over or orphan hand-over, the server's own record with no clock; a peer hand-off, a listed session's own move, is clocked, so it is retried and laddered): no second push and no ladder, whose last rung would ask the project's -main agent (maybe this one) to recover; the failure stays on the item
                         _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} was not delivered ({_clip_line(why or outcome, 100)}): a front agent is sent no second notice, the item shows on the board")
+                        act = ""
+                    elif act == "fallback" and not handoff_taker_pane(str((_ho.record_of(it) or {}).get("to") or owner)):      # a failed delivery alone moves nothing: the pane is there, so the clock runs as for a line that waits
+                        _ho.record_of(it).setdefault("failed_at", now)
+                        _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} could not be delivered ({_clip_line(why or outcome, 100)}): the item stays with it")
                         act = ""
                 if changed:
                     _writes.save(g, it)
@@ -653,7 +664,7 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
         if not mine and partial and why == "no pane of it is in the heartbeat":
             return ""                                                          # no row, while a machine's view is partial: it may be on that machine
         return why
-    rows = _succ.plan(items, reg, ho_derive, gone, _session_label, back_of=handoff_background, front_only=_anc.front_only)
+    rows = _succ.plan(items, reg, ho_derive, gone, _session_label, back_of=handoff_background, front_only=_anc.front_only, retired=_sr.retired)
     out.update(checked=True, read=len(items), found=len(rows))
     if len(rows) > ORPHAN_CEILING or len(rows) > len(items) // 4:
         out.update(ceiling=True, moved=[{"id": _gh.shown(r["gid"]), "project": r["project"], "from": _session_label(r["from"]) if r["from"] else "", "to": r["to"], "tier": r["tier"], "why": r["why"]} for r in rows if r["to"]][:ORPHAN_MAX],
@@ -697,7 +708,7 @@ def handoff_fallback(gid: str, why: str, cold_ok: bool = True, cold_at: float | 
             return []
         if r.get("reason") and r["reason"] not in why:
             why = f"{r['reason']}; {why}"
-        if _laddersvc.ladder_on() and not r.get("stall"):      # the one ladder: two failed pushes mean the ask cannot reach the mover, so the item starts at the cold call
+        if _laddersvc.ladder_on() and not r.get("stall"):      # the one ladder: what brings an item here (no usable cold call; two failed pushes to a pane that is gone) leaves no ask to make, so it starts at the cold call
             st = _ho.Step("enter", gid, why, str(r.get("to") or ""), via="gone")
         else:
             st = _ho.next_step({**item, "gid": gid}, r, str(r.get("to") or ""), why, handoff_env(now), gid=gid, cold_ok=cold_ok)

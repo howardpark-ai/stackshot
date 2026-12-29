@@ -185,7 +185,7 @@ def admit(project: str, frm: str = "", tried: "tuple[str, ...] | list[str]" = ()
     for i, n in enumerate(names):
         st = _state(n, now, snap)
         try:
-            dead = _handoff.handoff_pane(n, idx) if idx is not None else "the fleet's index was not read"
+            dead = _handoff.handoff_taker_pane(n, idx) if idx is not None else "the fleet's index was not read"
         except Exception as e:  # noqa: BLE001
             dead = f"its pane could not be checked ({e.__class__.__name__})"
         at = max([v for k, v in stamps.items() if same(k, n)] + [_last_handed(items, n, same)])
