@@ -1,46 +1,9 @@
 """clients.py — what the server knows of machines and sessions from its own clients (the
 design doc).
 
-A session registers itself (its SessionStart hook → POST /client/register) and each machine's puller reports, with every
-poll, the sessions that are live on that machine (POST /client/poll): that poll is also the machine's sign of life. The
-server keeps both as its own state (<state>/clients/state.json) and materialises them in the shape every reader already
-knows — <letter>/{machine,sessions}.json under <state>/clients/fleet/, the shape the fleet state had before it. config.fleet_dir()
-points the readers there, so the server, the hub, the renderer, the version tracker and the pane gate read one view. The
-view holds the server's own clients alone: the fleet-state store and the merge with it were removed in an earlier change (a session's
-link excepted: it is the fleet tool's, see "Session links" below).
+See docs/fleet-modules.md, "clients.py": the files, identity and presence, sleepers and session links.
 
-machine.json   {letter, fleet, claude, checked, master, master_session, online: {ok, since}, source[, setup, updates, stackshot]}   (below)
-sessions.json  {uuid: {name, url, seen, machine[, previous_name, renamed_at, status, gone, sleeping]}}   (url: the fleet tool's link, below; sleeping: its mark of a sleeper, below)
-The files are rewritten only when a fact changes (the times alone never do it), because a new mtime republishes the board.
-
-Identity apart from presence (without it a pane relaunch would leave the board drawing owners as raw
-transcript ids or the CLI's placeholder name, without their link). A session's
-identity — name, machine, previous_name — stays on record and in the view with no time limit; only its presence
-expires: a session its puller stopped reporting (or, on a machine with no puller checking in, one with no sign of life
-for session_ttl_hours) is marked `gone` and stays as it was last seen. Readers tell the two apart through fleet.py
-(running / present / by_name): for GRACE = online_minutes a gone session is still expected back under the same id (a pane
-between its /exit and its resume); past that it is an identity record, never mistaken for a live one, and a live session
-reusing its name wins. A record gone longer than session_horizon_days is forgotten, unless an open board item still
-names it as owner (its uuid or its name), so the store cannot grow without bound while the board never loses an owner.
-A sleeper is neither: the fleet tool puts a session that has been idle for a while to sleep (its process ends, its pane stays, a line addressed
-to it wakes it) and marks its row in the links store below with `sleeping`, the ISO time it went to sleep. Such a session is in no puller's poll,
-so a row with a non-empty `sleeping` is kept from `gone`, from the hook TTL and from the horizon for as long as the mark is there, and the view's row
-carries `sleeping`; stackshot only reads the mark, never writes it and never wakes anyone. A sleeper has no puller to report a rename either: the fleet tool's rename of a sleeping
-session republishes its link row under the new name, so the view's row takes its name from that row (`sleeper_names`; the name it held before becomes `previous_name`). When the mark goes the normal rules start from that moment.
-A sleeper last reported from a box that was later retired ([fleet] retired_letters) would keep that box's letter for ever, since no puller reports a sleeper: where the
-agents' box ([agents_box] ssh) names a machine of the view that is not retired, such a row is read as that machine's (`sleeper_homes`: in the view, so in every reader, and in
-`sessions_on`); the stored record keeps its letter, so a later report from a puller or a hook still moves it for good.
-The CLI's own placeholder names (nameSource auto or collision, or a name of its shape "<os user>-<2 hex>" whatever nameSource
-came with it, before a /rename) never displace a name on record.
-
-Session links come from the fleet tool. A pane's `url` in the
-view is the url the fleet tool writes for that transcript id in its own live store, [client] session_links (default "": no
-links; <letter>/sessions.json for every letter there, the shape the stackshot–sala contracts fix): whatever link the tool
-gives a pane, or nothing. stackshot builds no session link itself: a session with no row there, or a row with an empty url,
-has no link and is named plainly, whatever its bridge does. This brings back a read of the fleet tool's store, the one an earlier change
-removed with the fleet-state merge, for the links alone: names, machines and presence still come from the server's own
-clients. A missing or unreadable store is logged once and gives no links.
-Cloud and Cowork sessions (cse_…) are not in this view: cloud.py keeps their claude.ai links.
+A session's identity stays on record with no time limit; only its presence expires.
 """
 from __future__ import annotations
 

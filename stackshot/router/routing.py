@@ -1,15 +1,9 @@
 """routing.py — the routing log: one line for every notice stackshot recorded for a project, and how it was ruled (by the router, whose
 rulings carry its name; the `route` tool overrules one).
 
-Part of the pilot, now the router's for every project.
-anchor-hub records each anchor notice it delivers; the server records an agent's board write and a message addressed to a project.
-The router answers each line with a ruling: passed (to an agent) · merged (into a digest) · archived (kept in the log and the daily digest record,
-delivered to no one) · held (for a session's next turn, held.py) · dropped. A line with no ruling is
-pending — the router's backlog, and the sign that it is behind. A line recorded with `pilot` false (a direct anchor, a log-only one)
-is only a count of what came in.
+See docs/router-modules.md, "routing.py": who records a line, the rulings and the store.
 
-Store: <state>/routing/<project key, "/" → "__">.jsonl, append-only. A notice line carries an id; a ruling is a later line
-naming that id (the last one wins), so the hub and the server can both append without rewriting. Stdlib only.
+The store is append-only: a ruling is a later line naming the notice's id, and the last one wins. Stdlib only.
 """
 from __future__ import annotations
 

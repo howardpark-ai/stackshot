@@ -1,15 +1,9 @@
 """job_drift.py: the timers installed on this machine held against the jobs record (`client.py job-drift`). Stdlib only: it runs on every box.
 
-    installed(user_dir, system_dir, account)  -> {(account, name): sorted trigger lines} of the timers that are not a package's
-    under_users(records, timers, system_dir)  -> the same, a system timer filed under its service's User= where a record names that account
-    drift(records, timers, accounts)          -> [(kind, account, name, detail)], in a stable order
-    windows_host()                            -> whether this is a Windows machine, WSL included
+See docs/fleet-modules.md, "job_drift.py": which timers count and the drift kinds.
 
-A timer file (or the file it links to) under /usr/ or /lib/ is a package's, as is one snapd writes (`snap.*`); a template (`@`) is not a job. A system timer's account is the User= of the service it starts (drop-ins applied) when a record names that
-account for it, else `root`. The trigger lines are the `On...=`
-lines of [Timer], drop-ins applied in name order (an empty assignment clears the list, as systemd reads it). Kinds: unrecorded (a timer with no record: made by hand), missing (a repeating job with no timer),
-schedule (the two differ), archived (an archived job's timer is still here), member-left and runs-as-gone (what the record itself says no longer holds).
-A Windows machine's scheduled tasks are not read, so there a repeating job with no timer is `not-checked` instead of missing; it is not drift."""
+A Windows machine's scheduled tasks are not read.
+"""
 from __future__ import annotations
 
 import os
