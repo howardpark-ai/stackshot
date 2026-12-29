@@ -1,5 +1,4 @@
 nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
-header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
 header.top .hbar:has(.acct-n){padding-right:calc(16px + var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
 header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}nav.bchips .btail{display:flex;align-items:center;gap:8px;max-width:100%}

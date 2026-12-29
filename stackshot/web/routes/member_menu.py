@@ -6,7 +6,7 @@ that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. 
 personal board sends them there. The Shell row of a person with a machine of their own leads to `/shell` (routes/user_shell.py). Nothing here reads a board's items, and nothing here links, proxies
 or passes on a sala screen or the owner's shell.
 
-The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot: <name>` title is taken out), at its foot the account row, whose popup
+The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot` title is taken out), at its foot the account row, whose popup
 holds the sign-in address, the theme, the language and sign out."""
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ _NO_STORE = {"Cache-Control": "no-store"}
 # The rows stackshot has a page for: the row's id -> (the page, whether the `/` shell draws it for one board only, so with none to name it goes to `/`, every board)
 _VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True), "canvas": ("/canvas", True)}
 _HEADER = '<header class="top">'      # where a page's header starts (render_panel.py `page_header`)
-_ACCOUNT_TITLE = re.compile(r'<(p|h1) class="site acct-n">.*?</\1>', re.S)      # the header's `stackshot: <name>` (my_boards_links.account_title): the menu holds the icon and the name instead
+_ACCOUNT_TITLE = re.compile(r'<(p|h1) class="site acct-n">.*?</\1>', re.S)      # the header's `stackshot` title (my_boards_links.account_title): the menu holds the icon and the person's name instead
 _OLD_SIGN_OUT = re.compile(rf'<p><a href="{_links.LOGOUT}">[^<]*</a></p>')      # the all-boards page's own sign-out link (routes/my_boards.py): the account popup has it
 _SIGN_IN_PAGES = ("/ui/", "/app-signin/", "/app-update/")      # the sign-in's own pages carry no menu (the signed-out page still sends the cookie it deletes)
 
@@ -172,7 +172,7 @@ async def _soon(request: Request, row: dict) -> Response:
     def page() -> str:
         from stackshot.web.ui import render as R
         name = _menu.label(row)
-        head, _board_drawn = _mb._head(html.escape(name))
+        head, _board_drawn = _mb._head(name)
         frame = R._frame_open(pinned=False) + '<header class="top"><div class="hbar"></div></header>'      # no site title: the menu's head is the brand (`put` adds the menu's button here)
         if not mine:      # no member of this server's board: its address is in no address of the page
             head, frame = _links.rootward(head), _links.rootward(frame)
