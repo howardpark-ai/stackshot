@@ -22,6 +22,7 @@ from stackshot.core import instance as _inst
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import retired_inputs as _retired
+from stackshot.core.text import one_line
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
 from stackshot.service import agent_keys as _agent_keys
@@ -41,7 +42,7 @@ def _refusal_line(tool: str, args: Any, err: BaseException) -> str:
     """the log line for a tool call the server refused: the tool, the item id and the sender as the call named them, and the reason (the ToolError's
     text, whitespace folded, clipped to REFUSAL_LOG_MAX). Only those four: never the call's other arguments, so a description, a draft or a said line stays out of the log."""
     a = args if isinstance(args, dict) else {}
-    one = lambda v, n: re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+    one = lambda v, n: one_line(v)[:n]
     item, sender = one(a.get("item_id"), 40), one(a.get("sender"), 80)
     reason = re.sub(r"\s+", " ", str(err)).strip()
     if len(reason) > REFUSAL_LOG_MAX:
@@ -170,7 +171,7 @@ class _RefusalLog(_MW):
             try:
                 a = getattr(msg, "arguments", None)
                 a = a if isinstance(a, dict) else {}
-                gid, who = _written_item(name, a, result), re.sub(r"\s+", " ", str(a.get("sender") or "")).strip()[:80]
+                gid, who = _written_item(name, a, result), one_line(a.get("sender"))[:80]
                 made = {k for k, _ in fixes}
                 back = dict.fromkeys(k for k in _calls.bounces(gid, who, a, since=began) if k not in made)          # a fix this writer left open on this item, made before this call began, that this write undoes or redoes: each kind once, even where the store holds two of it
                 fixes = fixes + [(_calls.BOUNCE + k, "") for k in back if _calls.BOUNCE + k not in made]      # …and not again when the call already counted it itself

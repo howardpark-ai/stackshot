@@ -31,6 +31,7 @@ from stackshot.core import members as _members
 from stackshot.core import proc as _proc
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
+from stackshot.core.text import one_line
 from stackshot.github import ghsync as _gh
 from stackshot.github import pr_state as _prs
 from stackshot.model import activity as _activity
@@ -151,7 +152,7 @@ CHECK_GH: dict[str, Any] = {}       # "<api> <owner/repo>" → the ghsync client
 def parse_check(text: str, gid: str = "") -> str:
     """A done check as a session writes it → its stored form (the kind, then its argument, normalised); refused, with the valid
     forms, when it is none of them. `gid` = the item it is written on (item_closed may not name the item itself)."""
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     kind, _, arg = s.partition(" ")
     kind = kind.lower()
     bad = lambda why: ToolError(f"Refused: check {text!r}: {why}. check is {CHECK_HOW}")
@@ -443,7 +444,7 @@ def check_words(gid: str, item: dict[str, Any] | None = None) -> str:
     """The item's check line's tail for get and the replies: what the pass found last."""
     rec = checks_load()["items"].get(gid) or {}
     err = str(rec.get("err") or "")
-    cur = " ".join(str((meta_of(item or {})).get("check") or "").split())      # the note is true only of the check now on the item, while his decision is still open
+    cur = one_line((meta_of(item or {})).get("check"))      # the note is true only of the check now on the item, while his decision is still open
     met = f"; met, and waiting for {_mgates.asked_word((meta_of(item)) if item else None)}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
     seen = f"; the reply read as {rec['state']} at the last pass" if rec.get("state") and cur.startswith("delivered ") else ""
     return " (the server closes the item when it passes" + met + seen + (f"; not readable at the last pass: {err}" if err else "") + ")"
@@ -594,7 +595,7 @@ def check_tick(now: float | None = None) -> list[str]:
         if it is None:
             continue
         meta = meta_of(it)
-        check = " ".join(str(meta.get("check") or "").split())
+        check = one_line(meta.get("check"))
         if not check:
             continue
         keep = {"met": check} if (st["items"].get(gid) or {}).get("met") == check else {}     # the waiting note was written for this check: a pass that cannot tell (an error, a race) keeps the record, only a clean "not met" resets it

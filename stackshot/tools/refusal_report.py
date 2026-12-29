@@ -51,6 +51,7 @@ from stackshot.core import call_log as _cl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import datewords as _datewords  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
+from stackshot.core.text import one_line
 from stackshot.core import atomic as _atomic  # noqa: E402
 from stackshot.core import statefile as _statefile  # noqa: E402
 
@@ -149,7 +150,7 @@ def _runs(got: list[dict[str, Any]], window: float, minimum: int) -> list[list[d
 
 
 def _fold(text: Any) -> str:
-    return " ".join(str(text or "").casefold().split())
+    return one_line(str(text or "").casefold())
 
 
 def similar(a: Any, b: Any) -> bool:

@@ -78,6 +78,8 @@ import shlex
 import sys
 from pathlib import Path
 
+from stackshot.core.text import one_line
+
 HERE = Path(__file__).resolve().parents[2]
 
 
@@ -355,7 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd in ("rename", "keeper", "page-keeper") and a.apply and a.dry_run:
         print(f"project {a.cmd}: --apply and --dry-run contradict each other ({a.cmd} is a dry run unless --apply)", file=sys.stderr)
         return 2
-    if a.cmd == "page-keeper" and not a.hand_back and not " ".join(str(a.agent or "").split()):
+    if a.cmd == "page-keeper" and not a.hand_back and not one_line(a.agent):
         print("project page-keeper: --agent needs the name of a listed agent, and an empty name is none (to hand the pages back to the keeper above them, use --hand-back)", file=sys.stderr)
         return 2
     if a.cmd == "restore":

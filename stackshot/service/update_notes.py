@@ -149,7 +149,7 @@ def _dropped_lines_note(old: Any, new: Any) -> str:
     """The reply line of a write that changed the description and left out lines the old one held: every old line (whitespace trimmed and collapsed, the leading `- ` off, so a line that is only
     re-indented, re-spaced, reordered or moved under another bullet is kept) that no line of the new one matches, at most _DROPPED_NOTE_MAX of them, each cut at _DROPPED_NOTE_LINE_MAX, then
     "and N more". A reworded line is one dropped and one new line: the note shows its old text, so the writer can put a fact back. No refusal and nothing stored differently. "" when no line is dropped."""
-    key = lambda ln: " ".join(re.sub(r"^-[ \t]+", "", ln.strip()).split())
+    key = lambda ln: one_line(re.sub(r"^-[ \t]+", "", ln.strip()))
     kept = {key(ln) for ln in str(new or "").splitlines()}
     gone: list[str] = []
     for ln in str(old or "").splitlines():
