@@ -71,6 +71,8 @@ def answer_ok(x) -> bool:
     """A usable answer command: a string with no line break or other control character (checked before any trimming, so nothing is altered into
     shape), at most ANSWER_MAX chars once its ends are trimmed, and not empty. So the notice gains one line, never two."""
     return isinstance(x, str) and bool(x.strip()) and len(x.strip()) <= ANSWER_MAX and not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in x)
+_SLACK_POST_ANSWER = re.compile(r"slack_post ([A-Za-z0-9_][A-Za-z0-9_.-]*)")    # an answer command that names the `slack_post` tool and a channel: nothing that could end the quoted name
+_SLACK_TS = re.compile(r"[0-9]{1,12}\.[0-9]{1,8}")    # a Slack message's ts, as the tool takes it (service/slack_post.py)
 def direct_answer() -> dict[str, str]:
     """[anchor_hub] direct_answer: anchor id (the form of the `direct` keys) → the short command that answers in that anchor, e.g.
     `sala dm <app> -`. A direct notice ends with a line that names it (direct_notice). Read at each event, so a reload applies it.
@@ -302,11 +304,19 @@ def answer_line(ev: Event) -> str:
     """The last line of a direct notice for an anchor in [anchor_hub] direct_answer, newline first: "answer with: <command>". For a
     `sala dm <app> …` command with no --thread of its own, when the event carries a ts, a second line gives the command with `--thread <ts>`
     right after the app name (an option comes before the text), the ts being the thread the message is in (thread_ts) or else its own.
+    `slack_post <channel name>`, for a session that has the `slack_post` tool and no `sala`, is printed as that tool's call, and the
+    second line adds thread_ts when the ts has a Slack ts's shape.
     "" for an anchor with no entry."""
     cmd = direct_answer().get(ev.anchor)
     if not cmd: return ""
     out = f"\nanswer with: {cmd}"
     m = ev.meta or {}; ts = str(m.get("thread_ts") or m.get("ts") or "")
+    post = _SLACK_POST_ANSWER.fullmatch(cmd)
+    if post:
+        out = f'\nanswer with: slack_post(channel="{post[1]}", text="...")'
+        if _SLACK_TS.fullmatch(ts):
+            out += f'\nto reply in the thread: slack_post(channel="{post[1]}", thread_ts="{ts}", text="...")'
+        return out
     w = cmd.split(None, 3)
     if ts and w[:2] == ["sala", "dm"] and len(w) >= 3 and not w[2].startswith("-") and not any(x == "--thread" or x.startswith("--thread=") for x in cmd.split()):
         out += f"\nto reply in the thread: sala dm {w[2]} --thread {ts}" + (f" {w[3]}" if len(w) > 3 else "")

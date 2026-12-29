@@ -306,6 +306,19 @@ def part_direct():
           got.endswith("\nanswer with: sala dm my-app --as bot -\nto reply in the thread: sala dm my-app --thread 1790785040.000100 --as bot -"), got)
     got = unit("  sala dm my-app -  ", {"ts": "1790785040.000100"})
     check("the command's surrounding spaces are ignored", got.endswith("\nanswer with: sala dm my-app -\nto reply in the thread: sala dm my-app --thread 1790785040.000100 -"), got)
+    # `slack_post <channel name>`: printed as the tool's call, for a session with no sala
+    POST = '\nhi\nanswer with: slack_post(channel="team-briefing", text="...")'
+    got = unit("slack_post team-briefing", {"ts": "1790785040.000100"})
+    check("a slack_post command is printed as the tool's call, with the thread line carrying the message's ts",
+          got.endswith(POST + '\nto reply in the thread: slack_post(channel="team-briefing", thread_ts="1790785040.000100", text="...")'), got)
+    got = unit("  slack_post team-briefing ", {"ts": "1790785040.000100", "thread_ts": "1790780300.000100"})
+    check("a reply in a thread: the slack_post thread line carries thread_ts", got.endswith('thread_ts="1790780300.000100", text="...")'), got)
+    for label, meta in (("no ts", {"caught_up": True}), ("a ts of another shape", {"ts": '1790785040.000100", text="x'}), ("a ts that is not ASCII digits", {"ts": "\u0661.\u0662"})):
+        got = unit("slack_post team-briefing", meta)
+        check(f"slack_post, {label}: the answer line alone", got.endswith(POST), got)
+    for other in ('slack_post a"b', "slack_post a b", "slack_post -x", "slack_post #general", "slack_post", "slack_post a\\"):
+        got = unit(other, {"ts": "1790785040.000100"})
+        check(f"not of the slack_post form ({other}): printed as configured, no thread line", got.endswith(f"\nhi\nanswer with: {other}"), got)
     got = unit(CMD, {}, full="")
     check("an event with neither text nor ids (the one-line notice) gets the answer line after it, no thread line",
           got == core.notice(core.Event(**EV)) + "\nanswer with: sala dm my-app -", got)
