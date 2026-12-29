@@ -32,7 +32,7 @@ The session pick (section 16) and the report's destination (report_to).
 The Codex review trial (section 18): for a PR still open, `salamander codex-review <repo> <pr>` is started in a user unit of its own (detached with setsid when systemd-run fails) before the wait for the checks and never waited for, with the SALA_ variables set in the release's environment passed on; a merged or closed PR, a dry run, salamander missing or the review switched off (SALA_CODEX_REVIEW off, false, no or 0 in any case, [release] codex_review) start none, and a review that fails or hangs changes neither the release's result nor its duration; a systemd-run call that times out (it may have started the unit) gets the detached start as well; the caller's own SALA_CODEX_*, SALA_CONFIG and XDG_STATE_HOME never reach a scenario.
 
     tests/run-suite release        → exit 0 / 1  (the release queue and the CI-run poller are release_queue_scenario.py: tests/run-suite release_queue)"""
-import fcntl, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
+import fcntl, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile, threading, time
 import _scratch
 from _release_harness import *
 check("release.sh parses", subprocess.run(["bash", "-n", os.path.join(STACK, "release.sh")]).returncode == 0)
@@ -531,6 +531,77 @@ s = scenario("main-fetch-down", merge="ok", fetch_fails="999", extra={"RELEASE_W
 check("main cannot be fetched after the merge: three tries over two 2 s sleeps, then FAILED at deploy, merged and not deployed, the lock free",
       s["rc"] == 1 and not s["deployed"] and "FAILED at deploy: the PR is merged as 0106c0d, but main cannot be fetched from origin to deploy it (merged, not deployed; ./deploy.sh by hand)" in s["msg"]
       and s["sleeps"] == ["2", "2"] and lock_free(s), (s["msg"], s["sleeps"]))
+# the by-hand lines: each command is read out of release.sh's own words and pasted into a shell, on a real git checkout, with stubs for ssh and the deploy unit's script
+s = scenario("main-fetch-down-ssh", merge="ok", fetch_fails="999", deploy_ssh="deploy-host", extra={"RELEASE_WAIT_MAIN": "60"})
+check("...the same with [release] deploy_ssh: the by-hand line runs deploy.sh on that box",
+      s["rc"] == 1 and "(merged, not deployed; by hand: `ssh deploy-host 'cd ~/stackshot && ./deploy.sh'`)" in s["msg"] and "./deploy.sh by hand" not in s["msg"], s["msg"])
+RELEASE_SRC = pathlib.Path(STACK, "release.sh").read_text()
+bare = [l for l in RELEASE_SRC.splitlines() if re.search(r"\./deploy\.sh (by hand|once)\b", l.split("   #")[0])]
+check("no line of release.sh words a by-hand forward deploy itself", not bare, bare)
+BY_HAND = "\n".join(re.search(pat, RELEASE_SRC, re.S | re.M).group(0) for pat in (r"^NEVER_ROLLBACK=[^\n]*$", r"^never_rollback\(\) \{.*?^\}$", r"^no_rollback_words\(\) \{[^\n]*$",
+                    r"^deploy_host_ok\(\) \{[^\n]*$", r"^request_by_hand\(\) \{.*?^\}$", r"^rollback_by_hand\(\) \{.*?^\}$", r"^deploy_by_hand\(\) \{.*?^\}$"))
+bh = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-byhand-")); dirs.append(bh)
+BH_ENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("RELEASE_", "STACKSHOT_", "DEPLOY_"))}, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+          "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "PATH": f"{bh}/bin:" + os.environ.get("PATH", ""), "BH": str(bh)}
+def bh_git(*a): return subprocess.run(["git", "-C", str(bh / "co"), *a], env=BH_ENV, check=True, capture_output=True, text=True).stdout.strip()
+(bh / "bin").mkdir()
+(bh / "bin/python3").write_text('#!/bin/sh\necho "python3 $*" >> "$BH/calls"\n[ "$2" != write ] || echo req1\n')
+(bh / "bin/ssh").write_text('#!/bin/sh\necho "ssh $*" >> "$BH/calls"\ncase "$*" in *" result "*) exit ${BH_RESULT_RC:-0} ;; esac\n')
+for t in ("python3", "ssh"): (bh / "bin" / t).chmod(0o755)
+subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bh / "origin.git")], env=BH_ENV, check=True)
+subprocess.run(["git", "clone", "-q", str(bh / "origin.git"), str(bh / "co")], env=BH_ENV, check=True, capture_output=True)
+(bh / "co/tools").mkdir(); (bh / "co/tools/deploy_unit.py").write_text("")
+bh_git("add", "tools"); bh_git("commit", "-q", "-m", "c1"); C1 = bh_git("rev-parse", "HEAD")
+bh_git("commit", "-q", "--allow-empty", "-m", "c2"); C2 = bh_git("rev-parse", "HEAD")
+bh_git("commit", "-q", "--allow-empty", "-m", "c3"); C3 = bh_git("rev-parse", "HEAD")
+bh_git("push", "-q", "origin", "main")
+
+
+def by_hand_words(call, head=C2, good="", run=True, rc=0, **var):   # the words release.sh prints for this route, and the calls their command makes when pasted into a shell
+    bh_git("reset", "-q", "--hard", head)
+    (bh / "last-good").write_text(good + "\n" if good else ""); (bh / "calls").unlink(missing_ok=True)
+    var = {"DEPLOY_SSH": "", "DEPLOY_REQUEST": "", "REQUEST_FLAG": "--user", "REQUEST_UNIT": "stackshot-deploy.service", "CHECKOUT_UNIT": "", "ROLLBACK_CMD": "", "HERE": str(bh / "co"),
+           "LAST_GOOD": str(bh / "last-good"), "LOCK_FILE": str(bh / "lock"), "LOCK_WAIT": "30", "DEPLOY_ENV": "", **var}
+    code = "".join(f"{k}={shlex.quote(v)}\n" for k, v in var.items() if k != "DEPLOY_ENV") + f"DEPLOY_ENV=({var['DEPLOY_ENV']})\n{BY_HAND}\n{call}\n"
+    words = subprocess.run(["bash", "-uc", code], env=BH_ENV, capture_output=True, text=True, timeout=60).stdout
+    cmd = re.search(r"`(.*)`", words) or re.search(r"by hand(?:, in [^:]*)?: (.*)$", words)
+    if run and cmd: subprocess.run(["bash", "-c", cmd.group(1)], cwd=bh / "co", env={**BH_ENV, "BH_RESULT_RC": str(rc)}, capture_output=True, text=True, timeout=60)
+    return words, (bh / "calls").read_text().splitlines() if (bh / "calls").exists() else []
+
+
+FWD = "deploy_by_hand 'by hand'"
+words, calls = by_hand_words(FWD, run=False)
+check("by hand, one box: ./deploy.sh here", words == "./deploy.sh by hand", words)
+words, calls = by_hand_words(FWD, run=False, DEPLOY_ENV="FOO=1")
+check("by hand, one box with [deploy] env: the variables go with it, as the release passes them", words == "env FOO=1 ./deploy.sh by hand", words)
+words, calls = by_hand_words(FWD, DEPLOY_SSH="deploy-host")
+check("by hand, deploy_ssh: the pasted command runs deploy.sh on that box", calls == ["ssh deploy-host cd ~/stackshot && ./deploy.sh"], (words, calls))
+words, calls = by_hand_words(FWD, DEPLOY_SSH="-oProxyCommand=evil")
+check("by hand, a deploy_ssh that is no host name: no command is printed", "`" not in words and "-oProxy" not in words and calls == [], words)
+START, RESULT = "ssh deploy-host systemctl --user start stackshot-deploy.service", "ssh deploy-host cd ~/stackshot && python3 tools/deploy_unit.py result req1"
+def asked(back): return [f"python3 tools/deploy_unit.py write {C3} {back}", START, RESULT]
+for name, head, good, back in (("the last-good commit of the live history is the way back", C2, C1, C1), ("no last-good record: the live commit is the way back", C2, "", C2),
+                               ("a last-good this checkout does not know: the live commit", C2, "0" * 40, C2), ("the live commit is the target already: no rollback", C3, "", "-")):
+    words, calls = by_hand_words(FWD, head=head, good=good, DEPLOY_SSH="deploy-host", DEPLOY_REQUEST="on")
+    check(f"by hand, deploy_request: {name}; the unit is started and its result read, no deploy.sh", calls == asked(back) and "deploy.sh" not in words, (words, calls))
+UNIT_VARS = {"DEPLOY_SSH": "deploy-host", "DEPLOY_REQUEST": "on", "REQUEST_FLAG": "--no-ask-password", "REQUEST_UNIT": "example-deploy.service", "CHECKOUT_UNIT": "example-checkout.service"}
+words, calls = by_hand_words(FWD, **UNIT_VARS)
+check("by hand, deploy_request with units named: the request unit, its result, then the checkout unit",
+      calls[1:] == ["ssh deploy-host systemctl --no-ask-password start example-deploy.service", RESULT, "ssh deploy-host systemctl --no-ask-password start example-checkout.service"], (words, calls))
+words, calls = by_hand_words(FWD, rc=1, **UNIT_VARS)
+check("by hand, deploy_request and the unit reports a failed deploy: the checkout unit is not started", calls[-1] == RESULT, (words, calls))
+words, calls = by_hand_words(f"rollback_by_hand {C1}", DEPLOY_SSH="deploy-host", DEPLOY_REQUEST="on")
+check("rollback by hand, deploy_request: the request to go back, the unit and its result", calls == [f"python3 tools/deploy_unit.py write {C1} {C1}", START, RESULT], (words, calls))
+
+# plain ssh: the pasted rollback runs on "that box" (a stub ssh runs its command in another home, whose deploy.sh says what it was given and whether the lock is held)
+box = bh / "box/stackshot"; (box / "stackshot/core").mkdir(parents=True)
+(box / "stackshot/core/config.py").write_text(f"print({str(bh / 'box/releases')!r})\n")
+(box / "deploy.sh").write_text('#!/bin/sh\nflock -n "$DEPLOY_LOCK_FILE" true && held=no || held=yes\necho "deploy.sh $DEPLOY_ROLLBACK $DEPLOY_TO $DEPLOY_LOCK_FILE held=$held" >> "$BH/calls"\n'); (box / "deploy.sh").chmod(0o755)
+(bh / "bin/python3").unlink()
+(bh / "bin/ssh").write_text('#!/bin/sh\necho "ssh $1" >> "$BH/calls"\nHOME="$BH/box" exec sh -c "$2"\n'); (bh / "bin/ssh").chmod(0o755)
+words, calls = by_hand_words(f"rollback_by_hand {C1}", DEPLOY_SSH="deploy-host")
+check("rollback by hand, deploy_ssh: the pasted command goes back on that box, under its deploy lock, and nothing here",
+      calls == ["ssh deploy-host", f"deploy.sh 1 {C1} {bh}/box/releases/deploy.lock held=yes"] and bh_git("rev-parse", "HEAD") == C2, (words, calls))
 s = scenario("main-relock-timeout", merge="ok", grab=True, extra={"DEPLOY_LOCK_WAIT": "1"})
 check("main green, then the lock held elsewhere past the timeout: exits 1, FAILED at deploy lock, merged and not deployed, nothing deployed",
       s["rc"] == 1 and not s["deployed"] and merges(s) and "FAILED at deploy lock: another deploy held the lock" in s["msg"]
@@ -1772,6 +1843,8 @@ s = fast("unit-fwd", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff
 check("deploy_request: one request (the merge, the last good commit to go back to), the unit started and its result read; no deploy.sh and no record copy over ssh",
       s["rc"] == 0 and unit_log(s) == [f"write {MERGE} {GOOD}", "result " + "ab" * 20] and [l for l in ssh_all(s) if "release_running" not in l] == [START, RESULT] and s["deploys"] == [] and s["lastgood"] == MERGE, (s["rc"], unit_log(s), ssh_all(s), s["log"][-600:]))
 check("deploy_request: the request is written from the released checkout, not from where the script is", (s["dir"] / "unit.checkout").read_text().splitlines() == [str(s["dir"] / "box")], (s["dir"] / "unit.checkout").read_text())
+s = fast("unit-lock-wait", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", hold="until-waiting", extra={"DEPLOY_LOCK_WAIT": "1"})
+check("deploy_request: the deploy lock is waited for 1500 s longer, what the unit may wait for GitHub's hourly reads", "waiting up to 25 min (1501 s)" in s["log"] and s["rc"] == 0, (s["rc"], s["log"][-900:]))
 s = fast("unit-off", merge="ok", deploy_ssh=SSHH, localdiff="docs/x.md")
 check("deploy_request off (the default): deploy.sh over ssh as before, no request", s["rc"] == 0 and unit_log(s) == [] and ssh_calls(s) == [SSH_FWD], (s["rc"], ssh_calls(s)))
 s = fast("unit-fail", merge="ok", deploy_ssh=SSHH, deploy_request="on", localdiff="docs/x.md", extra={"RT_UNIT_RC": "1"})

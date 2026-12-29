@@ -686,6 +686,16 @@ def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, 
     return [_scope.as_reported(who, x, held) for x in sessions]
 
 
+def _may_sleep(machine: str, sleeping: Any) -> Any:
+    """A poll's `sleeping` as the server takes it: all of it, or for a token held to its own, the marks on rows whose lines it may take (`member_scope.may_take`)."""
+    who = _scope.MACHINE + machine
+    if not isinstance(sleeping, dict) or not _scope.restricted(who):
+        return sleeping
+    rows = _clients.sessions_on(machine)
+    marks = {str(u).strip().lower(): t for u, t in sleeping.items()}
+    return {u: t for u, t in marks.items() if u in rows and _scope.may_take(who, u, str(rows[u].get("name") or ""))}
+
+
 _BODY_CUT = "the body ended before it was complete"
 
 
@@ -801,7 +811,8 @@ async def client_write(request: Request):
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
         facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
-        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")))
+        sleeping = await run_in_threadpool(_may_sleep, machine, body.get("sleeping"))
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")), sleeping=sleeping)
         if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
             _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)

@@ -430,4 +430,43 @@ check("…and once the mark is gone it is a running session of b: no `sleeping`,
 links5({SLA: iso(t5 + 10)}); cl.tick(now=t6 + 20)
 check("a sleeper whose mark goes before any report is no sleeper: the attribution ends at once, its row is back on the retired letter (with the normal rules from there)", SLP in vw("d") and SLP not in vw("b") and "sleeping" not in vw("d")[SLP], (sorted(vw("d")), sorted(vw("b"))))
 
+# ---- 6. a machine whose store the server does not read (a user's VM): its puller says who sleeps, over the real poll route
+from starlette.testclient import TestClient
+from stackshot.fleet import client, puller
+NAP_VM, UP_VM = uid(60), uid(61)
+marks, registry = T / "vm-sleeping", T / "vm-registry"
+for d in (marks, registry): d.mkdir()
+def live(*ids):
+    for f in registry.glob("*.json"): f.unlink()
+    for u in ids:
+        (registry / f"{u}.json").write_text(json.dumps({"sessionId": u, "name": f"work-vm-{u[-2:]}", "nameSource": "user", "pid": os.getpid(), "messagingSocketPath": "/dev/null"}))
+os.environ["SALA_SLEEP_DIR"] = str(marks)
+puller.cli_version = lambda recs: ""; puller.gbrain_version = lambda: ""; puller.head = lambda: ""; puller.slot_facts = dict
+HB = {"Authorization": "Bearer " + open(client.mint("host-v")).read().strip()}
+with TestClient(server.mcp.http_app()) as web:
+    def post(path, body, timeout=0):
+        r = web.post("/client/" + path, json=body, headers=HB)
+        return r.status_code, r.json()
+    client.post = post
+    live(NAP_VM, UP_VM); puller.once(str(registry), None, 0)
+    since = iso(NOW0 - 60)
+    (marks / NAP_VM).write_text(f"{since} work-vm-60\n"); (marks / ".mark.half").write_text("x"); (marks / uid(62)).write_text(f"{since} a-session-the-server-never-saw\n")
+    live(); puller.once(str(registry), None, 0)
+    letter = cl.load()["machines"]["host-v"]["letter"]
+    vm = lambda: json.loads((cl.VIEW / letter / "sessions.json").read_text())
+    check("a puller's mark: its sleeper is not gone and the row carries the time; a session neither live nor marked is gone", vm()[NAP_VM].get("sleeping") == since and "gone" not in vm()[NAP_VM] and vm()[UP_VM].get("gone"), vm())
+    check("a mark for a session the server does not hold makes no row", uid(62) not in st(), sorted(st()))
+    cl.tick(now=time.time() + 40 * DAY)
+    check("…and it is never expired: past dead_after and the horizon it is still there, asleep and not dead", vm()[NAP_VM].get("sleeping") == since and LV.gone_for(vm()[NAP_VM], time.time() + 40 * DAY) == 0, vm().get(NAP_VM))
+    tok_other = {"Authorization": "Bearer " + open(client.mint("host-w")).read().strip()}
+    web.post("/client/poll", json={"sessions": [], "sleeping": {NAP_VM: iso(NOW0), UP_VM: iso(NOW0)}, "wait": 0}, headers=tok_other)
+    check("another machine's token marks nothing on these rows", st()[NAP_VM]["sleeping"] == since and "sleeping" not in st().get(UP_VM, {}), (st()[NAP_VM], st().get(UP_VM)))
+    puller.once(str(registry), ["nobody"], 0)
+    check("a partial poll that does not list the sleeper leaves its mark", st()[NAP_VM].get("sleeping") == since, st()[NAP_VM])
+    (marks / NAP_VM).unlink(); live(NAP_VM); puller.once(str(registry), None, 0)
+    check("woken: the live report ends the mark", "sleeping" not in st()[NAP_VM] and "sleeping" not in vm()[NAP_VM] and "gone" not in vm()[NAP_VM], (st()[NAP_VM], vm()[NAP_VM]))
+    (marks / NAP_VM).write_text(f"{since} work-vm-60\n"); live(); puller.once(str(registry), None, 0)
+    (marks / NAP_VM).unlink(); puller.once(str(registry), None, 0)
+    check("a mark removed with no session behind it: gone from that poll, at the first check-in", "sleeping" not in vm()[NAP_VM] and vm()[NAP_VM].get("gone"), vm()[NAP_VM])
+
 print(("ok" if not fails else "FAILED") + f": sleeping scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

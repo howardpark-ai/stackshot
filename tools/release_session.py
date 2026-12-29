@@ -9,7 +9,7 @@ serves that machine (STACKSHOT_CONFIG); it reads and writes that server's own st
 The server refuses a moved session its id and name while the old machine's record holds them. `release` saves that record and makes its rows of this name the new
 machine's (an ownership record of the name, when there is one, follows). Until `restore`, a report of the name or of its conversation ids from any other machine is
 not recorded, the old one's heartbeat and hooks included. No machine gets a new right: the target is judged as before, on the records it now holds. Both commands
-print the number of waiting lines of the session before and after; neither writes to a line. The fleet tool's sleep mark of a released id is not read either.
+print the number of waiting lines of the session before and after; neither writes to a line. The fleet tool's sleep mark of a released id is not read either; the new machine's puller says when the session sleeps there.
 
 Exit 0: done. Exit 1: refused, nothing written; or released, and the server still answers the machine NO to a claim, a report or a take. Exit 2: bad arguments."""
 from __future__ import annotations
