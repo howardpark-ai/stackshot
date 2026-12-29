@@ -16,11 +16,12 @@
 # Nothing happens when there is no such hook.
 # When a pushed commit is the checked-out one it also runs `tools/prepush --hook` (the retired-terms lint and the lint ratchet,
 # seconds, no test suite): both read the files here, so for any other pushed commit they are not run, and the hook says so.
-# For each pushed branch but main it also runs tools/single_writer.py (CI's single-writer job: a generated file edited by
-# hand) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
-# The script run is this checkout's own, with --static: the hook runs on a host, so the pushed commit's checker and the package
-# its snapshot check would import are not run (a builder's VM may have written them); CI judges the snapshot.
-# Only its refusal (exit 1) stops the push; when it cannot judge (no origin/main, or a generator's check that cannot run),
+# For each pushed branch but main it also runs tools/single_writer.py (the script of CI's single-writer job, here for a generated file
+# deleted or renamed) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
+# The script run is this checkout's own, with --static, which runs no generator check: an edited generated file is left to CI,
+# and the hook refuses only a deleted or renamed one. That keeps a builder's code off a host only on a push from a trusted
+# checkout of a commit that is not checked out: with the commit checked out this hook, clean_text.py and tools/prepush are its own.
+# Only its refusal (exit 1) stops the push; when it cannot judge (no origin/main, or a misconfigured list),
 # CI is left to.
 set -u
 # Standard input is read by two consumers, so it is kept in a file first.
