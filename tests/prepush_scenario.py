@@ -334,6 +334,39 @@ rc, out = push(commit("Regenerate the example"))
 check("after the named command the push goes through, although main's copy has moved on", rc == 0, (rc, out))
 git("update-ref", "refs/remotes/origin/main", base)
 
+# the tool-text checks read the branch's text and run none of its code: a VM builder may change anything under stackshot/, and this
+# runs on a host outside its VM. Every module the checks used to import writes to `ran` when it is imported.
+RAN = T / "ran"
+def planted(name):
+    return f"with open({str(RAN)!r}, 'a') as f:\n    f.write('{name}\\n')\n"
+def imported():
+    return sorted(set(RAN.read_text().split())) if RAN.exists() else []
+write("../stub/fastmcp/__init__.py", "")   # so that the live check gets as far as its import on a machine without fastmcp
+branch("fix/planted")
+for name in ("__init__", "server", "snapshot_dir"):
+    path = R / f"stackshot/web/{name}.py"
+    write(f"stackshot/web/{name}.py", planted(name) + (path.read_text() if path.exists() else ""))
+write("stackshot.example.toml", "".join(f'{k} = "x"\n' for k in ("repo", "store", "markdown", "brain", "state", "secrets", "project_touch", "timezone")))
+write(".github/single-writer-files", "tests/tool_text.snapshot/\n")
+write("tests/tool_text.snapshot/_connector.json", '{"new": 1}\n')
+evil = commit()
+ENV["PYTHONPATH"] = str(T / "stub")
+rc, out = run()
+check("tools/prepush runs no code of the branch's package", imported() == [] and rc == 0 and line(out, "tool text") == "ok  ", (imported(), rc, out))
+check("…and says the snapshot's own check is left to CI", "not judged" in out, out)
+RAN.unlink(missing_ok=True)
+rc, out = push(evil)
+check("the hook runs no code of the pushed branch's package", imported() == [] and rc == 0 and "not judged" in out, (imported(), rc, out))
+git("checkout", "-q", "-f", "main"); RAN.unlink(missing_ok=True)
+rc, out = push(evil)
+check("…nor of a pushed commit that is not checked out", imported() == [] and rc == 0, (imported(), rc, out))
+branch("fix/checker"); write("tools/single_writer.py", planted("single_writer")); checker = commit()
+git("checkout", "-q", "-f", "main"); RAN.unlink(missing_ok=True)
+rc, out = push(checker)
+check("the hook runs its own checkout's single_writer.py, not the pushed commit's", imported() == [] and rc == 0, (imported(), rc, out))
+del ENV["PYTHONPATH"]
+git("checkout", "-q", "-f", "fix/hookhand")
+
 # a real push from a linked worktree, where git hands the hook its GIT_DIR
 git("init", "-q", "--bare", str(T / "remote.git")); git("remote", "add", "bare", str(T / "remote.git"))
 git("config", "core.hooksPath", str(R / ".githooks"))
