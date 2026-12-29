@@ -113,7 +113,7 @@ def page(html):
 
 def helpers():
     out = []
-    for where, mod in (("web/render.py", text_render), ("web/ui/render_text.py", page_helpers)):
+    for where, mod in (("stackshot/web/render.py", text_render), ("stackshot/web/ui/render_text.py", page_helpers)):
         for name in ("linkify", "md_block", "md_inline"):
             for text in (LINKS, RICH):
                 out.append(f"==== {where} {name}\n{getattr(mod, name)(text)}")
