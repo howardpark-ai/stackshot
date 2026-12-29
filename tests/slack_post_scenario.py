@@ -1,9 +1,9 @@
 """Scenario test for the `slack_post` tool (service/slack_post.py, web/tools/slack_post.py). The real tool through the real server's middleware, on a scratch board, with a made-up token and a fake of Slack
 on 127.0.0.1; no network outside this process, no live board.
 
-  1  refused   anyone but the one configured agent signed in by its bearer key; a channel off the list; a list that is not exactly one direct message; no token file, or one that others can read or that is no regular file; a text too long; arguments of the wrong shape; a call past the rate limit
+  1  refused   anyone but the one configured agent signed in by its bearer key; a channel off the list; a list that is not exactly one direct message; no token file, or one that others can read or that is no regular file; a text too long; arguments of the wrong shape; a call past the rate limit; a send that cannot be logged first
   2  quiet     no reply, log line or record of a refusal or a failure holds anything the caller sent, or the token
-  3  sent      the text is escaped, link previews are off, the channel is the listed id, and the reply names the message
+  3  sent      an attempt line is in the access log before Slack is called; the text is escaped, link previews are off, the channel is the listed id, and the reply names the message
   4  failed    what Slack or the connection answers is told apart: not posted, or not known
   5  config    no tool without an agent; the settings count in the board's own file alone
 
@@ -56,7 +56,7 @@ ANSWER = {"status": 200, "body": None, "sleep": 0.0}
 class Fake(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         raw = self.rfile.read(int(self.headers["Content-Length"]))
-        SEEN.append({"path": self.path, "auth": self.headers["Authorization"], "body": json.loads(raw)})
+        SEEN.append({"path": self.path, "auth": self.headers["Authorization"], "body": json.loads(raw), "log": lines()})
         time.sleep(ANSWER["sleep"])
         out = ANSWER["body"] if ANSWER["body"] is not None else json.dumps({"ok": True, "ts": "1700000000.000100"})
         with contextlib.suppress(OSError):
@@ -200,7 +200,10 @@ try:
     got = SEEN[-1]
     check("sent: the token goes as the bearer", got["auth"] == f"Bearer {TOKEN}")
     check("sent: to the listed id, previews off, no thread", got["body"] == {"channel": "D0000000AA", "text": f"{S} &lt;!channel&gt; a&amp;b &lt;https://example.org|x&gt;", "unfurl_links": False, "unfurl_media": False}, got["body"])
-    check("sent: one record with the channel's name", [(r["outcome"], r["actor"], r["detail"]) for r in lines()[k:]] == [("ok", ME, {"channel": "ops"})], lines()[k:])
+    attempt = ("attempt", ME, "", {"channel": "ops"})
+    said = lambda rs: [(r["outcome"], r["actor"], r["reason"], r["detail"]) for r in rs]
+    check("sent: the attempt is in the log when Slack is called", said(got["log"][k:]) == [attempt], got["log"][k:])
+    check("sent: the attempt, then the outcome, with the channel's name", said(lines()[k:]) == [attempt, ("ok", ME, "", {"channel": "ops"})], lines()[k:])
     bad, text = call({"channel": "ops", "text": "in a thread", "thread_ts": "1700000000.000100"})
     check("sent: a reply in a thread", not bad and SEEN[-1]["body"]["thread_ts"] == "1700000000.000100" and SEEN[-1]["body"]["channel"] == "D0000000AA", text)
     text_of_refusal = call({"channel": "ops", "text": f"see {CSE} and https://github.com/other/repo"})
@@ -234,7 +237,7 @@ try:
         bad, text = call(GOOD)
         check(f"{label}: told apart", bad and text.startswith(want_head) and want in text, text)
         check(f"{label}: one try, quoting nothing", len(SEEN) - n <= 1 and S not in text and TOKEN not in text, text)
-        check(f"{label}: recorded", [(r["outcome"], r["reason"]) for r in lines()[k:]] == [(want_head[:-1].lower(), reason)], lines()[k:])
+        check(f"{label}: recorded", [(r["outcome"], r["reason"]) for r in lines()[k:]] == [("attempt", ""), (want_head[:-1].lower(), reason)], lines()[k:])
 
     outcome("Slack says no", "Failed:", "not_in_channel", "not_in_channel", body=json.dumps({"ok": False, "error": "not_in_channel"}))
     outcome("an error that is no code", "Failed:", "error", "error", body=json.dumps({"ok": False, "error": f"{S} {TOKEN}"}))
@@ -251,6 +254,26 @@ try:
     real_url, slack_post.URL = slack_post.URL, f"http://127.0.0.1:{free}/api/chat.postMessage"
     outcome("nothing listens", "Failed:", "not_reached", "not_reached")
     slack_post.URL = real_url
+
+    # ---- a send that dies: the attempt line is what is left
+    def dies(*a): raise RuntimeError("made-up death")
+    reset(); k = len(lines()); real_send, slack_post._send = slack_post._send, dies
+    try:
+        bad, text = call(GOOD)
+    finally:
+        slack_post._send = real_send
+    check("a send that dies: the call fails", bad and S not in text and TOKEN not in text, text)
+    check("a send that dies: the attempt line stays", said(lines()[k:]) == [attempt], lines()[k:])
+
+    # ---- 1 no log, no send: a file where the log's folder goes makes every write of a line fail
+    reset(); n = len(SEEN); folder = T / "state/access"; folder.rename(T / "access-away")
+    try:
+        folder.write_text("")
+        bad, text = call(GOOD)
+    finally:
+        folder.unlink(missing_ok=True); (T / "access-away").rename(folder)
+    check("no log: refused", bad and text.startswith("Refused:") and "access log" in text and S not in text and TOKEN not in text, text)
+    check("no log: nothing is sent", len(SEEN) == n, SEEN[n:])
 
     # ---- 2 quiet, over the whole run
     reset()

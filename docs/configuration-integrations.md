@@ -389,7 +389,7 @@ Write it in the one board's own file: a table in an included base is not read. T
 
 - **Caller.** Only the agent signed in by its bearer key. A `sender`, the `X-Stackshot-Agent-Key` header and a member's sign-in do not count. A key held inside a VM counts as readable by anything in that VM, so anything there that can read it can post to that direct message.
 - **Limits.** The one listed direct message only; 4000 characters a message; 10 messages a minute, counted per server process. `<`, `>` and `&` are escaped, so a text makes no mention and no formatted link, and link previews are off.
-- **Log.** Each send and each refusal is one `slack_post` line of [the access log](access-log.md): the agent, the channel's name, the outcome and the reason. No line holds the message, an argument as sent or the token.
+- **Log.** Each send and each refusal is one `slack_post` line of [the access log](access-log.md): the agent, the channel's name, the outcome and the reason. A send also has an `attempt` line written before Slack is called; when it cannot be written, the call is refused and nothing is sent. No line holds the message, an argument as sent or the token.
 
 ## Brain spend cap
 

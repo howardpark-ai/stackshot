@@ -2,7 +2,7 @@
 agent that runs where no token may be (a VM) can still post. Off until `agent` is set, `channels` holds exactly one entry whose id is a direct message's (it begins with D), and `token_file` holds a token.
 
 Nothing a caller sends, and no part of the token, is in any reply, error or log line made here: a refusal says which rule, and names at most the one channel the settings list. Each send and each refusal is
-one `slack_post` line of the access log (the agent, the channel's name, the outcome and the reason). A send is tried once: after a timeout nobody knows whether Slack took it, and the reply says so."""
+one `slack_post` line of the access log (the agent, the channel's name, the outcome and the reason), and a send has an `attempt` line written before it: nothing is sent when that line cannot be written. A send is tried once: after a timeout nobody knows whether Slack took it, and the reply says so."""
 from __future__ import annotations
 
 import collections
@@ -90,8 +90,9 @@ def _token() -> tuple[str, str]:
     return (word, "") if _TOKEN.fullmatch(word) else ("", "not-a-bot-token")
 
 
-def _record(outcome: str, who: str, reason: str = "", channel: str = "") -> None:
-    _access.event(EVENT, outcome, actor=who or "?", board=str(_cfg.get("behind_frontdoor", "board_name") or ""), reason=reason, tool=TOOL, detail={"channel": channel} if channel else None)
+def _record(outcome: str, who: str, reason: str = "", channel: str = "") -> bool:
+    """One line of the access log; False when it did not reach the file."""
+    return _access.event(EVENT, outcome, actor=who or "?", board=str(_cfg.get("behind_frontdoor", "board_name") or ""), reason=reason, tool=TOOL, detail={"channel": channel} if channel else None)
 
 
 def _refuse(who: str, reason: str, text: str, channel: str = "") -> NoReturn:
@@ -181,6 +182,8 @@ def post(who: str, channel: str, text: str, thread_ts: str = "") -> str:
     payload: dict[str, Any] = {"channel": ident, "text": _escape(text), "unfurl_links": False, "unfurl_media": False}
     if thread_ts:
         payload["thread_ts"] = thread_ts
+    if not _record("attempt", who, channel=channel):      # before the send: a process that stops in it still leaves a line
+        _refuse(who, "no-log", "the access log cannot be written, so nothing was sent.", channel)
     outcome, reason, ts = _send(token, payload)
     _record(outcome, who, reason, channel)
     if outcome == "failed":
