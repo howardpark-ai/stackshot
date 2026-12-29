@@ -18,10 +18,6 @@ tmp = _scratch.mkdtemp(prefix="client-name-hold-"); T = pathlib.Path(tmp)
 SIDE = T / "boards/side-board"
 VM, OTHER = "box-vm", "plainbox"
 toml = _instance.set_person(_instance.apply(_instance.base_toml()), "Pat")
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?ms)^(\[vm_github\][^\n]*\n.*?)^sessions = \[\]', r'\g<1>sessions = ["home-sparrow-notes", "home-sparrow-hand", "ops-away-pane"]'),
                  (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^machine = ""', rf'\g<1>machine = "{VM}"'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^app_dir = ""', rf'\g<1>app_dir = "{tmp}/no-app"'),
                  (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^write = \[\]', r'\g<1>write = ["example-org/example-repo"]')):
@@ -33,15 +29,13 @@ if re.search(r"(?m)^\[job_alert\]", toml):      # a failed job of an unknown uni
     toml = re.sub(r"(?m)^\[job_alert\]\n", "[job_alert]\ngrace_minutes = 0\n", toml, count=1)
 else:
     toml += "\n[job_alert]\ngrace_minutes = 0\n"
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+toml = _env.write(tmp, toml, home=True, timezone=None, sessions="sala")
 for d in ("store/a", "secrets", "brain/projects", "state/site", "state/clients", "home", "sala/a"):
     (T / d).mkdir(parents=True, exist_ok=True)
 for d in ("store", "state"):
     (SIDE / d).mkdir(parents=True)
 TOKENS = {name: hashlib.sha256(name.encode()).hexdigest() for name in (VM, OTHER)}
 (T / "secrets/clients.json").write_text(json.dumps({n: {"sha256": hashlib.sha256(t.encode()).hexdigest()} for n, t in TOKENS.items()}))
-os.environ.update(HOME=f"{tmp}/home", STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
 for name in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
     os.environ.pop(name, None)
 
