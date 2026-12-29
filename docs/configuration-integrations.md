@@ -335,6 +335,7 @@ A VM-held key may:
 - read (`get`, `brief`, `get_file`, `sessions`, `rules`, `autonomy`, and the reading actions of `canvas`);
 - `create` an item;
 - send a `message`, as itself;
+- post to Slack with [`slack_post`](#slack-posting-slack_post), when it is the one agent that table names;
 - `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there. A step the member wrote a note on is with the agent that moves the item, so it does not count as open here, and the agent judges the note as any session does ([asks and answers](asks-and-answers.md), item 4).
 
 Who a message may go to is the member rules' to say, not the mark's: an agent recorded as a member's (both keys of a VM set up by `vm/keys.py` are) messages that member's own agents only, such as its cos back, and gets their reply. An agent recorded with no member messages any agent of its board.
@@ -368,6 +369,25 @@ While it only logs, each such write adds one `agent_key_shadow` line: `outcome` 
 A `sender` is the key's agent when it is that agent's name, an old name or alias of it, or a pane session id (transcript or permanent id) that the sessions registry or the fleet view ties to it. A cloud session id (`cse_…`) is tied to an agent when a machine's report named that cloud session as the bridge of one of the agent's panes (a report spells the id `session_…`). One that no report ties to an agent counts as another sender; the log line keeps the id.
 
 A `sender`, a member's name included, is a label the caller types. A rule that lets a label through with no key cannot tell who typed it. Before the fourth day, read the `no-key` lines: a user agent among them is not recognized as one on this board and would be refused.
+
+## Slack posting: `[slack_post]`
+
+The `slack_post` tool lets one agent that runs where no Slack token may be, such as inside a VM, post to Slack: it calls the server with its own [agent key](#agent-keys-sign-in-by-key), and the server posts with a token only the server reads (`stackshot/service/slack_post.py`).
+
+```toml
+[slack_post]
+agent = "my-agent"                                      # the one agent that may post, by the name its key was issued for
+channels = { general = "CHANNEL_ID" }                   # the name a caller gives = the Slack channel's id (begins with C, G, or D for a direct message with the bot)
+token_file = "~/.config/stackshot/slack-post.token"     # a Slack bot token with chat:write, one line, mode 600
+```
+
+Write it in the one board's own file: a table in an included base is not read. That board needs `[agent_keys] mode` `observe` or `enforce`. No `agent`, no tool: adding or removing it takes a restart. `channels` and `token_file` are read at each call, and while the file is missing or holds anything but one word that starts `xoxb-` (a Slack bot token), every post is refused and nothing is sent to Slack. Invite the bot to the listed channels and no others.
+
+`slack_post(channel, text, thread_ts="")` returns `posted to <channel>, ts <ts>`. `Refused:` and `Failed:` mean nothing was posted; `Unknown:` means Slack gave no clear answer, and the message may be there.
+
+- **Caller.** Only the agent signed in by its bearer key. A `sender`, the `X-Stackshot-Agent-Key` header and a member's sign-in do not count. A key held inside a VM counts as readable by anything in that VM, so anything there that can read it can post to the listed channels.
+- **Limits.** A listed channel only; 4000 characters a message; 10 messages a minute, counted per server process. `<`, `>` and `&` are escaped, so a text makes no mention and no formatted link, and link previews are off.
+- **Log.** Each send and each refusal is one `slack_post` line of [the access log](access-log.md): the agent, the channel's name, the outcome and the reason. No line holds the message, an argument as sent or the token.
 
 ## Brain spend cap
 

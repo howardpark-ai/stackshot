@@ -54,6 +54,7 @@ from stackshot.tools import agent_keys as agent_keys_tool
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import door_verify as dv
 from stackshot.web.tools import invite as _invite
+from stackshot.web.tools import slack_post as _slack_post
 from stackshot.web import middleware as _mw
 from stackshot.frontdoor import provider as fp, signin as fsi, backend as fbackend
 from stackshot.web import page_notes as _page_notes
@@ -1152,9 +1153,10 @@ def gaps(tool, params, table):
 params = {n: tools[n].parameters.get("properties") or {} for n in WRITERS}
 bad = [g for n in WRITERS for g in gaps(n, params[n], _acc.ARGS)]
 check("every parameter of every tool that can write is in one class of the table", not bad, bad)
-check("the table holds no tool that is gone (invite is there only on a board that can invite)", set(_acc.ARGS) - set(WRITERS) <= {"invite"}, set(_acc.ARGS) - set(WRITERS))
+check("the table holds no tool that is gone (invite and slack_post are there only on a board that sets them up)", set(_acc.ARGS) - set(WRITERS) <= {"invite", "slack_post"}, set(_acc.ARGS) - set(WRITERS))
 import inspect
 check("invite's parameters are in the table too", not gaps("invite", {k: {} for k in inspect.signature(_invite.stackshot_invite).parameters}, _acc.ARGS), gaps("invite", {k: {} for k in inspect.signature(_invite.stackshot_invite).parameters}, _acc.ARGS))
+check("slack_post's parameters are in the table too", not gaps("slack_post", {k: {} for k in inspect.signature(_slack_post.stackshot_slack_post).parameters}, _acc.ARGS), sorted(inspect.signature(_slack_post.stackshot_slack_post).parameters))
 new = {**params["update"], "written_for": {"type": "string"}, "credit": {"anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "string"}]}}
 check("the walk finds a parameter nobody classified, a structured one too, and a tool that is not listed", [g.split(" ")[0] for g in gaps("update", new, _acc.ARGS)] == ["update.written_for", "update.credit"] and len(gaps("new_tool", {}, _acc.ARGS)) == 1, gaps("update", new, _acc.ARGS))
 check("the walk finds a listed argument the tool no longer has", gaps("confirm", {"sender": {}}, _acc.ARGS) == ["confirm.item_id is no parameter of the tool"], gaps("confirm", {"sender": {}}, _acc.ARGS))
