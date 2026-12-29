@@ -449,8 +449,7 @@ async def panel_state(request: Request) -> "tuple[Any, dict[str, Any]]":
         if a is not None:
             out["audit"] = a
             key.append(json.dumps(a, sort_keys=True))
-    if _admin.guard(request) is None:
-        async def receivers():      # under the same guard: the landing page's reader may be signed in and on no list of this board, whom `is_admin` alone reads as a one-member board's admin
+        async def receivers():
             r = _receivers_response()
             return json.loads(r.body) if r.status_code == 200 else None
         v = await _live.shared("receivers", 15.0, receivers)

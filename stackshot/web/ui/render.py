@@ -19,7 +19,7 @@ from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR
     provision_lag, server_commit, machine_alerts, waits_recycle, held_only_for_recycle, recycle_due, _LANE_KINDS, _STATE_KINDS, list_word, ASK_MAX, ASK_RE, parse_ask,
     OPTION_LABEL_MAX, OPTION_LINE_MAX, options_of, open_options, yesno_options, option_lines, confirmed_at, freshness, open_ask, mockup_url, ref_links, mockup_link,
     canvas_line, stale_tip, id_href, item_href, shown_full, shown, rid, issue_url, rid_full, proj_key, proj_top, NO_OUTCOME, outcome_word, one_read)   # the item and row state helpers (the render_state.py module), under the names this module always had
-from stackshot.web.ui.render_chrome import (_PANEL_BTN, _PANEL_BTN_CLOSED, _FAB_PAIR, _viewer_is_admin, _landing, _at,
+from stackshot.web.ui.render_chrome import (_PANEL_BTN, _PANEL_BTN_CLOSED, _FAB_PAIR, _viewer_is_admin, _viewer_is_machine_admin, _landing, _at,
     _rendered_line, _panel_frame, _AUDIT_PACES, _AUDIT_MODES, _PANEL_MOVES, _PSEC_RX, apply_panel_order, _frame_open, _PANEL_BODY, _PANEL_BODY_CLOSED,
     apply_panel_open, apply_lang, _SEND_ICON, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had
 from stackshot.web.ui import attach as _attach   # the files of a note: the attachment module in the note box (attach.py)
@@ -314,7 +314,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
 {_LACT_JS}
 var NET=new RegExp({json.dumps(_NET_ERR)},'i');
 var gone=false;document.addEventListener('stackshot:signedout',function(){{gone=true}});
-function rcv(){{if(gone{'' if _viewer_is_admin() else '||true'})return;fetch('{PREFIX}/receivers.json',{{cache:'no-store'}}).then(function(r){{if(r.status===401)gone=true;return r.ok?r.json():null}}).then(rap).catch(function(){{}})}}
+function rcv(){{if(gone{'' if _viewer_is_machine_admin() else '||true'})return;fetch('{PREFIX}/receivers.json',{{cache:'no-store'}}).then(function(r){{if(r.status===401)gone=true;return r.ok?r.json():null}}).then(rap).catch(function(){{}})}}
 function rap(d){{if(!d)return;
 document.querySelectorAll('[data-rcv]').forEach(function(c){{var v=d[c.getAttribute('data-rcv')];if(!v)return;
 var raw=String(v.error||(v.ok?'healthy':'down')).slice(0,500),k=v.ok?'ok':NET.test(raw)?'warn':'bad';

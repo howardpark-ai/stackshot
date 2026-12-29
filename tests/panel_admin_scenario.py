@@ -5,7 +5,9 @@ Covers:
     landing page or an account page; the routes only the panel uses answer 403 to them, each with a line in the log;
   * the admin of the instance with no sessions relay gets the panel; with the relay, only while `GET /api/prefs` says `v3Advanced` true: not for false, an error status or a listener that is down, and the
     relay is asked with the shared key and the admin's address, once per few seconds;
-  * the page stamp of a reader without the panel names none of its blocks.
+  * the page stamp of a reader without the panel names none of its blocks;
+  * an admin of one board who does not run the instance gets no receiver data: not on that board's live stream (the instance's admin does), not in its board.md, and a home drawn for them neither holds a
+    receiver card nor asks for receivers.json.
 
     tests/run-suite panel_admin       -> exit 0 / 1"""
 import contextlib, datetime, http.server, io, json, os, pathlib, secrets, socket, ssl, sys, threading, time
@@ -186,6 +188,56 @@ with Boards("panel-admin-boards-", instance=True) as b:
     zed = page("/shop/", "zed")
     check("a member's page asks the sessions app nothing", not asked and not in_it(zed))
     _cfg.CFG.pop("sessions_proxy")
+
+    # ---- an admin of one board who does not run the instance: pia, alone on barn with no other member, is its admin
+    state = b.root / "barn/state/anchor-hub"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "status.json").write_text(json.dumps({"receivers": {"hook-a": {"ok": False, "error": "hookboom", "checked": "2026-03-20 10:00:00"}}}), encoding="utf-8")
+
+    def first_event(who):
+        """The data of the first event of barn's home stream; leaving the block closes the stream."""
+        with b._out.stream("GET", f"http://127.0.0.1:{b.ports['barn']}/barn/render-stamp?live=1", headers={"cookie": b.cookie[who], "host": "board.example.invalid"}) as r:
+            assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream"), (who, r.status_code, r.headers)
+            for line in r.iter_lines():
+                if line.startswith("data: "):
+                    return json.loads(line[6:])
+
+    got = first_event("ada")      # first, so the shared read is held when pia asks
+    check("ada, who runs the instance: barn's stream carries the receivers", got.get("rcv", {}).get("hook-a", {}).get("error") == "hookboom", got)
+    was = b.members.read_text(encoding="utf-8")
+    try:
+        listed = json.loads(was)
+        for key, rec in listed.items():
+            if key != "pia":
+                rec["boards"] = [n for n in rec["boards"] if n != "barn"]
+        b.members.write_text(json.dumps(listed), encoding="utf-8")
+        got = first_event("pia")
+        check("pia, barn's admin only: barn's stream carries no receiver data", "rcv" not in got and "hookboom" not in json.dumps(got), got)
+        check("pia: barn's receivers.json is refused too", b.send("GET", "/barn/receivers.json", "pia").status_code == 403)
+    finally:
+        b.members.write_text(was, encoding="utf-8")
+
+    # ---- the home as each of them is drawn: its script asks for receivers.json only for who may read it
+    from stackshot.core import members as _members
+    from stackshot.core import store as _store
+    from stackshot.web import board_home as _board_home
+    from stackshot.web.ui import render as _render
+    (pathlib.Path(_cfg.state("anchor-hub"))).mkdir(parents=True, exist_ok=True)
+    pathlib.Path(_cfg.state("anchor-hub", "status.json")).write_text(json.dumps({"receivers": {"hook-a": {"ok": True, "checked": "2026-03-20 10:00:00"}}}), encoding="utf-8")
+    runs = _members.runs_instance
+    for yes in (True, False):
+        _members.runs_instance = lambda person, yes=yes: yes
+        try:
+            with _board_home.use_viewer("ada"):
+                text = _render.Board(str(_store.STORE), viewer="ada").html()
+        finally:
+            _members.runs_instance = runs
+        asks = "function rcv(){if(gone)return;fetch(" in text
+        never = "function rcv(){if(gone||true)return;fetch(" in text
+        if yes:
+            check("an admin who runs the instance: the home holds the receiver card and asks for receivers.json", asks and not never and 'data-rcv="hook-a"' in text)
+        else:
+            check("an admin who does not: the home holds no receiver card and never asks for receivers.json", never and not asks and 'data-rcv="hook-a"' not in text)
 
 print(f"\n{len(fails)} failed" if fails else "\nall passed")
 sys.exit(1 if fails else 0)

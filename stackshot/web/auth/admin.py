@@ -5,7 +5,7 @@ out of every other person's page, and the routes that feed them answer 403 to an
 on every page) and then this check; it returns None when the request may go on. A request with no sign-in on a board whose sign-in is left to the edge is the one member of a one-member board (the
 admin) or, on a board of several, nobody the board can name (refused). Someone signed in who is no member of this board is never the admin.
 
-Machines and Runners take more on a board of an instance: the caller must also be an admin of the instance's main board (`is_machine_admin`), and each refusal of them is an access-log line."""
+Machines, Runners and the Anchor hub take more on a board of an instance: the caller must also be an admin of the instance's main board (`is_machine_admin`), and each refusal of them is an access-log line."""
 from __future__ import annotations
 
 import re
@@ -76,7 +76,7 @@ def guard(request: Request, machines: str = ""):
     return PlainTextResponse(REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
 
 
-_MD_HIDDEN = ("Machines", "Anchor hub")      # board.md's sections that only the admin reads (the panel's Machines and Anchor hub; it prints no Runners or Audit text)
+_MD_HIDDEN = ("Machines", "Anchor hub")      # board.md's sections that only the instance's admin reads (the panel's Machines and Anchor hub; it prints no Runners or Audit text)
 _MD_HEAD = re.compile(r" · machines: .*?(?= · rendered by |_?$)", re.M)
 _MD_PROVISION = re.compile(r"^(## Your move\n\n)Provision needed for .*\n\n", re.M)      # the line leading Your move that names the boxes to provision: the admin's, as the Machines section is
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
@@ -97,10 +97,9 @@ def may_open_sessions(request: Request) -> bool:
 
 
 def board_md_for(text: str, admin: bool, machines: bool = True) -> str:
-    """board.md as one viewer may read it: whole for the admin; for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part and the provisioning line under Your move."""
+    """board.md as one viewer may read it: whole for an admin who also runs the instance (`admin` and `machines`); for anyone else without the Machines and Anchor hub sections (a section runs to the next `## ` heading outside a code fence) and without the head line's `machines:` part and the provisioning line under Your move."""
     if admin and machines:
         return text
-    hide = ("Machines",) if admin else _MD_HIDDEN
     out, hidden, fence = [], False, ""
     for ln in text.split("\n"):
         m = _FENCE.match(ln)
@@ -109,7 +108,7 @@ def board_md_for(text: str, admin: bool, machines: bool = True) -> str:
         elif m:
             fence = m.group(1)
         elif ln.startswith("## "):
-            hidden = ln[3:].strip() in hide
+            hidden = ln[3:].strip() in _MD_HIDDEN
         if not hidden:
             out.append(ln)
     res = _MD_PROVISION.sub(r"\1", _MD_HEAD.sub("", "\n".join(out), count=1), count=1)

@@ -518,8 +518,8 @@ class PanelMixin:
         # no card gets a separate alert card, in a column of its own at the end. The cards are the fleet's machines (the publisher, then the others by letter), or, while a machine list is drawn, the list's.
         if not _viewer_is_admin():      # the admin's sections (Machines, Runners, Anchor hub, Audit) are empty for everyone else, and nothing behind them is read (the routes that feed them refuse too: web/auth/admin.py)
             return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": "", "projects-panel": "" if self.no_board else projects_panel_html()}
-        if not _viewer_is_machine_admin():      # an admin of this board who does not run the instance: the Anchor hub and Audit, no Machines and no Runners (members.is_machine_admin_viewer)
-            return {"machines": "", "runners": "", "anchorhub": receivers_html(), "audit-panel": audit_html(), "projects-panel": "" if self.no_board else projects_panel_html()}
+        if not _viewer_is_machine_admin():      # an admin of this board who does not run the instance: Audit, no Machines, no Runners and no Anchor hub (members.is_machine_admin_viewer)
+            return {"machines": "", "runners": "", "anchorhub": "", "audit-panel": audit_html(), "projects-panel": "" if self.no_board else projects_panel_html()}
         _fleet_cards = [FLEET.get(L, _t("panel.mach.cloud") if L == "c" else L) for L in _COLS]
         _orphans = [c for L in sorted(self.mfacts) if L not in _COLS for c in orphan_alert_cards(L)]       # a failed machine the panel draws no card for
         _lv = _mpanel.view(now.timestamp())      # None: no fleet manager is paired, the panel is what it was

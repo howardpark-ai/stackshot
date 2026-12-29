@@ -189,7 +189,7 @@ def board_admin_only(boards):
     from stackshot.web.auth import admin as _admin
     md = "# b · machines: box-a 1.0 · rendered by stackshot\n\n## Machines\nbox\n\n## Anchor hub\nhub\n"
     got = _admin.board_md_for(md, True, False)
-    check("board.md for that admin: the Anchor hub, not Machines", "## Anchor hub" in got and "Machines" not in got and "machines:" not in got, got)
+    check("board.md for that admin: no Anchor hub, no Machines", "Anchor hub" not in got and "Machines" not in got and "machines:" not in got, got)
     r = boards.send("GET", "/barn/runners.json", "ada", {"accept": "application/json"})
     check("ada, who runs the instance, reads barn's Runners data", r.status_code == 200, (r.status_code, r.text[:200]))
     got = folds(boards.get("/barn/items/a2", "ada")[0].text)
