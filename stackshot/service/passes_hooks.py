@@ -30,8 +30,8 @@ class Hooks:
     owed_save: Callable[..., Any]  # server._owed_save
     owed_settle: Callable[..., Any]  # server._owed_settle
     page_ts: Callable[..., Any]  # web.page_debts._page_ts
-    pass_host: Callable[[], Any]  # stamp.PassHost: the `S` of the until and last-activity passes
     publish: Callable[..., Any]  # web.publish._publish
+    renderer: Callable[[], Any]  # web/render.py: the `_rmod` the migration route's passes read off their `S`
     rmod_confirmed_at: Callable[..., Any]  # web.render.confirmed_at
     rmod_held_only_for_recycle: Callable[..., Any]  # web.render.held_only_for_recycle
     rmod_recycle_due: Callable[..., Any]  # web.render.recycle_due

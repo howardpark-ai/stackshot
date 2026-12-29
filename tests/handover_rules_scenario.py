@@ -598,7 +598,8 @@ no model call.
         """the heartbeat's row of `who` says its pane has been gone for hours (the message tool's dead-recipient rule), or is live again"""
         (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", **({"gone": DEAD_ISO} if on and n == who else {})} for n, u in U.items()}))
     def no_row(who): (T / f"cli/{os.getpid()}-{who}.json").unlink(missing_ok=True)
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     OWN = _own_members.first_name()
     FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))
     ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
@@ -917,14 +918,14 @@ Covers:
     from stackshot.service import messaging as _messaging
     from stackshot.service import front_turn as _front_turn
     from stackshot.service import client_reads as _client_reads
-    from stackshot.service import handoff as handoff_svc
     from stackshot.fleet import clients as _clients
     from stackshot.projects import roster_read as _roster_read
     from stackshot.waits import held
     from stackshot.web import publish as _web_publish
     from fastmcp.exceptions import ToolError
 
-    handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
     for who in NAMES:
         _clients.register("home-test", {"uuid": ID[who], "name": who})
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": ID[who], "name": who, "status": "idle",

@@ -214,7 +214,7 @@ SHOWN.unlink(missing_ok=True); pg.UNREACHABLE.clear()
 
 # agent-listed
 for label, box in MODES:
-    setbox(box); rv, o, _e = run_out(pg.main, ["pages.py", "agent-listed", "nobody-here"])
+    setbox(box); rv, o, _e = run_out(pg.main, ["agent-listed", "nobody-here"])
     if box is False:
         check("agent-listed, box = false with the checkout on the disk: it asks the server, and with no answer cannot tell (exit 2)", rv == 2 and o.startswith("cannot tell: the server"), (rv, o))
     else:
@@ -241,7 +241,7 @@ for label, body, want in (("listed", json.dumps({"code": 0, "line": "listed on p
                           ("no answer", None, (2, "cannot tell: the server")), ("an exit code it never gives", json.dumps({"code": 1, "line": "x"}), (2, "cannot tell: the server")),
                           ("no JSON", "<html>", (2, "cannot tell: the server")), ("no object", "[3]", (2, "cannot tell: the server"))):
     pg._api = answering(body); ASKED.clear()
-    rv, o, _e = run_out(pg.main, ["pages.py", "agent-listed", "p-new"])
+    rv, o, _e = run_out(pg.main, ["agent-listed", "p-new"])
     check(f"server moved, agent-listed, the server answers {label}: the command says what the server says, else exit 2", rv == want[0] and o.startswith(want[1]) and ASKED == [("agent-listed", "p-new")], (rv, o, ASKED))
 pg._api = api_was
 # the manual tools that read or write the project record refuse here: this box's copy of the record is the one the server left behind

@@ -1,7 +1,7 @@
 """checks.py: the done check, an item's `metadata.check`, and the pass that reads it.
 
 A check is one of a fixed list the server reads itself on its minute pass (a pull request merged, an item closed, a session on a lane, a systemd user unit active): when it passes the server closes the
-item, when it can no longer pass (a pull request closed unmerged) it records the wait as failed and tells the keeper at once. This module holds the forms and their parse (`parse_check`, `check_label`, `check_changed`), the readers
+item, when it can no longer pass (a pull request closed unmerged) it records the wait as failed and tells the keeper at once. This module holds the forms and their parse (`parse_check`, `check_label`; whether a write changed a check is core/lanes.py `check_changed`), the readers
 of each kind (`pr_merged`, `unit_active`, `lane_on`), the pass's own state in <state>/checks.json (`checks_load`) and the pass itself (`check_tick`, with `check_close`, `check_fail` and `check_wait`). The readers of
 a pull request's merged state are shared with the step proofs (service/proofs.py) and the event waits (service/event_waits.py): one record per pull request, one GitHub read.
 
@@ -123,18 +123,6 @@ def lane_codes_hint() -> str:
     return "; lanes such as " + ", ".join(_lanes.FALLBACK_CODES)
 
 
-def check_changed(new: Any, old: Any) -> bool:
-    """A write changed an item's check: the two stored strings differ once each lane word is read by its code (a re-sent old word over a stored one is no change)."""
-    return check_lane_shown(new or "") != check_lane_shown(old or "")
-
-
-def check_lane_shown(check: str) -> str:
-    """A stored lane check with its lane name in the current word (an old code in `lane box-a <old>` reads as the current one); any
-    other text as it is."""
-    parts = str(check or "").split(" ")
-    if len(parts) == 3 and parts[0] in ("lane", "sala_lane"):
-        parts[2] = lane_name(parts[2])
-    return " ".join(parts)
 # A unit name starts with a letter or a digit: one starting with "-" would read as an option to systemctl (-Hhost.service reaches
 # another host), and the argv puts "--" before it besides (the review of the first cut).
 DELIVERED_RX = re.compile(r"^m-[0-9a-f]{8}$")          # the id a message to a peer returns (sala chat delivered takes no other shape)
@@ -203,7 +191,7 @@ def parse_check(text: str, gid: str = "") -> str:
 def check_label(check: str) -> str:
     """A stored check as a session reads it: an item_closed's id as shown (never the store id)."""
     kind, _, arg = str(check or "").partition(" ")
-    return f"item_closed {_gh.shown(arg)}" if kind == "item_closed" and arg else check_lane_shown(check)
+    return f"item_closed {_gh.shown(arg)}" if kind == "item_closed" and arg else _lanes.check_lane_shown(check)
 
 
 def check_shown(check: str) -> str:

@@ -198,8 +198,8 @@ check("reports: the reason names what stopped it", reports.report_doubt("is it l
 
 # ---- 1. the message tool
 # a message marked for Oliver starts a front agent's turn only while he is talking with it (service/front_turn.py; its own suite: front_turn): stage that for both front agents, the CLI's registry row of the pane and the stamp of his last prompt
-from stackshot.service import handoff as _handoff
-(T / "cli").mkdir(exist_ok=True); _handoff.CLI_SESSIONS = T / "cli"; (T / "state/prompts").mkdir(parents=True, exist_ok=True)
+from stackshot.service import handoff_read as hread_svc
+(T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"; (T / "state/prompts").mkdir(parents=True, exist_ok=True)
 for _sid, _nm in ((A, "osprey-main"), (Y, "osprey-front2")):
     (T / f"cli/{os.getpid()}-{_nm}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": _sid, "name": _nm, "status": "idle", "startedAt": int((time.time() - 7200) * 1000)}))
     (T / "state/prompts" / _sid).write_text(f"{time.time() - 60:.0f}\n")

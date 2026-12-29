@@ -89,6 +89,21 @@ def _builder_agent(project: str) -> str:
     return _router_live.builder(project)
 
 
+def _back_agent(who: str, idx: dict[str, dict[str, Any]] | None = None) -> str:
+    """A session (its name, or a pane id whose name the fleet knows) that a hub page lists under `background:` → its name as the
+    roles know it (anchors.session_roles "back"); "" for a front agent, a keeper, a project page or a session no page names."""
+    who = str(who or "").strip()
+    if not who:
+        return ""
+    try:
+        roles = _anc.session_roles()
+    except Exception:
+        return ""
+    idx = _sr._sessions_index() if idx is None else idx
+    name = _sr._role_name(roles, who, str((idx.get(who) or {}).get("name") or ""))
+    return name if name and roles[name]["role"] == "back" else ""
+
+
 def _builder_by_page() -> dict[str, str]:
     """[handoff.builder_by_page]: project page key -> the background agent that builds that area. A table of another type reads as empty (every item keeps the project's first
     builder, today's behaviour); an entry that is not text is skipped. Keys lose their surrounding slashes. Read where it is used, so a reload applies."""
