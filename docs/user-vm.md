@@ -147,6 +147,58 @@ or waits at a question) is reported as not up, left as it is, and the exit is no
 or end the session and run again. What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
 on a command line. The board's record has to name the two as its front and back agents, or `spawn` refuses.
 
+### Paid through Amazon Bedrock
+
+The default is the member's own claude.ai sign-in, and Bedrock is refused. To pay through Amazon Bedrock with the member's own
+model-only AWS user instead, whoever sets the VM up first puts that user's key in the account's `~/.aws/credentials` (mode 600),
+under a profile whose name does not hold `admin`. Nothing here places, copies or prints it: `vm/create.py --signins` does not carry it.
+Then there is no `claude auth login`:
+
+```
+python3 ~/stackshot/vm/agents.py --board NAME --bedrock-profile PROFILE --bedrock-region REGION
+python3 ~/stackshot/vm/start.py --board NAME --email ADDRESS --origin https://HOST --bedrock-profile PROFILE \
+    --bedrock-region REGION --daily-model-usd USD --model-day-start HH:MM+HH:MM
+```
+
+Both refuse, with nothing written, while the profile is not in that file, the file is open to other accounts, or one of the
+variables above or any `AWS_*` variable is set, and when a checked settings file sets one, names `awsAuthRefresh` or
+`awsCredentialExport`, or turns off the daily stop, which is a hook: `disableAllHooks`, `allowManagedHooksOnly`,
+`strictPluginOnlyCustomization` when it is `true` or lists `hooks`, and the variables `CLAUDE_CODE_SIMPLE`,
+`CLAUDE_CODE_SAFE_MODE` and `CLAUDE_CODE_RESTRICTED`. `vm/start.py` also looks for those three variables in the user service manager's environment and a
+running tmux server's, which the agents' panes take theirs from. It does not read shell startup files, and checks only at the
+time it runs. The four Bedrock options of `vm/start.py` go together and none has a default. It gives salamander's install
+the daily spend stop, writes the profile and region to `~/.config/salamander/config` with `SALA_LANE_FALLBACK_AUTO=off` (so
+salamander never moves the agents to a claude.ai lane by itself), and runs `sala lane default bedrock` before
+it starts an agent. Run `vm/start.py` from your own shell: salamander refuses the lane command to a Claude session. The salamander checkout must be one whose member install takes the stop without `--node`. An agent that is
+already up keeps what it was started on. Give the same options when you run it again.
+
+The daily stop is a guard against a session that runs away, and is no limit on the member. The member holds this account, so they
+can edit `~/.claude/settings.json`, take the stop out, or use the AWS key with another program. Only the AWS side bounds that: what
+the user may call (model calls only, on the models and regions you allow), an AWS budget with its alerts and actions, service
+quotas, and ending the key. salamander's [member install](https://github.com/howardpark-ai/salamander/blob/main/contrib/member/README.md)
+says what the stop counts.
+
+#### Going back to the claude.ai sign-in
+
+Running `vm/start.py` again without the Bedrock options does not switch a VM back: the default lane and the daily stop stay. In
+your own shell, sign in (`claude auth login --claudeai`), then take the lines `vm/start.py` wrote out of salamander's config and
+move the agents and the default lane:
+
+```
+sed -i '/^# >>> vm\/start.py bedrock >>>$/,/^# <<< vm\/start.py bedrock <<<$/d' ~/.config/salamander/config
+sala lane subscription-1 --all
+```
+
+Then run `vm/start.py` without the Bedrock options, and take the stop out by running salamander's install again with the
+arguments it has just saved:
+
+```
+mapfile -t args < ~/.config/sala-member/install-args
+~/salamander/contrib/member/install.sh "${args[@]}" --daily-model-usd off
+```
+
+Last, remove the key from `~/.aws/credentials` and end it in AWS.
+
 ## A stopped VM's disks
 
 libvirt gives a guest's disks to the hypervisor's account when it starts, and back when it stops. It gives back only what it noted: it notes
