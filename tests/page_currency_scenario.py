@@ -581,7 +581,7 @@ for what, how, why in (("an older checkout there", {"home": tb.old_home}, "gave 
     check(f"two boxes: {what} is no answer (exit 4, the entry stays, the reminder here goes)", rc == 4 and why in out and S in led().get(K, {}) and not tb.reminded(K, S), (rc, out, led()))
 two([S], {K: {S: E()}})
 t0 = time.time()
-rc, out, _ = tb.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {STACK!r}); from stackshot.projects import pages as p; p.CLEAR_SSH_TIMEOUT = 1; sys.exit(p.main(['pages.py', 'clear', 'delta']))"], sid=S, mode="hang")
+rc, out, _ = tb.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {STACK!r}); from stackshot.projects import pages as p; p.CLEAR_SSH_TIMEOUT = 1; sys.exit(p.main(['clear', 'delta']))"], sid=S, mode="hang")
 check("two boxes: a server that does not answer is given up on at the limit (exit 4)", rc == 4 and "no answer from server-host within 1 s" in out and time.time() - t0 < 20 and S in led().get(K, {}), (rc, out, time.time() - t0))
 two([S], {K: {S: E()}})
 LEDGER.write_text("not json", encoding="utf-8")
@@ -622,7 +622,7 @@ tb.owe(p.NO_PROJECT, S)
 rc, out, calls = tb.clear(p.NO_PROJECT, sid=S)
 check("two boxes: a debt with no page is only this box's reminder: no ssh call, exit 0", rc == 0 and calls == [] and not tb.reminded(p.NO_PROJECT, S), (rc, out, calls))
 said = io.StringIO()
-with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--other"])
+with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--other"])
 check("clear-forwarded: a word it does not know is refused (exit 1), nothing cleared", rc == 1 and "not understood" in said.getvalue(), (rc, said.getvalue()))
 # the command printed when the server cannot be asked carries the caller's name and permanent id: the server host, which names this session by neither, clears by them
 roles = tb.state / "roles.json"; P = "44444444-4444-4444-8444-444444444444"
@@ -717,7 +717,7 @@ held = os.open(lock_file, os.O_RDONLY); child = None; was = p.CLEAR_LOCK_WAIT
 try:
     fcntl.flock(held, fcntl.LOCK_EX)
     p.CLEAR_LOCK_WAIT = 0.3; said = io.StringIO()
-    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--session", S])
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--session", S])
     check("lock: a forwarded run gives up on a held lock (exit 4) and changes nothing", rc == 4 and "stayed locked" in said.getvalue() and S in led().get(K, {}), (rc, said.getvalue(), led()))
     env = {**os.environ, "CLAUDE_CODE_SESSION_ID": S}
     child = subprocess.Popen([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "clear", K], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
@@ -813,14 +813,14 @@ try:
     check("--name= with --id=: an entry keyed by the plain name (the one sent, the one this host knows the conversation by) stays; only the permanent id's entry goes",
           rc == 3 and sorted(led().get(K, {})) == sorted(["far-name", "work-osprey", NEW]), (rc, out, led()))
     owe([], {K: {OLD: E(), "far-name": E(), "work-osprey": E(), NEW: E()}}); said = io.StringIO()
-    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--session", S, "--name", "far-name", "--id", OLD])
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--session", S, "--name", "far-name", "--id", OLD])
     check("clear-forwarded with --id: an entry keyed by the plain name stays too", rc == 3 and sorted(led().get(K, {})) == sorted(["far-name", "work-osprey", NEW]), (rc, said.getvalue(), led()))
     owe([], {K: {"far-name": E(), "work-osprey": E()}})
     rc, out = clear(K, "--name=far-name")
     check("--name= with no --id=: the name's entries are still the caller's, as before", rc == 0 and K not in led(), (rc, out, led()))
     for what, more in (("the name sent with it", ["--name", "work-osprey"]), ("the name this host knows the conversation by", [])):
         owe([], {K: {OLD: E(), NEW: E()}}); said = io.StringIO()
-        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--session", S, *more, "--id", OLD])
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--session", S, *more, "--id", OLD])
         check(f"clear-forwarded with --id: {what} is not looked up", rc == 3 and list(led().get(K, {})) == [NEW], (rc, said.getvalue(), led()))
 finally:
     if kept_roles is None: host_roles.unlink(missing_ok=True)
@@ -830,7 +830,7 @@ owe([], {K: {S: E(), **{f"writer-{i:02d}": E() for i in range(40)}}})
 whole = LEDGER.read_text(encoding="utf-8")
 assert 1500 < len(whole) < 8000, len(whole)       # larger than the limit below, smaller than the file's write buffer: only the close writes it
 limited = ("import resource, signal, sys; sys.path.insert(0, sys.argv[1]); from stackshot.projects import pages as p; signal.signal(signal.SIGXFSZ, signal.SIG_IGN); "
-           "resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); sys.exit(p.main(['pages.py', 'clear', sys.argv[2]]))")
+           "resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); sys.exit(p.main(['clear', sys.argv[2]]))")
 r = subprocess.run([sys.executable, "-c", limited, STACK, K], capture_output=True, text=True, timeout=90, env={**os.environ, "CLAUDE_CODE_SESSION_ID": S})
 check("one box: a list whose write fails at the close is exit 4, and the list is left whole", r.returncode == 4 and "could not be rewritten (OSError)" in r.stdout
       and LEDGER.read_text(encoding="utf-8") == whole, (r.returncode, r.stdout, r.stderr[-300:], len(LEDGER.read_text(encoding="utf-8"))))
