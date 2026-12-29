@@ -40,6 +40,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import interp as _interp
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
+from stackshot.fleet import front_door as _front_door
 from stackshot.fleet import fleet as _fleetstate   # publisher(): the box that runs this server
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import retired_recipient as _rr
@@ -501,23 +502,27 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
 
 
 ALERT_SENDER = "sala-watch"      # the session manager's alerts: a pane left at a question, a promise past due
-_ALERT_ABOUT = re.compile(r"\[sala watch\] (\S+) has waited ")      # the session a question alert is about
+_ALERT_ABOUT = re.compile(r"\[sala watch\] (\S+) has waited |\[sala promise\] session (\S+) promised ")      # the session an alert is about: a question's, an overdue promise's
 
 
 def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]]) -> str:
     """Who an alert of `ALERT_SENDER` to `to` (a session or a page key) is pushed to: it is only of use read within minutes, so it goes down the wake order (`fleet_events.wake_taker`) past a session that is
-    asleep or gone, waits at a question itself (an open terminal-prompt item) or is the one the alert is about. "" when nobody there can take it, or on a failed read: sent as ever."""
+    asleep or gone, waits at a question itself (an open terminal-prompt item), is the one the alert is about or is a front agent (its gate would hold the line); for a page key also past a stand-in nothing knows. "" when nobody there can take it, or on a failed read: sent as ever."""
     try:
-        if re.match(_cfg.page_dirs_re() + "/", to):
+        if page := bool(re.match(_cfg.page_dirs_re() + "/", to)):
             project = to.rstrip("/").removesuffix(".md")
             to = _telling.stand_in_keeper(project)
         else:
             project = _project_of_name(to, _anc.session_roles(), idx)
-        about = m.group(1) if (m := _ALERT_ABOUT.match(raw)) else ""
+        about = (m.group(1) or m.group(2)) if (m := _ALERT_ABOUT.match(raw)) else ""
 
         def skip(who: str) -> str:
             if about and (who == about or _sr.same(who, about) is True):
                 return "the alert is about it"
+            if _telling.front_sender(who) or _front_door.door_for(who):
+                return "a front agent"
+            if page and not _fleetev.known(who):
+                return "no heartbeat or registry knows it"
             return "it waits at a question itself" if _terminal._terminal_open_items(who) else ""
 
         return _fleetev.wake_taker(project, to, skip=skip)[0]
