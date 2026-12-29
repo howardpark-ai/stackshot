@@ -218,23 +218,6 @@ def _member_menu(request, resp):
     return _routes_member_menu.put(request, resp, _request_lang(request))
 
 
-def _board_menu(request, resp):
-    """A page's HTML answer with the signed-in person's name in its account slots (my_boards.with_account); any other answer, and a page that cannot be changed, as it is."""
-    try:
-        if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200
-                or not str(resp.media_type or "").startswith("text/html")):
-            return resp
-        page = bytes(resp.body).decode("utf-8")
-        who = _signin._ui_person(request)
-        out = _routes_my_boards.with_account(page, who)
-        if out != page:
-            resp.body = out.encode("utf-8")
-            resp.headers["content-length"] = str(len(resp.body))
-    except Exception as e:  # noqa: BLE001  — a name that cannot be filled is the neutral word, never a refused page
-        print(f"account name not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    return resp
-
-
 def _android_links(request, resp):
     """A page's HTML answer to an Android request with its session links plain (core/android_link.py: no target, so the installed app opens the sala app); any other answer, request or link as it is."""
     try:
@@ -359,7 +342,7 @@ def _custom_route_ro(path, methods, **kw):
                     if persons:      # the person's next read of the rows shows it, so none drawn before is served (web/home_rows.py); however the handler ended
                         _home_rows.clear()
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
-                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp))))))), request, grant, cookie)))
+                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
                 if persons:      # the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -374,7 +357,7 @@ def _custom_route_ro(path, methods, **kw):
                     await _log_member_403(request, route, resp)
             finally:
                 _i18n.reset_current(tok)
-            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))
+            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp))))))))
         deco(guarded)
         return fn
     return wrap

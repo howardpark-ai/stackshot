@@ -335,7 +335,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     set_dir(LOC)
     def sp(q, who=MINA, extra=""): return get("/search?" + (f"q={q}" if q is not None else "") + extra, who)
     ALLK = "&kind=item&kind=history&kind=project&kind=session&state=open&state=closed"      # a form with every box ticked (an f=1 form with none ticked finds nothing)
-    SEARCH_WORDS = {"quarterly", "lantern", "inventory", "alpha", "main", "state", "projects", "thing", "lives", "here", "finished", "works", "next", "step", "board", "example", "invalid", "gbrain", "fixture", "old"}
+    SEARCH_WORDS = {"zzzzqq", "quarterly", "lantern", "inventory", "alpha", "main", "state", "projects", "thing", "lives", "here", "finished", "works", "next", "step", "board", "example", "invalid", "gbrain", "fixture", "old"}
     for tag, q, extra in (("a hit (item, project, session)", "lantern", ""), ("a hit of a project and a session", "alpha", ""), ("no hit", "zzzzqq", ""), ("a one-letter query", "a", ""), ("nothing typed", None, ""),
                           ("the dates window", "lantern", "&f=1&when=dates&from=2020-01-01T00:00&to=2031-01-01T00:00" + ALLK), ("a dates window with no start", "lantern", "&f=1&when=dates" + ALLK),
                           ("a bad date", "lantern", "&f=1&when=dates&from=garbage" + ALLK), ("the last hour", "lantern", "&f=1&when=1h" + ALLK), ("a window of days", "lantern", "&f=1&when=3d" + ALLK),
