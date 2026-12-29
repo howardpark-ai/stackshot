@@ -183,15 +183,7 @@ def fake_pr_merged(ref, now_, gh_st):
 REAL_PR_MERGED = checks_svc.pr_merged
 checks_svc.pr_merged = fake_pr_merged
 _pushed = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake", result=None):
-    th = _real_tell(gid, owner, note, tag, result)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 def pushes(): drain(); return _pushed()
 def pushes_for(gid): return [p for p in pushes() if p[1].startswith(f"[stackshot] {gid}: ")]
 check("home-builder is a front agent, so the notices below go through the front gate", telling.front_sender(U["home-builder"]))

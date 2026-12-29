@@ -114,7 +114,8 @@ def door(brain, members, extra, label="alpha"):
     mp = pathlib.Path(tmp) / f"members-{label}.json"; mp.write_text(json.dumps(members))
     be = {"name": "brain", "kind": "brain", "url": brain.url, "token_file": secret("brain.token", brain.token), "board": label, **extra}
     cfg = {"frontdoor": {"listen_port": 8999, "identity_header": fb.IDENT_HEADER, "identity_secret_file": secret("identity.key", SECRET), "members_file": str(mp),
-                         "health_cache_seconds": 0, "backend_timeout_seconds": 3.0, "backends": [be]}}
+                         "health_cache_seconds": 0, "backend_timeout_seconds": 3.0, "backends": [be],
+                         "member_withheld_tools": []}}      # the skills area's own refusals are what is driven here
     settings, notes = fc.parse(cfg)
     front, d = fdapp.build(settings)
     fdprov.MISS_RECHECK_SECONDS = 0

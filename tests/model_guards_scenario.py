@@ -80,7 +80,6 @@ from stackshot.anchors import anchors as _anc
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import telling
 from stackshot.model import draft as _draft
@@ -90,7 +89,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 telling.front_sender = lambda who: False      # kept stubbed: this suite sets a reminder wake on an alive item another session moves, as home-front, to touch a state field; the real front test would refuse it (suite watch covers the rule)
 ST = T / "state/waiting.json"

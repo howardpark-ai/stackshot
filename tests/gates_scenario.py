@@ -568,7 +568,6 @@ def part_form():
     from stackshot.tools import refusal_report as RR
     from stackshot.web import middleware as _wmw
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import bullet_text as BT
     from stackshot.model import field_gates as _fg
@@ -581,7 +580,7 @@ def part_form():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"

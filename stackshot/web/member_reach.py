@@ -25,6 +25,26 @@ CLIENT_READS = frozenset({
     "search", "state-files", "test-items", "whoami", "your-move",
 })
 
+# What a board-held machine token (service/member_scope.py `_board_only`: a call by the board's name, or the machine [vm_github] names) may call, and nothing else: every other
+# /client route, one added later included, is refused until it is named here. Each is (method, the `what` of /client/{what}, or the route as declared).
+VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
+    ("POST", "poll"),                 # its puller takes the lines for the sessions assigned to it
+    ("POST", "ack"),                  # ... and confirms what it delivered
+    ("POST", "job-failed"),           # a job of its own host failed: that host's alert item
+    ("POST", "job-ok"),               # ... and the job's next run closes it
+    ("GET", "registry"),              # a session's hooks: which pages are projects
+    ("GET", "project"),               # one project's record
+    ("GET", "projects-record"),       # which agent is on which project
+    ("GET", "roster"),                # the board's agents
+    ("GET", "roles"),                 # each agent's role
+    ("GET", "items"),                 # what a session still moves, at the end of its turn
+    ("GET", "item-facts"),            # ... and what its report says of an item
+    ("GET", "item-record"),           # one item in full
+    ("GET", "asks-named"),            # the standing asks a message named
+    ("GET", "page-ts"),               # whether a project page is owed a write
+})
+VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
+
 # Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the one machine [vm_github] names (service/vm_github.py),
 # and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.

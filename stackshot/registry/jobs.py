@@ -21,6 +21,7 @@ import re
 from typing import Any, NamedTuple
 
 from stackshot.core import boards as _boards
+from stackshot.core import machine_names as _mn
 
 TEXT = ("description", "description_ko", "class", "trigger", "board", "author", "member", "runs_as", "lane", "project", "repo", "script", "args")
 LISTS = ("schedule", "sign_ins")
@@ -190,10 +191,19 @@ def _shown(row: dict[str, Any]) -> dict[str, Any]:
 
 def _machines(conn, name: str = "", machine: str = "") -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list[dict[str, Any]]] = {}
-    for job, *values in conn.execute(f"SELECT job, {', '.join(_PLACE)} FROM job_machines WHERE (%s = '' OR job = %s) AND (%s = '' OR machine = %s) ORDER BY job, machine",
-                                     (name, name, machine, machine)).fetchall():
-        out.setdefault(job, []).append(_shown(dict(zip(_PLACE, values))))
+    former = _mn.renamed()
+    for job, *values in conn.execute(f"SELECT job, {', '.join(_PLACE)} FROM job_machines WHERE (%s = '' OR job = %s) AND (%s = '' OR machine = ANY(%s)) ORDER BY job, machine",
+                                     (name, name, machine, _mn.aliases(machine) if machine else [])).fetchall():
+        row = _shown(dict(zip(_PLACE, values)))
+        row["machine"] = _mn.current_name(row["machine"], former).lower()
+        out.setdefault(job, []).append(row)
     return out
+
+
+def _stored(conn, name: str, machine: str) -> str:
+    """The name the job's row has for `machine`: itself, or a former or coming name the row was written under."""
+    on = [m for (m,) in conn.execute("SELECT machine FROM job_machines WHERE job = %s AND machine = ANY(%s) ORDER BY machine", (name, _mn.aliases(machine))).fetchall()]
+    return machine if not on or machine in on else on[0]
 
 
 def _board_id(conn, board: str) -> str:
@@ -281,7 +291,7 @@ def _place(conn, name: str, new_job: bool, given: dict[str, Any], own: str, may:
     named = given["machine"] if given.get("machine") is not None else here.get("machine")     # an empty name is refused, never read as this machine
     if not named:
         raise Refused("a new job needs a machine" if new_job else "name the machine")
-    machine = machine_of(named)
+    machine = _stored(conn, name, machine_of(named))
     row = conn.execute("SELECT account, enabled, switched_by FROM job_machines WHERE job = %s AND machine = %s", (name, machine)).fetchone()
     if row is None and not new_job and enabled is False:
         raise Refused(f"the job is not on {machine}, so there is nothing to switch off there")
@@ -382,9 +392,9 @@ def remove(conn, name: Any, machine: Any = None, member: str = "", admins: tuple
         return conn.execute("DELETE FROM jobs WHERE name = %s", (name,)).rowcount > 0
     machine = machine_of(machine)
     on = [m["machine"] for m in _machines(conn, name).get(name, [])]
-    if on == [machine]:
+    if set(on) == {_mn.current_name(machine).lower()}:
         raise Refused(f"{machine} is the job's only machine: remove the job itself (no machine named)")
-    return conn.execute("DELETE FROM job_machines WHERE job = %s AND machine = %s", (name, machine)).rowcount > 0
+    return conn.execute("DELETE FROM job_machines WHERE job = %s AND machine = ANY(%s)", (name, _mn.aliases(machine))).rowcount > 0
 
 
 def rows(conn, machine: str = "", member: str = "", admins: tuple[str, ...] = ()) -> list[dict[str, Any]]:

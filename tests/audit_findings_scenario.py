@@ -682,12 +682,8 @@ on stdout; an item file that cannot be parsed exits 3 with the count on stderr a
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
 
     toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    toml = _env.write(tmp, toml, person=True, rulebook=False)
+    os.environ.pop("STACKSHOT_FLEET_DIR", None)
     (T / "store/a").mkdir(parents=True)
     (T / "empty").mkdir()
 

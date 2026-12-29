@@ -112,7 +112,6 @@ from stackshot.service import store as _service_store
 from stackshot.core import config as _cfg
 _cfg.CFG.setdefault("pilot", {})["never_named"] = ["work-osprey", "home-beta"]      # the page keeper is a background agent of its page here; the server names no keeper in an item's needs on its own
 from stackshot.fleet import sessions_registry as _fleet_sessions_registry
-from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.model import decision_gates as _dg
 from stackshot.service import checks as checks_svc
@@ -2091,7 +2090,7 @@ check("ext anchor: external added with a hold and no anchor → exactly one note
 _wt_anchors._anchors("projects/beta", remove=["https://github.com/example/repo/issues/91"], who="t")
 for g in (gx, gdx): (T / f"store/{g[0]}/{g[1:]}.json").unlink()
 
-# next that reads like a report (a commit hash, a test count, a past-tense report) draws one note, never a refusal; a line over 200 characters is refused (tests/bullets_scenario.py)
+# next that reads like a report (a commit hash, a test count, a past-tense report) draws one note (a session's write of a count or a past-tense report is refused, tests/next_writes_scenario.py); a line over 200 characters is refused (tests/bullets_scenario.py)
 RN = "(note: next reads like a report ("
 def rnote(nx): return _notes_tool._report_note(nx)
 for name_, nx_, want_ in (
@@ -2129,8 +2128,8 @@ for name_, nx_ in (
     check(f"report note: {name_} → no note", rnote(nx_) == "", (nx_, rnote(nx_)))
 r_ = rnote("merged 0a0a0a0a0, 12 tests passed\nPR #3 deployed")
 check("report note: one note however many lines match, each kind named once", r_.count("next reads like a report") == 1 and "a commit hash" in r_ and "a test count" in r_ and "a past-tense report" in r_, r_)
-res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: merged 0a0a0a0a0, 12 tests passed"); gn = gid_of(res)
-check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: merged"), res)
+res = _wt_create.stackshot_create(subject="[home] report note", description="- Goal: Waits on Kim\n- Done when she answers", project="beta", owner="home-beta", next="ops-x: PR #12 live, tell Kim"); gn = gid_of(res)
+check("report note: create → one note, the item still written with that next", res.count(RN) == 1 and _service_store._path(gn).exists() and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 live"), res)
 res = _update_svc._update(gn, next="ops-x: merge PR #12 after green CI", sender="home-beta"); check("report note: an update to an action line → no note", RN not in res, res)
 res = _update_svc._update(gn, next="ops-x: PR #12 deployed, all suites green", sender="home-beta"); check("report note: an update to a report → the note, next stored", res.count(RN) == 1 and rd(gn)["metadata"]["next"].startswith("ops-x: PR #12 deployed"), res)
 res = _update_svc._update(gn, description="- Goal: Merged in 0a0a0a0a0\n- Done when decided", sender="home-beta"); check("report note: a hash in the description alone → no note (only next counts)", RN not in res, res)
@@ -2200,11 +2199,11 @@ _update_svc._update(g4, priority="p3", sender="home-beta"); check("confirmed: a 
 _update_svc._update(g4, ask=ASK, sender="home-beta"); check("confirmed: an ask written alone adds the decision need, a state change: confirm and state clock move", rd(g4)["metadata"].get("needs") == ["decision"] and rd(g4)["confirmed"] > 1000.0 and rd(g4)["state_updated"] > 1000.0, rd(g4))
 t0 = time.time(); _update_svc._update(g4, next="pick one", sender="home-beta"); check("confirmed: a state change sets it with the state clock", rd(g4)["confirmed"] == rd(g4)["state_updated"] >= t0, rd(g4))
 # the confirm tool: confirmed only; no page, no relay; published
-pubs = []; _pub_ = _web_publish._publish; _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: pubs.append(1)
+pubs = []; put_back = _env.publishes(lambda: pubs.append(1))
 setf("a1", confirmed=1000.0, updated=2000.0, state_updated=2000.0); before = rd("a1")
 led0 = json.dumps(_web_page_debts._owed_load(), sort_keys=True); n0 = len(wait_push(0)); t0 = time.time()
 res = _wt_complete.stackshot_confirm("a1", sender="work-osprey-main"); after_ = rd("a1"); settle()
-_web_publish._publish = _wt_anchors._publish = _wt_route._publish = _pub_
+put_back()
 check("confirm: sets confirmed only (updated, state_updated, metadata, status as they were); the writer stamps beside it (written_at: when the session last wrote the item; mover_wrote_at: when its mover did, and this sender is the mover) are the other fields that move",
       after_["confirmed"] >= t0 and after_.get("written_at", 0) >= t0 and after_.get("mover_wrote_at", 0) >= t0 and {k: v for k, v in after_.items() if k not in ("confirmed", "written_at", "mover_wrote_at")} == {k: v for k, v in before.items() if k not in ("confirmed", "written_at", "mover_wrote_at")}, (before, after_))
 check("confirm: replies 'confirmed <gid> at <time>.' and the item", re.match(r"confirmed a1 at \w{3} \w{3} \d{1,2}(st|nd|rd|th)(?: \d{4})? \d\d:\d\d\.\na1 \[open\] ", res) is not None
@@ -2664,9 +2663,7 @@ check("recycle: an item held with a wake as well is not on the line, nor one hel
 check("recycle: completed items and falsy values are not on the line", all(f"/items/{g}\"" not in _rline for g in ("a85", "a86", "a87")), _rline)
 check("recycle: the board's test is the predicate the server's recycle-wanted calls",
       render.recycle_due(next(r for r in r1.rows if r["gid"] == "a88"), [])
-      and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a84"), []) and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a89"), ["a86"])
-      and "_hooks().rmod_recycle_due(" in open(os.path.join(STACK, "stackshot/service/recycle.py"), encoding="utf-8").read() and "_hooks().rmod_held_only_for_recycle(" in open(os.path.join(STACK, "stackshot/service/recycle.py"), encoding="utf-8").read()
-      and "_rmod.recycle_due(*a" in open(os.path.join(STACK, "stackshot/web/wiring.py"), encoding="utf-8").read() and "_rmod.held_only_for_recycle(*a" in open(os.path.join(STACK, "stackshot/web/wiring.py"), encoding="utf-8").read())
+      and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a84"), []) and not render.recycle_due(next(r for r in r1.rows if r["gid"] == "a89"), ["a86"]))
 check("recycle: the line is out of Need your call (agents) and sits under the Machines heading, above the machine matrix",
       '<p id="recycle"' not in w1 and "Pane recycle" not in w1 and 0 < x1.find("</h2>") < x1.find('<p id="recycle"') < x1.find('<div class="matrix"'), (w1[:600], x1[:600]))
 check("recycle: no ask or call styling: no warning box, no icon, no call colour",

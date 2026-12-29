@@ -143,3 +143,22 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tup
         owners[new] = {**rec, "at": int(time.time())}
         _save(owners)
         return 200, {"ok": True, "name": new, "record": owners[new]}
+
+
+def check() -> None:
+    """Raises Unreadable when the records file is there and cannot be read."""
+    _load()
+
+
+def reassign(name: str, to: str) -> str:
+    """The server operator's move of a record to `to`, whoever owns it (tools/release_session.py): the epoch rises as on every change. → the machine it named
+    before; "" when there is no record or it names `to` already, and nothing is written. Raises Unreadable."""
+    with _locked():
+        owners = _load()
+        rec = owners.get(name)
+        if rec is None or rec["machine"] == to:
+            return ""
+        was = rec["machine"]
+        owners[name] = {"machine": to, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time())}
+        _save(owners)
+    return was

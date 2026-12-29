@@ -118,6 +118,7 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `frontdoor.identity_secret_file` | none | The secret the caller's identity is signed with before it goes to a backend (`stackshot/frontdoor/identity.py`: HMAC-SHA256 over the identity and the time). A file group or others can read is refused; 16 characters or more. Unset: the backends are sent no signed identity, and the config notes say so. Restart-only. | |
 | `frontdoor.members_file` | none (required) | A JSON object `{"alice": ["main", "side"]}`: each member and the names of the backends the member is on. Required. Read at each request, so a change applies to the next call; a file that cannot be read makes nobody a member. Live. | if the front door runs |
 | `frontdoor.members."<member>"` | none | A table per member, keyed by the member's key in the members file, narrowing what they reach: `withheld_tools` (tool names they are not offered), `only_backends` (the backends a connection reaches unless its app is in `full_access_apps`) and `full_access_apps` (hosts of sign-in callback addresses, or `portal`) ([What a member is held to](front-door.md#what-a-member-is-held-to)). An unknown key, a backend that is not configured or a member the file does not list stops the front door from starting. Restart the front door and the sign-in service. | no |
+| `frontdoor.member_withheld_tools` | the built-in list | Tool names that no member who is not an admin is offered or may call, on top of their own `withheld_tools` ([What a member is held to](front-door.md#what-a-member-is-held-to)). `[]` withholds none. Admins are the members the members file marks `admin`, else its first member. Anything that is no list of tool names stops the front door from starting. Restart-only. | |
 | `frontdoor.health_cache_seconds` | `5` | How long a backend's health answer is reused (a number from 0 to 3600; anything else reads as 5). A failed call or listing checks again at once. Restart-only. | |
 | `frontdoor.backend_timeout_seconds` | `10` | How long one wait for a backend lasts (its tool listing and its instructions in total, the connection and handshake of a call, a health check in total but at most 5 s; a number above 0 and up to 300, anything else reads as 10 and is named in the config notes). It is a limit per wait: a request that waits twice on one backend can cost about twice it, plus the seconds it takes to close a connection that was given up on. A backend that does not answer in that time is treated like a refused connection: skipped for the request and asked again at the next. A tool call itself has no total limit. Restart-only. | |
 | `frontdoor.preface` | built-in text | The text the front door's instructions begin with; each backend's own instructions follow it verbatim. Restart-only. | |
@@ -248,9 +249,12 @@ A portal script is read, never run: `codemode.<entry>_<tool>(<args>)`, the entry
 the name. The args are read as a literal (object, array, string, number, true/false/null); any other value (a variable, a
 call, a template with ${…}) is `DYNAMIC`, a placeholder that is truthy and not a str. A script the reader cannot vouch for
 leaves `ok` false and says why: `codemode` used other than as `codemode.<name>(…)` (an alias, `codemode[…]`, a bare
-reference, a call inside a template), a spread or a computed key in the args, an argument that is not an object literal,
-`eval` / `Function`, or an entry the catalog does not know. The calls it did read are still returned, so a page hook can count
-them; a call to an unknown entry comes back with server `None`.
+reference, a call inside a template), `codemode` inside a regex literal, a spread or a computed key in the args, an argument
+that is not an object literal or is nested too deep (past 64 levels), `eval` / `Function`, a stray closing bracket (one
+that closes nothing open) or a bad `\u{…}` escape in a string (no closing brace, no hex digits, past the last code
+point), or an entry the catalog does not know. Since a `/` can be taken for a regex by mistake, the script is also read with no regex literals: a call, or an
+argument, that only this second reading finds is returned as well and leaves `ok` false. The calls it did read are still
+returned, so a page hook can count them; a call to an unknown entry comes back with server `None`.
 
 ## Agent keys: `[agent_keys] mode`
 
@@ -331,7 +335,7 @@ A VM-held key may:
 - read (`get`, `brief`, `get_file`, `sessions`, `rules`, `autonomy`, and the reading actions of `canvas`);
 - `create` an item;
 - send a `message`, as itself;
-- `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there.
+- `update` and `complete` an item it moves, while no member step and no decision is open on it, without changing a member's step or words already recorded there. A step the member wrote a note on is with the agent that moves the item, so it does not count as open here, and the agent judges the note as any session does ([asks and answers](asks-and-answers.md), item 4).
 
 Who a message may go to is the member rules' to say, not the mark's: an agent recorded as a member's (both keys of a VM set up by `vm/keys.py` are) messages that member's own agents only, such as its cos back, and gets their reply. An agent recorded with no member messages any agent of its board.
 

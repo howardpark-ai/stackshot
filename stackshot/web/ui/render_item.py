@@ -37,12 +37,17 @@ from stackshot.model.answer_code import AnswerKind
 
 class ItemMixin:
     """The item page: Board's methods, moved here unchanged (render.py)."""
-    def item(self, gid):
-        """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
+    def _index(self):
         kept = getattr(self, "_by_gid", None)
         if kept is None or kept[0] is not self.rows:      # one index serves every lookup of the draw; reversed: of two rows with one id, the first
             kept = self._by_gid = (self.rows, {r["gid"]: r for r in reversed(self.rows)})
-        return kept[1][str(gid)]
+        return kept[1]
+    def item(self, gid):
+        """The item with board id `gid`, open, on hold or completed; KeyError when the store has none."""
+        return self._index()[str(gid)]
+    def admit(self, row):
+        """`item()` finds `row` for the rest of the draw, though no row list holds it (a test item on its own page)."""
+        self._index()[row["gid"]] = row
     def item_versions(self, r):
         """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
         it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).
@@ -667,17 +672,28 @@ class ItemMixin:
         cline_html = f"<p>{cline}</p>" if cline and "askcanvas-link" not in drawn else ""
         if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next
             gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
-            nline = next((_actors.text(_steps.first_line(x["text"])) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
             until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
+            # what is being done now, and since when: the newest status line in progress, else (an item on an agent, or one with no wait to show) the first open step that is not his. Only a status line says since when. Next is the first open step after it in list order, else another one (`after_now`); `nline` stays for a box that asks, which draws no step under way.
+            steps_ = [x for x in opens if not _steps.is_his(x["text"])]      # a line that names nobody counts as his
+            running = None if done else max(_work.in_progress(m), key=lambda l: l["ts"], default=None)
+            first = steps_[0] if steps_ and not done and running is None and (kind_ == _ui.AGENT or not (until or wtext)) else None
+            at = running.get("step") if running else _steps.first_line(first["text"]) if first else None
+            moved = first and any(x and same_ref(_steps.opener(at), x) for x in (mod.mover, m.get("mover")))      # the line opens with the item's mover, which a board with no registry cannot tell is a session
+            current = running["text"] if running else (_steps.strip_opener(at) if moved else _actors.text(at)) if first else ""      # the box names no session
+            current_since = running["ts"] if running else 0
+            cut = next((i for i, x in enumerate(opens) if _steps.first_line(x["text"]) == at), -1)
+            following = [x for x in opens[cut + 1:] + opens[:max(cut, 0)] if not _steps.is_his(x["text"]) and _steps.first_line(x["text"]) != at]
+            nline, after_now = (_actors.text(_steps.first_line(xs[0]["text"])) if xs else "" for xs in (steps_, following))
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             if sb_html:
                 with _words.as_written():      # the panel asks whether the step repeats the brief's question, both as written
                     parts.update(step_written=self.your_step_html(r, member=member, about=False))
-            parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
+            parts.update(now=self.md_line(current, r["gid"]) if current else "", now_since=current_since,
+                         goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
                          rows=_ptl.with_files(_ptl.rows(checklist, m, answers_of(r)), self.file_rows(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
-                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(_actors.label(who_text(mod.then))) if mod.then else "",
+                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", after_now=self.md_line(after_now, r["gid"]) if after_now else "", then=e(_actors.label(who_text(mod.then))) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
                          r=r, mod=mod, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))

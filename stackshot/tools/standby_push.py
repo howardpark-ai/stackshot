@@ -35,7 +35,6 @@ from stackshot.core import statefile as _statefile
 
 STATE_FILE = "standby-push.json"
 LOCK_FILE = "standby-push.lock"
-DEFAULT_TIMEOUT = 300.0
 GRACE = 5.0                       # seconds between SIGTERM and SIGKILL, and the copy's time to end after a clean ssh
 MAX_TIMEOUT = 540.0               # the most push_timeout may be: the unit's start timeout (10 minutes) leaves room for it
 SSH = "ssh"
@@ -65,14 +64,17 @@ def ssh_command(target: str, key: str, known_hosts: str) -> list[str]:
 
 def settings(cfg: Any) -> tuple[str, str, str, float]:
     """(push_to, key, known_hosts, timeout) from `[standby_copy]`, or Refused with the one line that says what is wrong."""
-    target = str(cfg.get("standby_copy", "push_to", default="") or "").strip()
+    def written(s: Any) -> Any:
+        return cfg.get(s.table, s.key, default=s.default)
+
+    target = cfg.STANDBY_PUSH_TO.read(written(cfg.STANDBY_PUSH_TO), "")
     if not target:
         raise Refused("refused: [standby_copy] push_to is empty, so there is nowhere to push")
     if target.startswith("-") or any(c.isspace() for c in target):
         raise Refused("refused: [standby_copy] push_to is not a user@host")
     files = []
-    for name in ("push_key", "push_known_hosts"):
-        raw = str(cfg.get("standby_copy", name, default="") or "").strip()
+    for setting in (cfg.STANDBY_PUSH_KEY, cfg.STANDBY_PUSH_KNOWN_HOSTS):
+        name, raw = setting.key, setting.read(written(setting), "")
         if not raw:
             raise Refused(f"refused: [standby_copy] {name} is not set")
         path = os.path.expanduser(raw)
@@ -81,7 +83,7 @@ def settings(cfg: Any) -> tuple[str, str, str, float]:
         files.append(path)
     if any(c.isspace() for c in files[1]):
         raise Refused("refused: [standby_copy] push_known_hosts has a space in its path")
-    raw_timeout = cfg.get("standby_copy", "push_timeout", default=DEFAULT_TIMEOUT)
+    raw_timeout = written(cfg.STANDBY_PUSH_TIMEOUT)
     try:
         if isinstance(raw_timeout, bool):
             raise ValueError

@@ -291,7 +291,7 @@ stale = sorted(k for k in NOT_YET if shapes.get(k) is not False)
 check("... and NOT_YET names only modules that still differ (take a converted or removed one off)", not stale, stale)
 
 # ---- the top-level tools/ need only a checkout; a tool that imports the server or its passes needs an instance and belongs in the package
-TOOLS_NOT_YET = {"decision_time_report.py", "freeze.py", "move_item.py"}       # operate a live instance: still to move into stackshot/tools
+TOOLS_NOT_YET = {"decision_time_report.py", "freeze.py", "move_item.py", "release_session.py"}       # operate a live instance: still to move into stackshot/tools (release_session asks member_scope what the server answers the target)
 TOOLS_GATE = {"tool_text.py"}                                                  # a repo gate that loads the server from the checkout to read its tool texts
 def instance_imports(src):
     names = []

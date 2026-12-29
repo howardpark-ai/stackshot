@@ -1003,7 +1003,7 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
 # item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
-# client reads this table with the standard library alone. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1393,6 +1393,28 @@ _SAY_OWN_ACTION = {
 }
 
 
+# the shape of options=[...] (service/wait_gates.py _gate_options)
+_SAY_OPTION_GAP = "option {i} has no {lacks}."
+_SAY_OPTION_FORM = (" Each option is one object with a label and a line: {form}. An example that passes: "
+                    'options=[{{"label": "Approve", "line": "Ship it now.", "recommended": true}}, {{"label": "Decline", "line": "Keep it as it is.", "recommended": false}}]')
+_SAY_OPTIONS = {
+    "not_list": "options must be a list: {form}",
+    "count": "options takes {least} to {most} entries, got {n}: {form}",
+    "not_object": "option {i} is not an object: {form}",
+    "gap": _SAY_OPTION_GAP + _SAY_OPTION_FORM,
+    "gap_keys": _SAY_OPTION_GAP + " It carries the key{s} {keys}; the form takes label, line and recommended only." + _SAY_OPTION_FORM,
+    "link": ("option {i} ({label}) carries a link ({hit}). An option is a clickable card that selects or unselects, so a link in it shows as raw text and can take the select click: "
+             "take the link out of the option and put it in the ask's Decide part, where a mockup goes as {mockup}; the option's line says in words what it is."),
+    "two_lines": "option {i} ({label}): its label and line are one line each",
+    "lone_letter": ("option {i} ({label}) opens with a lone letter ({lead}). The board letters the options itself (A, B, C by place in the list you give), so a letter in a label can cross its own: "
+                    "the same option could read as A on the card and B in the label. Name each design of a mockup by name, and use the same words in the mockup and in the options: label=\"One-line strip\", not \"B: one-line strip\"."),
+    "label_long": "option {i}'s label is longer than {most} characters; put the detail in its line",
+    "line_long": "option {i} ({label}): its line is longer than {most} characters; one sentence",
+    "same_label": "two options are labelled {label}",
+    "recommended": "exactly one option is recommended (recommended: true), got {n}",
+}
+
+
 # ---------------------------------------------------------------------------------------------------------------- the field and member gates' sentences
 _SAY_SUBJECT = {
     "empty": "the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words.",
@@ -1436,6 +1458,11 @@ _SAY_NEXT_COMMAND = ("a next line is only a command: \"{line}\"{more}"
                      ". A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`")
 _SAY_NEXT_NAMELESS = ("a line of next names no one: \"{line}\"{more}{hint}. One step is one action with one named actor: {fix}. "
                       "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
+_SAY_NEXT_HASH = ("a line of next carries the commit hash {hash}: \"{line}\"{more}. A step says what to do next, never where the work stands: put the hash and the results on the project page "
+                  "(Current state or a timeline line) and write the action without them; when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes")
+_SAY_NEXT_REPORT = ("a line of next reads like a report, {kind} (\"{words}\"): \"{line}\"{more}. A step says what to do next, never where the work stands: put the results on the project page "
+                    "(Current state or a timeline line) and write the action only, e.g. `my-x: release PR 12`; a step that waits on a state says its condition first "
+                    "(`my-x: tell the reviewer once PR 12 is live`)")
 _SAY_NEXT_LONG = {
     "after_prefix": ("a line of next is {n} characters after its `<actor>: ` prefix, the limit is {limit} (a link's URL does not count): \"{line}\"; "
                      "cut it by {over} character{s}: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; "
@@ -1449,6 +1476,52 @@ _SAY_MEMBER = {
                 "or a line of next with the member's name (`<member>: …`)"),
     "two": ("the ask and the step of this item are for different members ({members}). An ask beside a step names the same member: "
             "set mover=<one member> and open the step's line with that name"),
+}
+
+
+# the gates of a wait (service/wait_gates.py, update_waits.py): one row for each, a variant for each refusal
+_SAY_BOX_ONLINE = {
+    "restricted": "a box_online wait reads the state of a machine, which only a caller who runs the instance is given. Wait on a date or on another event",
+    "unknown": "box_online names a machine of the fleet and {machine!r} is not one; the machines are {known}",
+    "none_known": "box_online names a machine of the fleet and {machine!r} is not one; the server knows no machine yet",
+    "online": ("{fleet} is online now (its puller last checked in at {seen}), so there is nothing to wait for. If it is really down, the same write is accepted once {mins:g} minutes have passed since that "
+               "check-in, that is after {until}; otherwise hand the item to the step that follows, or wait for something that has not happened"),
+}
+
+_SAY_ITEM_ANSWERED = {
+    "missing": "item_answered names {item}, which does not exist",
+    "own": "{item} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)",
+    "closed": "{item} is already {status}, so no answer will come; nothing to wait for",
+    "no_decision": "item_answered names {item}, which asks no decision now (needs is {needs}), so no answer would come. Wait on its close with after=[{shown}], or name the item that asks it",
+}
+
+_SAY_EVENT_WAIT = {
+    "past_backstop": ("{field} {value} is not after now, so the event wait would end the moment it is stored. A day falls due at 00:00 of that day in the instance timezone, so today's date is already past: "
+                      "give a later day (tomorrow at the earliest) or a time later today"),
+    "foreign_release": "pr_released is release.sh's event and release.sh releases only {own}'s pull requests and those of [released.repos] ({why}); wait for {repo}#{n} with pr_merged {repo}#{n}",
+    "live": "PR #{n} is already merged and live, so there is nothing to wait for. Hand the item to the step that follows it, or wait for something that has not happened",
+    "merged": "{pr} is already merged, so there is nothing to wait for. Hand the item to the step that follows it",
+    "dead": "{pr} {dead}, so it will never merge",
+}
+
+_UNLISTED = "wait_anchor {url} is not on {whose}'s anchors list, so nothing watches it and the wait would end only at its backstop. Add the anchor first: "
+_SAY_ANCHOR_WAIT = {
+    "not_served": "wait_anchor {url} is never read for this board: {why}. {way}",
+    "no_hub": "wait_anchor {url} would never end this wait: this board runs no agent and no anchor-hub reads it. Set wait_kind to time with a date to look again.",
+    "shape": ("wait_anchor {url!r} is not an anchor shape the anchors tool accepts, so it can never be on the list ({shapes}). "
+              "Set wait_anchor to a link of one of those shapes, add it to the anchors list, then set the wait"),
+    "gmail": "wait_anchor {url!r} is a Gmail query the matcher cannot evaluate ({problem}), so it can never be on the list. {terms}",
+    "own_account": "wait_anchor {url} reads a person's own account or a channel directly, which a shared board never watches. {way}",
+    "unlisted_create": _UNLISTED + ("add it project-wide first: anchors(project=\"{project}\", add=[\"{url}\"]); or create the item without the wait, "
+                                    "then anchors(project=\"{project}\", add=[\"{url}\"], items=[<its id>]), then set the wait"),
+    "unlisted_update": _UNLISTED + "anchors(project=\"{project}\", add=[\"{url}\"], items=[\"{shown}\"]), then set the wait again",
+}
+
+_SAY_WAIT_LIST = {
+    "completed": "a completed item waits on nothing; waits goes with an open item",
+    "no_backstop": "a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait",
+    "later_day": ("waits=[] ends the list, and until={new} beside it would be a later day than the list's backstop day {old}: moving a date out is not progress. Send waits=[] alone to end the wait "
+                  "(or until={old} or earlier to wait on that date alone)"),
 }
 
 
@@ -1518,6 +1591,7 @@ def rules() -> tuple[Rule, ...]:
         Rule("one_decision", None, _SAY_ONE_DECISION, on=CALLED),
         Rule("design_link", None, _SAY_DESIGN_LINK, on=CALLED),
         Rule("own_action", None, _SAY_OWN_ACTION, on=CALLED),
+        Rule("options", None, _SAY_OPTIONS, on=CALLED),
         Rule("subject", None, _SAY_SUBJECT, on=CALLED),
         Rule("recycle_item", None, _SAY_RECYCLE_ITEM, on=CALLED),
         Rule("description_form", None, _SAY_DESCRIPTION_FORM, on=CALLED),
@@ -1528,7 +1602,14 @@ def rules() -> tuple[Rule, ...]:
         Rule("next_command", None, _SAY_NEXT_COMMAND, on=CALLED),
         Rule("next_nameless", None, _SAY_NEXT_NAMELESS, on=CALLED),
         Rule("next_long", None, _SAY_NEXT_LONG, on=CALLED),
+        Rule("next_hash", None, _SAY_NEXT_HASH, on=CALLED),
+        Rule("next_report", None, _SAY_NEXT_REPORT, on=CALLED),
         Rule("member", None, _SAY_MEMBER, on=CALLED),
+        Rule("box_online", None, _SAY_BOX_ONLINE, on=CALLED),
+        Rule("item_answered", None, _SAY_ITEM_ANSWERED, on=CALLED),
+        Rule("event_wait", None, _SAY_EVENT_WAIT, on=CALLED),
+        Rule("anchor_wait", None, _SAY_ANCHOR_WAIT, on=CALLED),
+        Rule("wait_list", None, _SAY_WAIT_LIST, on=CALLED),
     )
 
 

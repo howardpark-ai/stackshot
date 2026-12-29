@@ -27,18 +27,12 @@ BOARD = f"http://{args.host}:{args.port}"
 OTHER, PERSON, NAME = "oliver@example.org", "pat@example.org", "Pat"
 tmp = _scratch.mkdtemp(prefix="framestub-"); T = pathlib.Path(tmp)
 toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml = _instance.drop_members(toml) + f'\n[[members]]\nname = "Oliver"\nemails = ["{OTHER}"]\n\n[[members]]\nname = "{NAME}"\nemails = ["{PERSON}"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+_env.write(tmp, toml)
 # set before the server is imported: whatever the caller's environment names, this process reads only its own temporary board
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/g", "fleet/a", "state/site", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
 OWNER = "00000000-0000-4000-8000-000000000001"
 now = time.time()
@@ -69,12 +63,11 @@ import uvicorn
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from stackshot.web import server, uiprefs
-from stackshot.web import page_debts
 from stackshot.web.auth import signin
 from stackshot.service import answer as answer_svc
 
 _env.no_publish()
-page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 answer_svc._answer_deliver = lambda *a, **k: []      # nothing leaves this process
 uiprefs.set_frame_origins(PERSON, ["https://parent.example.invalid"])      # a person with no origin of their own has no frame at all

@@ -81,7 +81,6 @@ from starlette.testclient import TestClient
 from stackshot.audit import audit_overview as ov
 from stackshot.router import routing
 from stackshot.service import foryou, landed as ld
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import complete as _wt_complete
 _env.no_publish()
 EN = i18n.EN
@@ -450,7 +449,7 @@ def locale_audits_part():
     routing.record("projects/alpha", kind="message", to="", label="", who="alpha-x", text="a note with no one to take it", log_only=True, reason="log only: nothing to deliver", ts=now - 200)
     NEWD = "- The thing works and is in use"
     _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     for i in (2, 3, 4):
         _wt_complete.stackshot_complete(f"a{i}", outcome="done", reason="the change is live", description=NEWD, sender="alpha-x")
     check("the fixture has closes on the Closed list", len(ld.records()) == 3, ld.records())
@@ -567,7 +566,8 @@ def locale_audits_part():
         def bare(h): return re.sub(r"<[^>]*>", " ", h)
         bx_en, bx_ko = box_page("en", BOX_STEPS), box_page("ko", BOX_STEPS)
         check("step boxes: an English sentence says the command / the value below, one or numbered, with no marker, on an English page", all(w in bx_en for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")) and "[x:" not in bx_en, bare(bx_en)[:500])
-        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(re.sub(r'<div class="cplace">.*?</div>', "", bx_ko)).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        check("step boxes: an English sentence says the same English words on a test-locale page", "[x:" not in bare(re.sub(r'<div class="c(?:place|open)">.*?</div>', "", bx_ko)).replace(MARK(EN["js.copy"]), "") and all(w in bx_ko for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")), bare(bx_ko)[:700])
+        check("step boxes: the link that opens an address is in the page's language", MARK(EN["home.open_address"]) in bx_ko and EN["home.open_address"] in bx_en, bx_ko[:600])
         check("step boxes: the line that says where a command runs is in the page's language, whatever the sentence around it", '<div class="cplace">' not in bx_ko or MARK(EN["home.place_powershell"]) in bx_ko, bx_ko[:600])
         for lang in ("ko", "en"):
             got = box_page(lang, KO_STEPS)

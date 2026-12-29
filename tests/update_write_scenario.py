@@ -38,7 +38,7 @@ def check(name, cond, got=None):
 
 from fastmcp.exceptions import ToolError
 from stackshot.core import store as cstore
-from stackshot.service import gates, telling, update, writes
+from stackshot.service import answer as answer_svc, asks, gates, handoff as handoff_svc, mover_steps, stamp, telling, update, writes
 from stackshot.service import update_hooks as update_hooks_mod
 from stackshot.service import update_notes as update_notes_mod, update_waits as update_waits_mod
 from stackshot.service import foryou_events as fyev
@@ -109,7 +109,7 @@ telling.tell_owner = _tell_owner_seen
 # the helpers in service/ and below are no hooks either: the update calls each on its module, so `make_hooks` puts the same recorder (or a case's own stand-in) there, under the name the hook had
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import holders
-from stackshot.service import agent_names, agents, asks, contacts, item_read, mover_steps, owner_words, wait_fixes, wait_gates, wake_event, wakes
+from stackshot.service import agent_names, agents, contacts, item_read, owner_words, wait_fixes, wait_gates, wake_event, wakes
 from stackshot.waits import wait_end
 BELOW = {m: (mod, "_" + m) for mod, names_ in (
     (agents, ("contact_main", "handoffs_in", "session_roster")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")), (contacts, ("contact_alive", "contact_fronts", "contact_same")),
@@ -129,8 +129,11 @@ def make_hooks(**over):
     kw.update(over)
     return update.Hooks(**kw)
 
-STEPS = ("settle_mover", "owner_steps", "ask_stamp", "handoff_on_save", "handoff_his_over", "handoff_follow", "phase_stamp", "search_touch", "handback_drop", "answer_ack")
-writes.install(writes.Steps(**{n: (lambda *a, **k: None) for n in STEPS}))
+STEPS = ((mover_steps, "_settle_mover_on_save"), (mover_steps, "_owner_steps_on_save"), (asks, "_ask_stamp"), (handoff_svc, "handoff_on_save"), (handoff_svc, "handoff_his_over"),
+         (handoff_svc, "handoff_follow"), (stamp, "_phase_stamp"), (telling, "handback_drop"), (answer_svc, "_answer_ack"))
+REAL_STEPS = [(_m, _n, getattr(_m, _n)) for _m, _n in STEPS]
+for _m, _n in STEPS: setattr(_m, _n, lambda *a, **k: None)
+writes.install(writes.Steps(search_touch=lambda gid: None))
 fyev._foryou_on_save = fyev._landed_on_save = lambda *a, **k: None      # the For you and Landed lists are service/foryou_events.py's: a save calls them there, so the stubs are set there
 real_save = writes.save
 def save(gid, item, **kw):
@@ -475,6 +478,7 @@ except TypeError as e: short = str(e)
 check("10 a hook table with a hook missing cannot be built", short is not None, short)
 for _n, _f in REAL_GATES.items(): setattr(gates, _n, _f)      # the real write gates back, as the server imports them
 for _n, _f in REAL_MOVED.items(): setattr(MOVED[_n][0], MOVED[_n][1], _f)      # and the real field and decision rules
+for _m, _n, _f in REAL_STEPS: setattr(_m, _n, _f)      # and the real steps of a save
 for _n, _f in REAL_TELLING.items(): setattr(telling, _n, _f)      # and the real notices
 for _n, _f in REAL_BELOW.items(): setattr(*BELOW[_n], _f)      # and the real helpers below web/
 from stackshot.web import server, page_debts

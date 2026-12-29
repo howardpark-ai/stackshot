@@ -35,6 +35,7 @@ from stackshot.model import title_label as _tl
 from stackshot.model import title_short as _ts
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import ask_shape as _ask
+from stackshot.core.text import one_line
 
 
 # ----------------------------------------------------------------------------- gates (all deterministic)
@@ -54,7 +55,7 @@ def _close_reason_max() -> int:
 def _fit(text: str, limit: int) -> str:
     """Free text as one line of at most `limit` characters (0 = no limit): whitespace collapsed, cut at a word with an ellipsis that is counted. For what the server writes itself,
     where a gate must never refuse it (a close's reason, a subject it builds)."""
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     if not limit or len(t) <= limit:
         return t
     room = max(limit - 2, 1)
@@ -300,7 +301,7 @@ def fit_subject(text: str) -> str:
     """A subject the server builds itself (a script's item, a job's alert), said short instead of cut: whole clauses within [subject] max_length, never a mark of a cut (title_short.short), so a gate never refuses
     it and none is stored clipped. The text with its spaces collapsed when it fits. For a session's own subject the gate refuses a long one and asks for a reword."""
     lim = _subject_max()
-    return _ts.short(text, lim) or re.sub(r"\s+", " ", str(text or "")).strip()[:lim or None]
+    return _ts.short(text, lim) or one_line(text)[:lim or None]
 
 
 def fix_bare_urls(description: str, stored: str | None = None, session: bool = False) -> str:
@@ -671,6 +672,43 @@ def bare_command_faults(next_: str, known: set[str], what: str, who: str = "") -
     return [_mg.gate_refusal("next_command", {"line": _clip_line(bad[0], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else "", "name": name})]
 
 
+def next_hash_faults(next_: str, stored: set[str]) -> list[str]:
+    """The refusal for a session's write with a new step of a session's or an outside party's whose first line quotes a commit hash as a result (N7: where the work stands, not what to do; the note alone was
+    ignored and the daily audit then counted the step). One refusal for all of them, [] when there is none. What counts is next_rules.quoted_result_hash, and the owner's lines pass. `next_` is the text as the
+    writer gave it, so no line the server makes is judged. `stored` (steps.first_line of every step on the checklist, done and dropped ones too): a line whose first line a step already reads is not judged, so a
+    stored step sent again passes, its notes changed or not."""
+    bad = []
+    for entry in _steps.split(next_):
+        own = _steps.store_openers(entry)
+        line = _steps.first_line(entry)
+        if {line, _steps.first_line(own)} & stored or _steps.is_his(own, unnamed_is_his=False):
+            continue
+        if found := _nr.quoted_result_hash(line):
+            bad.append((found, line))
+    if not bad:
+        return []
+    return [_mg.gate_refusal("next_hash", {"hash": bad[0][0], "line": _clip_line(bad[0][1], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""})]
+
+
+def next_report_faults(next_: str, stored: set[str], what: str) -> list[str]:
+    """The refusal for a session's write with a new step of a session's or an outside party's whose first line reads as a report (N7: a test count or a past-tense status; next_rules.refused_report has what counts).
+    One refusal for all of them, [] when there is none; it leaves a log line (without the line's words). The owner's lines pass, and `next_` and `stored` are read as next_hash_faults reads them: the writer's own
+    text, and a line whose first line a step already reads is not judged."""
+    bad = []
+    for entry in _steps.split(next_):
+        own = _steps.store_openers(entry)
+        line = _steps.first_line(entry)
+        if {line, _steps.first_line(own)} & stored or _steps.is_his(own, unnamed_is_his=False):
+            continue
+        if found := _nr.refused_report(line):
+            bad.append((*found, line))
+    if not bad:
+        return []
+    print(f"next: refused {what}: {len(bad)} line(s) read like a report", file=sys.stderr, flush=True)
+    kind, words, line = bad[0]
+    return [_mg.gate_refusal("next_report", {"kind": kind, "words": words, "line": _clip_line(line, 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""})]
+
+
 def _prose_of(line: str) -> str:
     """A line of the owner's with its backticked commands taken out: what the line limit counts, since a line that must say what to do beside its command cannot also make the command shorter."""
     m = _forms.NAME_RX.match(_forms.MARK_RX.sub("", line.strip().replace("**", "")))
@@ -707,8 +745,8 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
     """Every fault of the text of next, each as the refusal `_gate_next` raises for it alone: the lines that name no one (one fault for all of them) and each line over the limit. a `next` line over [metadata.next] line_max (200; 0 = off) characters is refused, where it used to be noted. Checks only the text written
     in this call. A link counts by its text and a naked URL not at all, as in a description. Not judged: a `<owner>: `command`` line (the
     whole command in one backtick span; any other line of his is prose and counts), and next's first non-blank line when it is an ask line and
-    the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). Hashes, test counts and past
-    tense stay notes (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
+    the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). A new step that quotes a commit hash as a result, or reads as a report, is refused apart (next_hash_faults,
+    next_report_faults); what those leave stays a note (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
     out: list[str] = []
     if session and (bad := _nr.unnamed(next_, skip_first=None if has_ask else (lambda ln: _ask.parse_ask(ln) is not None))):
         out.append(_mg.gate_refusal("next_nameless", {"line": _clip_line(bad[0], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else "",
