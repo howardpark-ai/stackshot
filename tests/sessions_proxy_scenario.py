@@ -751,7 +751,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
     # ------------------------------------------------------------ chat_at_root: the other page addresses at the root, the old ones, and what `/` opens
-    ROOTS = ("/overview", "/machines", "/usage", "/new", "/side", "/find", "/harness", "/board", "/jobs", "/jobs/nightly", "/jobs/nightly/on/box-a", "/lane/one")
+    ROOTS = ("/overview", "/machines", "/agents", "/usage", "/new", "/side", "/find", "/harness", "/board", "/jobs", "/jobs/nightly", "/jobs/nightly/on/box-a", "/lane/one")
     _mbl.enabled = _shell_enabled      # the real answer again: this board has no members file, so `/` is its own home
     DOC = {"accept": "text/html", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "sec-fetch-site": "none"}
     off = {p: req("GET", p, ADA) for p in ROOTS}
@@ -966,7 +966,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
     # every GET route of the server is either a page framed above or one listed here with its reason: a new page fails this until it is framed
     framed_routes = {"/", "/index.html", "/items/{key}/brief", "/items/{key}/answer-frame", "/canvas/{n}", "/canvas/{n}/versions/{id}", "/canvas/{n}/raw", "/canvas/{n}/versions/{id}/raw",
                      "/canvas", "/closed", "/projects", "/open", "/search", "/runners", "/audits", "/{name:path}"}      # the last: an item's page and a project's page, and files
-    unframed = {"the manager's own pages, which have the navigation": ("/overview", "/machines", "/usage", "/new", "/side", "/find", "/harness", "/board", "/jobs", "/jobs/{name}",
+    unframed = {"the manager's own pages, which have the navigation": ("/overview", "/machines", "/agents", "/usage", "/new", "/side", "/find", "/harness", "/board", "/jobs", "/jobs/{name}",
                     "/jobs/{name}/on/{machine}", "/lane/{lane}", "/chat", "/chat/{rest:path}", "/s/{name}", "/s/{name:path}", "/sessions", "/sessions/{rest:path}"),
                 "signing in or out, or an invite for someone who is not in yet": ("/ui/login", "/ui/callback", "/ui/logout", "/join", "/app-signin", "/app-signin/{rest:path}", "/app-signin/start"),
                 "a redirect to a page that is framed": ("/boards", "/landed", "/routing/{key:path}"),

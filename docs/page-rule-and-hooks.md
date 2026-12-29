@@ -18,7 +18,7 @@ in this repository under `client/hooks/`: `project-page.sh <verb>` forwards to `
 the board's brief and then the keeper's pages (both print nothing when a subagent's conversation is compacted: that hook input carries `agent_id`). After a compaction of salamander's chat session (`SALA_CHAT_SESSION` in
 `~/.config/salamander/config`) the pages load on use: `keeper` prints one line naming the pages to read instead of their text.
 `pages.py brief-on-use` answers the same for the brief: exit 0 with one line naming the brief's tool, else nothing on stdout and a
-non-zero exit (any error included). It is not wired yet: no hook calls it, so the brief still prints in full.
+non-zero exit (any error included). `session-start.sh` asks it first and prints that line in place of the brief when it exits 0.
 A first launch and every other session get both as before. `bin/stackshot client install` wires the four of them into
 `~/.claude/settings.json`. A machine with no puller uses three more hook verbs of `stackshot/fleet/client.py`: `register`, `seen` and
 `drain`.
