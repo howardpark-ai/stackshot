@@ -20,7 +20,6 @@ from stackshot.github import ghsync as _gh   # how an id is written for a person
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
-from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
 from stackshot.web import i18n as _i18n   # the languages the pages' string table names (LANGS)
 from stackshot.web.ui import kit as _kit   # the state words: the heading the home page draws over each list (kit.title)

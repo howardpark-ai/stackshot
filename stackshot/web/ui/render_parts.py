@@ -9,7 +9,7 @@ from stackshot.web.ui.render_chrome import _every_m
 from stackshot.web import home as _home, i18n as _i18n, runners as _runners
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_text import esc
-from stackshot.web.render import FONT_FAMILY, FONT_SLICES, font_href, fleet_names
+from stackshot.web.render import FONT_FAMILY, FONT_SLICES, font_href
 from stackshot.model.item import meta_of
 
 

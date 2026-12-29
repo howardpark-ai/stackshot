@@ -37,7 +37,7 @@ from stackshot.model import last_activity as _lastact   # the item's last-activi
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
 from stackshot.web.ui import brief_assets as _brief   # the item brief's style, and the panel and script the home page opens it in (brief_assets.py)
-from stackshot.web.ui.render_parts import (fleet_names, _BOARD_MENTION, _AFLAG, _ROLE_TIP, _PANEL_PX, _PANEL_TOP_PX, _PANEL_RESERVE_PX, _ITEM_PIN_STRIP_PX, question_ref,
+from stackshot.web.ui.render_parts import (_BOARD_MENTION, _AFLAG, _ROLE_TIP, _PANEL_PX, _PANEL_TOP_PX, _PANEL_RESERVE_PX, _ITEM_PIN_STRIP_PX, question_ref,
     row_scripts, _VOLATILE, _fp, _blk_fp, NO_AGENT, WATCH, HISTORY_CAP, HIST_NEXT_CLIP, _SENT_KEYS, _SENT, _SENT_SHARED)   # the shared tables and helpers (render_parts.py), under the names this module always had
 from stackshot.web.ui.render_lookup import LookupMixin   # the board's names and small lookups: the movers and sessions, the mentions and the Markdown lines, a project's labels and anchors, the History's tags
 from stackshot.web.ui.render_item import ItemMixin   # the item page: its History and log, the answer, files, Sent blocks, the owner and mover rows, the page itself and its wait and more blocks
@@ -85,7 +85,7 @@ from stackshot.anchors import anchors as _anc   # roles.json's live flag per ses
 # file names stay: the Cloudflare Access bypass names the icons' exact paths, which a query string keeps and a new name would
 # not. routes/board_pages.py serves a request whose ?v= is the version of the bytes it sends as immutable; any other, as before.
 # The icon and font files, their versions and addresses are the shared ones (render.py): static files at their root addresses, served once for both UIs.
-from stackshot.web.render import asset_version, ICON_V, icon_href, FONT_DIR, FONT_SLICES, font_href
+from stackshot.web.render import asset_version, ICON_V, icon_href, FONT_DIR, FONT_SLICES, font_href, fleet_names
 from stackshot.core import timing as _timing
 
 
