@@ -33,8 +33,9 @@ page lists to a front agent of the item's own project (`Env.peer`) is clocked, b
 
 A hand-off to a background agent, or to a peer front agent (a session `Env.remind` resolves, fail closed) that is not taken within `handoff_minutes` of its delivery gets ONE reminder to that session first (`remind`: "start
 its subagent alongside the current work"): for such an agent the turn-end rule does not hurry the reminder, the clock alone does. Only when it is still not taken after another `handoff_minutes`
-does the ladder go on (again the clock alone). An anchor scoped to the item and added at or after the hand-off (`Env.anchored`) holds the clock, for every mover: a pull request in flight is a
-build started. It holds only while the item is not quiet (the anchor added, or the item's last activity, within `ANCHOR_QUIET`, an hour): a merged pull request on an item nobody then works on must not leave it untaken for good, since every other pass leaves an untaken hand-off to this one. An older anchor (an earlier pull request, one added before the hand-over) says nothing about this hand-off.
+does the ladder go on (again the clock alone). An anchor scoped to the item (a pull request link, say) takes nothing and holds no clock: only a real
+wait does (the mover reading: a stored wait, the owner's or an outsider's move) and the exemptions above. Work the server sees on a tied pull request under `WORK_QUIET` ago
+(`pr_working`: a commit, a CI result, ...) holds a MOVE, not the reminder or the ask: the item stays with its mover until an hour passes without it.
 
 This module is pure: it reads items and an Env (the clock, the config, the session checks the server answers) and says what to do (`plan`); the server does it and sends the
 messages, one per recipient however many items it fires (`batch`)."""
@@ -46,6 +47,7 @@ from typing import Any, Callable
 
 from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
+from stackshot.model import last_activity as _lastact
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
 from stackshot.model import work as _work
@@ -57,10 +59,11 @@ HISTORY_KEEP = 3
 EVENTS_KEEP = 6
 MAX_STEPS = 6                  # moves down section 5 for one item before the fleet's builder is asked instead: no ping-pong
 MINUTES = 10.0                 # [model] handoff_minutes
+WORK_QUIET = 3600.0            # an event of work on a tied pull request newer than this holds a move off the mover (`pr_working`)
 IDLE_GRACE = 20.0              # seconds a recipient must have been idle, after the delivery, for its turn to count as ended with no write (a queued message starts the next turn at once)
 GONE_DAYS = 14.0               # a gone mover is looked for on items written within this many days; older ones are the migration's (step 4)
 COLD_STALE = 600.0             # seconds after which a cold call that never reported is read as failed
-ANCHOR_QUIET = 3600.0          # an anchor added since the hand-off holds its clock while the anchor's adding or the item's last activity is newer than this
+
 SERVER = "stackshot"           # the label of the server's own moves
 COLD = "cold-call"             # the label of the cold call's writes
 FLEET_ASKED = "the fleet's builder"      # who a recovery request is asked of unless the server names another (`recovery_by`)
@@ -87,6 +90,12 @@ def mover_of(item: dict[str, Any] | None, derive: Callable[[dict[str, Any]], "_m
     except Exception:  # noqa: BLE001
         return None if strict else ""
     return clean(mod.mover) if mod.state == _model.ALIVE else ""
+
+
+def pr_working(item: dict[str, Any], now: float) -> bool:
+    """Is work going on on the item's pull request: the newest event the server recorded on a tied one (`metadata.last_pr_event`) is under `WORK_QUIET` old and is no merge and no failed verdict."""
+    r = _lastact.pr_event(item, now)
+    return bool(r and r["kind"] in _lastact.PR_VERIFIED and r["kind"] != _lastact.PR_MERGED and now - r["at"] < WORK_QUIET)
 
 
 def is_script(name: str) -> bool:
@@ -133,7 +142,7 @@ def detect(before: dict[str, Any] | None, after: dict[str, Any], writer: str, wr
 def started(before: dict[str, Any] | None, item: dict[str, Any]) -> str:
     """Why the write that produced `item` out of `before` shows the work started, "" when it shows none. Only what no wording can fake counts: the item closed (open before, not after), a step
     marked done (the checklist's own mark, steps.changes), or a step status (a step's status line, work.lines_of) new or moved to `in progress` or `done`. A note, a confirm, a reword of next or description, a hold or a wake,
-    a step dropped or a new step, a wait, a timeline line: none of them says work began, so none counts. (An anchor scoped to the item counts through `plan`'s `Env.anchored`, not here.)"""
+    a step dropped or a new step, a wait, a timeline line: none of them says work began, so none counts. (An anchor scoped to the item counts for nothing.)"""
     if not isinstance(before, dict) or not isinstance(item, dict):
         return ""
     if before.get("status") == "open" and item.get("status") != "open":
@@ -344,7 +353,7 @@ class Env:
     background: Callable[[str], list[str]] = lambda project: []              # the project's builder alone (a list of one, or none)
     exempt: Callable[[dict[str, Any], str], bool] = lambda item, who: False  # a front agent: never clocked, except a peer's hand-off (`peer`)
     peer: Callable[[dict[str, Any], str], bool] = lambda item, who: False    # (item, mover) -> the hand-off is a listed session's to a front agent of a front-only project (`front_handed_by_peer`): clocked by the take minutes alone, reminded as a background agent is
-    anchored: Callable[[str, dict[str, Any]], bool] = lambda gid, item: False  # an anchor scoped to the item and added at or after the hand-off: a build in flight, holding the clock until the item has been quiet ANCHOR_QUIET (the server reads the anchors once per pass)
+    skip: Callable[[str, str], None] = lambda gid, why: None  # told why an item with an untaken hand-off gets no step (the minute pass logs it, service/handoff.py `log_skips`); a reason holds no changing number
     remind: Callable[[dict[str, Any], str], str] = lambda item, who: ""      # (item, mover) -> the session id to remind when the mover is a live background agent, else "" (fail closed: nothing is pushed to anything else)
     is_front: Callable[[str, str], bool] = lambda who, project: False       # (session, project) -> a front agent of that project: an automatic return never goes to one
     label: Callable[[str], str] = str
@@ -461,42 +470,59 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
     for gid, item in items.items():
         if item.get("status") != "open":
             continue
+        r = record_of(item)
+        def skip(why: str, gid: str = gid, r: dict[str, Any] | None = r) -> None:
+            if r and not r.get("taken_at"):      # only a hand-off still untaken is this pass's to leave alone
+                env.skip(gid, why)
         who = mover_of(item, env.derive)
         if not who or _members.is_member(who):
+            skip("its mover is the owner or a member" if who else "the board shows it waiting or with no session mover")
             continue
-        r = record_of(item)
         if not (r and (env.same(r.get("to"), who) or env.same(r.get("to_id"), who))):
             if env.cover_all and is_session_name(who) and not (r and r.get("recovery_at")):      # no record of this mover: only its gone pane is looked for (no clock runs without a delivery)
                 why_gone = pane(who)
                 updated = float(item.get("updated") or 0)
                 if why_gone and not (env.gone_days and updated and env.now - updated > env.gone_days * 86400) and not (env.ladder and env.laddered(gid, who, 0.0)):
                     out.append(_enter(gid, who, f"{env.label(who)} is gone ({why_gone})", env2) if env.ladder else next_step(item, None, who, f"{env.label(who)} is gone ({why_gone})", env2, gid=gid, allow_return=False))
+            skip("its hand-off record is not to its present mover")
             continue
         if r.get("recovery_at"):
+            skip("the fleet's builder was asked already (recovery)")
             continue
         if isinstance(r.get("cold"), dict) and r["cold"].get("state") == "running" and env.now - float(r["cold"].get("at") or 0) < COLD_STALE:
+            skip("a cold call is running")
             continue
         if env.ladder and env.laddered(gid, who, float(r.get("at") or 0)):
+            skip("the one ladder has it")
             continue                   # the one ladder has it (ladder.py): it takes the rungs from here, whatever this pass would add
         why_gone = pane(who)
         if why_gone:
             updated = float(item.get("updated") or 0)
             if env.gone_days and updated and env.now - updated > env.gone_days * 86400:
+                skip("its mover is gone and the item has not been written within handoff_gone_days")
                 continue
             out.append(_enter(gid, who, f"{env.label(who)} is gone ({why_gone})", env2) if env.ladder else next_step(item, r, who, f"{env.label(who)} is gone ({why_gone})", env2, gid=gid, allow_return=False))
             continue
-        if r.get("taken_at") or r.get("no_clock") or env.exempt(item, who):
+        if r.get("taken_at"):
+            continue
+        if r.get("no_clock"):
+            skip("its record has no clock")
+            continue
+        if env.exempt(item, who):
+            skip("its mover is a front agent, which is not clocked")
             continue
         gone = relaunched(r, env, who)
         peer = env.peer(item, who)
         due = "" if gone else _due(r, env, who, clock_only=peer)
-        if not (gone or due) or env.anchored(gid, item):      # an anchor scoped to the item and added since the hand-off is a build started: taken (looked at only for an item that would act)
+        if not (gone or due):
+            skip("not due yet" if r.get("delivered_at") or r.get("queued_at") else "no delivery is recorded, so no clock runs")
             continue
         start = clock_start(r, env)
         if env.ladder and not gone:
             out.append(_enter(gid, who, due, env2, gone=int(r.get("attempts") or 0) >= 2 and not r.get("delivered_at")))      # the one ladder: the mover is asked again first (the ask), then the pane is looked at after the look time, the cold call, the builder; two failed pushes mean the ask cannot reach it, so it starts at the cold call
             continue
         if due and not gone and not r.get("reminded_at") and start and env.now - start < env.minutes * 60 and env.remind(item, who):
+            skip("its mover's turn ended; the reminder waits for the clock")
             continue                   # due only by the turn-end rule: a background agent that will be reminded waits for the clock, so the reminder's "in N minutes" is true
         if gone:
             out.append(Step("resend", gid, gone, who, who))
@@ -506,7 +532,11 @@ def plan(items: dict[str, dict[str, Any]], env: Env) -> list[Step]:
             if sid:
                 out.append(Step("remind", gid, due, who, sid))
                 continue
+        if pr_working(item, env.now):
+            skip("its pull request had work under an hour ago: reminded, not moved")
+            continue
         if peer and env.status(who)[0] == "busy":
+            skip("a peer front agent in a long turn")
             continue                   # a peer in a long turn that writes nothing to the board is working, not silent: the reminder went, the request to -main waits for a pane whose turn is over
         out.append(next_step(item, r, who, due, env2, gid=gid))
     return out

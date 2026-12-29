@@ -18,7 +18,7 @@ An alive item has one mover. A write that changes it to a session other than the
   9  [model] handoff = false: nothing is recorded, nothing is clocked
  10  the hand-off path from the router's side: the background agent a hand-off falls to is the router's builder
  12  a hand-off to Oliver: his board answer, a session relaying it, his GitHub comment, or the item leaving his hands (a save of the server's own) ends the record; nothing else does
- 16  a background agent that did not take a hand-off is reminded once (11 min yes, 9 no), the ladder goes on only after another handoff_minutes; an anchor scoped to the item counts as taken; a front
+ 16  a background agent that did not take a hand-off is reminded once (11 min yes, 9 no), the ladder goes on only after another handoff_minutes; an anchor scoped to the item takes nothing; a front
      agent, a no_clock record and a name that is no live background session (unknown, retired, a keeper entry, an unreadable role map) get no reminder
  14  a turn that ends in a relaunch is no answer: a delivered hand-off whose mover's pane was relaunched before it wrote is sent again once, not cold-called, and the clock restarts
      from the re-send; a second loss goes down section 5. A ladder write the server refuses (the cold call's answer) is tried once more, then the item is stuck with the refusal text (see 5 ladder write)
@@ -1326,7 +1326,7 @@ check("15 recovery: …a session's own write is the session path's, as before (a
 
 # ================================================================ 16. a background agent that did not take a hand-off is reminded first
 # A delivered hand-off to a background agent that is not taken in [model] handoff_minutes gets ONE reminder to that session (start its subagent alongside the current work); only when it is
-# still not taken after another handoff_minutes does the ladder go on. An anchor scoped to the item counts as taken. Front agents stay exempt; a name that is no background session gets nothing.
+# still not taken after another handoff_minutes does the ladder go on. An anchor scoped to the item takes nothing. Front agents stay exempt; a name that is no background session gets nothing.
 set_cfg(cold_call=False); failing(); inbox(); queued(); paused(); clear_pushes()
 D16 = now0 - 1000
 item(1500, mover="team-back", handoff=rec("team-back", delivered_at=D16))
@@ -1357,24 +1357,12 @@ check("16 remind: a new hand-off of the same item is a new record: it is reminde
 n_rem = len(pushes_to("team-back", "a1501")); d_rem = ho(1501)["delivered_at"]
 tick(d_rem + 11 * MIN, 1501); drain()
 check("16 remind: …and again after its own clock", len(pushes_to("team-back", "a1501")) == n_rem + 1 and "reminded_at" in ho(1501), (n_rem, ho(1501)))
-# an anchor scoped to the item counts as taken, for a builder and for anyone else; read once for the whole pass; one scoped to another item changes nothing
+# an anchor scoped to the item (a pull request link) takes nothing: the clock runs from the hand-off as for any item
 item(1502, mover="team-back", handoff=rec("team-back", delivered_at=D16))
 item(1503, mover="home-peer", handoff=rec("home-peer", delivered_at=D16))
-item(1504, mover="team-back", handoff=rec("team-back", delivered_at=D16))
-(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://example.test/pr/1", "items": ["a1502", "a1503"], "added": now0, "by": "x"},
-                                                                    {"url": "https://example.test/pr/2", "items": None, "added": now0, "by": "x"}]}))
-loads = []; _real_load = _anc.load
-def _count_load(*a, **k): loads.append(1); return _real_load(*a, **k)
-_anc.load = _count_load
-try:
-    n_before = len(pushes())
-    ad = tick(D16 + 11 * MIN, 1502, 1503, 1504); drain()
-finally:
-    _anc.load = _real_load
-check("16 anchor: an item with an anchor scoped to it is neither reminded nor moved on, whether its mover is a background agent or not; an unscoped project anchor changes nothing for the third",
-      ad == ["a1504"] and not pushes_to("team-back", "a1502") and "reminded_at" not in ho(1502) and ho(1502).get("to") == "team-back" and ho(1503).get("to") == "home-peer" and not pushes_to("team-back", "a1503")
-      and len(pushes_to("team-back", "a1504")) == 1 and "reminded_at" in ho(1504), (ad, ho(1502), ho(1503), ho(1504), pushes()[n_before:]))
-check("16 anchor: …the anchors were read once for the pass", len(loads) == 1, loads)
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://example.test/pr/1", "items": ["a1502", "a1503"], "added": now0, "by": "x"}]}))
+ad = tick(D16 + 11 * MIN, 1502, 1503); drain()
+check("16 anchor: an item with an anchor scoped to it is reminded or moved on like any other", ad == ["a1502", "a1503"] and len(pushes_to("team-back", "a1502")) == 1 and "reminded_at" in ho(1502) and ho(1503).get("to") == "team-back", (ad, ho(1502), ho(1503)))
 (T / "store/anchors.json").write_text("{}")
 # front agents keep their exemption; a record the server made (no_clock) has no clock at all
 item(1505, mover="home-front", handoff=rec("home-front", delivered_at=D16))
@@ -1400,15 +1388,6 @@ try:
 finally:
     _anc.session_roles = _real_roles
 check("16 closed: a role map that cannot be read means no push to the mover and no reminder; the ladder goes on", not pushes_to("team-back", "a1508") and "reminded_at" not in ho(1508), (rr, ho(1508), pushes_to("team-back", "a1508")))
-# an anchor older than the hand-off says nothing about it; one added since counts
-item(1511, mover="team-back", handoff=rec("team-back", delivered_at=D16))
-item(1512, mover="team-back", handoff=rec("team-back", delivered_at=D16))
-(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://example.test/pr/old", "items": ["a1511"], "added": now0 - 7200, "by": "x"},
-                                                                    {"url": "https://example.test/pr/new", "items": ["a1512"], "added": now0 - 600, "by": "x"}]}))
-od = tick(D16 + 11 * MIN, 1511, 1512); drain()
-check("16 anchor: an anchor older than the hand-off (an earlier pull request, one added before the hand-over) does not hide it: reminded; one added since it does", od == ["a1511"] and len(pushes_to("team-back", "a1511")) == 1 and "reminded_at" in ho(1511)
-      and not pushes_to("team-back", "a1512") and "reminded_at" not in ho(1512), (od, ho(1511), ho(1512)))
-(T / "store/anchors.json").write_text("{}")
 # the early idle path: a background agent whose turn ended with no write waits for the clock, so the reminder's minutes are true; anyone else is moved on at once, as before (section 4)
 item(1513, mover="team-back", handoff=rec("team-back", delivered_at=D16))
 cli_row("team-back", "idle", D16 + 5)
@@ -1707,39 +1686,70 @@ done = hot(N0 + 11 * MIN, 1808)
 check("18 G off: a flag turned off mid-ladder gives the item back to the old ladder, which acts on it (the builder)", done == ["a1808"] and mt(1808)["mover"] == "team-back", (done, mt(1808), entry(1808)))
 close_(1808); ladder_cfg(True); cli_row("home-peer", "idle", IDLE17)
 
-# 19. handed over, not taken, the mover moved to another machine, a pull request anchored on the item since and merged: the anchor holds the clock only while the item is not quiet
-_sessions_a = (T / "fleet/a/sessions.json").read_text()
-_rows = json.loads(_sessions_a); _rows.pop(U["team-back"]); (T / "fleet/a/sessions.json").write_text(json.dumps(_rows))
-(T / "fleet/g").mkdir(exist_ok=True)
-(T / "fleet/g/machine.json").write_text(json.dumps({"letter": "g", "fleet": "guestbox", "claude": "1.0.0", "online": {"ok": True, "since": DEAD_ISO}}))
-(T / "fleet/g/sessions.json").write_text(json.dumps({U["team-back"]: {"name": "team-back", "machine": "g"}}))
-for f in (T / "cli").glob("*team-back.json"): f.unlink()      # no pane of it in this box's registry
-H19, MERGED19 = now0, now0 + 23 * MIN
+# 19. handed over, not taken, a pull request anchored on the item eight minutes later: the pass acts all the same; what it leaves alone it says once
+import contextlib, io
+def logged(i, *ats):
+    """The `handoff:` skip lines about item `i` that ticks at `ats` wrote."""
+    buf = io.StringIO()
+    with contextlib.redirect_stderr(buf):
+        for at in ats: tick(at, i)
+    drain()
+    return [l for l in buf.getvalue().splitlines() if l.startswith("handoff: ") and " skipped: " in l]
+H19 = now0
+def anchor19(*ids): (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://example.test/pr/19", "items": [f"a{i}" for i in ids], "added": H19 + 8 * MIN, "by": "x"}]}))
 ladder_cfg(False)
 item(1900, mover="team-back", handoff=rec("team-back", delivered_at=H19) | {"at": H19})
-(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://example.test/pr/19", "items": ["a1900"], "added": H19 + 5 * MIN, "by": "x"}]}))
-(T / "store/a/1900.json").write_text(json.dumps({**rd(1900), "activity": MERGED19}))      # the merge: the last real activity
-clear_pushes()
-early = tick(MERGED19 + 30 * MIN, 1900); drain()
-check("19 moved mover: while the anchored build is less than an hour quiet the hand-off is left alone", early == [] and not pushes_to("team-back", "a1900") and "reminded_at" not in ho(1900), (early, ho(1900)))
-late = tick(MERGED19 + 61 * MIN, 1900); drain()
-check("19 moved mover: an hour with no activity after the merge and the mover, on its new machine, is reminded", late == ["a1900"] and len(pushes_to("team-back", "a1900")) == 1 and "reminded_at" in ho(1900), (late, ho(1900), pushes()))
-tick(ho(1900).get("reminded_at", MERGED19) + 11 * MIN, 1900); drain()
-check("19 moved mover: …and still not taken after another handoff_minutes it goes on down the ladder", ho(1900).get("to") != "team-back" or ho(1900).get("recovery_at") or ho(1900).get("cold"), ho(1900))
+anchor19(1900); clear_pushes()
+acted = tick(H19 + 11 * MIN, 1900); drain()
+check("19 anchored: handed over, a pull request added eight minutes later, not taken: reminded at the usual mark", acted == ["a1900"] and len(pushes_to("team-back", "a1900")) == 1 and "reminded_at" in ho(1900), (acted, ho(1900)))
 close_(1900)
-item(1901, mover="team-back", handoff=rec("team-back", delivered_at=H19) | {"at": H19})
-clear_pushes()
-moved = tick(H19 + 11 * MIN, 1901); drain()
-check("19 moved mover: with no anchor the move alone holds nothing off: reminded at the usual mark", moved == ["a1901"] and len(pushes_to("team-back", "a1901")) == 1, (moved, ho(1901)))
-close_(1901)
 ladder_cfg(True)
 item(1902, mover="team-back", handoff=rec("team-back", delivered_at=H19) | {"at": H19})
-(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": "https://example.test/pr/19", "items": ["a1902"], "added": H19 + 5 * MIN, "by": "x"}]}))
-(T / "store/a/1902.json").write_text(json.dumps({**rd(1902), "activity": MERGED19}))
-held = tick(MERGED19 + 30 * MIN, 1902); asked = tick(MERGED19 + 61 * MIN, 1902); drain()
-check("19 moved mover: with the one ladder on it is held the same way and then brought to the ladder", held == [] and asked == ["a1902"], (held, asked, ho(1902)))
-close_(1902)
-(T / "fleet/a/sessions.json").write_text(_sessions_a); (T / "fleet/g/sessions.json").write_text("{}")
+anchor19(1902)
+asked = tick(H19 + 11 * MIN, 1902); drain()
+check("19 anchored: with the one ladder on it is brought to the ladder at the same mark", asked == ["a1902"], (asked, ho(1902)))
+close_(1902); ladder_cfg(False)
+item(1901, mover="team-back", handoff=rec("team-back", delivered_at=H19) | {"at": H19})
+one = logged(1901, H19 + 1 * MIN, H19 + 2 * MIN, H19 + 3 * MIN, H19 + 4 * MIN)
+check("19 log: a skip writes one line with the item and the reason over several ticks", len(one) == 1 and "1901" in one[0] and "not due" in one[0], one)
+(T / "store/a/1901.json").write_text(json.dumps({**rd(1901), "metadata": {**mt(1901), "handoff": {**ho(1901), "recovery_at": H19}}}))
+two = logged(1901, H19 + 5 * MIN, H19 + 6 * MIN)
+check("19 log: …and one more when the reason changes", len(two) == 1 and "recovery" in two[0], two)
+close_(1901)
+item(1903, mover="team-back", handoff=rec("team-back", delivered_at=H19) | {"at": H19}, hold={"until": "2099-01-01"})
+anchor19(1903); clear_pushes()
+held = logged(1903, H19 + 11 * MIN, H19 + 30 * MIN, H19 + 61 * MIN)
+check("19 wait: a stored wait still holds the hand-off, said once", "reminded_at" not in ho(1903) and not pushes_to("team-back", "a1903") and len(held) == 1 and "1903" in held[0], (held, ho(1903)))
+close_(1903)
+(T / "store/anchors.json").write_text("{}")
+# work the server sees on the item's pull request (a commit, a CI result): reminded, never moved off its mover, until an hour without it
+def pr_work(i, at): (T / f"store/a/{i}.json").write_text(json.dumps({**rd(i), "metadata": {**mt(i), "last_pr_event": {"at": at, "kind": "commit", "what": "commit on PR 19"}}}))
+item(1904, mover="team-back", handoff=rec("team-back", delivered_at=H19) | {"at": H19})
+pr_work(1904, H19 + 9 * MIN); clear_pushes()
+first = tick(H19 + 11 * MIN, 1904); drain()
+check("19 work: a commit on the pull request two minutes ago: the reminder still goes", first == ["a1904"] and "reminded_at" in ho(1904), (first, ho(1904)))
+said = logged(1904, H19 + 25 * MIN, H19 + 40 * MIN, H19 + 68 * MIN)
+check("19 work: …and it is not moved while that work is under an hour old, said once", ho(1904).get("to") == "team-back" and not ho(1904).get("recovery_at") and not ho(1904).get("cold") and len(said) == 1 and "pull request" in said[0], (said, ho(1904)))
+tick(H19 + 71 * MIN, 1904); drain()
+check("19 work: …an hour after the last commit, still not taken, it goes down the ladder", ho(1904).get("to") != "team-back" or ho(1904).get("recovery_at") or ho(1904).get("cold"), ho(1904))
+close_(1904)
+
+# on the one ladder, a mover that gets the cold call and the builder (no background session): held from both while the work is fresh
+def after_ask(i, fresh):
+    """Item `i` of home-peer brought to the one ladder, then stall passes for over two hours; with `fresh`, a commit lands a minute before each."""
+    item(i, mover="home-peer", handoff=rec("home-peer", delivered_at=H19) | {"at": H19})
+    tick(H19 + 11 * MIN, i); drain(); COLD_MSGS.clear()
+    for k in range(1, 8):
+        at = H19 + (11 + 20 * k) * MIN
+        if fresh: pr_work(i, at - MIN)
+        stk(at)
+    moved = bool(ho(i).get("recovery_at") or ho(i).get("cold") or COLD_MSGS or ho(i).get("to") != "home-peer")
+    close_(i)
+    return moved
+ladder_cfg(True); cli_row("home-peer", "idle", H19)
+check("19 work: on the one ladder, with no work on the pull request the cold call or builder comes", after_ask(1906, False), (ho(1906), stall_svc.stall_load().get("a1906")))
+check("19 work: …and with fresh work on it neither does", not after_ask(1905, True), (ho(1905), stall_svc.stall_load().get("a1905"), COLD_MSGS))
+ladder_cfg(False)
 
 check("15 every save of the run: no OPEN record named someone but the item's mover (a wrapper on writes.save, all sections)", INV_SAVES[0] > 100 and not INV_BAD, (INV_SAVES[0], INV_BAD[:4]))
 

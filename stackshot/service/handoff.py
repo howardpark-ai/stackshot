@@ -24,7 +24,7 @@ import re
 import sys
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -35,7 +35,6 @@ from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index, _store_ref
 from stackshot.github import ghsync as _gh
-from stackshot.model import activity as _activity
 from stackshot.model import holders as _holders
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
@@ -281,22 +280,8 @@ def handoff_reminder_target(who: str, roles: dict[str, Any] | None, front: bool 
 def handoff_env(now: float) -> "_ho.Env":
     from stackshot.service import ladder as _laddersvc      # at the call: it imports this module
     idx = _sessions_index()          # read once for the pass
-    cells: dict[str, Any] = {}       # read at most once per pass, and only when an item would act: the anchors, the role map
+    cells: dict[str, Any] = {}       # read at most once per pass, and only when an item would act: the role map
     reminded: dict[tuple[str, bool], str] = {}
-
-    def anchored(gid: str, item: dict[str, Any]) -> bool:
-        try:
-            if "anchors" not in cells:
-                try:
-                    cells["anchors"] = _anc.load()
-                except Exception:  # noqa: BLE001
-                    cells["anchors"] = {}                       # unreadable: nothing counts as anchored, the clock runs as before
-            at = float((_ho.record_of(item) or {}).get("at") or 0)      # an anchor older than the hand-off (an earlier pull request, one added before the hand-over) says nothing about it
-            added = [float(e.get("added") or 0) for e in _item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"])]
-            newest = max((a for a in added if a >= at), default=None)
-            return newest is not None and now - max(newest, _activity.at(item)) < _ho.ANCHOR_QUIET
-        except Exception:  # noqa: BLE001
-            return False
 
     def remind(item: dict[str, Any], who: str) -> str:
         key = (who, handoff_peer(item, who))      # a peer front agent is reminded as a background agent is; any other front agent is not
@@ -311,7 +296,7 @@ def handoff_env(now: float) -> "_ho.Env":
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
                    gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
-                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
+                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), remind=remind,
                    ladder=_laddersvc.ladder_on(), laddered=lambda g, w, at: _laddersvc.laddered(g, w, now, at))
 
 
@@ -594,6 +579,23 @@ def handoff_acked(lines: list[dict[str, Any]]) -> None:
         print(f"handoff: ack not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
 
+# ---- what a pass leaves alone
+_SKIPPED: dict[tuple[str, str], str] = {}      # (pass, item) -> the reason last logged
+
+
+def log_skips(name: str, skips: "dict[str, tuple[str, str] | str]", looked: "Iterable[str] | None" = None) -> None:
+    """One stderr line for each item a pass leaves alone, said once until its reason changes. `skips` is {gid: reason}, or {gid: (reason, line)} where the caller words the line; `looked` names the items
+    this run looked at (None: the whole board). One of them that is not in `skips` is forgotten, so a later skip of it is said again."""
+    for gid, v in skips.items():
+        why, line = v if isinstance(v, tuple) else (v, f"{name}: {_gh.shown(gid)} skipped: {v}")
+        if _SKIPPED.get((name, gid)) != why:
+            _SKIPPED[(name, gid)] = why
+            print(line, file=sys.stderr, flush=True)
+    seen = None if looked is None else set(looked)
+    for key in [k for k in _SKIPPED if k[0] == name and k[1] not in skips and (seen is None or k[1] in seen)]:
+        del _SKIPPED[key]
+
+
 # ---- the pass: the clock, the turn end, the gone mover
 def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" = None) -> list[str]:
     """The periodic pass (the runner calls it every 60 s): every open item that is alive with a session as its mover, looked at by handoff.plan, and what is due is done:
@@ -609,7 +611,11 @@ def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" =
             it["gid"] = gid
             items[gid] = it
     env = handoff_env(now)            # one env for the plan and for the steps' re-check: the anchors and the role map are read once a tick
-    return handoff_exec(_ho.plan(items, env), now, env=env)
+    skips: dict[str, str] = {}
+    env.skip = skips.__setitem__
+    steps = _ho.plan(items, env)
+    log_skips("handoff", skips, items)      # ahead of the steps: their re-check plans again over one item
+    return handoff_exec(steps, now, env=env)
 
 
 ORPHAN_CEILING = 10        # more orphans than this, or than a quarter of the open items, is read as a partial view of the fleet (a machine's rows missing): reported, nothing moved
