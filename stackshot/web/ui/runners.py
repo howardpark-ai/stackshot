@@ -478,7 +478,7 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None, view
     rs = [{"name": x["name"], "repo": x["repo"], "box": x["box"], "state": x["state"], "reason": x["reason"], "kind": x["kind"], "disabled": bool(x.get("disabled")),
            "job": None if not x["job"] else {**x["job"], "elapsed_s": int(now - x["job"]["started"]) if x["job"]["started"] else None}} for x in snap["runners"]]
     shown = {id(x) for x in split_off(snap["runners"])[0]}
-    for out, x in zip(rs, snap["runners"]):
+    for out, x in zip(rs, snap["runners"], strict=True):
         if id(x) not in shown:
             out["folded"] = True
     sw = {b: ({"mode": s["mode"]} if s.get("ok") else {"mode": ""}) for b, s in (snap.get("switch") or {}).items()}
