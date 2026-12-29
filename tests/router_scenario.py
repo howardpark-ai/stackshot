@@ -81,7 +81,7 @@ CTL, CALLS = T / "fake-control.json", T / "fake-calls.jsonl"
 ctl = json.load(open({str(CTL)!r}))
 stdin = sys.stdin.read()
 with open({str(CALLS)!r}, "a") as f:
-    f.write(json.dumps({{"argv": sys.argv[1:], "stdin": stdin, "env": sorted(os.environ), "cwd": os.getcwd(), "ls": os.listdir("."), "pid": os.getpid()}}) + "\\n")
+    f.write(json.dumps({{"argv": sys.argv[1:], "stdin": stdin, "env": sorted(os.environ), "noattach": os.environ.get("CLAUDE_CODE_DISABLE_ATTACHMENTS"), "cwd": os.getcwd(), "ls": os.listdir("."), "pid": os.getpid()}}) + "\\n")
 mode = ctl["mode"]
 if mode == "echo":
     import re as _re
@@ -725,6 +725,21 @@ _fo_bg, _fo_fr, _fo_gen = _fo_case()
 check("for-owner contact: a page with only a background agent resolves to the configured front, marked for the owner", _fo_bg == ("work-gamma-main", True), _fo_bg)
 check("for-owner contact: the fallback general agent is never the answer (it is what the page's stand-in front is)", _fo_gen[1] == "work-fog-main" and _fo_gen[0] != _fo_gen[1], _fo_gen)
 check("for-owner contact: a page with a real front agent still resolves to it", _fo_fr == ("work-fo2-main", True), _fo_fr)
+
+# ---- 13. every model call passes no file attachments, whatever the caller's environment or the call's own variables say
+os.environ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] = "0"
+for _login in (True, False):
+    router_cfg(login_shell=_login); fake("good", "[]")
+    router.run_call("x", env={"CLAUDE_CODE_DISABLE_ATTACHMENTS": "0"})
+    check(f"the call's CLI has file attachments off (login_shell={_login})", calls()[-1]["noattach"] == "1", calls()[-1]["noattach"])
+from stackshot.fleet import push as _push
+(T / "fake_cloud").write_text('#!/bin/sh\necho "Sent to cloud session, noattach=$CLAUDE_CODE_DISABLE_ATTACHMENTS"\n'); (T / "fake_cloud").chmod(0o755)
+_real_cli, _push.CLAUDE = _push.CLAUDE, str(T / "fake_cloud")
+try:
+    _sent, _said = _push.cloud_send("cse_" + "A" * 24, "a line")
+finally:
+    _push.CLAUDE = _real_cli
+check("the cloud send's CLI has file attachments off", _sent and "noattach=1" in _said, (_sent, _said))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

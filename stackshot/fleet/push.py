@@ -217,7 +217,8 @@ def cloud_send(cse: str, text: str) -> tuple[bool, str]:
     if _ab.withheld():      # the CLI here is signed in as the owner
         return False, NO_CLOUD
     try:
-        r = _proc.run([CLAUDE, "--cloud", cse, "-p", text, "--output-format", "text"], text=True, timeout=90)
+        r = _proc.run([CLAUDE, "--cloud", cse, "-p", text, "--output-format", "text"], text=True, timeout=90,
+                      env={**os.environ, "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"})     # model calls pass no file attachments
         out = (r.stdout or "") + (r.stderr or "")
         return ("Sent to cloud session" in out), out
     except Exception as e:
