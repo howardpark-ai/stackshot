@@ -20,6 +20,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import machine_anchor as _ma
 from stackshot.core import config as _cfg
+from stackshot.core import machine_names as _mn
 from stackshot.core import ghbudget as _gb
 from stackshot.core.store import _item_files
 from stackshot.fleet import clients as _clients
@@ -76,7 +77,7 @@ def evw_boxes() -> dict[str, tuple[str, dict[str, Any]]]:
     for host, rec in (machines.items() if isinstance(machines, dict) else ()):        # a state that is not a table of records knows no machine
         if not isinstance(rec, dict):
             continue
-        fleet = str(rec.get("fleet") or host)
+        fleet = _mn.current_name(str(rec.get("fleet") or host))
         hosts.append((str(host).lower(), fleet.lower()))
         if fleet.lower() not in best or _lv.ts(rec.get("puller")) > _lv.ts(best[fleet.lower()][1].get("puller")):
             best[fleet.lower()] = (fleet, rec)

@@ -84,7 +84,8 @@ def config(stands, members, personal=("pa", "pb"), label="door", raw=None):
         if n in personal: be["personal"] = True
         bes.append(be)
     cfg = {"frontdoor": {"listen_port": 8999, "identity_header": fb.IDENT_HEADER, "identity_secret_file": secret("identity.key", SECRET), "members_file": str(mp),
-                         "health_cache_seconds": 0, "backend_timeout_seconds": 3.0, "backends": raw if raw is not None else bes}}
+                         "health_cache_seconds": 0, "backend_timeout_seconds": 3.0, "backends": raw if raw is not None else bes,
+                         "member_withheld_tools": []}}      # every tool of the catalog is driven, by members who are no admin too
     return cfg, mp
 
 

@@ -185,6 +185,29 @@ def part_client():
         return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
     rc, out = _cli("mint", "box-first")
     check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    # a renamed machine: a former name takes no new token, and a token already held under it is still re-minted
+    client.mint("box-old")
+    (T / "renamed.tsv").write_text("lab-new\tlab-new\tn\t\t\tid-9\tbox-old,box-never\n")
+    _had = client._cfg.CFG["paths"].get("fleet_names")
+    client._cfg.CFG["paths"]["fleet_names"] = str(T / "renamed.tsv")
+    try:
+        _before = _kept()
+        rc, out = _cli("mint", "box-never")
+        check("a first mint of a former name is refused, naming the current one, and changes nothing", rc == 1 and "lab-new" in out and _kept() == _before, (rc, out))
+        check("...and logged once", [x["reason"] for x in _logged("client_access_refused", "name", "box-never")] == ["former_name"], _logged("client_access_refused", "name", "box-never"))
+        r = _sp.run([sys.executable, "-c", "import sys; from stackshot.fleet import client; from stackshot.core import config; config.CFG['paths']['fleet_names'] = sys.argv[1]; client.setup_mint('box-never', '0', '', '', '0')",
+                     str(T / "renamed.tsv")], capture_output=True, text=True, timeout=60, cwd=str(pathlib.Path(__file__).resolve().parents[1]))
+        check("stackshot client mint refuses it the same way", r.returncode == 1 and "lab-new" in r.stderr and _kept() == _before, (r.returncode, r.stdout, r.stderr))
+        rc, out = _cli("mint", "box-old", "--rotate")
+        check("a token held under a former name is re-minted", rc == 0 and _kept() != _before, (rc, out))
+        rc, out = _cli("mint", "lab-new")
+        check("the current name is minted", rc == 0, (rc, out))
+        _me = socket.gethostname()
+        (T / "renamed.tsv").write_text(f"{_me}\tlab-server\ts\t\t\tid-8\n")
+        client.revoke(_me)
+        check("the server box still mints the token of its own hostname", pathlib.Path(client.mint(_me)).is_file())
+    finally:
+        client._cfg.CFG["paths"]["fleet_names"] = _had
     rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
     check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
@@ -1361,7 +1384,6 @@ def part_caller_keys():
     from stackshot.web.routes import client_api as _client_api_mod
     from stackshot.service import projects as _projects_svc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from starlette.testclient import TestClient
     from stackshot.web.colorcombos import WEB_LABEL as WL
@@ -1369,7 +1391,7 @@ def part_caller_keys():
     from cryptography.hazmat.primitives import serialization
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     _env.notices()
 
     _src_tag = lambda a: CP._source_tag(a)

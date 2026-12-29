@@ -3,7 +3,7 @@
 The areas under service/ cannot import the surface, so each holds a `Hooks` table that this module fills once with `install`; the tables look up what they reach on the owner module when a hook runs, so a suite that replaces
 a function on its owner reaches the passes. Three steps, called once each by web/server.py at its import, in this order (the order is part of what the server is, and tests/stamp_scenario.py, part `phase_sweep`, pins it):
 
-  install_early(host)   the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
+  install_early(host)   the write path's search step, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
   build()               the MCP application (web/app.py): FastMCP, the middleware, the tools and the routes, which take their callables from here, late-bound
   install_late()        the hand-off clock's name and the thirteen other hook tables
 
@@ -20,7 +20,6 @@ from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.waits import waiting as _wt
 from stackshot.model import queued as _queued
-from stackshot.model import holders as _holders
 from stackshot.waits import handoff as _ho
 from stackshot.service import runner as _runner
 from stackshot.service import wakes as _wakes
@@ -63,7 +62,6 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
-from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
@@ -151,20 +149,8 @@ def install_early(host: Any) -> None:
     global _HOST
     _HOST = host
 
-    # The steps of a save whose code is still on this module (service/writes.py runs them in its order). Each is looked up when a save runs, so a suite that replaces one on this module reaches the save;
-    # one leaves this table when the area that holds it moves under service/.
-    _writes.install(_writes.Steps(
-        settle_mover=lambda item, before: _mover_steps._settle_mover_on_save(item, before),
-        owner_steps=lambda item, before, writer, author: _mover_steps._owner_steps_on_save(item, before, writer, author),
-        ask_stamp=lambda item, before, writer: _asks._ask_stamp(item, before, writer),
-        handoff_on_save=lambda gid, before, item, writer, author: _handoff.handoff_on_save(gid, before, item, writer, author),
-        handoff_his_over=lambda gid, item, author, quiet: _handoff.handoff_his_over(gid, item, author, quiet),
-        handoff_follow=lambda gid, before, item, writer, author, quiet: _handoff.handoff_follow(gid, before, item, writer, author, quiet),
-        phase_stamp=lambda gid, item: _stamp_svc._phase_stamp(gid, item),
-        search_touch=lambda gid: _search.touch(gid),
-        handback_drop=lambda gid, why: _telling.handback_drop(gid, why),
-        answer_ack=lambda gid, writer: _answer_svc._answer_ack(gid, writer),
-    ))
+    # The one step of a save that sits above service/ (service/writes.py calls the others on their owner modules). Looked up when a save runs, so a suite that replaces it on its owner module reaches the save.
+    _writes.install(_writes.Steps(search_touch=lambda gid: _search.touch(gid)))
 
     _gh.on_rekey = _github_events._rekeyed
 
@@ -383,7 +369,7 @@ def install_late() -> None:
 
     # What a create reaches above the service layer (service/create.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the session id of a name and the publish.
     _create_svc.install(_create_svc.Hooks(
-        fmt=_late_in(_tool_get, "_fmt"),
+        fmt=_late_in(_tool_get, "fmt_reply"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
@@ -410,7 +396,7 @@ def install_late() -> None:
     # What an update reaches above the service layer (service/update.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the renderer's rules, the session id of a name, the publish
     # and the time zone.
     _update_svc.install(_update_svc.Hooks(
-        fmt=_late_in(_tool_get, "_fmt"),
+        fmt=_late_in(_tool_get, "fmt_reply"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update

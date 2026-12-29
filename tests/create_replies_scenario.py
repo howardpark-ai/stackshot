@@ -46,7 +46,7 @@ a create means. This suite installs hooks that record each call and return what 
     from fastmcp.exceptions import ToolError
     from stackshot.core import store as cstore
     from stackshot.github import ghsync as gh
-    from stackshot.service import create, gates, telling, writes
+    from stackshot.service import answer as answer_svc, create, gates, handoff as handoff_svc, stamp, telling, writes
     from stackshot.service import foryou_events as fyev
     cstore.STORE = T / "store"
     check("0 the module's request map sits in the instance's state folder", str(create.REQUESTS) == f"{tmp}/state/requests.json", create.REQUESTS)
@@ -116,8 +116,11 @@ a create means. This suite installs hooks that record each call and return what 
         kw.update(over)
         return create.Hooks(**kw)
 
-    STEPS = ("settle_mover", "owner_steps", "ask_stamp", "handoff_on_save", "handoff_his_over", "handoff_follow", "phase_stamp", "search_touch", "handback_drop", "answer_ack")
-    writes.install(writes.Steps(**{n: (lambda *a, **k: None) for n in STEPS}))
+    STEPS = ((mover_steps, "_settle_mover_on_save"), (mover_steps, "_owner_steps_on_save"), (asks, "_ask_stamp"), (handoff_svc, "handoff_on_save"), (handoff_svc, "handoff_his_over"),
+             (handoff_svc, "handoff_follow"), (stamp, "_phase_stamp"), (telling, "handback_drop"), (answer_svc, "_answer_ack"))
+    REAL_STEPS = [(_m, _n, getattr(_m, _n)) for _m, _n in STEPS]
+    for _m, _n in STEPS: setattr(_m, _n, lambda *a, **k: None)
+    writes.install(writes.Steps(search_touch=lambda gid: None))
     fyev._foryou_on_save = fyev._landed_on_save = lambda *a, **k: None      # the For you and Landed lists are service/foryou_events.py's: a save calls them there, so the stubs are set there
     real_save = writes.save
     def save(gid, item, **kw):
@@ -399,6 +402,7 @@ a create means. This suite installs hooks that record each call and return what 
     # The server's own table, not this suite's: a hook is looked up when it is called, so a suite that replaces the owner's function after the install still reaches the create.
     for _n, _f in REAL_GATES.items(): setattr(gates, _n, _f)      # the real write gates back, as the server imports them
     for _n, _f in REAL_MOVED.items(): setattr(MOVED[_n][0], MOVED[_n][1], _f)      # and the real field and decision rules, the similar-items note
+    for _m, _n, _f in REAL_STEPS: setattr(_m, _n, _f)      # and the real steps of a save
     for _n, _f in REAL_TELLING.items(): setattr(telling, _n, _f)      # and the real notices
     from stackshot.web import server, page_debts
     tbl = create._hooks()

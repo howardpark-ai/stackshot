@@ -86,15 +86,7 @@ from stackshot.web.ui import render as ui_render
 _env.no_publish()
 _env.no_owing_note()
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake", result=None):
-    th = _real_tell(gid, owner, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 handoff_svc.CLI_SESSIONS = T / "cli"
 def cli_row(who, started=STARTED, status="idle"):

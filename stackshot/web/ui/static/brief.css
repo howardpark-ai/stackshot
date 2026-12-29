@@ -1,9 +1,9 @@
-:root{--bw:min(__DEF__px,48vw)}
+:root{--bw-def:min(__DEF__px,48vw)}
 li.irow.is-open{background:var(--selbg);box-shadow:0 0 0 2px var(--acc)}
 li.irow.hrow.sent>.ir-top,li.irow.hrow.sent>.ir-det{opacity:.45}
 li.irow.hrow>.bnote{clear:both}
 .bdismiss,.bnote .bdismiss,.aerr .bdismiss{margin-left:6px;font-size:13px}
-#brief{position:fixed;z-index:30;top:0;right:0;bottom:0;width:var(--bw);display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 24px -18px rgba(0,0,0,.45);outline:0}
+#brief{position:fixed;z-index:30;top:0;right:0;bottom:0;width:var(--bw,var(--bw-def));display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 24px -18px rgba(0,0,0,.45);outline:0}
 #brief-resize{position:absolute;z-index:4;top:0;bottom:0;left:-4px;width:8px;cursor:col-resize;touch-action:none;background:transparent;outline:0}
 #brief-resize::after{content:'';position:absolute;top:0;bottom:0;left:3px;width:2px;background:var(--acc);opacity:0}
 #brief-resize:hover::after,#brief-resize:focus-visible::after,body.brief-resizing #brief-resize::after{opacity:1}
@@ -95,9 +95,9 @@ body.brief-resizing iframe{pointer-events:none}
 #brief-toast{position:fixed;left:50%;bottom:24px;z-index:32;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0;padding:10px 16px;border:1px solid var(--ibd);border-radius:8px;background:var(--card);color:var(--fg);font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.22);overflow-wrap:anywhere}
 #brief-scrim{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.42)}
 body.brief-open::after{display:none}
-@media(min-width:800px){body.brief-open #layout,body.panel-pin.brief-open #layout{padding-right:var(--bw)}
+@media(min-width:800px){body.brief-open #layout,body.panel-pin.brief-open #layout{padding-right:var(--bw,var(--bw-def))}
 body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open{visibility:hidden}
-body.brief-open #reload,body.brief-open #totop{right:calc(var(--bw) + 20px)}      /* the page's pair stays in use, left of the panel */
+body.brief-open #reload,body.brief-open #totop{right:calc(var(--bw,var(--bw-def)) + 20px)}      /* the page's pair stays in use, left of the panel */
 #brief-scrim{display:none}}
 @media__NARROW__{#brief-resize{display:none}
 body.brief-open #panel-open{visibility:hidden}

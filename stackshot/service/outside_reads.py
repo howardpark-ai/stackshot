@@ -325,6 +325,8 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
             raise _No(409, "that is the server's own name: its token is not replaced over the API", "server_name", {"name": name})
         try:
             path = _client.mint(name)
+        except _client.FormerName as e:
+            raise _No(409, str(e), "former_name", {"name": name}) from None
         except ValueError as e:
             raise _No(400, str(e), "bad_name") from None
         with open(path, encoding="utf-8") as f:

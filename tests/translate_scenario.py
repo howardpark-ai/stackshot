@@ -1741,6 +1741,47 @@ with contextlib.redirect_stderr(io.StringIO()):
         stopped = str(e)
 check("option retry: the second call is under the daily cap", len(first.calls) == 1 and stopped != "" and "a32" not in str(cache_of("a32")), (len(first.calls), stopped))
 
+# ---------------------------------------------------------------- 34  an open decision on the owner's move gets its Korean when other work has spent the day's cap
+LOG = T / "state" / spend.LOG_NAME
+ASKED = {"needs": ["decision"], "ask": "Decide: whether to ship the sample schema today · Recommend: Approve · Stakes: the demo waits · By: no date",
+         "options": [{"label": "Approve", "line": "Ship the sample schema now", "recommended": True}, {"label": "Decline", "line": "Wait another week for it", "recommended": False}]}
+spent_today = lambda: spend.spent(LOG, spend.DAILY)
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))                      # one call costs $0.01
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()                                     # sets the mark: what is written after it is the watcher's
+    spend.record(LOG, spend.DAILY, Decimal("0.75"))
+    for n in range(1, 31):
+        put(n, f"Please check the ordinary export number {n} today")
+    w.run_once()
+check("cap: ordinary text stops at the cap but for the part kept for open decisions", spent_today() == Decimal("0.80"), spent_today())
+asked = put(40, "Choose whether to ship the sample schema", **ASKED)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+check("cap: a decision on the owner's move then gets its Korean", not tr.held("a40", item_of(asked)) and not tr.missing_shown("a40", item_of(asked)), (tr.missing_shown("a40", item_of(asked)), spent_today()))
+check("cap: ... within the daily cap", Decimal("0.80") < spent_today() <= Decimal("1"), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+with contextlib.redirect_stderr(io.StringIO()):
+    tr.Watcher(make_model=lambda s: fake).run_once()
+    old = put(41, "Choose whether to keep the sample schema", **ASKED)
+    os.utime(old, (time.time() - 90_000, time.time() - 90_000))
+    spend.record(LOG, spend.DAILY, Decimal("0.80"))
+    tr.Watcher(make_model=lambda s: fake).run_once()
+check("cap: an open decision older than the watcher's mark is translated after a start", not tr.missing_shown("a41", item_of(old)), spent_today())
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake(tokens=(100_000, 0))
+w = tr.Watcher(make_model=lambda s: fake)
+with contextlib.redirect_stderr(io.StringIO()):
+    w.run_once()
+    spend.record(LOG, spend.DAILY, Decimal("1"))
+    full = put(42, "Choose whether to drop the sample schema", **ASKED)
+    w.run_once()
+check("cap: with the whole cap spent nothing is sent for a decision either", not fake.calls and tr.held("a42", item_of(full)), len(fake.calls))
+
 # ---------------------------------------------------------------- 36  fewer answers are thrown away: room to think, a retry told what was wrong, two answers that change nothing in what is stored
 
 
@@ -1813,6 +1854,45 @@ stored_as(t, "a36", f"- {X}\n- {Y}", KO, role="line")
 stored_as(t, "a36", f"- {X}\n- {Z}", AGAIN, role="step")
 got, sent_ = stored_as(t, "a36", f"* {X}\n* {Y}", KO)
 check("newer: a field with no role takes the Korean stored last", got == f"* {AGAIN} {X}\n* {KO} {Y}" and not sent_, (got, sent_))
+
+# ---------------------------------------------------------------- the router's command in place of Bedrock ([translate] via)
+reset()
+CLI, SEEN = T / "fake-claude", T / "fake-claude.seen"
+CLI.write_text(f"""#!{sys.executable}
+import json, os, re, sys
+user = sys.stdin.read()
+json.dump({{"argv": sys.argv[1:], "out": os.environ.get("CLAUDE_CODE_MAX_OUTPUT_TOKENS"), "retries": os.environ.get("CLAUDE_CODE_MAX_RETRIES")}}, open({str(SEEN)!r}, "w"))
+mode = open({str(T / "fake-claude.mode")!r}).read()
+text = chr(10).join(m.group(1) + "| " + chr(0xD55C) + " " + m.group(2) for m in re.finditer(r"^([0-9]+)[|] (.*)$", user, re.M))
+if mode == "down":
+    text = "API Error: usage limit reached"
+if mode == "cut":
+    text = "API Error: Claude's response exceeded the 8192 output token maximum."
+print(json.dumps({{"result": text, "is_error": mode != "ok", "stop_reason": "end_turn" if mode == "ok" else "stop_sequence", "usage": {{"input_tokens": 2, "cache_creation_input_tokens": 600, "cache_read_input_tokens": 10, "output_tokens": 200}}}}))
+""", encoding="utf-8")
+CLI.chmod(0o755)
+cli_mode = (T / "fake-claude.mode").write_text
+had_router = cfg.CFG.get("router")
+cfg.CFG["router"] = {"command": [str(CLI)], "login_shell": False}
+configure(enabled=True, daily_cap_usd=1, via="router")
+path = put(1, "Write the release note for the new board")
+cli_mode("down")
+w = tr.Watcher()
+pauses = [w.run_once() for _ in range(4)]
+check("router: a command that gives no answer stores nothing and costs the string no try", all(p >= 60 for p in pauses) and not cache_of("a1").get("tries") and not cache_of("a1").get("strings"), (pauses, cache_of("a1")))
+cli_mode("ok")
+w.run_once()
+seen = json.loads(SEEN.read_text())
+check("router: the text saved while it gave none is translated once it answers", tr.kept(cache_of("a1")["strings"], "Write the release note for the new board") is not None, cache_of("a1"))
+check("router: the model is named as the CLI knows it, under the call's output budget and retry limit", seen["argv"][seen["argv"].index("--model") + 1] == "claude-haiku-5-5" and int(seen["out"]) >= tr.TOKENS_FLOOR and seen["retries"] == "2", seen)
+reply = tr.model_of(tr.settings())("system", "1| x", 100)
+check("router: the spend counts the cached prompt, a write twice and a read a tenth", (reply.input_tokens, reply.output_tokens) == (1203, 200), reply)
+cli_mode("cut")
+path = put(2, "Publish the second note for the whole team")
+t = translator(tr.model_of(tr.settings()))
+why = run(t, "a2", path)
+check("router: an answer past the output budget is a paid, failed try", why == "" and t.usd > 0 and list(cache_of("a2")["tries"].values()) == [1], (why, t.usd, cache_of("a2")))
+cfg.CFG["router"] = had_router or {}
 
 # ---------------------------------------------------------------- 37  every supported language: Korean text gets its English too
 from stackshot.service import canvas as cv, client_words as cw, page_nodes as pn      # noqa: E402
@@ -1908,6 +1988,11 @@ check("english: a Korean page shows the Korean writing as it is", korean_page ==
 check("english: a client that names en gets the English, one that names no language the stored text",
       cw.Words(cw.asked({"locale": "en"}))("a74", K_SUBJECT) == english and cw.Words(cw.asked({}))("a74", K_SUBJECT) == K_SUBJECT)
 
+decision = {"id": "79", "gid": "a79", "subject": K_SUBJECT, "status": "open", "metadata": {"ask": K_DATE, "options": [{"label": K_LABEL, "line": K_LABEL}]}}
+check("english: a decision is held until its English is whole", tr.held("a79", decision, {}, tr.EN) and tr.missing_shown("a79", decision, lang=tr.EN) and not tr.missing_shown("a79", decision))
+translator_en.item("a79", decision)
+check("english: ... and not after", not tr.held("a79", decision, lang=tr.EN), tr.missing_shown("a79", decision, lang=tr.EN))
+
 # a canvas page that says it is Korean
 PAGE = f'<!doctype html><html lang="ko"><body><h1>{K_SUBJECT}</h1></body></html>'
 check("english: a Korean page gets an English copy and no Korean one", pn.as_written(PAGE) and not pn.as_written(PAGE, tr.EN))
@@ -1923,6 +2008,10 @@ translator_en.canvas(8)
 copy = tr.canvas_page(8, sha, PAGE, tr.EN)
 check("english: the Korean page and its title are read in English", bool(copy) and "english " in copy and not HANGUL.search(copy) and tr.canvas_title(8, K_SUBJECT, tr.EN).startswith("english "), copy)
 check("english: ... and in Korean as written", tr.canvas_page(8, sha, PAGE) is None and tr.canvas_title(8, K_SUBJECT) == K_SUBJECT)
+from stackshot.web.ui import canvas as ui_canvas                                     # noqa: E402
+with web_i18n.use("en"), iw.reading({iw.COOKIE: "a74"}):
+    framed = ui_canvas.shell(cv.read(8), None)
+check("english: the canvas's own page asks for the page as written while its item is switched", "/raw?lang=original" in framed, framed[-600:])
 
 # a quoted Korean label stays in the English
 for quote in ('"{}"', "'{}'", "\u2018{}\u2019", "\u300C{}\u300D"):

@@ -44,10 +44,12 @@ def link(number: int, version: str | None = None) -> str:
 
 def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> str:
     """The shell of canvas `rec`, on its current page or on `version`, in the request's language. `in_shell` (the canvas drawn at `/?board=<board>&canvas=<n>`, routes/my_boards.py `canvas_view`) is the same bar and the
-    same frame, with the bar's own links the `/` shell's addresses; the frame's address and the revision address stay the board's own, the canvas's raw path."""
+    same frame, with the bar's own links the `/` shell's addresses; the frame's address and the revision address stay the board's own, the canvas's raw path. The frame asks for the page as written while
+    the canvas's item is switched to its original (ui/item_words.py), as the item's own page does."""
     t, lang = _i18n.t, _i18n.current()
     number = rec["number"]
     name = t("canvas.name", n=number)
+    original = "" if not rec["item"] or _iw.translated(rec["item"]) or lang not in _translate.LANGS else "?lang=en" if lang == _translate.LANG else "?lang=original"
     title = name + (f" · {rec['title']}" if rec["title"] else "")
     if in_shell:
         from stackshot.web.routes import my_boards_links as _mbl      # at the call, as `link` does
@@ -71,7 +73,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
                                 f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
-            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
+            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw" + original)}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
 FIT_JS = asset("canvas-fit.js")      # the script that sizes a canvas frame to its page, tells it the theme and takes a decision block's pick, shared by the board's panel (brief_assets.py) and the item page
@@ -180,7 +182,8 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
     is_open = item.get("status") not in (None, "completed") and "decision" in [str(x).strip().lower() for x in needs]
     t = _i18n.t
     words = {"closed": t("canvas.decide.closed")}
-    from stackshot.web.render import options_of, yesno_options
+    from stackshot.model.ask_shape import options_of
+    from stackshot.web.ui.state_shared import yesno_options
     stored = [o["label"] for o in (options_of(item) or yesno_options(item))]      # the labels the item's own form posts (carries compares the page with the same ones)
     answered = "" if is_open else _decision.flat(_answered(item))
     chosen = next((i for i, x in enumerate(block["options"]) if answered and _decision.flat(x) == answered), -1)

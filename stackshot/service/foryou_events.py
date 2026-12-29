@@ -11,6 +11,7 @@ import sys
 import time
 from typing import Any
 
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
 from stackshot.core import store as _cstore
@@ -108,7 +109,7 @@ def _foryou_on_save(gid: str, before: dict[str, Any] | None, item: dict[str, Any
             _fy.resolve(gid, "decision")
         except Exception as e:  # noqa: BLE001  — the close below must still be tried
             print(f"for-you: {gid} decision row not taken off: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    if own:
+    if own or _owner_ok.record(item) is not None:      # a change that waits for the owner's OK is a card in Your move and nothing more: no row, no post
         return
     who = (_session_label(writer) if writer else "") or "the server"
     sc: list[Any] = []                      # scope_ctx() built at most once, and only if rows.changes finds a change that actually makes a row
@@ -165,7 +166,7 @@ def _foryou_tick(now: float | None = None) -> list[str]:
                 continue
             it = _load(gid)                     # a row and a post follow: from the file as it is now, not from the kept copy
             due = _rows.due_state(it, now)
-            if due is None:
+            if due is None or _owner_ok.record(it) is not None:
                 continue
             when, stored = due
             his = _owner_moves(gid, it)

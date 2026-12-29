@@ -60,7 +60,9 @@ CUT = (("stackshot/web/runners.py", "stackshot.web.hosted"),
        ("stackshot/web/all_boards_view.py", "stackshot.web.ui.render"),
        ("stackshot/web/ui/search.py", "stackshot.web.ui.render"),
        ("stackshot/web/ui/canvas.py", "stackshot.web.routes.my_boards"),
-       ("stackshot/web/ui/brief.py", "stackshot.web.routes.my_boards"))
+       ("stackshot/web/ui/brief.py", "stackshot.web.routes.my_boards"),
+       ("stackshot/web/ui/canvas.py", "stackshot.web.render"),
+       ("stackshot/web/ui/render_text.py", "stackshot.web.render"))
 
 
 def module_map(root):
@@ -179,9 +181,9 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks")
 def hook_tables(src, mods):
-    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
+    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` (the save's table is `Steps`) of a wiring source"""
     tree = ast.parse(src)
     alias = {a.asname or a.name: f"{n.module}.{a.name}" for n in tree.body if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
     # a helper of the wiring that imports a module when a hook runs (`def _x(): from stackshot.audit import y`) reaches that module's area
@@ -193,7 +195,7 @@ def hook_tables(src, mods):
     out = {}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
-        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr == "Hooks" and getattr(f.value, "id", None) in alias:
+        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr in ("Hooks", "Steps") and getattr(f.value, "id", None) in alias:
             out[alias[f.value.id]] = {k.arg: areas(k.value) for k in n.keywords}
     return out
 
@@ -244,6 +246,21 @@ for t in DOWN_ONLY_TABLES:
 
 back = [(path, line, t) for path, _, line, t, _ in g if (path, t) in CUT]
 check("an import cycle already cut stays cut", not back, back)
+
+# The modules that once imported each other in circles stay one-directional among themselves (imports among them only: a path through another module is not seen).
+ONE_WAY = ("stackshot.model", "stackshot.web.render", "stackshot.web.ui", "stackshot.router.page_debt", "stackshot.github.ghsync")
+def one_way(m): return any(m == r or m.startswith(r + ".") for r in ONE_WAY)
+def in_cycles(edges):
+    """the modules that sit on an import cycle of `edges` (from, to), or lead only into one: what is left after taking away, again and again, each module that imports nothing left"""
+    left = {a: {b for x, b in edges if x == a and b != a} for e in edges for a in e}
+    while leaves := [m for m, to in left.items() if not to & set(left)]:
+        for m in leaves: del left[m]
+    return sorted(left)
+check("a planted cycle is found, a chain is not", in_cycles([("a", "b"), ("b", "c"), ("c", "a")]) == ["a", "b", "c"] and not in_cycles([("a", "b"), ("a", "c"), ("b", "c")]))
+name_of = {path: m for m, (path, _, _) in sources.items()}
+among = [(name_of[path], t) for path, _, _, t, _ in g if one_way(name_of[path]) and one_way(t)]
+check("the named modules import each other (the reader is not empty)", len(among) > 50, len(among))
+check("no import cycle among model/, web/render.py, web/ui/, router/page_debt.py and github/ghsync.py", not in_cycles(among), in_cycles(among))
 
 pi = paths_imports(g)
 check("paths.py, the one root module every layer may import, imports nothing of the package but the bare package", not pi, sorted(pi))

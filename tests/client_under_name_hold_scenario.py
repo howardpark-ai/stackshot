@@ -1,10 +1,13 @@
-"""Scenario: a board that serves its client API at its own name (`[web] client_api_under_name`) holds a machine token that records no member to the board's own sessions (service/member_scope.py
-`_board_only`): every token on a call that came in by the name, and the machine [vm_github] names on every call. Without the hold such a token reaches the fleet's sessions of every board.
+"""Scenario: a board that serves its client API at its own name (`[web] client_api_under_name`) holds a machine token that records no member (service/member_scope.py `_board_only`): every token on a call that
+came in by the name, and the machine [vm_github] names on every call.
 
-Two boards on one machine: this one and `side-board`. The VM's token and another machine's (`plainbox`) record no member. Refused for the VM's token, by the name and at the root: the session list, another
-session's transcript, a message or a push to another session, a sender that is not its own, another machine's session record (register, poll, drain, ack, inbox hold), a session owner record, the
-instance-wide reads and the fleet-wide writes. Each has its control: `plainbox` at the root, or the VM's token with the setting off, reaches it. Kept: the VM registers, is polled for, receives and sends
-for this board's own agents, also after one restarts under a new transcript id.
+Two boards on one machine: this one and `side-board`. The VM's token and another machine's (`plainbox`) record no member.
+
+The allow-list (web/member_reach.py `VM_TOKEN_ROUTES`): such a token is refused on every /client route the app declares but the named ones, each verb of /client/{what} included; with the setting off, and for
+an unheld token at the root, no route answers that refusal.
+
+On the named ones: `poll` records and hands lines for the session names [vm_github] `sessions` assigns to the VM alone, `ack` removes lines addressed to those alone; `job-ok` / `job-failed` reach the alert
+item of the machine's own host alone; every read answers for this board alone, with the fields listed here and no person's address. Each has its control.
 
     tests/run-suite client_under_name_hold        -> exit 0 / 1"""
 import datetime, hashlib, json, logging, os, pathlib, re, subprocess, sys, threading, time
@@ -14,17 +17,22 @@ import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="client-name-hold-"); T = pathlib.Path(tmp)
 SIDE = T / "boards/side-board"
 VM, OTHER = "box-vm", "plainbox"
-toml = _instance.apply(_instance.base_toml())
+toml = _instance.set_person(_instance.apply(_instance.base_toml()), "Pat")
 toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml
 for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                  ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-for pat, rep in ((r'(?ms)^(\[vm_github\][^\n]*\n.*?)^machine = ""', rf'\g<1>machine = "{VM}"'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^app_dir = ""', rf'\g<1>app_dir = "{tmp}/no-app"'),
+for pat, rep in ((r'(?ms)^(\[vm_github\][^\n]*\n.*?)^sessions = \[\]', r'\g<1>sessions = ["home-sparrow-notes", "home-sparrow-hand", "ops-away-pane"]'),
+                 (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^machine = ""', rf'\g<1>machine = "{VM}"'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^app_dir = ""', rf'\g<1>app_dir = "{tmp}/no-app"'),
                  (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^write = \[\]', r'\g<1>write = ["example-org/example-repo"]')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 # both are listed as sala machines, so the list alone refuses neither: a refused claim or rename of the VM below comes from the hold
 toml, n = re.subn(r'(?m)^sala_machines = \[\]', f'sala_machines = ["{VM}", "{OTHER}"]', toml); assert n == 1
 toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n\n[web]\npath_prefix = "bd"\nclient_api_under_name = true\n'
+if re.search(r"(?m)^\[job_alert\]", toml):      # a failed job of an unknown unit files its item at once
+    toml = re.sub(r"(?m)^\[job_alert\]\n", "[job_alert]\ngrace_minutes = 0\n", toml, count=1)
+else:
+    toml += "\n[job_alert]\ngrace_minutes = 0\n"
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 for d in ("store/a", "secrets", "brain/projects", "state/site", "state/clients", "home", "sala/a"):
@@ -46,8 +54,8 @@ def uid(n):
 
 MAIN, BUILDER, NOTES, HAND = "home-sparrow-main", "home-sparrow-builder", "home-sparrow-notes", "home-sparrow-hand"      # this board's agents
 THEIRS, PRIVATE, ALONE = "side-ferry-main", "owner-private-pane", "side-ferry-builder"                                   # none of them this board's
+ADDR = "pat@fixture.example"      # a person's address, written where a read would pick it up
 AWAY = "ops-away-pane"                                                                                                   # a session the other machine registers itself
-CLOUD = "cse_" + "0a" * 12
 FLEET = {"a": {MAIN: uid(101), BUILDER: uid(102), THEIRS: uid(901), PRIVATE: uid(902)}, "b": {ALONE: uid(903)}}
 
 
@@ -63,7 +71,7 @@ def page(rel, front):
     q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
 
 
-page("projects/alpha.md", f"type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  {MAIN}: talks to Pat\n  background:\n    {BUILDER}: builds\n    {NOTES}: keeps the notes\n    {HAND}: helps\nstatus: active")
+page("projects/alpha.md", f"type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  {MAIN}: talks to Pat\n  background:\n    {BUILDER}: builds\n    {NOTES}: keeps the notes for {ADDR}\n    {HAND}: helps\nstatus: active")
 
 # the other board, as its server publishes it
 (SIDE / "stackshot.toml").write_text(f'[paths]\nstore = "{SIDE}/store"\nstate = "{SIDE}/state"\n\n[behind_frontdoor]\nboard_name = "side-board"\n', encoding="utf-8")
@@ -90,9 +98,13 @@ _stored_roles.follow(p, T / "store", T / "brain")
 p.cmd_registry(quiet=True)
 from stackshot.fleet import sessions_registry as sr
 sr.TTL = 0
-from stackshot.web import server
+from stackshot.web import member_reach as _reach, server
+from stackshot.web.routes import client_api as _capi
+from stackshot.service import vm_reads as _vm_reads
+from stackshot.service import outside_reads as _outside
 from stackshot.projects import project_registry as PR
 from stackshot.fleet import clients as _clients, inbox
+from stackshot.service.store import _path
 from stackshot.service import gates as _gates, member_scope as _scope
 from stackshot.core import config as _cfg
 from starlette.testclient import TestClient
@@ -149,14 +161,55 @@ with TestClient(app, raise_server_exceptions=False) as web:
             return r.status_code, r.text
 
     DOORS = (("by the name", "/bd"), ("at the root", ""))      # the VM's machine is held at both
-    LISTS = ("roster", "registry", "roles", "state-files", "projects-record")
+    LISTS = ("roster", "registry", "roles", "projects-record")
 
-    # ---------------------------------------------------------------- the other machine, no member either, is held by neither: its own records, and a line waiting for one of them
+    def store():
+        return {p.name: p.read_bytes() for p in sorted((T / "store").rglob("*.json"))}
+
+    # ---------------------------------------------------------------- the allow-list: every declared /client route, and every verb of /client/{what}
+    NAMED = {("POST", w) for w in ("poll", "ack", "job-failed", "job-ok")} | {("GET", w) for w in (
+        "registry", "project", "projects-record", "roster", "roles", "items", "item-facts", "item-record", "asks-named", "page-ts")}
+    check("allow-list: the named routes are these and no other (a new name is added here too)", set(_reach.VM_TOKEN_ROUTES) == NAMED, sorted(set(_reach.VM_TOKEN_ROUTES) ^ NAMED))
+    VERBS = {"GET": set(_reach.CLIENT_READS) | set(_outside.READS), "POST": set(_capi._VERBS) | set(_reach.CLIENT_WRITES)}
+    declared = sorted({(m, r.path) for r in app.routes if str(getattr(r, "path", "")).startswith("/client/") for m in (r.methods or ()) if m != "HEAD"})
+    check("allow-list: the app declares client routes", len(declared) > 8, declared)
+    calls = []      # (method, what the allow-list judges, url)
+    for method, path in declared:
+        if path == "/client/{what}":
+            calls += [(method, w, f"/client/{w}") for w in sorted(VERBS[method] | {"a-verb-added-later"})]
+        else:
+            calls.append((method, path, re.sub(r"\{[^}]+\}", "1", path)))
+
+    def closed(machine, method, url_path, prefix):
+        r = web.request(method, prefix + url_path, headers={"Authorization": "Bearer " + TOKENS[machine]}, follow_redirects=False, **({"json": {"wait": 0}} if method == "POST" else {}))
+        settle()
+        return r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200])
+
+    for who, machine, prefix in (("the VM by the name", VM, "/bd"), ("the VM at the root", VM, ""), ("another machine by the name", OTHER, "/bd")):
+        for method, what, url_path in calls:
+            before = store()
+            got, answer = closed(machine, method, url_path, prefix)
+            named = (method, what) in NAMED
+            check(f"allow-list, {who}: {method} {what} is {'open' if named else 'refused'}", got != named and (named or store() == before), answer)
+            if method == "GET" and not named:
+                r = web.head(prefix + url_path, headers={"Authorization": "Bearer " + TOKENS[machine]}, follow_redirects=False)
+                check(f"allow-list, {who}: HEAD {what} is refused", r.status_code in (403, 405), r.status_code)
+    refused = {(m, w) for m, w, _ in calls if (m, w) not in NAMED}
+    check("allow-list: message, anchor-add, held, register, the inbox holds, terminal-prompt, item-open, every consent route and the GitHub tokens are among the refused",
+          {("POST", w) for w in ("message", "anchor-add", "held", "register", "drain", "inbox-hold", "inbox-release", "terminal-prompt", "item-open", "consent-verdict", "consent-twin",
+                                 "consent-stop", "consent-twin-end", "/client/vm-github-tokens")} | {("GET", w) for w in ("brief", "open-records", "whoami", "config", "state-files")} <= refused, sorted(refused))
+    for method, what, url_path in calls:
+        got, answer = closed(OTHER, method, url_path, "")
+        check(f"control: an unheld token at the root is not held to the allow-list: {method} {what}", not got, answer)
+        setting(False)
+        got, answer = closed(VM, method, url_path, "")
+        setting(True)
+        check(f"control, setting off: the VM's token is not held to the allow-list: {method} {what}", not got, answer)
+
+    # ---------------------------------------------------------------- another machine's own session and the line that waits for it
     status, out = post(OTHER, "register", {"uuid": uid(301), "name": AWAY}, prefix="")
     check("control: another machine registers a session of its own at the root", status == 200, (status, out))
-    status, out = post(OTHER, "message", {"to": AWAY, "sender": "any free label", "text": "the fixture build is green"}, prefix="")
-    check("control: an unheld token sends to that session under any sender", status == 200, (status, out))
-    inbox.put(AWAY, "a line that waits for its machine", "msg")      # the line the takeover cases go after (the push that would queue it is faked here)
+    inbox.put(AWAY, "a line that waits for its machine", "msg")
 
     def record(sid):
         st = _clients.load()["sessions"]
@@ -165,7 +218,7 @@ with TestClient(app, raise_server_exceptions=False) as web:
     AWAY_RECORD = record(uid(301))
     check("control: the server holds that session for its machine", all(AWAY_RECORD), AWAY_RECORD)
 
-    # ---------------------------------------------------------------- 1. the session list
+    # ---------------------------------------------------------------- the session lists
     for read in LISTS:
         for door, prefix in DOORS:
             status, text = get(VM, read, prefix)
@@ -195,91 +248,146 @@ with TestClient(app, raise_server_exceptions=False) as web:
     got = candidates(OTHER, ALONE, False)
     check("control: an unheld token's quote is looked for in another board's transcript", uid(903) in got[1], got)
 
-    # ---------------------------------------------------------------- 3. a message and a push
-    status, out = post(VM, "register", {"uuid": uid(201), "name": NOTES})
-    check("own: the VM registers an agent of this board", status == 200 and out.get("name") == NOTES, (status, out))
-    for door, prefix in DOORS:
-        for what, to in (("another board's session by name", ALONE), ("its transcript id", uid(903)), ("a session on a shared machine", THEIRS), ("a session of no board", PRIVATE),
-                         ("another machine's registered session", AWAY), ("a cloud session", CLOUD)):
-            before = list(pushed)
-            status, out = post(VM, "message", {"to": to, "sender": NOTES, "text": "the fixture build is green"}, prefix)
-            check(f"message {door}: to {what} is refused", status == 400 and "not a session of this board" in str(out), (status, out))
-            check(f"message {door}: to {what}: nothing is pushed", pushed == before, pushed[len(before):])
-        for what, sender in (("a free label", "hp-front"), ("another board's session", THEIRS), ("another machine's session", AWAY)):
-            status, out = post(VM, "message", {"to": MAIN, "sender": sender, "text": "the fixture build is green"}, prefix)
-            check(f"message {door}: under {what} as sender is refused", status == 400 and "your own name" in str(out), (status, out))
-    status, out = post(VM, "message", {"to": BUILDER, "sender": NOTES, "text": "the fixture build is green"})
-    check("own: the VM sends as its agent to an agent of this board", status == 200, (status, out))
+    # ---------------------------------------------------------------- poll and ack: the sessions [vm_github] `sessions` assigns to the VM, and no other
+    def poll(sid, name, machine=VM, prefix="/bd"):
+        status, out = post(machine, "poll", {"wait": 0, "partial": True, "sessions": [{"uuid": sid, "name": name}]}, prefix)
+        return status, [str(d) for d in (out.get("deliveries") or [])] if status == 200 else out, out
 
-    # ---------------------------------------------------------------- another machine's session record, its waiting line and its hold
+    def waiting(text):
+        return [p for p in (T / "state").rglob("*") if p.is_file() and text.encode() in p.read_bytes()]
+
+    status, lines, _ = poll(uid(201), NOTES)
+    vm_at = record(uid(201))[0]      # the store writes a machine as a letter
+    check("own: the VM reports an assigned session", status == 200 and record(uid(201))[1] == NOTES and vm_at and vm_at != AWAY_RECORD[0], (status, record(uid(201))))
     for door, prefix in DOORS:
-        for what, body in (("by its transcript id", {"uuid": uid(301), "name": NOTES}), ("by its name", {"uuid": uid(302), "name": AWAY}),
-                           ("another board's session", {"uuid": uid(903), "name": ALONE})):
-            status, out = post(VM, "register", body, prefix)
-            check(f"takeover {door}: register {what} is refused", status == 403, (status, out))
-        status, out = post(VM, "poll", {"wait": 0, "partial": True, "sessions": [{"uuid": uid(301), "name": AWAY}]}, prefix)
-        check(f"takeover {door}: poll is handed none of its lines", status == 200 and out["deliveries"] == [], (status, out))
-        status, out = post(VM, "drain", {"uuid": uid(301), "name": AWAY}, prefix)
-        check(f"takeover {door}: drain is handed none", status == 200 and out["deliveries"] == [], (status, out))
-        check(f"takeover {door}: the record stays the other machine's", record(uid(301)) == AWAY_RECORD, (record(uid(301)), AWAY_RECORD))
-        for what in ("inbox-hold", "inbox-release"):
-            status, out = post(VM, what, {"keys": [AWAY]}, prefix)
-            check(f"takeover {door}: {what} of its session is refused", status == 403, (status, out))
+        inbox.put(NOTES, f"one line for the VM agent {door}", "msg")
+        status, lines, out = poll(uid(201), NOTES, prefix=prefix)
+        check(f"own {door}: the poll hands the VM its assigned session's line", status == 200 and any(f"one line for the VM agent {door}" in d for d in lines), (status, lines))
+        status, got = post(VM, "ack", {"delivered": out["deliveries"][0]["ids"], "failed": []}, prefix)
+        check(f"own {door}: it acks that line", status == 200 and got.get("removed"), (status, got))
+    # an agent of this board nobody reports and nobody assigned
+    SPARE = "home-sparrow-spare"
+    for door, prefix in DOORS:
+        inbox.put(SPARE, "a line for an unassigned agent", "msg")
+        status, lines, _ = poll(uid(204), SPARE, prefix=prefix)
+        check(f"poll {door}: a name that is not assigned to the VM is neither recorded nor handed its line", status == 200 and lines == [] and record(uid(204))[0] is None, (status, lines, record(uid(204))))
+        status, lines, _ = poll(uid(301), AWAY, prefix=prefix)
+        check(f"poll {door}: an assigned name another machine reports as live is not taken", status == 200 and lines == [] and record(uid(301)) == AWAY_RECORD, (status, lines, record(uid(301))))
+    status, out = post(OTHER, "poll", {"wait": 0, "partial": True, "sessions": [{"uuid": uid(205), "name": NOTES}]})
+    check("poll by the name: another machine's token is assigned none of the VM's names", status == 200 and out["deliveries"] == [] and record(uid(205))[0] is None, (status, out, record(uid(205))))
+
     status, out = post(OTHER, "drain", {"uuid": uid(301), "name": AWAY}, prefix="")
-    check("control: its line still waits for the machine it was sent to", status == 200 and len(out["deliveries"]) == 1, (status, out))
+    check("control: the other machine's line still waits for it", status == 200 and len(out["deliveries"]) == 1, (status, out))
     line = out["deliveries"][0] if out.get("deliveries") else {}
-    status, got = post(VM, "ack", {"delivered": line.get("ids") or ["x"], "failed": []})
-    check("takeover: ack removes no line of another machine's session", status == 200 and not got.get("removed"), (status, got, line))
+    for door, prefix in DOORS:
+        status, got = post(VM, "ack", {"delivered": line.get("ids") or ["x"], "failed": []}, prefix)
+        check(f"ack {door}: removes no line addressed to another machine's session", status == 200 and not got.get("removed"), (status, got, line))
     status, got = post(OTHER, "ack", {"delivered": line.get("ids") or ["x"], "failed": []}, prefix="")
     check("control: the machine it was sent to acks it", status == 200 and got.get("removed"), (status, got, line))
+    # a session the VM had, its name no longer assigned
+    status, out = post(VM, "register", {"uuid": uid(203), "name": HAND}, prefix="")
+    check("register is refused: a session is reported by the poll", status == 403, (status, out))
+    poll(uid(203), HAND)
+    inbox.put(HAND, "a line for the helper", "msg")
+    status, lines, out = poll(uid(203), HAND)
+    ids = out["deliveries"][0]["ids"] if out.get("deliveries") else []
+    check("own: the VM takes the helper's line", ids and record(uid(203)) == (vm_at, HAND), (status, out))
+    names = _cfg.CFG["vm_github"]["sessions"]
+    _cfg.CFG["vm_github"]["sessions"] = [NOTES]
+    status, got = post(VM, "ack", {"delivered": ids or ["x"], "failed": []})
+    check("ack: a name no longer assigned has its line left", status == 200 and not got.get("removed"), (status, got))
+    _cfg.CFG["vm_github"]["sessions"] = []
+    inbox.put(NOTES, "a line with nothing assigned", "msg")
+    status, lines, _ = poll(uid(201), NOTES)
+    check("poll: with no name assigned the VM is handed nothing", status == 200 and lines == [], (status, lines))
+    _cfg.CFG["vm_github"]["sessions"] = names
 
-    # ---------------------------------------------------------------- session owner records
+    # ---------------------------------------------------------------- job-failed / job-ok: the alert item of the machine's own host
+    def job(machine, what, host, unit, prefix="/bd", **body):
+        return post(machine, what, {"unit": unit, "host": host, "time": SEEN, **({"project": "projects/alpha"} if what == "job-failed" else {}), **body}, prefix)
+
+    def alerts(host):
+        return sorted(k for k, v in store().items() if b"fixture-" in v and host.encode() in v and b'"completed"' not in v)
+
+    status, out = job(OTHER, "job-failed", OTHER, "fixture-a.service", prefix="")
+    check("control: another machine opens an alert item of its own job", status == 200 and alerts(OTHER), (status, out))
     for door, prefix in DOORS:
-        for op in ("claim", "set", "rename", "release"):
-            status, out = post(VM, "owner", {"op": op, "name": AWAY, "epoch": 1, "to": VM, "state": "owned", "new": "another-name"}, prefix)
-            check(f"owner {door}: {op} is refused", status == 403, (status, out))
-        status, text = get(VM, "owners", prefix)
-        check(f"owner {door}: the records are not read", status == 403, (status, text))
-    status, text = get(OTHER, "owners", "")
-    check("control: an unheld token reads the records, and none was claimed", status == 200 and AWAY not in text, (status, text))
-    status, out = post(OTHER, "owner", {"op": "claim", "name": AWAY}, prefix="")
-    check("control: an unheld token claims one", status == 200, (status, out))
+        for what, host in (("another machine's host", OTHER), ("its own name under another domain", VM + ".elsewhere.example"), ("no host", "")):
+            for verb in ("job-ok", "job-failed"):
+                before = store()
+                status, out = job(VM, verb, host, "fixture-a.service", prefix)
+                check(f"job {door}: {verb} with {what} is refused and writes nothing", status in (400, 403) and store() == before, (status, out))
+    status, out = job(VM, "job-failed", VM, "fixture-b.service")
+    check("own: the VM opens the alert item of a job on its host", status == 200 and alerts(VM), (status, out))
+    status, out = job(VM, "job-ok", VM, "fixture-b.service")
+    check("own: the job's next run closes it", status == 200 and not alerts(VM) and alerts(OTHER), (status, out, alerts(VM), alerts(OTHER)))
 
-    # ---------------------------------------------------------------- the instance-wide reads and the fleet-wide writes
+    # ---------------------------------------------------------------- the reads: one allowed call each, this board alone, no person's address
+    q = _path("g41"); q.parent.mkdir(parents=True, exist_ok=True)
+    q.write_text(json.dumps({"id": "g41", "subject": f"fixture for {ADDR}", "status": "open", "description": f"- write to {ADDR}",
+                             "metadata": {"project": "projects/alpha", "mover": NOTES, "needs": [NOTES], "next": f"{NOTES}: write to {ADDR}", "requested_by": ADDR, "api_token": "fixture-value"}}), encoding="utf-8")
+    READS = {"registry": "registry", "project": "project?key=projects/alpha", "projects-record": "projects-record", "roster": "roster", "roles": "roles", "items": f"items?key={NOTES}",
+             "item-facts": f"item-facts?key={NOTES}&ids=g41", "item-record": "item-record?key=g41", "asks-named": f"asks-named?key={NOTES}&since=1", "page-ts": "page-ts?key=projects/alpha"}
+    check("reads: one call for each named read", {("GET", w) for w in READS} == {c for c in NAMED if c[0] == "GET"}, READS)
     for door, prefix in DOORS:
-        for read in ("message-log", "routing-log", "events", "delivery", "keys-list", "boards"):
-            status, text = get(VM, read, prefix)
-            check(f"wide {door}: {read} is refused", status == 403, (status, text[:300]))
-        for what in ("released", "item-sync", "handover", "delivery-points"):
-            status, out = post(VM, what, {}, prefix)
-            check(f"wide {door}: {what} is refused", status == 403, (status, out))
-    status, text = get(OTHER, "message-log", "")
-    check("control: an unheld token is not refused the message log", status != 403, (status, text[:300]))
+        for read, call in READS.items():
+            status, text = get(VM, call, prefix)
+            check(f"read {door}: {read} answers", status == 200, (status, text[:300]))
+            check(f"read {door}: {read} names no other board's session", not [w for w in FOREIGN if w in text], [w for w in FOREIGN if w in text])
+            check(f"read {door}: {read} gives no person's address and no key, token or sign-in value", ADDR not in text and "fixture-value" not in text, text[:600])
+    # ---------------------------------------------------------------- what comes back, by field name: the lists and the project's record carry these alone
+    PAGE = {"id", "key", "title", "name", "org", "tags", "type", "status", "scope", "hub", "board", "board_row", "split_from", "updated", "mirror", "session", "role", "name_line", "agent_prefix",
+            "agents", "back_agents", "surface_agents", "role_agents", "scoped_agents", "agent_records", "lead_agents", "keeper_agent", "keeper_source", "keeper_problems"}
+    RECORD = {"id", "key", "title", "name", "type", "hub", "scope", "scope_set", "status", "retired", "listed", "listed_by", "sub_page", "items_30d", "keeper", "keeper_agent", "keeper_source",
+              "keeper_problems", "legacy_session", "split_from", "agent_prefix", "agents", "archived", "archive", "live_on"}
+    AGENT = {"front", "role", "mandate_line", "keeper", "surface", "page_owed"}
 
-    # ---------------------------------------------------------------- own: a line for the VM's agent, and the agent back under a new transcript id
-    post(VM, "poll", {"wait": 0, "sessions": [{"uuid": uid(201), "name": NOTES}]})
-    inbox.put(NOTES, "one line for the VM agent", "msg")
-    status, out = post(VM, "poll", {"wait": 0, "sessions": [{"uuid": uid(201), "name": NOTES}]})
-    check("own: the poll hands the VM its agent's line", status == 200 and any("one line for the VM agent" in str(d) for d in out["deliveries"]), (status, out))
-    status, out = post(VM, "register", {"uuid": uid(202), "name": NOTES})
-    check("own: the agent restarted on the VM under a new transcript id registers", status == 200, (status, out))
-    status, out = post(VM, "register", {"uuid": uid(203), "name": HAND})
-    check("own: an agent of this board the registry holds under another id registers", status == 200, (status, out))
-    status, out = post(VM, "register", {"uuid": uid(204), "name": BUILDER})
-    check("own: not one another machine reports as live now", status == 403, (status, out))
-    status, text = get(VM, "whoami")
-    check("own: whoami", status == 200 and json.loads(text) == {"machine": VM}, (status, text))
-    status, out = post(VM, "vm-github-tokens", {})
-    check("own: the GitHub token route is still the VM's (its app folder is missing here)", status == 503, (status, out))
+    def doc(read):
+        return json.loads(get(VM, READS[read])[1])
+
+    def keys(rows):
+        return set().union(set(), *(set(r) for r in rows))
+
+    reg_, one, rec, ros, rol = (doc(r) for r in ("registry", "project", "projects-record", "roster", "roles"))
+    got = {"registry": set(reg_), "registry page": keys(reg_["pages"].values()), "registry agent": keys(a for p in reg_["pages"].values() for a in (p.get("agent_records") or {}).values()),
+           "project": set(one), "project agent": keys(one["agents"].values()),
+           "projects-record": set(rec), "projects-record project": keys(rec["projects"].values()), "projects-record agent": keys(a for r in rec["projects"].values() for a in r["agents"].values()),
+           "roster": set(ros), "roster agent": keys(ros["agents"].values()), "roster membership": keys(m for a in ros["agents"].values() for m in a["projects"]), "roster project": keys(ros["projects"].values()),
+           "roles": set(rol), "roles session": keys(rol["sessions"].values())}
+    allowed = {"registry": {"pages"}, "registry page": PAGE, "registry agent": AGENT, "project": RECORD, "project agent": AGENT,
+               "projects-record": {"schema", "generated", "projects", "by_key"}, "projects-record project": RECORD, "projects-record agent": AGENT,
+               "roster": {"schema", "generated", "board", "agents", "projects", "drift", "fields"}, "roster agent": {"board", "kind", "front", "aliases", "projects"},
+               "roster membership": {"project", "id", "front", "roles"}, "roster project": {"board", "id"},
+               "roles": {"generated", "sessions", "ids"}, "roles session": {"role", "project", "keeper", "surface", "page_owed", "live", "renamed_to", "id", "board_agent"}}
+    for name, have in got.items():
+        print(f"  fields of {name}: {', '.join(sorted(have))}")
+        check(f"fields: {name} gives only the named ones", have and have <= allowed[name], sorted(have - allowed[name]) or "none at all")
+
+    later = json.dumps({"id": "prj_dev10001", "key": "projects/alpha", "a_field_added_later": "x", "agents": {NOTES: {"front": True, "a_field_added_later": "x"}},
+                        "title": f"ask {ADDR}", "hub": "https://u:fixturepw@host.example/p?token=fixturevalue0001", "name": "Bearer fixturevalue000000002", "type": "ghp_" + "a" * 24})
+    status, _, text = _vm_reads.answer("project", "projects/alpha", 200, "application/json", later)
+    check("fields: one added later is withheld until it is named", status == 200 and "a_field_added_later" not in text, text)
+    check("values: an address, a sign-in in a link, a bearer value and a token are blanked", not [w for w in (ADDR, "fixturepw", "fixturevalue0001", "fixturevalue000000002", "a" * 24) if w in text], text)
+    status, _, text = _vm_reads.answer("roster", "", 200, "application/json", "not json " + ADDR)
+    check("a body that cannot be narrowed is not sent", status == 503 and ADDR not in text, (status, text))
+
+    for read in ("item-record", "items"):
+        status, text = get(OTHER, READS[read], "")
+        check(f"control: an unheld token reads the address in {read}", status == 200 and ADDR in text, (status, text[:300]))
+    for what, call in (("another board's project", "project?key=projects/ferry"), ("another board's project by id", "project?key=prj_dev20001")):
+        status, text = get(VM, call)
+        check(f"read: {what} is not answered", status in (403, 404) and not [w for w in ("home-", "keeper", "agents") if w in text], (status, text[:300]))
+    status, text = get(VM, "page-ts?key=projects/ferry")
+    check("read: page-ts of a page that is not this board's gives no time", status in (403, 404) or json.loads(text).get("ts") is None, (status, text[:300]))
 
     # ---------------------------------------------------------------- controls with the setting off: the hold is the setting's
     setting(False)
+    status, out = post(VM, "message", {"to": AWAY, "sender": "any free label", "text": "the fixture build is green"}, prefix="")
+    check("control, setting off: the VM's token messages another machine's session", status == 200, (status, out))
     seen = foreign_in(VM, "")
     check("control, setting off: the VM's token reads other boards' sessions", all(v for read, v in seen.items() if read != "registry"), seen)
     got = candidates(VM, ALONE, False)
     check("control, setting off: its quote is looked for in another board's transcript", uid(903) in got[1], got)
-    status, out = post(VM, "message", {"to": AWAY, "sender": "any free label", "text": "the fixture build is green"}, prefix="")
-    check("control, setting off: it messages another machine's session", status == 200, (status, out))
     setting(True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

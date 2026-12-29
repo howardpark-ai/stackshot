@@ -1390,12 +1390,11 @@ anchors tool takes `machine:<name>`, and the mover of each item the anchor count
     from stackshot.core import members as _own_members
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import event_waits as evwaits_svc
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     SENT: list[tuple[str, str, str, str]] = []
     HINTS: list[str] = []          # the kind the sender hinted the front gate for each notice (telling.tell_kind), aligned with SENT
     _env.notices(lambda gid, owner, note, tag="wake": (SENT.append((gid, owner, note, tag)), HINTS.append(getattr(telling.FRONT_HINT, "kind", ""))))

@@ -36,8 +36,6 @@ AGENTS = {"work-osprey-main": "Oliver's point of contact", "work-osprey-x": "bui
     "updated": 1, "mirror": "https://example.invalid/alpha", "agents": AGENTS, "back_agents": {"work-osprey-x": AGENTS["work-osprey-x"]}}}}))
 _stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("100")
-push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered \u2192 ' + a[0])\n")
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 FAILS = []
@@ -60,7 +58,7 @@ from stackshot.web import publish as web_publish              # noqa: E402
 from stackshot.web.tools import anchors as wt_anchors, route as wt_route      # noqa: E402
 
 _env.no_publish()
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+pushes = _env.push_log(T)
 for u, n in NAMES:
     clients.register("home-test", {"uuid": u, "name": n})
 
@@ -103,10 +101,6 @@ recheck.make_model = lambda s: MODEL
 def asked():
     got, MODEL.asked[:] = [line for line, _ in MODEL.asked], []
     return got
-
-
-def pushes():
-    return [json.loads(x) for x in push_log.read_text().splitlines()] if push_log.exists() else []
 
 
 def sent():
@@ -589,6 +583,22 @@ held["judged"] = [{"trigger": "t", "change": "c", "location": "page:projects/alp
 STATE.write_text(json.dumps(held))
 day(1)
 check("a row that cannot be recorded does not stall the rest", len(asked()) == 1 and len(sent()) == 1 and actions(new_rows()) == ["sent"] and not json.loads(STATE.read_text()).get("judged"), rows()[-2:])
+
+# ---- [recheck] via = "router": the router's command in place of Bedrock
+import importlib  # noqa: E402
+CLI = T / "fake-claude"
+CLI.write_text(f"""#!{sys.executable}
+import json, sys
+sys.stdin.read()
+open({str(T / "fake-claude.seen")!r}, "w").write(" ".join(sys.argv[1:]))
+print(json.dumps({{"result": json.dumps({{"verdict": "right", "reason": "it is a record"}}), "stop_reason": "end_turn", "usage": {{"input_tokens": 5, "output_tokens": 7}}}}))
+""", encoding="utf-8")
+CLI.chmod(0o755)
+cfg.CFG["router"] = {"command": [str(CLI)], "login_shell": False}
+switch(via="router")
+importlib.reload(recheck)          # its own make_model back, in place of the fake above
+reply = recheck.make_model(recheck.settings())("system", "question", 1000)
+check("router: the line check's call goes through the router's command, on its own model", json.loads(reply.text)["verdict"] == "right" and "--model claude-sonnet-5-6" in (T / "fake-claude.seen").read_text(), reply)
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

@@ -11,7 +11,7 @@ from stackshot.web.ui.render_css import _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _AB
 from stackshot.web.ui.render_js import (_THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS,
     _STAMP_JS, _COPY_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
     _PANEL_DOCK_PX)   # the page scripts and head blocks (render_js.py), under the names this module always had
-from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
+from stackshot.core.store import is_test, load_dir   # a test item is read by no list; a letter folder's items by id, through the cached reader
 from stackshot.web.ui.render_text import (next_steps, sentences, nested_html, when_words, age_words, link_label, dur, ago, landed_ago, esc, esc_dq, _update_word,
     _cmd_block, _cmd_blocks, linkify, md_block, md_inline, badge)   # the text and link helpers (the render_text.py module), under the names this module always had
 from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR, receiver_state, sort_key, needs_of, needs_sessions, needs_kind,
@@ -98,8 +98,30 @@ from stackshot.core import timing as _timing
 
 
 
+def _row(L: str, t: dict, zone) -> dict:
+    """An item as its file holds it, made into a board row (in place): its letter and board id, its owner and its own clock."""
+    t["metadata"] = t.get("metadata") or {}
+    if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
+    t["L"] = L; t["gid"] = f"{L}{t['id']}"
+    t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
+    t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), zone)   # item clock first, file mtime for legacy items
+    return t
+
+
 class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
+    def admit_test_item(self, gid: str) -> None:
+        """For a page drawn by the item's own address (its item page and brief): make the test item `gid` one that `item()` finds. It joins no row, so no list, count or panel holds it. Any other id changes nothing."""
+        L, key = gid[:1], gid[1:]
+        t = load_dir(os.path.join(self.data_dir, L), test=True).get(key) if L.isalpha() else None
+        if t is None or not is_test(t) or t.get("status") == "deleted":
+            return
+        _row(L, t, _cfg.tz())
+        open_ids = {r["gid"] for r in self.rows if r.get("status") != "completed"}
+        t["_after"] = [g for g in after_of(t) if g in open_ids] if t.get("status") != "completed" else []
+        t["_fresh"], t["_age"] = freshness(t, self.now)
+        self.admit(t)
+
     @_timing.timed("load", cpu=True)
     @one_read()
     def __init__(self, data_dir: str, now=None, viewer: str = "", open_only: bool = False):
@@ -142,12 +164,7 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
             merged = load_dir(d, skip_status="completed" if open_only else "")
             for t in merged.values():
                 if t.get("status") == "deleted": continue
-                t["metadata"] = t.get("metadata") or {}
-                if t.get("status") == "on_hold": t["status"] = "open"; t["metadata"]["hold"] = True   # the retired status
-                t["L"] = L; t["gid"] = f"{L}{t['id']}"
-                t["owner"] = t["metadata"].get("owner") or t.get("owner") or ""   # metadata.owner is what the server writes; a top-level key is CLI-era legacy (it masked an owner change)
-                t["_updated"] = datetime.datetime.fromtimestamp(float(t.get("updated") or os.path.getmtime(t["_path"])), ZONE)   # item clock first, file mtime for legacy items
-                rows.append(t)
+                rows.append(_row(L, t, ZONE))
         open_ids = {r["gid"] for r in rows if r.get("status") != "completed"}
         for t in rows:
             t["_after"] = [g for g in after_of(t) if g in open_ids and g != t["gid"]] if t.get("status") != "completed" else []   # the open items it waits on

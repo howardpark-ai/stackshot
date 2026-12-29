@@ -241,6 +241,28 @@ clear_state(); r_tc = AR.filing_pass(now=now, items=tc_items, anchors={}, env=en
 lines_tc = [l for _to, t, _f in sent for l in t.splitlines() if l.startswith("board")]
 check("1e the pass sends the finding to the mover as '<id> · title-cut · <evidence> · <fix>', one line per item", sorted(l.split(" · ")[1] for l in lines_tc if l.split(" · ")[0] in (BID(70), BID(71))) == ["title-cut", "title-cut"] and r_tc["findings"] >= 2, (sent, r_tc))
 
+# ---- 1e2. owner-english: an open decision on his move that still has strings with no Korean some minutes after its last write is told
+from stackshot.service import translate as _tr
+def decision(i, ago_s=H, **kw):
+    kw.setdefault("needs", ["decision"])
+    return item(i, wrote=now - ago_s, state="your-call", mover="Oliver", ask="Decide: whether to ship the sample schema today · Recommend: Approve · Stakes: the demo waits · By: no date",
+                options=[{"label": "Approve", "line": "Ship the sample schema now", "recommended": True}, {"label": "Decline", "line": "Wait another week for it", "recommended": False}], **kw)
+oe_items = build(decision(80), decision(81, ago_s=60), decision(82), doing(83, 1))
+def told(): return sorted(f["id"] for f in AC.filing_findings(oe_items, {}, now, env())[0] if f["category"] == "owner-english")
+had_cfg = _cfg.CFG
+try:
+    check("1e2 with translation off nothing is told", told() == [], told())
+    _cfg.CFG = {**had_cfg, "translate": {"enabled": True, "daily_cap_usd": 1}}
+    check("1e2 a decision on his move with no Korean is told; one written a minute ago and an item not on his move are not", told() == [BID(80), BID(82)], told())
+    with _tr._cache("a82") as c:
+        for source in _tr.missing_shown("a82", oe_items["a82"]):
+            c["strings"][_tr.key(source)] = "stored"
+    check("1e2 a decision whose strings are all stored is not told", told() == [BID(80)], told())
+    check("1e2 owner-english is a filing category with a fix and needs no decision of the person", "owner-english" in AC.CHECKS_FILING and AC.FIX["owner-english"] and not AC.needs_person("owner-english"), None)
+finally:
+    _cfg.CFG = had_cfg
+    clear_state()
+
 # ---- 1f. pr-ended: an open item whose named pull request merged or closed ten or more minutes ago is a finding
 from stackshot.anchors import merge_log as _mlog; from stackshot.github import pr_state as _prstate
 def pr_url(n): return f"https://github.com/acme/widgets/pull/{n}"

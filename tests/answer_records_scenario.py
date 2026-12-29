@@ -15,7 +15,7 @@ Starlette's test client, no live store, no network.
 A board with one person is unchanged: an answer, a tick and a note record no `by`, the revision's author is that person, and History shows that person. With a second
 person on the list, the route passes the signed-in person to the answer path, and then
   - the answer record carries `by` (its name), written only when the person is not the first: a record with none reads as the first person's;
-  - the tick of his step (the Done, the server's own step ticked by his note, his decision) and the checklist line it ticks carry that person as `by`;
+  - the tick of his step (the Done, his note once the session marks the step done with it, his decision) and the checklist line it ticks carry that person as `by`;
   - a note kept on a closed item, or on a question that changed, carries `by`, and the save's author (the item's written_by) is that person;
   - a mail tick is the server's own: no `by`, the author stays the server;
   - a GitHub comment carries no `by` (the one login the reader follows is the first person's): History shows the first person;
@@ -163,10 +163,12 @@ person on the list, the route passes the signed-in person to the answer path, an
         _wt_update.stackshot_update("a4", sender="home-agent", step=STEP4, mover="Pat", next="home-agent: confirm the runs are gone\nPat: Delete the old runs, `for id in 1 2; do echo $id; done`")
         check("setup: the server made his step on item 4 (owner_step)", rd(4)["metadata"].get("owner_step") == f"Pat: {STEP4}", rd(4)["metadata"].get("owner_step"))
         r4 = pat(4, {"act": "note", "text": "tried it, it says forbidden"}); a4 = rd(4)
-        mine = [(x["status"], x["by"]) for x in steps_of(4) if x["text"].startswith(f"Pat: {STEP4}")]
-        check("a note on his step by the second person: the answer has `by` (kind step-reply), the server's step is ticked by him, the author is him",
-              r4.headers["location"].startswith("/items/a4?sent=stepreply") and [(a["kind"], a.get("by")) for a in a4["metadata"]["answers"]] == [("step-reply", "Pat")] and mine == [("done", "Pat")]
-              and a4["written_by"] == "Pat", (r4.headers.get("location"), a4["metadata"].get("answers"), mine))
+        mine = lambda: [(i, x["status"], x["by"], x["text"].endswith("\u2192 \"tried it, it says forbidden\"")) for i, x in enumerate(steps_of(4), 1) if x["text"].startswith(f"Pat: {STEP4}")]
+        check("a note on his step by the second person: the answer has `by` (kind step-reply), the author is him, and the server's step stays open for the session to judge",
+              r4.headers["location"].startswith("/items/a4?sent=stepreply") and [(a["kind"], a.get("by")) for a in a4["metadata"]["answers"]] == [("step-reply", "Pat")] and [m[1] for m in mine()] == ["open"]
+              and a4["written_by"] == "Pat", (r4.headers.get("location"), a4["metadata"].get("answers"), mine()))
+        r = _wt_update.stackshot_update("a4", sender="home-agent", done=[mine()[0][0]])
+        check("…and the session's done=[n] shows the note on it, done by him", [m[1:] for m in mine()] == [("done", "Pat", True)] and "noted_step" not in rd(4)["metadata"], (r, mine()))
 
         # ---- 3. a kept note: a closed item, a question that changed, a comment
         r5 = pat(5, {"act": "comment", "text": "late"}); a5 = rd(5)

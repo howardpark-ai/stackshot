@@ -1,6 +1,6 @@
 """translate.py: item and canvas text in every supported language (Korean and English), translated once and kept beside the original (docs/item-translation.md). Off unless `[translate] enabled = true`.
 
-The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field that lacks a language to a Claude model on Amazon Bedrock:
+The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field that lacks a language to a Claude model, on Amazon Bedrock or, with `[translate] via = "router"`, through the router's command:
 English text into Korean first, then Korean text into English. `stackshot translate --backfill` makes the Korean of the items that were there before; there is no English backfill. Nothing here writes an item file. The result is one file per item, `<state>/translations/<language>/<id>.json`, the language being `ko` or `en`:
 
     {"strings": {<sha256 of the source string>: <its translation>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}, "lines": {<sha256 of a line>: {<role>: <its Korean>}}}
@@ -45,10 +45,12 @@ from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 from stackshot.core import atomic as _atomic
 from stackshot.model.item import is_completed
+from stackshot.model.needs import _waits_decision
 
 LANG = "ko"
 EN = "en"
 LANGS = (LANG, EN)      # the supported languages: every text is wanted in each. Korean first: its calls go before the English ones
+RESERVE = Decimal("0.2")        # the part of the daily cap only the open decisions on the owner's move may spend
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
 MAX_TRIES = 3               # failed answers of one string in one round; after them the string is parked
 RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
@@ -388,6 +390,7 @@ class Settings:
     region: str
     model: str
     daily_cap: Decimal | None
+    via: str = ""             # "router" = the call goes through the [router] command; anything else = Amazon Bedrock
 
 
 def settings() -> Settings | None:
@@ -396,7 +399,7 @@ def settings() -> Settings | None:
     if not isinstance(t, dict) or t.get("enabled") is not True:
         return None
     word = lambda k: str(t.get(k) or "").strip()
-    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")))
+    return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")), word("via"))
 
 
 _NAMES_SAID: set[str] = set()      # the names files whose trouble has been said once
@@ -536,17 +539,34 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None, lan
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     if is_completed(item) or not isinstance(meta.get("options"), list) or not meta["options"]:
         return False
-    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+    return bool(missing_shown(gid, item, have, lang))
+
+
+def _decision_view(item: dict[str, Any]) -> dict[str, Any]:
+    """The part of an item a decision is read from: subject, ask, step, brief, options and reference links."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+
+
+def missing_shown(gid: str, item: dict[str, Any], have: dict[str, str] | None = None, lang: str = LANG) -> list[str]:
+    """The strings a decision is read from that would be sent and have no translation into `lang` yet."""
+    shown = _decision_view(item)
     have = cached(gid, lang) if have is None else have
     labels = short_labels(shown, lang)
-    names = None
+    names, missing = None, []
     for source in item_strings(shown):
         if (not wants(source, lang) and source not in labels) or kept(have, source, lang) is not None:
             continue
         names = item_names(item) + event_names(item) if names is None else names      # what `Translator.item` protects: a string that is only such a name is never sent
         if prepare(source, names, names_map(lang), lang).sent:
-            return True
-    return False
+            missing.append(source)
+    return missing
+
+
+def on_owners_move(item: dict[str, Any]) -> bool:
+    """Is this an open item that waits for the owner's decision (with or without listed options)? A test item is none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    return not is_completed(item) and not _cstore.is_test(item) and _waits_decision(meta)
 
 
 def short_labels(item: dict[str, Any], to: str = LANG) -> set[str]:
@@ -1045,6 +1065,38 @@ def bedrock_model(s: Settings, retries: int = 2) -> Model:
     return call
 
 
+_BEDROCK_PREFIX = re.compile(r"^(?:[a-z-]+\.)?anthropic\.")     # `global.anthropic.claude-x` is `claude-x` to the CLI
+CALL_S = 120.0              # the most one call through the router's command takes, as the Bedrock client's read timeout
+
+
+def router_model(s: Settings, retries: int = 2) -> Model:
+    """The model through the router's command ([router] command, such as a signed-in subscription lane), in place of Bedrock."""
+    from stackshot.router import router as _router  # noqa: PLC0415
+    name = _BEDROCK_PREFIX.sub("", s.model)
+
+    def call(system: str, user: str, max_tokens: int) -> Reply:
+        out = _router.run_call(user, system, model_name=name, timeout=CALL_S, env={"CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_tokens), "CLAUDE_CODE_MAX_RETRIES": str(retries)})
+        if out["status"] == "timeout":
+            raise TimeoutError(out["note"])                 # this text took too long: a failed try of it
+        count = lambda k: int(out["usage"].get(k) or 0)
+        # the CLI caches its prompt: a cache write costs twice an input token and a read a tenth, counted as input tokens of the same price
+        reply = Reply(out["text"], count("input_tokens") + 2 * count("cache_creation_input_tokens") + count("cache_read_input_tokens") // 10, count("output_tokens"), out["stop_reason"])
+        if out["status"] == "ok":
+            return reply
+        if "output token maximum" in out["text"]:
+            return reply._replace(stop_reason="max_tokens")          # paid for and cut off: a failed try, as on Bedrock
+        if "prompt is too long" in out["text"].lower():
+            raise ValueError("the text is too long for the model")
+        raise Unavailable(f"the router command gave no answer ({out['status']}): {out['note']}")
+
+    return call
+
+
+def model_of(s: Settings, retries: int = 2) -> Model:
+    """The model `s` names the way to: the router's command, else Amazon Bedrock."""
+    return (router_model if s.via == "router" else bedrock_model)(s, retries)
+
+
 # ---------------------------------------------------------------- the cache
 
 def cache_dir(lang: str = LANG) -> Path:
@@ -1112,8 +1164,17 @@ class Translator:
         self.why: dict[tuple[str, str], str] = {}      # (item, string): why its last answer was rejected
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
         self.yields: Callable[[], bool] = lambda: False        # asked before each string's call
+        self.urgent = False                     # set while an open decision's own strings are sent: they may spend the part of the daily cap kept for them
 
-    def item(self, gid: str, item: dict[str, Any]) -> bool:
+    def decision(self, gid: str, item: dict[str, Any]) -> bool:
+        """Translate what a decision is read from, and only that, under the whole daily cap. Returns as `item`."""
+        self.urgent = True
+        try:
+            return self.item(gid, item, only=set(item_strings(_decision_view(item))))
+        finally:
+            self.urgent = False
+
+    def item(self, gid: str, item: dict[str, Any], only: set[str] | None = None) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
         self.waits.pop(gid, None)
         if _cstore.is_test(item):
@@ -1125,7 +1186,7 @@ class Translator:
         roles = item_roles(item)
         options = {s.strip() for s in _shown_labels(item) + [o.get("line") for o in _all_options(item)] if isinstance(s, str)}
         for source in item_strings(item):
-            if not wants(source, self.to) and source not in labels:
+            if (not wants(source, self.to) and source not in labels) or (only is not None and source not in only):
                 continue
             done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events), role=roles.get(source, ""), option=source in options) and done
         return done
@@ -1277,7 +1338,9 @@ class Translator:
                 held.enter_context(_spend.turn(log, self.kind))
             except OSError as e:
                 raise Stop(f"the spend log cannot be locked: {e}") from None
-            why = _spend.reason(log, self.kind, self.cap())
+            cap = self.cap()
+            keep = cap * RESERVE if cap is not None and self.kind == _spend.DAILY and not self.urgent else Decimal(0)
+            why = _spend.reason(log, self.kind, cap, keep)
             if why:
                 raise Stop(why)
             try:
@@ -1439,7 +1502,7 @@ class Watcher:
     language, so what was saved while the server was down is picked up, and the items older than the first run are left alone (Korean has the backfill, English has none).
     The watcher made for Korean holds the one for English (`then`) and runs it after its own pass, so Korean calls are made first under the one cap."""
 
-    def __init__(self, make_model: Callable[[Settings], Model] = bedrock_model, to: str = LANG) -> None:
+    def __init__(self, make_model: Callable[[Settings], Model] = model_of, to: str = LANG) -> None:
         self.to = to
         self.then = Watcher(make_model, EN) if to == LANG else None
         self.stopped = False        # the last pass could make no more calls
@@ -1452,6 +1515,9 @@ class Watcher:
         self.parked: dict[str, float] = {}      # item -> when its earliest parked string is due: the items the file scan will not meet again because their files are old
         self.scanned = False
         self.said = ""
+        self.decisions: dict[str, Path] = {}      # items to look at before the others: maybe an open decision on the owner's move that lacks Korean
+        self.peeked: dict[Path, float] = {}
+        self.later: dict[str, float] = {}         # item -> when a decision that failed is tried again
 
     def _scan(self) -> None:
         """Once after a start: what is due however old its file is. Strings waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now), and for Korean also the canvases with a current page and the open items
@@ -1476,11 +1542,36 @@ class Watcher:
                 if rec is not None and rec["current"] is not None:
                     self.parked.setdefault(gid, 0.0)
         with contextlib.suppress(OSError):
-            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, however old
+            for gid, path in _cstore._item_files():          # and every open item with a reference link label that has none, and every open decision on the owner's move, however old
                 item = _load(path)
                 with contextlib.suppress(OSError, ValueError):      # an item that cannot be read this way does not end the scan
+                    if item is not None and on_owners_move(item):
+                        self.decisions[gid] = path
                     if item is not None and _links_missing(gid, item):
                         self.parked[gid] = 0.0
+
+    def _decision_pass(self, translator: Translator, start: float) -> bool:
+        """The open decisions on the owner's move first, what they are read from only: a pass that stops later (the cap but for the part kept for them) has done them. False when a call may no longer be made."""
+        for gid, path in list(self.decisions.items()):
+            if self.later.get(gid, 0) > start:
+                continue
+            try:
+                item = _load(path)
+                if item is None or not on_owners_move(item) or not missing_shown(gid, item):
+                    del self.decisions[gid]
+                    continue
+                done = translator.decision(gid, item)
+            except Stop as e:
+                self._say(str(e))
+                return False
+            except OSError:
+                raise
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
+            if not done:
+                self.later[gid] = time.time() + WAIT_S
+        return True
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
@@ -1567,7 +1658,14 @@ class Watcher:
             self._scan()
             self.scanned = True
         handled: set[str] = set()
-        for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
+        changed = sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S)
+        for mtime, gid, path in changed:
+            if self.to == LANG and not gid.startswith("canvas-") and self.seen.get(path) != mtime and self.peeked.get(path) != mtime:
+                self.peeked[path] = mtime
+                self.decisions[gid] = path
+        if not self._decision_pass(translator, start):
+            return WAIT_S
+        for mtime, gid, path in changed:
             if self.seen.get(path) == mtime:
                 continue
             if self.retry_at.get(path, 0) > start:
@@ -1713,7 +1811,7 @@ def regenerate(translator: Translator, gid: str) -> None:
     translator.item(gid, item)
 
 
-def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
+def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = model_of) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
     ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
     ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): translated again under the cap, its stored Korean standing until the new one is accepted; rerun it if it stops")

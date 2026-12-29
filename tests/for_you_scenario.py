@@ -89,7 +89,6 @@ from stackshot.waits import waiting as _wt
 from stackshot.github import ghsync as _gh
 from stackshot.web import answers as _web_answers
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import checks as checks_svc
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.auth import signin as _signin
@@ -98,7 +97,7 @@ from stackshot.service import writes
 from stackshot.web.ui import render as ui_render
 from starlette.testclient import TestClient
 _env.no_publish(); pushes = _env.push_log(T)
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 # a front agent is told of a close only while Oliver is there and it touched the item (tests/front_quiet_scenario.py covers the gate). These checks are about the notice's shape and
 # who is named in it, so Oliver is there for every front pane unless a check flips PRESENT; with it off the gate's own verdict is used (this fixture runs no panes: nobody is told).
 PRESENT = [True]

@@ -4,11 +4,11 @@ The module note is in docs/model-modules.md. Warnings: `contact` is not `owner`,
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.model.item import is_open
+from stackshot.core.text import one_line
 
 MANDATE_MAX = 160
 KEY = "contact"
@@ -25,7 +25,7 @@ RULES = (RULE_CREATOR, RULE_MAIN, RULE_RETIRED, RULE_HAS, RULE_NO_MAIN, RULE_CLO
 
 
 def _one_line(text: Any, limit: int = MANDATE_MAX) -> str:
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
 
 

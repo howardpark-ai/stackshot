@@ -215,14 +215,18 @@ def walk_all(boards):
     table["log out"] = f"{'works' if out_r.status_code == 200 else 'broken'} ({out_r.status_code} {final})"
     check("log out answers a page", out_r.status_code == 200 and "text/html" in out_r.headers.get("content-type", ""), (out_r.status_code, out_r.text[:200]))
 
-    # ---- sala is not theirs: the left menu's Chat and Shell rows open the not-set-up page; nothing they were sent links a sala screen, and typing one serves no screen of it
+    # ---- sala is not theirs: the left menu's Chat row opens their own page at `/chat`, the Shell row the not-set-up page; nothing they were sent links a sala screen, and typing one serves no screen of it
     sala_link = re.compile(r"""(?:href|src|action)=["'](?:https?://[^"'/]+)?/(?:chat|sessions|s|overview|machines|usage|new|side|find|jobs|lane|board)(?=["'/?#])""")
-    linked = sorted({(who, a) for who, a, text in seen_bodies if sala_link.search(text)})
+    linked = sorted({(who, a) for who, a, text in seen_bodies if sala_link.search(text.replace('href="/chat"', ""))})      # `/chat` itself is their own page (checked below)
     check("no page sent to them links Chat, Shell or a sala screen", not linked, linked[:12])
-    menu_rows = {a: page_of("/not-set-up/" + a)[0].status_code for a in ("chat", "shell") if f'href="/not-set-up/{a}"' in home.text}
+    menu_rows = {a: page_of(to)[0].status_code for a, to in (("chat", "/chat"), ("shell", "/not-set-up/shell")) if f'href="{to}"' in home.text}
     check("the left menu's Chat and Shell rows are drawn and open a page", menu_rows == {"chat": 200, "shell": 200}, menu_rows)
     table["left menu rows (Chat, Shell and the rest)"] = f"not-set-up pages ({menu_rows})"
-    for name, address in (("chat, address typed", "/chat"), ("shell, address typed", "/sessions/terminal")):
+    r, final, _hops = page_of("/chat")
+    table["chat, address typed"] = f"their own not-set-up page ({r.status_code} {final})"
+    check("chat, address typed: their own not-set-up page under the menu, no screen of sala's",
+          r.status_code == 200 and 'id="mm-chat" href="/chat" aria-current="page"' in r.text and "<iframe" not in r.text, (r.status_code, final, r.text[:200]))
+    for name, address in (("shell, address typed", "/sessions/terminal"),):
         r, final, _hops = page_of(address)
         table[name] = f"{'refused' if r.status_code >= 400 else 'OPEN'} ({r.status_code} {final}: {r.text[:60]!r})"
         check(f"{name}: no screen of sala's is served to them", r.status_code >= 400, (r.status_code, final, r.text[:200]))

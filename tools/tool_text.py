@@ -102,7 +102,7 @@ def text_files_at(root: Path, rev: str) -> list[str]:
 # `touched` gate watches every one of them (and every function registered with @mcp.tool, found by itself) for a changed body. A new helper that builds a returned line
 # goes in here, in the same PR: this is the one list.
 _ITEM_LINES = [   # the item as get shows it, which create, update and complete return after their own first line, and the brief returns one per open item
-    ("stackshot/web/tools/get.py", "_fmt"), ("stackshot/web/tools/get.py", "stall_lines"), ("stackshot/web/tools/notes.py", "_mover_lines"), ("stackshot/web/tools/notes.py", "_model_lines"), ("stackshot/service/handoff.py", "handoff_lines"),
+    ("stackshot/web/tools/get.py", "_fmt"), ("stackshot/web/tools/get.py", "fmt_reply"), ("stackshot/web/tools/get.py", "stall_lines"), ("stackshot/web/tools/notes.py", "_mover_lines"), ("stackshot/web/tools/notes.py", "_model_lines"), ("stackshot/service/handoff.py", "handoff_lines"),
     ("stackshot/service/mover_steps.py", "_state_check_notes"), ("stackshot/web/tools/get.py", "_next_names_lines"), ("stackshot/service/checks.py", "check_words"), ("stackshot/web/answers.py", "_answer_words"), ("stackshot/web/page_debts.py", "_nag"),
     ("stackshot/model/states.py", "words"), ("stackshot/model/states.py", "carry_of"), ("stackshot/model/model.py", "words"), ("stackshot/waits/handoff.py", "words"), ("stackshot/waits/watchers.py", "woke_line"),
     ("stackshot/waits/watchers.py", "chases_line"), ("stackshot/waits/watchers.py", "matches_line"), ("stackshot/model/work.py", "words"),
@@ -332,10 +332,12 @@ def snapshot_at(root: Path, rev: str) -> Any:
     texts = {f.rsplit("/", 1)[-1]: git(root, "show", f"{rev}:{f}") or "" for f in listed if f.endswith(".json")}
     try:
         if texts:
-            return snapshot_dir().join(texts)
+            # snapshot_dir.join's value, built here: `touched` runs on a host against a builder's branch and imports nothing of the tree
+            connector = json.loads(texts.get("_connector.json", ""))
+            return {**connector, "tools": {n[: -len(".json")]: json.loads(t) for n, t in texts.items() if n != "_connector.json"}}
         old = git(root, "show", f"{rev}:{OLD_SNAPSHOT_REL}")
         return None if old is None else json.loads(old)
-    except ValueError:
+    except (ValueError, TypeError):    # TypeError: a connector file that holds no object
         return texts or old
 
 

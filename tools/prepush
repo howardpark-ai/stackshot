@@ -7,8 +7,8 @@
 
 Every check is an existing tool or suite run as a command; none of their logic is here. Quick checks: the branch name, commit
 messages and PR text (tools/clean_text.py); retired wording (tools/retired_terms.py); tool code changed without the tool-text
-snapshot or the PR body's line (tools/tool_text.py touched); a generated file edited by hand (tools/single_writer.py, CI's
-single-writer job); no new ruff finding (tools/lint_ratchet.py through `uv run`, as CI's step "no new lint finding" runs it, with the
+snapshot or the PR body's line (tools/tool_text.py touched); a generated file deleted or renamed (tools/single_writer.py
+--static; CI's single-writer job judges the edits); no new ruff finding (tools/lint_ratchet.py through `uv run`, as CI's step "no new lint finding" runs it, with the
 ruff version uv.lock pins: without `uv` on PATH it fails and says where to get it); for a change of stackshot/model, no new
 pyright error there (tools/type_ratchet.py, CI's step "no new type error"); the suite pick (tests/suitemap.py select). The output ends with what
 ran and what is left to you. A --title with no Conventional prefix also prints one `warn title:` line (tools/title_check.py); it is
@@ -250,7 +250,7 @@ def main(argv=None):
     report.script(*lint)
     report.script("tool text", "tools/tool_text.py", "touched", "--base", base, "--head", "HEAD", "--repo", ROOT,
                 *(["--body-file", body] if body else []))
-    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT)
+    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT, "--static")
     lint_ratchet(report, base)
     type_ratchet(report, base)
     if a.title is not None:
