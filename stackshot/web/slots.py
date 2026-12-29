@@ -10,10 +10,12 @@ import time
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import testslots as _testslots
 
 STALE_S = 180.0              # a puller sends one about every 50 s: a reading older than this is told as old
 FORGET_S = 24 * 3600.0       # a machine that has sent nothing for this long is dropped
+NO_MACHINE = frozenset({"testrun"})      # host names that are no machine: the one name the test runner gives its test VMs, on whichever machine each runs
 
 _LOCK = threading.Lock()
 _READINGS: dict[str, dict[str, Any]] = {}      # machine -> its last reading, with "good": when it last read its record
@@ -53,15 +55,19 @@ def latest() -> dict[str, Any] | None:
         readings = sorted(_READINGS.values(), key=lambda r: r["at"])
     read = [r for r in readings if r["ok"]]
     hosts: dict[str, dict[str, Any]] = {}
+    ren = _fleet.renamed()
     for r in read:                                   # oldest first: a host's total is the newest one's
-        for name, h in r["hosts"].items():
-            row = hosts.setdefault(name, {"total": 0, "running": [], "waiting": []})
+        for name, h in sorted(r["hosts"].items(), key=lambda kv: _fleet.current_name(kv[0], ren) == kv[0]):      # a total under the current name wins over one left under a former name
+            key = "" if name.lower() in NO_MACHINE else _fleet.current_name(name, ren)      # "": the record names no machine
+            row = hosts.setdefault(key, {"total": 0, "running": [], "waiting": []})
             row["total"] = h["total"] or row["total"]
             row["running"] += h["running"]
             row["waiting"] += h["waiting"]
     for row in hosts.values():
         for k in ("running", "waiting"):
             row[k].sort(key=lambda x: x["since"] or now)
+    if len(hosts) > 1 and "" in hosts and not (hosts[""]["running"] or hosts[""]["waiting"]):
+        del hosts[""]                                # an idle total of no machine says nothing beside the machines' own
     at = (read or readings)[0 if read else -1]["at"] if readings else 0.0
-    return {"at": at, "good": max((r["good"] for r in readings), default=0.0), "ok": bool(read), "hosts": dict(sorted(hosts.items())),
+    return {"at": at, "good": max((r["good"] for r in readings), default=0.0), "ok": bool(read), "hosts": dict(sorted(hosts.items(), key=lambda kv: (not kv[0], kv[0]))),
             "bad": sum(r["bad"] for r in read) + (len(readings) - len(read) if read else 0)}
