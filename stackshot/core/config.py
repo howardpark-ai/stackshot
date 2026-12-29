@@ -1276,7 +1276,11 @@ AGENT_STATE_SHARED_PATH = Setting("agent_state", "shared_path", "", lambda v, de
 UI_LOCALE_DIR: Setting[Any] = Setting("ui", "locale_dir", None, _as_is)
 UI_DRIVE_SCHEME: Setting[Any] = Setting("ui", "drive_scheme", "", _as_is)      # judged by core/drive_open.py
 JOB_GAP_REPOS: Setting[dict[str, Any]] = Setting("job_gap", "repos", {}, _as_table)
-VM_GITHUB_MACHINE = Setting("vm_github", "machine", "", lambda v, _: str(v or "").strip())      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
+def _vm_machines(v: Any, _: Any) -> tuple[str, ...]:      # one machine token's name, or a list of them
+    return tuple(dict.fromkeys(n for x in (v if isinstance(v, list) else [v]) if (n := str(x or "").strip())))
+
+
+VM_GITHUB_MACHINE: Setting[Any] = Setting("vm_github", "machine", (), _vm_machines)      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
 VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
 VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
 VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
