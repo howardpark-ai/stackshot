@@ -109,10 +109,31 @@ write  <root>/var/lib/stackshot-vm/alice/user-data (600)
     |    "defer": true
     |   },
     |   {
+    |    "path": "/usr/local/sbin/stackshot-guest-setup",
+    |    "content": "#!/bin/bash\n# vm/create.py made this: cloud-init runs it as root on the first boot of a system disk. What it downloads is checked before it is used.\nset -euo pipefail\naccount=$1\n# the packages start services of their own that nothing here uses: a web server on port 80, a terminal with a login prompt\nfor unit in caddy.service ttyd.service; do systemctl disable --now \"$unit\" || echo \"no $unit to disable\"; done\nwork=$(mktemp -d)\ntrap 'rm -rf \"$work\"' EXIT\ncd \"$work\"\n# Claude Code, from Anthropic's apt repository: apt checks each package against this key, and the key is checked here\ncurl -fsSL --retry 5 -o claude.asc https://downloads.claude.ai/keys/claude-code.asc\necho \"bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6  claude.asc\" | sha256sum -c --quiet\ninstall -D -m 644 claude.asc /etc/apt/keyrings/claude-code.asc\necho \"deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/latest latest main\" >/etc/apt/sources.list.d/claude-code.list\napt-get -o DPkg::Lock::Timeout=600 update\napt-get -o DPkg::Lock::Timeout=600 install -y claude-code=2.1.358-1\n# uv: the release's own archive\ncurl -fsSL --retry 5 -o uv.tar.gz https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz\necho \"5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9  uv.tar.gz\" | sha256sum -c --quiet\ntar -xzf uv.tar.gz\ninstall -m 755 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/\n# last: from here the account's units start at boot (a rebuild finds them on the data disk), and they need claude and uv\nloginctl enable-linger \"$account\"            # the agents run while nobody is logged in, and the account has no sudo to ask for it\n",
+    |    "permissions": "0755"
+    |   },
+    |   {
     |    "path": "/etc/hosts",
     |    "content": "192.0.2.10 board.example\n",
     |    "append": true
     |   }
+    |  ],
+    |  "package_update": true,
+    |  "packages": [
+    |   "tmux",
+    |   "python3",
+    |   "git",
+    |   "caddy",
+    |   "ttyd",
+    |   "curl",
+    |   "ca-certificates"
+    |  ],
+    |  "runcmd": [
+    |   [
+    |    "/usr/local/sbin/stackshot-guest-setup",
+    |    "member"
+    |   ]
     |  ]
     | }
 run    genisoimage -quiet -output <root>/var/lib/stackshot-vm/alice/seed.iso -volid cidata -joliet -rock <root>/var/lib/stackshot-vm/alice/user-data <root>/var/lib/stackshot-vm/alice/meta-data <root>/var/lib/stackshot-vm/alice/network-config

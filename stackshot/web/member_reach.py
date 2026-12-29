@@ -25,7 +25,7 @@ CLIENT_READS = frozenset({
     "search", "state-files", "test-items", "whoami", "your-move",
 })
 
-# What a board-held machine token (service/member_scope.py `_board_only`: a call by the board's name, or the machine [vm_github] names) may call, and nothing else: every other
+# What a board-held machine token (service/member_scope.py `_board_only`: a call by the board's name, or a machine [vm_github] names) may call, and nothing else: every other
 # /client route, one added later included, is refused until it is named here. Each is (method, the `what` of /client/{what}, or the route as declared).
 VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "poll"),                 # its puller takes the lines for the sessions assigned to it
@@ -46,7 +46,7 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
 })
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
-# Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the one machine [vm_github] names (service/vm_github.py),
+# Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the machines [vm_github] names (service/vm_github.py),
 # and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({

@@ -70,6 +70,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt
 from stackshot.fleet import liveness as _lv
+from stackshot.fleet import owners as _owners
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.model.item import meta_of
 
@@ -487,9 +488,18 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         # a transcript id lives on one machine. While the machine that holds it is online and reported it lately, another
         # machine's claim is not taken: its token must not be able to draw that session's lines to itself.
         other = max((m for m in st["machines"].values() if m.get("letter") == held["machine"]), key=_checked_in, default=None)
-        if other and _lv.puller_online(other, now) and _lv.reported_lately(held.get("seen"), now):
+        # A sleep mark keeps `seen` fresh though nothing runs, so a sleeper the ownership record has given to the claimant goes to it.
+        owner = st["machines"].get(_owners.owner(str(held.get("name") or "")), {}).get("letter")
+        if other and _lv.puller_online(other, now) and _lv.reported_lately(held.get("seen"), now) and not (owner == letter and uuid in sleeping_sessions(st)):
             return None
     s = st["sessions"].get(uuid) or {"registered": _iso(now)}
+    session_links()
+    # `left`: the machines this session is no longer on, whose sleep mark on it is not read (sleeping_sessions)
+    left = {*s.get("left", ()), s.get("machine"), *_LINKS["sleep_by"].get(uuid, ())} - {None, letter}
+    if left:
+        s["left"] = sorted(left)
+    else:
+        s.pop("left", None)
     name = str(rec.get("name") or "").strip()
     src = str(rec.get("name_source") or "").strip().lower()                  # the CLI's nameSource, when the client passes it on (puller 3, client.py)
     user = str(rec.get("user") or "").strip().lower()                        # the reporting machine's OS username (puller 4, client.py)
@@ -799,7 +809,7 @@ def sleeper_homes(st: dict[str, Any], asleep: dict[str, str]) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------- session links, from the fleet tool
-_LINKS: dict[str, Any] = {"dir": None, "sig": None, "map": {}, "sleep": {}, "sleep_name": {}}           # the last read of the fleet tool's store, kept while no file in it changes
+_LINKS: dict[str, Any] = {"dir": None, "sig": None, "map": {}, "sleep": {}, "sleep_name": {}, "sleep_by": {}}           # the last read of the fleet tool's store, kept while no file in it changes
 _LINKS_WARNED: list[str] = [""]                                          # the problem last logged, so it is logged once and again only when it changes
 
 
@@ -843,7 +853,7 @@ def session_links() -> dict[str, str]:
     raises."""
     d = _links_dir()
     if d is None:
-        _LINKS.update(dir=None, sig=None, map={}, sleep={}, sleep_name={}); _links_warn(""); return {}
+        _LINKS.update(dir=None, sig=None, map={}, sleep={}, sleep_name={}, sleep_by={}); _links_warn(""); return {}
     try:
         files = sorted(p for p in d.glob("*/sessions.json") if len(p.parent.name) == 1)
         sig = tuple((str(p), st.st_ino, st.st_mtime_ns, st.st_size) for p, st in ((p, p.stat()) for p in files))
@@ -851,10 +861,10 @@ def session_links() -> dict[str, str]:
         files, sig = [], None; _links_warn(f"{d} not readable ({type(e).__name__}); sessions are named without a link")
     if not sig:
         if sig is not None: _links_warn(f"no <letter>/sessions.json under {d}; sessions are named without a link")
-        _LINKS.update(dir=str(d), sig=None, map={}, sleep={}, sleep_name={}); return {}
+        _LINKS.update(dir=str(d), sig=None, map={}, sleep={}, sleep_name={}, sleep_by={}); return {}
     if _LINKS["dir"] == str(d) and _LINKS["sig"] == sig:
         return _LINKS["map"]
-    out: dict[str, str] = {}; zz: dict[str, str] = {}; zn: dict[str, str] = {}; bad = []; junk = []
+    out: dict[str, str] = {}; zz: dict[str, str] = {}; zn: dict[str, str] = {}; zb: dict[str, set[str]] = {}; bad = []; junk = []
     for p in files:
         try:
             rows = json.load(open(p, encoding="utf-8"))
@@ -864,6 +874,7 @@ def session_links() -> dict[str, str]:
         for u, row in rows.items():
             if _lv.sleeping(row):                                      # the fleet tool's mark of a session put to sleep (its process ended, its pane stays): read here, never written
                 zz.setdefault(str(u).strip().lower(), _lv.sleeping(row))
+                zb.setdefault(str(u).strip().lower(), set()).add(p.parent.name)
                 nm = row.get("name") if isinstance(row, dict) else None
                 if isinstance(nm, str) and nm.strip():           # the name the fleet tool has for the sleeper now (a rename while it sleeps republishes this row)
                     zn.setdefault(str(u).strip().lower(), nm.strip())
@@ -876,7 +887,7 @@ def session_links() -> dict[str, str]:
             out.setdefault(str(u).strip().lower(), url)
     _links_warn("; ".join(x for x in (f"unreadable sessions.json under {d} for {', '.join(bad)}, its sessions named without a link" if bad else "",
                                       f"skipped {len(junk)} url(s) that are not http(s) under {d} ({', '.join(junk[:5])}), named without a link" if junk else "") if x))
-    _LINKS.update(dir=str(d), sig=sig, map=out, sleep=zz, sleep_name=zn)
+    _LINKS.update(dir=str(d), sig=sig, map=out, sleep=zz, sleep_name=zn, sleep_by=zb)
     return out
 
 
@@ -889,6 +900,9 @@ def sleeping_sessions(st: dict[str, Any] | None = None) -> dict[str, str]:
     st = load() if st is None else st
     for pin in st.get("released", {}).values():      # the mark the old machine still publishes speaks for a session that left it
         for u in pin["ids"]:
+            marks.pop(u, None)
+    for u, by in _LINKS["sleep_by"].items():      # likewise a session that moved without a release: only marks from machines it left
+        if by <= set(st["sessions"].get(u, {}).get("left", ())):
             marks.pop(u, None)
     letters = {m.get("letter") for m in st["machines"].values()}
     marks.update({u: _lv.sleeping(s) for u, s in st["sessions"].items() if _lv.sleeping(s) and s.get("machine") in letters})

@@ -44,6 +44,12 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
   A VM made with `--no-keys` takes no sign-ins either: `create` and `rebuild` refuse `--signins` for it.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
+- The programs the agents run on, installed by the first boot of each system disk, so a `rebuild` installs them again: `tmux`, `python3`,
+  `git`, `caddy` and `ttyd` from Ubuntu's archive; `claude` from Anthropic's apt repository at a pinned version, its signing key checked
+  by SHA-256; `uv` from its release archive, checked by SHA-256. No install script of another party runs. The same first boot turns
+  off the services the `caddy` and `ttyd` packages start and, after the installs, turns lingering on for the account, so that no unit of the
+  account starts at boot without `claude` and `uv`. A failed download leaves cloud-init in
+  error (`/var/log/cloud-init-output.log`), and `vm/start.py` names what is missing.
 
 ## The VM's sign-ins
 
@@ -87,19 +93,21 @@ sign-in. The two keys are issued for those names (`--agent NAME-cos --agent NAME
 name that this board does not hold as the member's: a board whose record only names its front and back agents holds the front and
 not the back, unless the members file lists both under the member's `agents`.
 
-In the guest, as the account that runs everything, with the agent software (salamander) and `claude` installed and a checkout of
-this repository:
+In the guest, as the account that runs everything:
 
 ```
+git clone https://github.com/howardpark-ai/stackshot ~/stackshot
 claude auth login --claudeai
-python3 vm/agents.py --board NAME
+python3 ~/stackshot/vm/agents.py --board NAME
+python3 ~/stackshot/vm/start.py --board NAME --email ADDRESS --origin https://HOST
 ```
+
+The account has no SSH key: `maint` reaches it with `sudo -u ACCOUNT -i`.
 
 `vm/agents.py` makes `~/cos/front` and `~/cos/back` and puts the two keys in `<XDG state>/salamander/agent-keys/`, mode 600, where
 salamander reads placed keys. It refuses, with nothing written, until `claude auth status` reports a claude.ai login, and when the
 sign-ins hold other keys than these two. Run it again after a `rebuild` with new sign-ins. It prints the signed-in account's address
-when `claude` gives one (check that it is yours), then salamander's member install to run (`contrib/member/install.sh`), which needs
-the member's address.
+when `claude` gives one (check that it is yours), then the `vm/start.py` command to run next. It starts no agent.
 
 It also refuses while one of these variables is set, in its own environment or in the `env` block of a settings file it checks:
 any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_CONFIG_DIR`,
@@ -113,8 +121,22 @@ either is in (for a worktree, in its main checkout too), and `managed-settings.j
 `managed-settings.d/*.json` in `/etc/claude-code`. It checks only at the time it runs: not a variable that a later shell or a
 service file sets, a later change to those files, or console settings that are not yet in that copy.
 
-It starts no agent. salamander's `spawn` takes a name that a project's agents map lists, and these two are on none, so starting
-them waits on a change there.
+### Starting them
+
+`vm/start.py` takes the two values the VM cannot know: `--email`, the member's address, the only one the VM's web page lets in, and
+`--origin`, the address the member's browser opens. It refuses, with nothing changed, without either, without a claude.ai sign-in,
+before `vm/agents.py` has run, or while a program, the `~/stackshot` checkout or one of the VM's files is missing. Then:
+
+1. `stackshot client install` with the board's address and the VM's token, read from its file.
+2. salamander, cloned to `~/salamander` at the commit `vm/start.py` names when it is not there, and its `contrib/member/install.sh`.
+   From then on salamander's daily timer moves that checkout forward.
+3. salamander's `tmux.service` and `sala-restore.service`, turned on so that the sessions come back after a restart.
+4. `sala spawn NAME-cos` and `sala spawn NAME-cos-back`, each after marking Claude Code's onboarding done and its folder trusted.
+
+It may be run again: an agent whose tmux session is there is not started again. One whose session holds no `claude` of its name (it ended,
+or waits at a question) is reported as not up, left as it is, and the exit is not 0: look with `tmux attach -t =NAME-cos`, then answer it,
+or end the session and run again. What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
+on a command line. The board's record has to name the two as its front and back agents, or `spawn` refuses.
 
 ## A stopped VM's disks
 
@@ -158,6 +180,18 @@ filter the host's own outbound traffic: any account on the host can reach every 
 
 The list of the host's own networks is read at create time. If the host later joins a network with public addresses, remove and
 create the VM again, or add the range to the set in `firewall.nft` and restart the unit.
+
+### Changing the server address, or letting one VM call another
+
+```
+sudo vm/create.py firewall NAME [--server IP:PORT] [--calls VM]... [--called-by VM]... [--no-peers] [--apply]
+```
+
+It makes the VM's rules again and loads them; the guest is not restarted. `--server` replaces the one server address. No VM reaches
+another until both ends say so: `--calls B` on A lets A's guest call B's port 22 (ssh, nothing else), and `--called-by A` on B lets it in. Each
+option replaces its list, one that is not given leaves it as recorded, and `--no-peers` empties both. The way back is the same command
+with the old address and `--no-peers`. `remove` refuses a VM that another one still names, and `adopt` refuses a record with peers.
+A `--server-name` entry in the guest's `/etc/hosts` is not rewritten.
 
 ## Setting a host up
 

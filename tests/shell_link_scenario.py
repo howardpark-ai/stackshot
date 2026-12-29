@@ -361,9 +361,11 @@ try:
     C.CFG.setdefault("client", {})["mockup_hosts"] = ["pages.example.com"]
     fix = lambda text: SL.apply({"brief": text}, "check")[0]["brief"]
     for wrong in ("https://pages.example.com/s/old-shell", "http://pages.example.com/s/old-shell/", "pages.example.com/s/old-shell", f"{BOARD}/s/live-shell", f"{BOARD}/sessions/s/old-shell",
-                  f"{BOARD}/sessions/terminal?arg=old-shell", f"{BOARD}/sessions/terminal", "https://pages.example.com/sessions/terminal?arg=live-shell", f"{BOARD}/sessions/s/shell"):
+                  f"{BOARD}/sessions/terminal?arg=old-shell", f"{BOARD}/sessions/terminal", "https://pages.example.com/sessions/terminal?arg=live-shell", f"{BOARD}/sessions/s/shell",
+                  f"{BOARD}/shell?arg=old-shell"):
         check(f"10 {wrong} is rewritten", fix(f"open {wrong} now") == f"open {SHELL} now", fix(f"open {wrong} now"))
-    for text in (SHELL, f"see {SHELL}.", f"{BOARD}/s/home-agent", f"{BOARD}/sessions/terminal?arg=home-agent", f"{BOARD}/sessions/s/nutshell", "https://pages.example.com/mockup/3",
+    for text in (SHELL, f"see {SHELL}.", f"{BOARD}/s/home-agent", f"{BOARD}/sessions/terminal?arg=home-agent", f"{BOARD}/sessions/s/nutshell", f"{BOARD}/shell", f"{BOARD}/shell?arg=home-agent",
+                 "https://pages.example.com/mockup/3",
                  "https://elsewhere.example.net/s/old-shell", "https://pages.example.com.evil.example.net/s/old-shell", "https://xpages.example.com/s/old-shell", "run `ssh pages.example.com uptime`", "/s/old-shell"):
         check(f"10 {text!r} stands", fix(text) == text, fix(text))
     for before, after in (("(https://pages.example.com/s/old-shell)", f"({SHELL})"), ("[Shell](https://pages.example.com/s/old-shell).", f"[Shell]({SHELL})."),

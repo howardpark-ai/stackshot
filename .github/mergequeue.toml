@@ -40,6 +40,7 @@ conflict_paths = [
     "tests/tool_text.snapshot/route.json",
     "tests/tool_text.snapshot/rules.json",
     "tests/tool_text.snapshot/sessions.json",
+    "tests/tool_text.snapshot/slack_post.json",
     "tests/tool_text.snapshot/start.json",
     "tests/tool_text.snapshot/update.json",
 ]
