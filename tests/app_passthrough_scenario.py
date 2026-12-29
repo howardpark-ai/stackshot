@@ -384,7 +384,8 @@ for sign, hdrs in (("signed out", SIGNED_OUT_PAGE), ("signed in", SIGNED_OUT_PAG
     check(f"{sign}: GET {DONE} is 200, no redirect, no cookie", st == 200 and header(hs, "location") is None and not cookies(hs), (st, hs))
     check(f"{sign}: {DONE} is HTML, no-store, no referrer, nothing may load", header(hs, "content-type").startswith("text/html") and header(hs, "cache-control") == "no-store"
           and header(hs, "referrer-policy") == "no-referrer" and "default-src 'none'" in str(hs), hs)
-    check(f"{sign}: {DONE} holds no script, link or address", not re.search(rb"(?i)<script|<a[ >]|<link|<img|<iframe|src=|href=|https?:", bd) and b"start the sign-in again" in bd, bd)
+    rest = re.sub(rb'<link rel="icon" href="/favicon\.svg\?v=[0-9a-f]+" type="image/svg\+xml">', b"", bd, count=1)      # the site's icon, the one address a page of the site holds (web/page_title.py)
+    check(f"{sign}: {DONE} holds no script, link or address but the site's icon", rest != bd and not re.search(rb"(?i)<script|<a[ >]|<link|<img|<iframe|src=|href=|https?:", rest) and b"start the sign-in again" in bd, bd)
 check("HEAD of the landing page answers 200", asgi("HEAD", DONE, headers=SIGNED_OUT_PAGE)[0] == 200)
 check("a query changes nothing on the page", asgi("GET", DONE + "?code=abc", headers=SIGNED_OUT_PAGE)[2] == asgi("GET", DONE, headers=SIGNED_OUT_PAGE)[2])
 for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):

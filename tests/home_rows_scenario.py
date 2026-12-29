@@ -246,7 +246,8 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
                   and root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]
                   and root.first("button.lbtn") is None and root.first("#logout-dialog") is None and root.first("#theme") is None, name)
         for name in ("all", "two", "one"):
-            check(f"{name}: the title is `stackshot: <ada's display name>`, never her address, and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot: {HL.ADA_NAME}" and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
+            tab = "<title>" + ("harbor" if name == "one" else HL.KOR["boards.title"]) + " - stackshot</title>"      # one board shown names it; several name the page
+            check(f"{name}: the header title is `stackshot` alone and the tab `<page or board> - stackshot`, neither with ada's name or address, the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == "stackshot" and re.findall(r"<title>.*?</title>", pages[name][0]) == [tab] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA_NAME not in R.vtext(R.parse(pages[name][0]).first("header.top").first(".site")) and R._selected_chips(R.parse(pages[name][0])), name)
         check("the board rows carry the board's name before the number, once (harbor#a2, sidekick#a2)", "harbor#a2" in pages["all"][0] and "sidekick#a2" in pages["all"][0] and not re.search(r"(\w+)#\1#", pages["all"][0]))
 
         check("the person on both boards has Done chips on the real page (the own board's and the other's), the rule's input", all(R.parse(pages[n][0]).find("button.b.done") for n in ("all", "two", "board", "bare")), [len(R.parse(pages[n][0]).find("button.b.done")) for n in pages])
@@ -303,9 +304,9 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
         # (4) the title and the chips of one setting, and the menu's mark
         bad = solo.replace('<header class="top">', '<header class="top"><span class="btag">harbor</span>', 1)
         check("(4a) a board tag in the header, whose title names no board, is flagged", bad != solo and any("a board tag" in p for p in R.settings_agree(R.parse(bad), False)), R.settings_agree(R.parse(bad), False))
-        bad = allp.replace(f'stackshot: <span class="acct-e">{HL.ADA_NAME}</span></a>', "harbor</a>", 1)
-        check("(4b) a title that names a board, not `stackshot: <name>`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
-        bad = allp.replace(f"stackshot: <span class=\"acct-e\">{HL.ADA_NAME}</span>", f"stackshot: <span class=\"acct-e\">{HL.ADA}</span>", 1)
+        bad = allp.replace('aria-hidden="true">stackshot</a></p>', 'aria-hidden="true">harbor</a></p>', 1)
+        check("(4b) a title that names a board, not `stackshot`, is flagged", bad != allp and any("the title says" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
+        bad = allp.replace('aria-hidden="true">stackshot</a></p>', f'aria-hidden="true">stackshot <span>{HL.ADA}</span></a></p>', 1)
         check("(4b) an email address in the header title is flagged", bad != allp and any("email addresses are shown" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
         row = '<a class="bmi cur" role="menuitem" aria-current="true" href="/harbor/"><span class="bmn">harbor</span><span class="bmc" aria-hidden="true">&#10003;</span></a>'
         bad = allp.replace("</header>", '<div class="bmenu" role="menu">' + row + "</div></header>", 1)
