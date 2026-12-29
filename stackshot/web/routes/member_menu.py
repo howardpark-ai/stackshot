@@ -2,12 +2,16 @@
 
 The menu is for a signed-in member of a board (this one or another) who has no sala account. The sala app's pages are the instance owner's alone (members.is_instance_admin_email, the rule of
 routes/sessions_proxy.py), so that is who has one: the owner keeps sala's menu and gets nothing from here. The rows are sala's (ui/member_menu.py). A row stackshot has a page for goes to it; a row
-that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. Chat is the exception for a member with a personal board of their own: `/<board>/chat` is that page on their board,
-and the Chat row and `/chat` go there. The Shell row of a person with a machine of their own leads to `/shell` (routes/user_shell.py). Nothing here reads a board's items, and nothing here links, proxies
-or passes on a sala screen or the owner's shell."""
+that is one of sala's screens goes to `/not-set-up/<row>`, a page of two lines. Chat is the exception: its page is at `/chat` itself, where the Chat row goes, and `/<board>/chat` on a member's own
+personal board sends them there. The Shell row of a person with a machine of their own leads to `/shell` (routes/user_shell.py). Nothing here reads a board's items, and nothing here links, proxies
+or passes on a sala screen or the owner's shell.
+
+The frame is the owner's: at the menu's head its fold button, the icon and the person's account name (the header's `stackshot: <name>` title is taken out), at its foot the account row, whose popup
+holds the sign-in address, the theme, the language and sign out."""
 from __future__ import annotations
 
 import html
+import re
 import sys
 from urllib.parse import quote
 
@@ -32,10 +36,13 @@ from stackshot.web.ui import member_menu as _menu
 from stackshot.web.ui import render_chrome as _chrome
 
 PATH = "/not-set-up/"
+CHAT = "/chat"      # a member's chat, at the root for every member without sala
 _NO_STORE = {"Cache-Control": "no-store"}
 # The rows stackshot has a page for: the row's id -> (the page, whether the `/` shell draws it for one board only, so with none to name it goes to `/`, every board)
 _VIEWS = {"search": ("/search", True), "open": ("/open", True), "done": ("/closed", False), "projects": ("/projects", True), "canvas": ("/canvas", True)}
 _HEADER = '<header class="top">'      # where a page's header starts (render_panel.py `page_header`)
+_ACCOUNT_TITLE = re.compile(r'<(p|h1) class="site acct-n">.*?</\1>', re.S)      # the header's `stackshot: <name>` (my_boards_links.account_title): the menu holds the icon and the name instead
+_OLD_SIGN_OUT = re.compile(rf'<p><a href="{_links.LOGOUT}">[^<]*</a></p>')      # the all-boards page's own sign-out link (routes/my_boards.py): the account popup has it
 _SIGN_IN_PAGES = ("/ui/", "/app-signin/", "/app-update/")      # the sign-in's own pages carry no menu (the signed-out page still sends the cookie it deletes)
 
 
@@ -67,15 +74,10 @@ def _own_board(who: str) -> str:
     return own[0] if len(own) == 1 else ""
 
 
-def _chat_of(board: str) -> str:
-    """The address of a board's chat page."""
-    return "/" + quote(board, safe="") + "/chat"
-
-
 def _href(row: dict, board: str, own: str, shell: bool = False) -> str:
-    """Where a row goes, "" for one with no page (it is drawn greyed). `board` is `_board`'s; with none, a page drawn for one board only opens the person's `own`. Chat is always `own`'s; Shell is the person's own machine when `shell` says they have one (routes/user_shell.py)."""
-    if row["id"] == "chat" and own:
-        return _chat_of(own)
+    """Where a row goes, "" for one with no page (it is drawn greyed). `board` is `_board`'s; with none, a page drawn for one board only opens the person's `own`. Chat is `CHAT` for everyone; Shell is the person's own machine when `shell` says they have one (routes/user_shell.py)."""
+    if row["id"] == "chat":
+        return CHAT
     if row["id"] == "shell" and shell:
         return _shell.PREFIX
     if row["kind"] == "screen":
@@ -93,12 +95,18 @@ def _href(row: dict, board: str, own: str, shell: bool = False) -> str:
 
 def _here(request: Request) -> str:
     """The id of the row the request's page is, "" for a page that is no row's."""
-    if request.url.path == "/chat":
+    if request.url.path == CHAT:
         return "chat"
     head, _, last = request.url.path.rstrip("/").rpartition("/")
     if head.endswith(PATH.rstrip("/")):
         return last
     return next((rid for rid, (path, _one) in _VIEWS.items() if path == "/" + last), "")
+
+
+def _account(who: str) -> dict:
+    """What the menu's account row shows and where it sends: the person's address and name, sign out, and the language's save address on each server that draws their pages (the root's and each of their boards')."""
+    theirs = ["/" + quote(name, safe="") + "/prefs/lang" for name, _label in (_door_members.boards_of(who) or ())]
+    return {"email": who, "name": _links.account_name(who) or _i18n.t("boards.account"), "out": _links.LOGOUT, "saves": ["/prefs/lang", *theirs]}
 
 
 def put(request: Request, resp, lang: str):
@@ -116,7 +124,9 @@ def put(request: Request, resp, lang: str):
         own = _own_board(who)
         shell = _shell.has_shell(who)
         with _i18n.use(lang):
-            button, menu = _menu.draw(lambda row: _href(row, board, own, shell), _here(request))
+            from stackshot.web.ui import render as R      # at the call, as `_soon` does
+            button, menu = _menu.draw(lambda row: _href(row, board, own, shell), _account(who), R.icon_href("favicon.svg"), _here(request))
+        page = _OLD_SIGN_OUT.sub("", _ACCOUNT_TITLE.sub("", page, count=1), count=1)
         resp.body = page.replace(_chrome.LAYOUT, menu + _chrome.LAYOUT, 1).replace(_HEADER, _HEADER + button, 1).encode("utf-8")
         resp.headers["content-length"] = str(len(resp.body))
     except Exception as e:  # noqa: BLE001
@@ -143,17 +153,16 @@ async def not_set_up(request: Request) -> Response:
 
 
 async def chat(request: Request) -> Response | None:
-    """`GET /chat` for a member with a personal board of their own: the root address is a 302 to that board's chat, and that board's own address answers the not-set-up page. None for everyone else and
-    on every other board's address, which answer as they did (routes/push_redirects.py)."""
-    who = member(request)
-    own = _own_board(who) if who else ""
-    if not own:
+    """`GET /chat` for a member without sala: the root address answers the not-set-up chat page, and the own personal board's `/<board>/chat` is a 302 to it. None for everyone else and on every other
+    board's address, which answer as they did (routes/push_redirects.py)."""
+    if not (who := member(request)):
         return None
     if not request.scope.get("board_own_address"):
-        return RedirectResponse(_chat_of(own), status_code=302, headers=_NO_STORE)
-    if own != _links.resolve_board(request):
+        return await _soon(request, next(r for r in _menu.rows() if r["id"] == "chat"))
+    own = _own_board(who)
+    if not own or own != _links.resolve_board(request):
         return None
-    return await _soon(request, next(r for r in _menu.rows() if r["id"] == "chat"))
+    return RedirectResponse(CHAT, status_code=302, headers=_NO_STORE)
 
 
 async def _soon(request: Request, row: dict) -> Response:
@@ -164,8 +173,7 @@ async def _soon(request: Request, row: dict) -> Response:
         from stackshot.web.ui import render as R
         name = _menu.label(row)
         head, _board_drawn = _mb._head(html.escape(name))
-        frame = (R._frame_open(pinned=False)
-                 + f'<header class="top"><div class="hbar"><p class="site"><a href="{R._landing()}"><img class="logo" src="{R.icon_href("favicon.svg")}" alt="" aria-hidden="true">stackshot</a></p></div></header>')
+        frame = R._frame_open(pinned=False) + '<header class="top"><div class="hbar"></div></header>'      # no site title: the menu's head is the brand (`put` adds the menu's button here)
         if not mine:      # no member of this server's board: its address is in no address of the page
             head, frame = _links.rootward(head), _links.rootward(frame)
         return head + frame + f'<h1>{html.escape(name)}</h1><p>{html.escape(_i18n.t("menu.soon", name=name))}</p></main></div>' + R._THEME_JS + "</body></html>"

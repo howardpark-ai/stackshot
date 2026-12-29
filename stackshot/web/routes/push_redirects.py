@@ -1,7 +1,7 @@
 """push_redirects.py (web/routes): `GET /chat` and `GET /s/<name>`, the two addresses a push url of the sala app carries, redirected (302) to `/sessions/chat` and `/sessions/s/<name>`.
 
 The name is quoted whole (no `/`, `?`, `#`, `\\`, control character or `:` survives unquoted), the path always begins `/sessions/`, so the Location names no other host, and no query is kept. `.` and `..` are a 404.
-A member with a personal board of their own never gets either `/chat` answer below: theirs is that board's (web/routes/member_menu.py `chat`).
+A member without sala never gets either `/chat` answer below: theirs is the not-set-up chat page (web/routes/member_menu.py `chat`).
 With `[sessions_proxy] chat_at_root = true` they are the manager's pages themselves (web/routes/sessions_proxy.py `root_page`) and `/sessions/chat`, `/sessions/s/<name>` are sent here (301).
 The page behind them asks for the sign-in as `/sessions/` does, so these two otherwise answer the same to everyone."""
 from __future__ import annotations

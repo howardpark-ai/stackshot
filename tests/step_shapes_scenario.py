@@ -762,7 +762,8 @@ def part_owner_steps():
 Covers: an item that asks him for a decision gets the open step `Oliver: <the Decide part of the ask>` from the server, written by the server (a session's update leaves it); through
 create with an ask and through an update that adds the ask; a step= (the your-step state) gets `Oliver: <the step>`; a `Oliver:` line a session wrote already is adopted (no second step beside it); a changed
 ask drops the old step and adds the new; his answer on the board ticks the step, done by him at the answer's time, with the picked option after an arrow (his words quoted for a text
-answer), once, and a second answer adds nothing; Done on a your-step ticks it; an item stored before the server made his steps gets the step, done, with his answer; a session whose `done`
+answer), once, and a second answer adds nothing; Done on a your-step ticks it; a note on a your-step ticks nothing, whatever its words, until the session that takes the item judges it (done, a close, a step handed back, a
+time park, a drop), and no other write of that session does; an item stored before the server made his steps gets the step, done, with his answer; a session whose `done`
 names his step while the item waits on him is refused and nothing is written, and may withdraw the ask, which drops his open step by that session (a stored your-step no call clears any more: step= sets it, a close drops it); a close settles it; the
 wake pass and an idle write create and tick nothing wrongly; the stored fields stay what decides (the step follows needs, ask, the stored state and step on every save, N5).
 
@@ -1029,11 +1030,61 @@ wake pass and an idle write create and tick nothing wrongly; the stored fields s
     r = upd(19, done=[2], clear_ask=True, clear_options=True, needs="home-agent")
     check("a done on his step in the same call that withdraws the ask is no refusal: the ask goes, no step of his stays open", "ask" not in mt(19) and "decision" not in (mt(19).get("needs") or []) and all(s != "open" for s, _ in his(19)) and "owner_step" not in mt(19), (st(19), mt(19)))
 
-    # his note on a your-step ticks the server's step with his words (step-reply)
-    r = upd(23, step=STEP)
-    r = answer_svc._answer("a23", "", "the box answers, port 22 is open", "send")
-    check("his note on a your-step ticks the server's step with his words after the arrow, and the record of it goes", r == "stepreply" and his(23) == [("done", f'Oliver: {STEP} → "the box answers, port 22 is open"')] and "owner_step" not in mt(23) and [x["by"] for x in mt(23)["steps"] if x["text"].startswith("Oliver:")] == ["Oliver"], (r, st(23), mt(23)))
-    check("…the lines the session wrote stay open for it to judge", ("open", "home-agent: build it") in st(23), st(23))
+    # ---- his note on a your-step (step-reply, waits/parked_step.py): the server applies the two notes it reads whole; any other ticks nothing, whatever its words, and the session that takes the item says by its act what the note was
+    import datetime as _dtn
+    from stackshot.service import watching as watching_svc
+    from stackshot.web.tools import get as _wt_get
+    NOTE, LINE, NEW = "the box answers, port 22 is open", f"Oliver: {STEP}", "turn the box off and on again"
+    TICKED = lambda text: ("done", f'{LINE} → "{text}"')
+    def note(i, text=NOTE):      # a step of his stands, then his note on it
+        if i > 99: item(i)
+        upd(i, step=STEP); told.clear()
+        return answer_svc._answer(f"a{i}", "", text, "send")
+    def num(i): return 1 + [t for _, t in st(i)].index(LINE)
+    def waits_for_judgment(i): return his(i) == [OPEN(LINE)] and mt(i).get("owner_step") == LINE and "noted_step" in mt(i)
+    r = note(23)
+    check("his note on a your-step ticks nothing, a plain result included: the step stays open and the item is with the session that takes it", r == "stepreply" and waits_for_judgment(23) and "state" not in mt(23) and mt(23).get("mover") == "home-agent", (r, st(23), mt(23)))
+    check("…the session is told which step to mark when the note finishes it, and get says that the note is not judged yet", any(f"mark it done (done=[{num(23)}])" in t[2] for t in told) and f"note on step {num(23)} is not judged yet" in _wt_get.stackshot_get("a23"), told)
+    r = upd(23, done=[num(23)])
+    check("…its done on that step ticks it: the step shows the note as his answer, done by him when he wrote it, and the server's records of it go", his(23) == [TICKED(NOTE)] and not {"owner_step", "noted_step"} & set(mt(23))
+          and [(x["by"], x["at"]) for x in mt(23)["steps"] if x["text"].startswith("Oliver:")] == [("Oliver", mt(23)["answers"][-1]["ts"])], (st(23), mt(23)))
+    check("…the lines the session wrote stay open, and get says no more about the note", ("open", "home-agent: build it") in st(23) and "not judged yet" not in _wt_get.stackshot_get("a23"), st(23))
+    WORDS = ("done, what comes next?", "it works fine now, but why did it stop?", "it works from anywhere, so leave it",
+             "\ud574\ub1a8\uc5b4, \uadf8\ub7fc \uc774\uc81c \ubb50 \ud574?", "\uc798 \ub3cc\uc544\uac00\ub294\ub370 \uc774\uac74 \uc65c \uc774\ub798?", "see the log in the thread")
+    for i, text in enumerate(WORDS, 100):
+        r = note(i, text)
+        check(f"a note leaves his step open whatever its words ({ascii(text)})", r == "stepreply" and waits_for_judgment(i), (r, st(i), mt(i)))
+    r = upd(100, step=STEP)
+    check("a question answered and the same step handed back: the one line stays, open, and it is his your-step again", his(100) == [OPEN(LINE)] and mt(100).get("state") == "your-step" and mt(100).get("mover") == "Oliver" and "noted_step" not in mt(100), (st(100), mt(100)))
+    refused("…and a session's done on it is refused again: the note was judged as no answer", lambda: upd(100, done=[num(100)]), "only his answer", i=100)
+    r = upd(101, step=NEW)
+    check("a new step handed back replaces the noted one: the old line dropped, the new one open", his(101) == [("dropped", LINE), OPEN(f"Oliver: {NEW}")] and "noted_step" not in mt(101), (st(101), mt(101)))
+    r = upd(102, done=[num(102)], step=NEW)
+    check("the noted step marked done in the call that hands him the next one: the first shows his note, the second is open", his(102) == [TICKED(WORDS[2]), OPEN(f"Oliver: {NEW}")] and mt(102).get("state") == "your-step", (st(102), mt(102)))
+    upd(103, work={"text": "reading the log of the box"}); upd(103, next="home-agent: build it\nhome-agent: read the log of the box"); upd(103, description="- Goal: A thing, finished when it works\n- one more fact")
+    check("a write about something else (a work line, the session's own next, the description) neither ticks, drops nor judges the noted step", waits_for_judgment(103), (st(103), mt(103)))
+    r = upd(103, clear_next=True, next="home-agent: read the log again")
+    check("…and a wipe of next, which names no step, leaves it open too", [s for s, _ in his(103)] == ["dropped", "open"] and his(103)[-1] == OPEN(LINE) and "noted_step" in mt(103) and mt(103)["next"].count(LINE) == 1, (st(103), mt(103)))
+    r = upd(104, step="none")
+    check("step=\"none\" withdraws the noted step and says so", his(104) == [("dropped", LINE)] and "step withdrawn" in r and not {"owner_step", "noted_step"} & set(mt(104)), (r, st(104), mt(104)))
+    r = upd(105, dropped=[num(105)]); upd(105, priority="p1")
+    check("dropped=[n] withdraws the noted step, and no later save brings it back", his(105) == [("dropped", LINE)] and not {"owner_step", "noted_step"} & set(mt(105)), (st(105), mt(105)))
+    item(106); upd(106, done=[1], step=STEP); answer_svc._answer("a106", "", "which port is it?", "send")
+    r = upd(106, next="home-agent: find the port")
+    check("the noted step first in next does not keep the session that judges it from writing the item", waits_for_judgment(106) and OPEN("home-agent: find the port") in st(106), (r, st(106)))
+    note(107, "after the trip"); _soon = (_dtn.datetime.now() + _dtn.timedelta(days=1)).strftime("%Y-%m-%dT19:00")
+    r = upd(107, until=_soon, wait_reason="Oliver said he will do the step after the trip")
+    check("a time park by the session keeps the step open while the item waits", his(107) == [OPEN(LINE)] and mt(107)["noted_step"]["armed"] and mt(107).get("until") == _soon, (r, st(107), mt(107)))
+    watching_svc.watch_fire("a107", "time", time.time() + 400 * 86400, {})
+    check("…and the step is his your-step again when the wait ends", his(107) == [OPEN(LINE)] and mt(107).get("state") == "your-step" and mt(107).get("step") == STEP and "noted_step" not in mt(107), (st(107), mt(107)))
+    def closed(i, outcome): _wt_complete.stackshot_complete(f"a{i}", outcome=outcome, reason="the box is in use as asked", description="- Goal: A thing, shipped", sender="home-agent"); return [(x["status"], x["text"]) for x in S.view(mt(i), closed=True, keeper=OWNER) if x["text"].startswith("Oliver:")]
+    note(108); note(109)
+    check("a close as done judges the note as the answer: the step shows it", (got := closed(108, "done")) == [TICKED(NOTE)] and "noted_step" not in mt(108), got)
+    check("…a close as dropped does not", (got := closed(109, "dropped")) == [("dropped", LINE)], got)
+    r = note(110, "ran it")
+    check("a note that is only his word that it is done still ticks the step by itself", r == "stepreply" and his(110) == [TICKED("ran it")] and "noted_step" not in mt(110), (st(110), mt(110)))
+    note(111); r = upd(111, needs="decision", ask=ASK, options=OPTS)
+    check("a decision asked in place of the noted step replaces it, and his pick ticks the decision only", his(111) == [("dropped", LINE), OPEN(H1)] and answer_svc._answer("a111", "Ship", "", "") == "decision" and his(111) == [("dropped", LINE), ("done", f"{H1} → Ship")], (st(111), mt(111)))
 
     r = upd(9, needs="decision", ask=ASK, options=OPTS)
     r = upd(9, dropped=[2])
@@ -1316,6 +1367,8 @@ function holds and why the order does not change what it does. A function whose 
         # a step taken by the number the plan or the call holds
         "stackshot/model/owner_steps.py:refuse_done": (5, "indexes the list by the numbers `done` gave, in the order the call gave them, and prints the number the call used"),
         "stackshot/service/wait_fixes.py:_wait_end_fix": (1, "the step at the number the plan holds (its slot), checked against the hash of its text"),
+        "stackshot/waits/parked_step.py:beside_note": (1, "the one step with a member's note, at the position `unjudged` found by its words in the order of the lines"),
+        "stackshot/waits/parked_step.py:judge": (4, "reads and rewrites that one step in place, at the position `unjudged` found"),
         # not a checklist
         "stackshot/audit/audit_run.py:prompt": (1, "the last 14 stored steps of any status as history for a prompt, not the open steps"),
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),

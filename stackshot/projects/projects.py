@@ -62,6 +62,7 @@ from stackshot.model import item_project as _iproj      # an item's project by i
 from stackshot.core import boards as _boards      # the other boards' projects-own.json
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
 from stackshot.core import store as _cstore      # read_items: the recent items of a project
+from stackshot.core.text import one_line
 
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
@@ -848,7 +849,7 @@ def _yaml_scalar(v: str) -> str:
     string. Quoted: anything with a colon, hash, quote or backslash, one starting with a character YAML gives a meaning (-, ?, [, !, &, *, …),
     an empty one, and a plain one YAML would read as a bool or null (yes/no/true/false/on/off/y/n/null/~, any case), a number (integer, float,
     hex, octal, binary) or a date/timestamp (YYYY-MM-DD…)."""
-    v = " ".join(str(v).split())
+    v = one_line(str(v))
     plain = re.fullmatch(r"[A-Za-z0-9][^:#\"'\\]*", v) and not _YAML_NOT_A_STRING.fullmatch(v)
     return v if plain else json.dumps(v, ensure_ascii=False)
 

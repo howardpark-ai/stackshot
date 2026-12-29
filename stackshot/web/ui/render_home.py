@@ -369,9 +369,15 @@ class HomeMixin:
         if not sb: return ""
         held = not member or member == _steps.member_for((r["metadata"] or {}).get("step"), r["metadata"])
         draft = (lambda text="": self.draft_html(r, self.draft_label(text), home)) if held else None
-        body = self.step_nexts_html(r, draft, member) or (self.step_block_html(r, sb=sb, home=home) if held else "")
+        block = lambda: self.step_nexts_html(r, draft, member) or (self.step_block_html(r, sb=sb, home=home) if held else "")
+        body = block()
         if not (body and held): return body
-        return body + self.step_howto_html(r) + (self.step_about_html(r, body) if about else "")
+        fold = ""
+        if about:
+            with _words.as_written():      # the fold leaves out what the step already says, and the brief it reads is as written
+                written = block() if _bt.kept(r) else body
+            fold = self.step_about_html(r, written)
+        return body + self.step_howto_html(r) + fold
     def brief_part_html(self, gid, key, text, label=True):
         """One part of the item's own brief (the text its mover wrote for him, model/brief_text.py; not the `brief` tool), under the label the page's language gives it, any other text as it is."""
         head = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if label and key in _PART_LABEL else ""

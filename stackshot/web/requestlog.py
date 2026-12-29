@@ -34,6 +34,7 @@ from stackshot import paths as _paths, version as _version
 from stackshot.core import config as _cfg, members as _members, readonly as _ro
 from stackshot.core import requestlog as _log
 from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
 
 KEY = "stackshot.requestlog"          # the scope key of the dict the tool layer and the routes note into
 UNMATCHED = "(unmatched)"
@@ -77,7 +78,7 @@ def note(scope_or_request: Any, **fields: Any) -> None:
 
 
 def _label(v: Any, n: int = 60) -> str:
-    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+    return one_line(v)[:n]
 
 
 def template(path: str, params: dict[str, Any], status: int, matched: bool) -> str:
