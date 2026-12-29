@@ -8,7 +8,7 @@ A session runs on the old machine, then moves to a builder VM (a board-held toke
   4  restore   the old rows come back as they were, and the pin is gone
 
     tests/run-suite release_session      -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, time, datetime
+import contextlib, io, json, os, pathlib, sys, datetime
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
