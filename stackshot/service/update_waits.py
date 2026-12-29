@@ -97,8 +97,7 @@ def _list_end_words(waits: Any, wake: str, clear_wake: bool, meta: dict[str, Any
     old_, new_ = _uw.date_of(meta), str(_wakes.parse_wake(wake))
     if not old_:
         return ""
-    return (f"Refused: waits=[] ends the list, and until={new_} beside it would be a later day than the list's backstop day {old_}: moving a date out is not progress. Send waits=[] alone to end the wait "
-            f"(or until={old_} or earlier to wait on that date alone)")
+    return _mg.gate_refusal("wait_list", {"new": new_, "old": old_}, "later_day")
 
 
 def _list_plan(waits: Any, wait_mode: str, *, gid: str, meta: dict[str, Any], proj_for: str, wake: str, clear_wake: bool, status: str, others: dict[str, Any]) -> "_gates.WaitsPlan | None":
@@ -112,9 +111,9 @@ def _list_plan(waits: Any, wait_mode: str, *, gid: str, meta: dict[str, Any], pr
         return None
     if _wlw.passed(waits) and not _wlw.clearing(waits):
         if status == "completed":
-            raise ToolError("Refused: a completed item waits on nothing; waits goes with an open item")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "completed"))
         if clear_wake:
-            raise ToolError("Refused: a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "no_backstop"))
     backstop = (str(_wakes.parse_wake(wake)) if wake.strip() else "") or _uw.date_of(meta)
     return _gates.gate_waits(waits, wait_mode, gid=gid, project=proj_for, creating=False, stored=meta, backstop=backstop, others=others,
                              anchor_gate=lambda tmp: _wait_gates._anchor_wait_gate({}, tmp, gid), event_gate=lambda tmp: _wait_gates._evwait_gate({}, tmp, creating=True, gid=gid))

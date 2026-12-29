@@ -50,7 +50,7 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 def norm_ws(text: Any) -> str:
     """Runs of whitespace collapsed to one space, the ends stripped: how a quote is compared with the message."""
-    return re.sub(r"\s+", " ", str(text or "")).strip()
+    return one_line(text)
 
 
 def norm_tag(tag: Any) -> str:

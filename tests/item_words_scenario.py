@@ -329,6 +329,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("canvas page declared English: a Korean reader gets it in Korean, its tags and marks kept", ko(CBODY) in raw and ko(LABEL) in raw and 'data-option="Ship"' in raw and 'data-decision="8"' in raw and f'href="{BOARD}/canvas/9"' in raw, raw[-700:])
     for label, shown in zip(("page", "panel"), draw(8, original=("a8",))):
         check(f"original, {label}: the link label and canvas title as written, and the frame asks for the stored page", all(x.startswith(LABEL) for x in chip(shown)) and all(CT in x and KO not in x for x in line(shown)) and frames(shown) and all("lang=en" in x for x in frames(shown)), (chip(shown), line(shown), frames(shown)))
+    for path in ("/canvas/7", f"/canvas/7/versions/{entry['id']}"):      # the canvas's own page, opened from the item's: it follows the item's switch
+        a, b = frames(get(path)), frames(get(path, original=("a8",)))
+        check(f"canvas shell {path}: the frame asks for the reader's language, and for the page as written while the item is switched to its original", len(a) == 1 and "lang=en" not in a[0] and len(b) == 1 and b[0].endswith("/raw?lang=en"), (a, b))
 
     # the answer frame (docs/answer-frame.md) words the item as its page does, in the frame's own language
     uiprefs.set_frame_origins(EMAIL, ["https://chat.example.org"])
