@@ -718,8 +718,9 @@ def part_home_rows_newest():
   2  a write with a draw inside the limit shows on the next read, unmarked
   3  after clear() no rows from before it are returned: the read waits for its draw, and a draw begun before clear() is never the fallback
   4  a key read lately is redrawn after a write with no reader asking
-  5  the all-boards page takes marked rows as a late board's, with their time"""
-    import pathlib, threading, time
+  5  the all-boards page takes marked rows as a late board's, with their time
+  6  a POST from a page and an answer from the app are a person's writes: no rows from before either are returned"""
+    import json, pathlib, threading, time
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="home-rows-newest-"); T = pathlib.Path(tmp)
@@ -816,6 +817,22 @@ def part_home_rows_newest():
     got = all_boards._with_last("ada@example.com", "ada", all_boards.Read("b", "Board B", all_boards.OK, {"drawn": then, "counts": {}, "new": 0}), 1, "en", (True, True), 1, "", None)
     said = all_boards_view.notice([got], lambda at: f"<{int(at)}>")
     check("5 the page calls such a board late, with the rows' time", got.at == then and not got.quiet and f"&lt;{int(then)}&gt;" in said, (got, said))
+
+    # 6
+    from starlette.testclient import TestClient
+    from stackshot.web import client_answer
+    from stackshot.service import store as svcstore
+    (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "one", "description": "- a thing", "status": "open", "updated": time.time(),
+        "metadata": {"owner": "team-back", "mover": "ada", "needs": ["decision"], "ask": "Decide: ship it? · Recommend: yes · Stakes: low · By: Fri"}}))
+    client_answer.refusal = lambda machine: None
+    client = TestClient(server.mcp.http_app())
+    def app_answer():
+        status, out = client_answer.post("m", {"key": "a1", "choice": "", "text": "a word back", "ref": client_answer._answers._question_ref(svcstore._load("a1"))})
+        check("6 the app's answer is recorded", status == 200, (status, out))
+    for what, post in (("a POST from a page", lambda: client.post("/for-you/seen", data={"id": "all"})), ("an answer from the app", app_answer)):
+        fresh(); R.read(""); slow[0] = 1.0; post()
+        got = timed()
+        check(f"6 {what}: the next read waits for its draw, no rows from before", got[0] >= 0.9 and got[2] is None, got)
 
     settle()
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
