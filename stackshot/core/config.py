@@ -102,7 +102,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
 )
-BOARD_FILE_ONLY = ("vm_github",)                          # read from the board's own file alone, never from an included base (service/vm_github.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post")             # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -1233,6 +1233,9 @@ TERMINAL_FALLBACK_PROJECT = Setting("terminal", "fallback_project", "", _text)
 CANVAS_IMPORT = Setting("canvas", "import", False, _true)
 CANVAS_WRITE = Setting("canvas", "write", False, _true)
 FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
+SLACK_POST_AGENT = Setting("slack_post", "agent", "", _text)
+SLACK_POST_CHANNELS: Setting[Any] = Setting("slack_post", "channels", {}, _as_is)      # judged by service/slack_post.py
+SLACK_POST_TOKEN_FILE = Setting("slack_post", "token_file", "", _text)
 STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
 CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
 STALE_WAITS_MODE = Setting("stale_waits", "mode", "report", lambda v, default: _text(v, default).lower())
@@ -1387,7 +1390,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
                                       AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
                                       SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
-                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
+                                      FOR_YOU_SLACK_COMMAND, SLACK_POST_AGENT, SLACK_POST_CHANNELS, SLACK_POST_TOKEN_FILE, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
                                       STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
                                       CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
                                       PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
