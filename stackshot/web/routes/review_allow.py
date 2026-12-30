@@ -14,13 +14,14 @@ from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
 from stackshot.core import members as _members
 from stackshot.core import review_verdicts as _rv
+from stackshot.web import page_title as _pt
 from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import signin as _signin
 
 _BODY_MAX = 1024
 _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 _SHA = re.compile(r"[0-9a-f]{40}")
-_HEADERS = {"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'"}
+_HEADERS = {"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; img-src 'self'; form-action 'self'; frame-ancestors 'none'", "X-Frame-Options": "DENY"}
 
 
 def _say(status: int, text: str) -> Response:
@@ -44,7 +45,7 @@ async def allow_page(request: Request) -> Response:
     repo, patch_id = str(request.query_params.get("repo") or ""), str(request.query_params.get("patch_id") or "")
     if not (_REPO.fullmatch(repo) and _SHA.fullmatch(patch_id)):
         return _say(400, "repo = owner/name and patch_id = 40 lower-case hex digits")
-    return HTMLResponse(f'<!doctype html><meta charset="utf-8"><title>Allow a rerun</title><p>Allow a new review of patch {patch_id} of {html.escape(repo)}. What was said of it so far stops counting.</p>'
+    return HTMLResponse(f'<!doctype html><meta charset="utf-8">{_pt.head("Allow a rerun")}<p>Allow a new review of patch {patch_id} of {html.escape(repo)}. What was said of it so far stops counting.</p>'
                         f'<form method="post"><input type="hidden" name="repo" value="{html.escape(repo)}"><input type="hidden" name="patch_id" value="{patch_id}"><button>Allow the rerun</button></form>',
                         headers=_HEADERS)
 

@@ -972,6 +972,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False, client=(VISI
                 "a redirect to a page that is framed": ("/boards", "/landed", "/routing/{key:path}"),
                 "the Drive opener, which only hands the tap on and refuses to be drawn in a frame": ("/drive",),
                 "the not-set-up page of a member without the manager, which refuses the owner": ("/not-set-up/{row}",),
+                "the owner's allow of a review rerun, a button that writes, which refuses to be drawn in a frame": ("/review-verdicts/allow",),
                 "the way into a person's own shell, which posts straight on to that person's address": ("/shell",),
                 "data, a file or a script's answer, not a page": ("/render-stamp", "/canvas/{n}/revision", "/items/{key}/files/{id}/{name}", "/search.json", "/open-counts.json", "/runners.json", "/fragment-routes.json",
                     "/colors/combos", "/audit/status", "/audit/now", "/answer-tokens", "/api", "/api/{rest:path}", "/app-update", "/app-update/{rest:path}", "/.well-known/assetlinks.json")}
