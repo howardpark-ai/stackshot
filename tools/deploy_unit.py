@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent.parent
 ME = "tools/deploy_unit.py"      # a commit without it would leave the unit nothing to run, so it is never deployed or rolled back to
 REF = "refs/stackshot/deploy-request"
 NEVER_ROLLBACK = ("648e390298321c8edc2b5a1bf762be32ed80288c",)   # release.sh's NEVER_ROLLBACK: commits known to hang a board
-API = "https://api.github.com"   # read with no token: the repository is public
+API = "https://api.github.com"   # not [github] api_url: the server's token goes to no address a config file names
 API_STANDIN = "STACKSHOT_DEPLOY_API"   # the suite's stand-in; only a loopback address is taken
 WORKFLOW = "tests.yml"
 MAIN_STEP = "run every suite, measured"   # the step of main's run that holds the tests (release.sh reads the same one)
@@ -138,15 +138,32 @@ def read_request(rid: str) -> tuple[str, str]:
     return target, rollback
 
 
-def github(path: str, until: float) -> dict:
+def token() -> str:
+    """The server's GitHub token by the server's own lookup (ghsync.token: [github] token_file, else `gh auth token`), "" when there is none. Never printed."""
+    ask = "import sys; from stackshot.github import ghsync; sys.stdout.write(ghsync.token())"
+    try:
+        r = subprocess.run([sys.executable, "-c", ask], cwd=HERE, capture_output=True, text=True, timeout=60)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return ""
+    found = r.stdout.strip()
+    return found if r.returncode == 0 and re.fullmatch(r"[!-~]+", found) else ""      # anything else cannot go in a header, and the error would quote it
+
+
+def github(path: str, until: float, auth: str) -> dict:
     base = os.environ.get(API_STANDIN, "")
-    base = base if base.startswith("http://127.0.0.1:") else API
+    base = base if re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", base) else API      # a prefix alone would let `127.0.0.1:1@host` through
     request = urllib.request.Request(base + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "stackshot-deploy-unit"})
+    if auth:
+        request.add_unredirected_header("Authorization", f"Bearer {auth}")      # a redirect goes without it
     while True:
         try:
             with urllib.request.urlopen(request, timeout=30) as answer:
                 return json.load(answer)
         except urllib.error.HTTPError as e:
+            if request.has_header("Authorization") and e.code in (401, 403, 404, 429):      # a token GitHub will not take, or one out of reads: the repository is public
+                print(f"GitHub answered {e.code} to a read with the server's token: reading without it", flush=True)
+                request.remove_header("Authorization")
+                continue
             if e.code not in (403, 429) or e.headers.get("x-ratelimit-remaining") != "0":
                 raise Refused(f"main's run cannot be read: GitHub answered {e.code}")
             reset = int(e.headers.get("x-ratelimit-reset") or 0)
@@ -160,17 +177,18 @@ def github(path: str, until: float) -> dict:
 
 
 def main_passed(sha: str, until: float) -> None:
-    """Refused unless GitHub shows a push run of main on `sha` itself whose tests step passed. Two reads for each run looked at."""
+    """Refused unless GitHub shows a push run of main on `sha` itself whose tests step passed. Two reads for each run looked at, with the server's token where it has one."""
     url = git("remote", "get-url", "origin").stdout.strip()
     repo = re.search(r"([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
     if not repo:
         raise Refused("main's run cannot be read: the origin URL names no repository")
     repo = "/".join(repo.groups())
+    auth = token()
     try:
-        for run in github(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&head_sha={sha}&per_page=5", until)["workflow_runs"]:
+        for run in github(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&head_sha={sha}&per_page=5", until, auth)["workflow_runs"]:
             if run["head_sha"] != sha or run["status"] != "completed":
                 continue
-            jobs = github(f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs?per_page=100", until)["jobs"]
+            jobs = github(f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs?per_page=100", until, auth)["jobs"]
             found = {step.get("conclusion") for job in jobs for step in job.get("steps") or [] if step.get("name") == MAIN_STEP}
             # GitHub fills in step results some time after a run reports success (release.sh's "steps" gap): the run's own success then stands
             if found == {"success"} or (run["conclusion"] == "success" and found <= {None, ""}):

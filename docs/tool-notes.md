@@ -68,7 +68,7 @@ The request is a commit (empty tree, no parent) at the ref REF on origin. Its me
 ```
 
 Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice: the target and the rollback must be on origin/main's own line (its first parents, not a commit inside a merged branch), and before anything
-moves each of them is either a commit this server knows as good (its HEAD, or its last-good record) or one on which the unit asks GitHub itself whether main's run passed. Anything else, an answer it cannot get included, is refused
+moves each of them is either a commit this server knows as good (its HEAD, or its last-good record) or one on which the unit asks GitHub itself whether main's run passed (with the server's token where it has one). Anything else, an answer it cannot get included, is refused
 and recorded. Standard library only.
 
 ## tools/docs_parts.py
