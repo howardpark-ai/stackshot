@@ -191,7 +191,7 @@ def allow(repo: str, patch_id: str, who: str, now: float | None = None) -> str:
 
 
 def lookup(repo: str, *, pr: int | None = None, head: str = "", patch_id: str = "", required: bool = False, now: float | None = None) -> dict[str, Any]:
-    """{"on", "verdict", "verdicts": [{"base", "result", "run", "at"}]} for a patch id, a pull request's head, or both. The patch ids of the head are judged with it, so a FAIL of one of them
+    """{"on", "verdict", "verdicts": [{"pr", "head", "base", "result", "run", "at"}]} for a patch id, a pull request's head, or both. The patch ids of the head are judged with it, so a FAIL of one of them
     stands under any head, and one that waits for its rerun keeps the verdict from being PASS. `required`: the caller needs a verdict to go on, so a missing one is noted for the outage message."""
     repo = repo.lower()
     rows = _rows()
@@ -205,7 +205,7 @@ def lookup(repo: str, *, pr: int | None = None, head: str = "", patch_id: str = 
     is_on = on(repo)
     if required and is_on and not verdict:
         _mark_missing(repo, pr, head, patch_id, time.time() if now is None else now)
-    return {"on": is_on, "verdict": verdict, "verdicts": [{k: r.get(k) for k in ("base", "result", "run", "at")} for r in found]}
+    return {"on": is_on, "verdict": verdict, "verdicts": [{k: r.get(k) for k in ("pr", "head", "base", "result", "run", "at")} for r in found]}
 
 
 # ---------------------------------------------------------------- what the server tells [review_verdicts] alert_to
