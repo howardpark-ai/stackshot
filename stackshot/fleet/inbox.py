@@ -41,6 +41,7 @@ RETRY = 10.0                                     # s before a line whose deliver
 FULL_TAKE = 10.0                                 # s: a held poll takes again at least this often when stamp() has not moved: what only time changes (a lease that ran out, a session gone past its grace)
 SOURCES = ("hub", "msg")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+ENTRY_ID = re.compile(r"[0-9]{13}-[0-9a-f]{6}")           # a line's id (put); matched with fullmatch
 HEAD = {"hub": "[anchor]", "msg": "[stackshot]"}
 log = logging.getLogger("stackshot.inbox")
 STALE_LOG = 3600.0                               # s: one log line per stale hold entry per this long
@@ -170,12 +171,18 @@ def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: 
     return iid
 
 
+def _well_formed(ids: list[Any] | None) -> list[str]:
+    """The ids of the form ENTRY_ID. The others are left out, and only their number is logged."""
+    good = [i for i in ids or [] if isinstance(i, str) and ENTRY_ID.fullmatch(i)]
+    if len(good) < len(ids or []):
+        log.warning("inbox: ignored %d id(s) of the wrong form", len(ids or []) - len(good))
+    return good
+
+
 def peek(ids: list[str]) -> list[dict[str, Any]]:
     """The waiting lines with these ids, as stored (read before an ack removes them); [] for ids that are gone."""
     out: list[dict[str, Any]] = []
-    for iid in ids or []:
-        if "/" in iid or iid.startswith("."):
-            continue
+    for iid in _well_formed(ids):
         for s in SOURCES:
             try:
                 out.append(json.loads((DIR / s / f"{iid}.json").read_text(encoding="utf-8")))
@@ -186,7 +193,7 @@ def peek(ids: list[str]) -> list[dict[str, Any]]:
 
 
 def exists(iid: str) -> bool:
-    return any((DIR / s / f"{iid}.json").exists() for s in SOURCES)
+    return bool(_well_formed([iid])) and any((DIR / s / f"{iid}.json").exists() for s in SOURCES)
 
 
 def lines_of(p: Path) -> list[str]:
@@ -435,6 +442,8 @@ def _notify_filed(on_filed: Filed | None, gone: list[dict[str, Any]]) -> None:
 
 def _drop(it: dict[str, Any], leases: dict[str, float], why: str) -> None:
     """Remove a waiting line that is no longer worth delivering (the caller holds the lock), with a line in the journal."""
+    if not _well_formed([it["id"]]):
+        return
     for s in SOURCES:
         try:
             (DIR / s / f"{it['id']}.json").unlink()
@@ -448,15 +457,16 @@ def ack(delivered: list[str], failed: list[str] | None = None, now: float | None
     """A puller's confirmation: delivered lines go, failed ones are offered again shortly. → how many were removed."""
     now = time.time() if now is None else now
     n = 0
+    delivered, failed = _well_formed(delivered), _well_formed(failed)
     with _locked():
         leases = _leases()
-        for iid in delivered or []:
+        for iid in delivered:
             for s in SOURCES:
                 p = DIR / s / f"{iid}.json"
                 if p.exists():
                     p.unlink(); n += 1
             leases.pop(iid, None)
-        for iid in failed or []:
+        for iid in failed:
             if iid in leases:
                 leases[iid] = now + RETRY
         _save_leases({k: v for k, v in leases.items() if v > now})

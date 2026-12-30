@@ -534,6 +534,26 @@ with TestClient(app) as c:
     # the message tool's own text is unchanged
     cfg.CFG.setdefault("client", {})["inbox_flag_minutes"] = 5
 
+# ================================================================= entry ids have one form
+heard = []
+catch = logging.Handler(); catch.emit = lambda record: heard.append(record.getMessage())
+inbox.log.addHandler(catch); logging.disable(logging.NOTSET)
+other = inbox.DIR / "other.json"
+try:
+    line = inbox.put("ops-ids", "a line", "msg")
+    other.write_text("{}")
+    check("ids: an id the inbox made is accepted", inbox.exists(line) and [x["id"] for x in inbox.peek([line])] == [line])
+    bad = ["../other", line + "\n", "", 7, None]
+    check("ids: another form is not an entry", inbox.peek(bad) == [] and not any(inbox.exists(i) for i in bad))
+    check("ids: …and is not acked", inbox.ack(bad, failed=bad) == 0 and other.exists() and inbox.exists(line))
+    inbox._drop({"id": "../other", "to": "ops-ids"}, {}, "test")
+    check("ids: …and is not dropped", other.exists())
+    check("ids: …and is counted in the log", heard and not any("other" in m for m in heard), heard)
+    check("ids: a good id beside bad ones is confirmed", inbox.ack([*bad, line]) == 1 and not inbox.exists(line))
+finally:
+    other.unlink(missing_ok=True)
+    inbox.log.removeHandler(catch); logging.disable(logging.WARNING)
+
 # the pull of everything above: nothing is left in the inbox
 check("nothing waits at the end", inbox.waiting() == {}, inbox.waiting())
 shutil.rmtree(tmp, ignore_errors=True)
