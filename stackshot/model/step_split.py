@@ -11,9 +11,10 @@ from typing import Any
 from stackshot.model import line_forms as _forms
 from stackshot.model import bullet_text as _bt
 from stackshot.model import owner_steps as _os
+from stackshot.model import states as _states
 from stackshot.model import steps as _steps
 
-SPLIT_OVER = 110          # a one-line step or line of his longer than this, with two or more actions, is split
+SPLIT_OVER = 110          # a one-line step or line of his longer than this (links by their text, a bare address not at all), or over states.LINE_MAX in all, with two or more actions, is split
 SPLIT_MAX = 2000          # …and one longer than this is left as written (the old limits judge it): a step is a summary, and past this it is a page of text, not a chain of actions
 MAX_ACTIONS = 20          # …and one that would make more actions than this is left as written (a board list of more than a screen is no help); the same as the lines a step of the board may hold
 SUMMARY_MAX = 90          # the summary a split leaves: the first action and `(+N more)`, at most this many characters
@@ -131,7 +132,7 @@ def _plan(text: Any, line_max: int) -> tuple[list[Entry], str]:
     t = _steps.clean(text)
     raw = str(text or "")
     one_line_run = "\n" not in raw.strip() and bool(inline_run(t))      # `1) a 2) b 3) c` on one line is no numbered list of lines: it is the run to cut at its items
-    if len(t) <= SPLIT_OVER or (_forms.structured(raw) and not one_line_run) or line_max < 20:
+    if (len(t) <= _states.LINE_MAX and _bt.visible_len(t) <= SPLIT_OVER) or (_forms.structured(raw) and not one_line_run) or line_max < 20:
         return [], ""
     if len(t) > SPLIT_MAX:
         return [], f"the server splits a step into lines only up to {SPLIT_MAX} characters, and this one runs {len(t)}"
