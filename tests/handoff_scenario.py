@@ -219,10 +219,12 @@ check("2 delivered: …it is queued (queued_at), with no delivered_at", isinstan
 # the puller's ack, seen by the server in the /inbox/ack route, is the delivery
 from stackshot.fleet import inbox as IB
 iid = IB.put(U["home-peer"], handoff_svc.handoff_text("a10", rd(10), ho(10)), "msg", sender="home-send")
+IB._note_taken("a", [iid])
 st_, body_ = _rt_client._client_post("a", "ack", {"delivered": [iid]})
 check("2 ack: the puller's ack of the hand-off notice (read from the inbox file before it goes) makes the hand-off delivered, at the ack's time", st_ == 200 and abs((ho(10).get("delivered_at") or 0) - time.time()) < 30
       and "queued_at" not in ho(10) and "queued" not in ho(10) and not IB.exists(iid), (st_, body_, ho(10)))
 iid = IB.put(U["home-peer"], "[stackshot] a99 is handed to you by home-send: something else", "msg", sender="home-send"); item(98); hand(98, "home-peer"); inbox("home-peer"); drain()
+IB._note_taken("a", [iid])
 _rt_client._client_post("a", "ack", {"delivered": [iid]})
 check("2 ack: …an acked line about another item delivers nothing", ho(98).get("delivered_at") is None and ho(98).get("queued", "").startswith("inbox"), ho(98))
 inbox()
@@ -772,6 +774,7 @@ check("11 ack: (setup) a needs-based hand-off whose line waits in the inbox is q
 line_ao = [x for x in pushes_to("team-back", "a25")][-1][1]
 check("11 ack: …and the line it sent is not the hand-off notice's wording", "now needs you" in line_ao and "is handed to you by" not in line_ao, line_ao)
 iid = IB.put(U["team-back"], line_ao, "msg", sender="home-send")
+IB._note_taken("a", [iid])
 st_, body_ = _rt_client._client_post("a", "ack", {"delivered": [iid]})
 check("11 ack: …the ack of that line, whatever its phrasing, delivers the hand-off", st_ == 200 and isinstance(ho(25).get("delivered_at"), float) and "queued" not in ho(25), (st_, ho(25)))
 check("11 script labels: every label a script writes under is one (via a script on, (a script on …), a script on …), a session's name is not",

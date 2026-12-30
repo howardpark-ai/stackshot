@@ -41,6 +41,7 @@ RETRY = 10.0                                     # s before a line whose deliver
 FULL_TAKE = 10.0                                 # s: a held poll takes again at least this often when stamp() has not moved: what only time changes (a lease that ran out, a session gone past its grace)
 SOURCES = ("hub", "msg")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+ENTRY_ID = re.compile(r"[0-9]{13}-[0-9a-f]{6}")           # a line's id (put); matched with fullmatch
 HEAD = {"hub": "[anchor]", "msg": "[stackshot]"}
 log = logging.getLogger("stackshot.inbox")
 STALE_LOG = 3600.0                               # s: one log line per stale hold entry per this long
@@ -69,6 +70,33 @@ def _leases() -> dict[str, float]:
 def _save_leases(d: dict[str, float]) -> None:
     tmp = DIR / ".leases.json.tmp"
     json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, DIR / "leases.json")
+
+
+def _taken() -> dict[str, list[str]]:
+    """line id → the machines that line was handed to (<inbox>/taken.json). Kept apart from the leases, which run out before a late confirmation.
+    While the file is not there yet, every leased line counts as handed to any machine ("*"): its lease names none. A file that cannot be read records nothing."""
+    try:
+        d = json.loads((DIR / "taken.json").read_text(encoding="utf-8"))
+        return {str(k): v for k, v in d.items() if isinstance(v, list)}
+    except FileNotFoundError:
+        return {k: ["*"] for k in _leases()}
+    except Exception:
+        return {}
+
+
+def _note_taken(machine: str, ids: list[str]) -> None:
+    """Records that `machine` was handed the lines `ids`; a line that no longer waits leaves the record. The caller holds the lock."""
+    d = {k: v for k, v in _taken().items() if exists(k)}
+    for iid in ids:
+        d[iid] = [m for m in d.get(iid, []) if m not in ("*", machine)] + [machine]      # handed out anew: the machines are known
+    tmp = DIR / ".taken.json.tmp"
+    json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, DIR / "taken.json")
+
+
+def taken_by(machine: str, ids: list[str]) -> list[str]:
+    """Those of `ids` that name a line handed to `machine`."""
+    d = _taken()
+    return [i for i in _well_formed(ids) if {machine, "*"} & set(d.get(i, []))]
 
 
 def _items(src: str | None = None) -> list[dict[str, Any]]:
@@ -170,12 +198,18 @@ def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: 
     return iid
 
 
+def _well_formed(ids: list[Any] | None) -> list[str]:
+    """The ids of the form ENTRY_ID. The others are left out, and only their number is logged."""
+    good = [i for i in ids or [] if isinstance(i, str) and ENTRY_ID.fullmatch(i)]
+    if len(good) < len(ids or []):
+        log.warning("inbox: ignored %d id(s) of the wrong form", len(ids or []) - len(good))
+    return good
+
+
 def peek(ids: list[str]) -> list[dict[str, Any]]:
     """The waiting lines with these ids, as stored (read before an ack removes them); [] for ids that are gone."""
     out: list[dict[str, Any]] = []
-    for iid in ids or []:
-        if "/" in iid or iid.startswith("."):
-            continue
+    for iid in _well_formed(ids):
         for s in SOURCES:
             try:
                 out.append(json.loads((DIR / s / f"{iid}.json").read_text(encoding="utf-8")))
@@ -186,7 +220,7 @@ def peek(ids: list[str]) -> list[dict[str, Any]]:
 
 
 def exists(iid: str) -> bool:
-    return any((DIR / s / f"{iid}.json").exists() for s in SOURCES)
+    return bool(_well_formed([iid])) and any((DIR / s / f"{iid}.json").exists() for s in SOURCES)
 
 
 def lines_of(p: Path) -> list[str]:
@@ -360,12 +394,13 @@ def filed_as_fyi(digest: Digest | None, name: str, lines: list[str], kinds: list
 
 
 def take(live: dict[str, str], known: set[str] | None = None, only_src: str | None = None, now: float | None = None,
-         rank: dict[str, float] | None = None, digest: Digest | None = None, on_filed: Filed | None = None) -> list[dict[str, Any]]:
+         rank: dict[str, float] | None = None, digest: Digest | None = None, on_filed: Filed | None = None, taker: str = "") -> list[dict[str, Any]]:
     """What a puller is handed for the sessions live on its machine (uuid → name): one delivery per (session, source),
     several waiting lines folded into one turn, each line leased until it is confirmed. `live` carries the server's own name for
     each session (the poll passes what the server kept, never the CLI's placeholder a relaunched pane reports); `rank` (uuid →
     when the session was registered) settles several live namesakes or several live carriers of one permanent id (`_newest`).
     `digest`: the server's ruling on the folded lines of a session (`filed_as_fyi`); lines it files as an fyi are removed here and no delivery is made for them, the others of the session are handed out as one turn.
+    `taker`: the machine these lines are handed to, recorded for `taken_by`.
     `on_filed`: told which lines (as stored) were filed, once they are acked: a filed line is a confirmed delivery, so the server marks the hand-off it carries delivered, as its ack route does (`_notify_filed`).
     → [{session, name, src, ids: [...], text}]"""
     now = time.time() if now is None else now
@@ -404,6 +439,8 @@ def take(live: dict[str, str], known: set[str] | None = None, only_src: str | No
         for (u, src), its in out.items():
             for it in its:
                 leases[it["id"]] = now + LEASE
+        if taker and out:
+            _note_taken(taker, [it["id"] for its in out.values() for it in its])
         _save_leases(leases)
     res = []
     for (u, src), its in out.items():
@@ -435,6 +472,8 @@ def _notify_filed(on_filed: Filed | None, gone: list[dict[str, Any]]) -> None:
 
 def _drop(it: dict[str, Any], leases: dict[str, float], why: str) -> None:
     """Remove a waiting line that is no longer worth delivering (the caller holds the lock), with a line in the journal."""
+    if not _well_formed([it["id"]]):
+        return
     for s in SOURCES:
         try:
             (DIR / s / f"{it['id']}.json").unlink()
@@ -448,15 +487,16 @@ def ack(delivered: list[str], failed: list[str] | None = None, now: float | None
     """A puller's confirmation: delivered lines go, failed ones are offered again shortly. → how many were removed."""
     now = time.time() if now is None else now
     n = 0
+    delivered, failed = _well_formed(delivered), _well_formed(failed)
     with _locked():
         leases = _leases()
-        for iid in delivered or []:
+        for iid in delivered:
             for s in SOURCES:
                 p = DIR / s / f"{iid}.json"
                 if p.exists():
                     p.unlink(); n += 1
             leases.pop(iid, None)
-        for iid in failed or []:
+        for iid in failed:
             if iid in leases:
                 leases[iid] = now + RETRY
         _save_leases({k: v for k, v in leases.items() if v > now})

@@ -539,12 +539,12 @@ def _setup_result(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, An
 
 
 def _ack(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """A puller confirms what it delivered and what it could not."""
+    """A puller confirms what it delivered and what it could not: lines that were handed to its machine."""
     d, f = body.get("delivered") or [], body.get("failed") or []
     if not (isinstance(d, list) and isinstance(f, list)):
         return 400, {"error": "delivered and failed are lists of line ids"}
     who = _scope.MACHINE + machine
-    d, f = ([str(x) for x in ids] for ids in (d, f))
+    d, f = (_inbox.taken_by(machine, [str(x) for x in ids]) for ids in (d, f))
     if _holds_machine(machine):
         d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
     acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
@@ -595,7 +595,7 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             return 400, {"error": str(e)}
     else:
         _clients.seen(machine, uuid)
-    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked, taker=machine)}
 
 
 def _token_machines() -> set[str]:
@@ -843,7 +843,7 @@ async def client_write(request: Request):
                 if live:      # a take is costly (the session index): only when something it reads has moved, on the interval, and at the poll's end
                     stamp = await run_in_threadpool(lambda: (_inbox.stamp(), _owners.stamp()))      # before the take, so a write during it is seen next turn
                     if stamp != seen or time.time() >= min(full_at, deadline):
-                        deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked))
+                        deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked, taker=machine))
                         seen, full_at = stamp, time.time() + _inbox.FULL_TAKE
                 if deliveries or time.time() >= deadline or _stopping.stopping():      # the server was told to stop: the poll ends now with what it has, the puller polls again once the server is back
                     break
