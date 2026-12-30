@@ -69,6 +69,7 @@ from stackshot.web import wiring    # `_busy_live` is web/wiring.py's
 from stackshot.service import released_live as _rlive, store as _svcstore, handoff as _handoff_svc
 from stackshot.web import publish as _web_publish
 from stackshot.service import audit_ticks as audit_ticks_svc, gates, telling, update as update_svc
+from stackshot.service.wait_call import WaitCall
 from stackshot.tools import next_report as _nr
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.ui import releasing as _rel
@@ -131,7 +132,8 @@ def live_for(subs=None, raises=None, anch=None, items=None):
     return live
 def gate(live, sender=BACK, gid="a1", **kw):
     kw.setdefault("hold", True)
-    return outcome(lambda: gates.gate_busy_hold(gid, sender, live=live, **kw))
+    how = {"read_at": kw.pop("read_at")} if "read_at" in kw else {}
+    return outcome(lambda: gates.gate_busy_hold(gid, WaitCall(sender, **kw), live=live, **how))
 def refused(got): return got[0] == "refused" and got[1].startswith("Refused: this item is being moved now: ")
 
 BUILD = [sub("Build @1: the export fix")]
@@ -164,19 +166,19 @@ check("1 the first of several subagents that is tied is the one named", X('your 
 # the read time: the subagent list is the fleet's last push (about every 5 minutes), so the refusal says when it was read and that an ended subagent stops counting at the next read
 READ = NOW - 3 * 60 - 20      # the snapshot was read 3 min 20 s ago
 WHEN = _datewords.when_words(dt.datetime.fromtimestamp(READ, _cfg.tz()))
-got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD), read_at=lambda: READ))
+got = outcome(lambda: gates.gate_busy_hold("a1", WaitCall(BACK, hold=True), live=live_for(BUILD), read_at=lambda: READ))
 check("1 a running-subagent refusal says when the list was read (N min ago, then the day and clock in the instance zone)", refused(got) and f"read 3 min ago ({WHEN})" in got[1], got)
 check("1 …that it is read about every 5 minutes, and that an ended subagent stops counting at the next read, so the same park then passes",
       "about every 5 minutes" in got[1] and "already ended stops counting at the next read" in got[1] and "same park then passes" in got[1], got)
 check("1 …after the plain words, which are unchanged (the subagent is named, and the mover is told to keep it in hand)", got[1].startswith(gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
-got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD)))
+got = outcome(lambda: gates.gate_busy_hold("a1", WaitCall(BACK, hold=True), live=live_for(BUILD)))
 check("1 with no read time given the refusal has today's words and no more", got == ("refused", gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
-got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD), read_at=lambda: None))
+got = outcome(lambda: gates.gate_busy_hold("a1", WaitCall(BACK, hold=True), live=live_for(BUILD), read_at=lambda: None))
 check("1 …and with a read time that cannot be told", got == ("refused", gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
-got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD), read_at=lambda: 1 / 0))
+got = outcome(lambda: gates.gate_busy_hold("a1", WaitCall(BACK, hold=True), live=live_for(BUILD), read_at=lambda: 1 / 0))
 check("1 …and with a read time whose read fails (still refused, plain words)", got == ("refused", gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
 REL = "a release of PR #77 tied to this item is running (unit stackshot-release-77.service, its log written 2 min ago, waiting on the PR's checks)"
-got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=lambda g, m: REL, read_at=lambda: READ))
+got = outcome(lambda: gates.gate_busy_hold("a1", WaitCall(BACK, hold=True), live=lambda g, m: REL, read_at=lambda: READ))
 check("1 the release refusal rests on the release unit, not the subagent list: it carries no read time even when one is given", got == ("refused", gates.BUSY_RELEASE_REFUSAL.format(live=REL)), got)
 snap = {"written": READ - 60, "received": READ, "agents": {}}
 check("1 the read time of the snapshot is the server's clock at the push, else the sender's, else none", (_agent_state.read_at(snap), _agent_state.read_at({"written": READ - 60}), _agent_state.read_at({}), _agent_state.read_at(None), _agent_state.read_at({"received": True, "written": "x"})) == (READ, READ - 60, None, None, None))
@@ -644,7 +646,7 @@ check("3 …a log dated ahead of the clock (a skew, however far) is fresh, not a
 check("3 a unit with no log passes (unknown)", ok(gate(rel_live(anch=A77, logs={}))) and ok(gate(rel_live(anch=A77, logs={77: None}))))
 check("3 a log that cannot be read passes", ok(gate(rel_live(anch=A77, logs={77: OSError("denied")}))), gate(rel_live(anch=A77, logs={77: OSError("denied")})))
 check("3 a repository this checkout cannot name passes", ok(gate(rel_live(anch=A77, own=""))), gate(rel_live(anch=A77, own="")))
-check("3 anchors that cannot be read pass", ok(outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=lambda g, w: busy_hold.live_release(g, units=lambda: {77}, anchored=lambda: 1 / 0, item=_svcstore._load, own_repo=lambda: OWN,
+check("3 anchors that cannot be read pass", ok(outcome(lambda: gates.gate_busy_hold("a1", WaitCall(BACK, hold=True), live=lambda g, w: busy_hold.live_release(g, units=lambda: {77}, anchored=lambda: 1 / 0, item=_svcstore._load, own_repo=lambda: OWN,
       canon=_cfg.canon_repo, step_prs=_rel.step_prs, log=lambda n: (NOW - 60.0, QUEUED), now=lambda: NOW)))))
 check("3 an item that cannot be read passes", ok(gate(rel_live(anch=A77, item=lambda g: 1 / 0))), gate(rel_live(anch=A77, item=lambda g: 1 / 0)))
 check("3 an unreadable step reader passes", ok(gate(rel_live(anch=A77, step_prs=lambda m: 1 / 0))))
