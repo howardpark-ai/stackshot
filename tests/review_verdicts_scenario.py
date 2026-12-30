@@ -122,7 +122,7 @@ check("write: the reviewer's key stores a PASS", write(verdict())[0] == 200)
 check("write: the same verdict again is answered and stored once", write(verdict())[0] == 200 and len(rows()) == 1, rows())
 check("the record is 0600", rv.record_file().stat().st_mode & 0o777 == 0o600)
 st, got = read()
-check("read by patch id", st == 200 and got["on"] is False and got["verdict"] == "PASS" and set(got["verdicts"][0]) == {"base", "result", "run", "at"}, got)
+check("read by patch id", st == 200 and got["on"] is False and got["verdict"] == "PASS" and set(got["verdicts"][0]) == {"pr", "head", "base", "result", "run", "at"}, got)
 st, got = read({"repo": REPO, "pr": 7, "head": HEAD})
 check("read by repo, pr and head", st == 200 and got["verdict"] == "PASS", got)
 for name, tok in (("nobody", None), ("a machine token", MACHINE), ("a member's token", MEMBER), ("a caller pass", PASS), ("the portal token", PORTAL), ("the reviewer's key", REVIEWER)):
@@ -135,6 +135,8 @@ NEW_HEAD = "d" * 40
 check("a FAIL is stored", write(verdict("FAIL", run=2))[0] == 200)
 check("a later PASS is stored", write(verdict(head=NEW_HEAD, pr=8))[0] == 200)
 check("...and the FAIL still beats it, by patch id and under the new head", read()[1]["verdict"] == "FAIL" and read({"repo": REPO, "pr": 8, "head": NEW_HEAD})[1]["verdict"] == "FAIL")
+got = read()[1]
+check("a patch-id read shows the pull request and head of each row", [(r["pr"], r["head"], r["result"]) for r in got["verdicts"]] == [(7, HEAD, "PASS"), (7, HEAD, "FAIL"), (8, NEW_HEAD, "PASS")], got)
 P2 = "e" * 40
 write(verdict("UNCLEAR", head="f" * 40, patch_id=P2, pr=9)); write(verdict(head="f" * 40, patch_id=P2, pr=9, run=2))
 check("an UNCLEAR sticks too", read({"repo": REPO, "patch_id": P2})[1]["verdict"] == "UNCLEAR")
