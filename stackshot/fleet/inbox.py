@@ -38,6 +38,7 @@ DIR: Path = _cfg.state("inbox")
 FLAGS: Path = _cfg.state("anchor-hub")           # paused-<src>.json · held-<src>.txt (the fleet tool's holds) · held-resume-<src>.txt (a reboot's resume) · held-api-<src>.txt (the client API's holds), the three read as one list · release-<src>.txt, shared with the push path
 LEASE = 120.0                                    # s a handed-out line stays reserved for the puller that took it
 RETRY = 10.0                                     # s before a line whose delivery failed is offered again
+FULL_TAKE = 10.0                                 # s: a held poll takes again at least this often when stamp() has not moved: what only time changes (a lease that ran out, a session gone past its grace)
 SOURCES = ("hub", "msg")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 HEAD = {"hub": "[anchor]", "msg": "[stackshot]"}
@@ -217,6 +218,27 @@ def blocked(src: str) -> tuple[bool, set[str], set[str]]:
 def _held_in(src: str, match: Callable[[set[str]], bool]) -> str:
     """The name of the hold file whose keys `match` accepts, the names joined with ' and ' when several do, '' when none does."""
     return " and ".join(f for f in held_files(src) if match(_lines(FLAGS / f)))
+
+
+def stamp() -> tuple[Any, ...]:
+    """A cheap value that differs once a line was put or removed, a pause, hold or release file changed, or the session registry changed: a held poll takes again when it moves
+    instead of on every turn. Read it BEFORE the take it stands for, so a write that lands during the take moves it for the next turn. It does not cover what only time
+    changes (a lease running out, a session gone past its grace) nor the fleet's session rows: FULL_TAKE bounds those."""
+    def names(src: str) -> tuple[str, ...]:
+        try:
+            return tuple(sorted(os.listdir(DIR / src)))        # a line's file is never rewritten in place: a new line is a new name
+        except OSError:
+            return ()
+
+    def seen(f: str) -> tuple[int, int, int] | None:
+        try:
+            st = os.stat(FLAGS / f)
+            return st.st_ino, st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    flags = tuple(seen(f) for s in SOURCES for f in (*held_files(s), f"paused-{s}.json", f"release-{s}.txt"))
+    return tuple(names(s) for s in SOURCES), flags, _sr.signature()
 
 
 def _keys(it: dict[str, Any]) -> set[str]:
