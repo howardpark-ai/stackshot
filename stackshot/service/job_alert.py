@@ -75,6 +75,8 @@ _JOBALERT_LABEL = "job alert"                                      # the script'
 _JOBALERT_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
 _JOBALERT_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")      # an ISO time in UTC, the form every script on a machine can write
 _JOBALERT_PROJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,59}){0,2}")      # `scope/project`, an id or a bare slug; a single `-` is no project
+# `elsewhere`: "<board> <the project the job named, or ->"
+_JOBALERT_ELSEWHERE = re.compile(rf"([A-Za-z0-9][A-Za-z0-9_-]{{0,59}}) (-|{_JOBALERT_PROJECT.pattern})")
 _JOBALERT_KEEP = 20                                                                    # failed runs' times kept on the item (the newest); the count goes on past it
 _JOBALERT_SHOWN = 3                                                                    # failed runs listed in the description (the newest)
 _JOBALERT_AHEAD = dt.timedelta(minutes=5)                                              # how far past the server's clock a run's time may be (the machines' clocks differ a little); a later one is refused
@@ -230,10 +232,22 @@ def _jobalert_holder(project: str) -> tuple[str, str] | None:
     return next((hit for name in (target, project) if name and (hit := _gates.other_board_hit(name))), None)
 
 
-def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[int, dict[str, Any]] | None]:
+def _jobalert_refused_words(elsewhere: str) -> str:
+    """The item's words for a job that another board did not let its machine file (`elsewhere`, see
+    _JOBALERT_ELSEWHERE), "" for none or a text of another form (it never costs the alarm)."""
+    if not (m := _JOBALERT_ELSEWHERE.fullmatch(elsewhere)):
+        return ""
+    board, named = m.groups()
+    return (f"the job named {named}; " if named != "-" else "") + f"board {board} refused this machine's call"
+
+
+def _jobalert_project(project: str, elsewhere: str = "") -> tuple[
+        dict[str, Any] | None, str, tuple[int, dict[str, Any]] | None]:
     """The project the item is filed under -> (its record, why it is the general project's instead or "", None), or (None, "", the refusal). A project text names its page by the instance's label map, a page key or a
     `scope/project` label (`_jobalert_resolve`). A `-` or a project this server has no page for is the general project's: the page [job_alert] fallback_project names (none by default: an instance sets it); with that missing,
-    or naming no page, nothing can be filed and the caller is told (409). A text that names several pages is refused (409) too: the caller names the one it means by its full key."""
+    or naming no page, nothing can be filed and the caller is told (409). A text that names several pages is refused
+    (409) too: the caller names the one it means by its full key. `elsewhere` (a `-` sent after another board
+    refused the job's machine) is said in place of "the job names no project"."""
     why = ""
     try:
         reg = _registry("projects")
@@ -244,7 +258,8 @@ def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[i
             return rec, "", None
         if project != "-" and (hit := _jobalert_holder(project)):      # the live page is another board's: nothing can be filed here, and the client sends the call there
             return None, "", (409, {"error": f'project {hit[1]} is on board {hit[0]}, not here: send the call to that board (client.py --board {hit[0]} job-failed ...)', "board": hit[0], "project": hit[1]})
-        why = f"{project} is no project page here" if project != "-" else "the job names no project"
+        why = (f"{project} is no project page here" if project != "-"
+               else _jobalert_refused_words(elsewhere) or "the job names no project")
         general = _cfg.JOB_ALERT_FALLBACK_PROJECT.value()
         recs = _prj.refs(general, reg) if general else []
     except ValueError as e:
@@ -322,7 +337,8 @@ def _jobalert_pending_clear(mark: str) -> None:
         pass
 
 
-def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: str, machine: str) -> dict[str, Any]:
+def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: str, machine: str,
+                           elsewhere: str = "") -> dict[str, Any]:
     """The failed run joins the unit's pending record (one small file per unit and host, in the state folder; written whole to a temp name and renamed, so a reader never sees half of it); a time already on it counts once.
     The caller holds _JOBALERT_LOCK."""
     p = _jobalert_pending_path(mark)
@@ -331,7 +347,8 @@ def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: 
     at = _jobalert_instant(when)
     if not any(_jobalert_instant(t) == at for t in runs):
         runs = sorted([*runs, when], key=lambda t: _jobalert_instant(t))[-_JOBALERT_PENDING_KEEP:]
-        rec.update(count=int(rec.get("count") or 0) + 1, runs=runs, project=project, machine=machine)
+        rec.update(count=int(rec.get("count") or 0) + 1, runs=runs, project=project, machine=machine,
+                   elsewhere=elsewhere)
         rec["first"] = min(rec["first"], when, key=lambda t: _jobalert_instant(t))
         rec["last"] = max(rec["last"], when, key=lambda t: _jobalert_instant(t))
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -342,7 +359,10 @@ def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: 
 
 def _jobalert_open_pending(mark: str, rec: dict[str, Any], placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
     """The unit stayed failed past its grace period: its item opens with every failed run the record holds, and the record goes (kept when the item could not be filed, so the next call tries again). `placed` is _jobalert_place's answer for the record's project when the caller has it already: the roster is then not asked again."""
-    got = _jobalert_open(rec["project"], rec["unit"], rec["host"], [str(t) for t in rec["runs"]], int(rec.get("count") or len(rec["runs"])), rec["machine"], f"{_JOBALERT_LABEL} (a script on {rec['machine']})", mark, placed)
+    got = _jobalert_open(rec["project"], rec["unit"], rec["host"], [str(t) for t in rec["runs"]],
+                         int(rec.get("count") or len(rec["runs"])), rec["machine"],
+                         f"{_JOBALERT_LABEL} (a script on {rec['machine']})", mark, placed,
+                         str(rec.get("elsewhere") or ""))
     if got[0] == 200:
         _jobalert_pending_clear(mark)
     return got
@@ -387,7 +407,9 @@ def jobalert_tick() -> None:
 
 def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py job-failed <unit> <host> <ISO-Z time> <project>`: a scheduled job ended a run in failure on a machine.
-    body: unit, host, time (ISO UTC, the failing run's), project (a page key, a `scope/project` label, or `-` for none): all text, nothing else is taken.
+    body: unit, host, time (ISO UTC, the failing run's), project (a page key, a `scope/project` label, or `-` for
+    none): all text. The only other key is `elsewhere` (the route writes it from the X-Stackshot-Job-Elsewhere
+    header: the board that refused this machine's call and the project the job named), which the item of a `-` says.
     One open item per (unit, host), filed through create_item (the create tool's own code: the subject, description and next gates, the project page, the GitHub mirror; a refusal is the tool's text, 400), marked
     metadata.job_alert = "<unit> on <host>". The mover is the project's builder (agents._builder_agent), named in needs and told once, at the create; the creator is the project's front agent (its -main
     first; a project that lists none has its lead instead, `anchors.background_lead`: the page's keeper, else its builder); a project with no builder is moved by that -main agent and says so. A `-` or a project this server has no page for goes to the general project ([job_alert] fallback_project: the page that holds it; none by default) and
@@ -399,6 +421,8 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     that time has passed (`_jobalert_sweep`), with every failed run the record holds. A project whose live page is another board's (`_jobalert_holder`) is refused at once, 409 with `board` set: the client posts it to that board. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
     The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
     -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent is listed (the board's roster) and the page no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
+    body = dict(body)
+    elsewhere = str(body.pop("elsewhere", "")).strip()
     got, bad = _jobalert_check(body, ("unit", "host", "time", "project"))
     if bad:
         return bad
@@ -416,13 +440,15 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
                 if last_ok is not None and _jobalert_instant(when) <= last_ok:      # a failure no later than the success that closed the last item (a retry, a call that came late): that item had it
                     return 200, _jobalert_answer(last_gid, unit, host, "seen")
                 if _jobalert_grace(unit) <= 0:      # a one-shot unit, or one that cannot heal inside any window: its item opens at once
-                    return _jobalert_open(project, unit, host, [when], 1, machine, by, mark)
-                placed = _jobalert_place(project)      # the one roster read for this call's own project
+                    return _jobalert_open(project, unit, host, [when], 1, machine, by, mark, elsewhere=elsewhere)
+                placed = _jobalert_place(project, elsewhere)      # the one roster read for this call's own project
                 if (refused := placed[4]):      # nowhere to file it: the call says so now, not at the later call that would open it
                     return refused
-                rec = _jobalert_pending_note(mark, unit, host, when, project, machine)
+                rec = _jobalert_pending_note(mark, unit, host, when, project, machine, elsewhere)
                 if (_jobalert_instant(when) - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(unit):      # it has stayed failed past its grace period, counted from the first failure
-                    return _jobalert_open_pending(mark, rec, placed if rec["project"] == project else None)      # a record whose first failure named another project is placed afresh
+                    # a record whose first failure named another project is placed afresh
+                    same = (rec["project"], rec.get("elsewhere", "")) == (project, elsewhere)
+                    return _jobalert_open_pending(mark, rec, placed if same else None)
                 return 200, {"item": "", "unit": unit, "host": host, "project": project, "mover": "", "owner": "", "action": "pending", "failures": int(rec["count"]), "fallback": False}
     except ToolError as e:
         return 400, {"error": str(e)}
@@ -502,10 +528,11 @@ def _jobalert_again(gid: str, unit: str, host: str, machine: str) -> None:
         _writes.save(gid, item, note="job alert: failing again")
 
 
-def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, bool, tuple[int, dict[str, Any]] | None]:
+def _jobalert_place(project: str, elsewhere: str = "") -> tuple[
+        dict[str, Any] | None, str, str, bool, tuple[int, dict[str, Any]] | None]:
     """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), whether that keeper is a front agent (False: the lead), None), or (None, "", "", False, the refusal).
     Asked at the first failure too, so a refusal (no project to file under, no front agent) is the call's answer even while the failure is only pending."""
-    rec, why, bad = _jobalert_project(project)
+    rec, why, bad = _jobalert_project(project, elsewhere)
     if bad:
         return None, "", "", False, bad
     assert rec is not None
@@ -539,11 +566,13 @@ def _jobalert_step_of(gid: str, unit: str, host: str) -> str:
     return _jobalert_step(unit, str(meta_of(_svcstore._load(gid)).get("job_alert_host") or host))
 
 
-def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str, placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
+def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str,
+                   placed: tuple | None = None, elsewhere: str = "") -> tuple[int, dict[str, Any]]:
     """File the item of a unit that stays failed: `runs` are its failed runs' times (the newest kept), `count` how many there were. Its mover is the project's lead (`_jobalert_lead`), never a member and never the
     front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go), and where that is the board's front agent behind the board's `back` field, the
     project's lead or the back session (front_turn.mover_for); only the keeper of record is the front agent."""
-    rec, why, owner, fronted, bad = placed or _jobalert_place(project)      # `placed`: the caller read it already, so the roster is asked once for this filing
+    # `placed`: the caller read it already, so the roster is asked once for this filing
+    rec, why, owner, fronted, bad = placed or _jobalert_place(project, elsewhere)
     if bad:
         return bad
     assert rec is not None

@@ -345,6 +345,81 @@ with TestClient(app, raise_server_exceptions=False) as web:
     status, out = job(VM, "job-ok", VM, "fixture-b.service")
     check("own: the job's next run closes it", status == 200 and not alerts(VM) and alerts(OTHER), (status, out, alerts(VM), alerts(OTHER)))
 
+    # ---------------------------------------------------------------- a job whose project the VM's token cannot file
+    # under: every form of the project ends as an item on this board, or exit 1
+    import contextlib, io
+    from stackshot.fleet import client as _cl
+    from stackshot.service import job_alert as _ja
+    side_record = SIDE / "state/projects-own.json"
+    side_was, job_was = side_record.read_text(), dict(_cfg.CFG.get("job_alert") or {})
+    real = _cl._boards, _cl._activate, _cl.post
+
+    # the client's HTTP boundary: this board is the real app, the other one does not know the token
+    def client_post(what, body, timeout=20.0, raw=None, headers=None):
+        if _cl._CALL.get("board"):
+            return 401, {"error": "unknown token"}
+        hdr = {"Authorization": "Bearer " + TOKENS[VM], **(headers or {})}
+        r = web.post(f"/bd/client/{what}", headers=hdr, json=body, follow_redirects=False)
+        settle()
+        return r.status_code, r.json()
+
+    def client_job(unit, project):
+        out, err = io.StringIO(), io.StringIO()
+        _cl._CALL.clear(); _cl._CALL.update(cli=True, board="")
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = _cl.job_failed([unit, VM, SEEN, project])
+        return rc, out.getvalue().strip(), err.getvalue()
+
+    def alert_text(unit):
+        gids = _ja._jobalert_open_items(f"{unit} on {VM}")
+        return "".join(json.loads(_path(g).read_text())["description"] for g in gids)
+
+    try:
+        _cl._boards = lambda: ("main", [], {"side-board": object()})
+        _cl._activate = lambda name, board: (_cl._CALL.clear(), _cl._CALL.update(cli=True, board=name), "")[2]
+        _cl.post = client_post
+        _cfg.CFG["job_alert"] = {**job_was, "projects": {"shop/cart": "projects/ferry"},
+                                 "fallback_project": "projects/alpha"}
+        published = json.loads(side_was)
+        published["by_key"]["projects/alpha"] = "prj_dev20002"      # one page both boards hold live
+        published["projects"]["prj_dev20002"] = {"id": "prj_dev20002", "key": "projects/alpha", "keeper": "",
+                                                 "agents": AGENTS, "retired": False, "status": "active"}
+        side_record.write_text(json.dumps(published))
+        refused = "; board side-board refused"
+        forms = [("a page key of the other board", "projects/ferry", 409, "the job named projects/ferry" + refused),
+                 ("a label the instance maps to the other board's page", "shop/cart", 409,
+                  "the job named shop/cart" + refused),
+                 ("a scope/project label of the other board", "ops/ferry", 200, "ops/ferry is no project page here"),
+                 ("a page both boards have", "projects/alpha", 200, ""),
+                 ("a page key no board has", "infra/lantern", 200, "infra/lantern is no project page here"),
+                 ("a second page key no board has", "projects/teapot", 200,
+                  "projects/teapot is no project page here")]
+        for n, (form, project, answer, said) in enumerate(forms):
+            unit = f"fixture-form-{n}.service"
+            status, got = post(VM, "job-failed", {"unit": unit, "host": VM, "time": SEEN, "project": project})
+            check(f"form {form}: this board answers the VM's token {answer}, with `board` when it is a 409",
+                  status == answer and (answer != 409 or got.get("board") == "side-board"), (status, got))
+            rc, out, err = client_job(unit, project)
+            check(f"form {form}: it ends as one item on this board",
+                  rc == 0 and out and len(_ja._jobalert_open_items(f"{unit} on {VM}")) == 1 and said in alert_text(unit),
+                  (rc, out, err, alert_text(unit)))
+            status, got = post(VM, "job-ok", {"unit": unit, "host": VM, "time": SEEN})
+            check(f"form {form}: the job's next run closes it",
+                  status == 200 and got["closed"] == [out], (status, got))
+        del _cfg.CFG["job_alert"]["fallback_project"]
+        for n, project in enumerate(("projects/ferry", "shop/cart", "infra/lantern")):
+            rc, out, err = client_job(f"fixture-none-{n}.service", project)
+            lines = [x for x in err.splitlines() if "job-failed not sent" in x]
+            check(f"{project} with no fallback_project here: exit 1, one line that says each refusal, nothing filed",
+                  rc == 1 and not out and len(lines) == 1 and "no general project is set" in lines[0]
+                  and (project == "infra/lantern" or "board side-board refused [401] unknown token" in lines[0])
+                  and not _ja._jobalert_open_items(f"fixture-none-{n}.service on {VM}"), (rc, out, err))
+    finally:
+        _cl._boards, _cl._activate, _cl.post = real
+        _cl._CALL.clear()
+        _cfg.CFG["job_alert"] = job_was
+        side_record.write_text(side_was)
+
     # ---------------------------------------------------------------- the poll's `sleeping`: marks on the sessions the VM takes lines for alone
     OFF, OFF_ID, NAP_ID = "home-sparrow-unlisted", uid(105), uid(104)
     _clients.checkin(VM, [{"uuid": OFF_ID, "name": OFF}, {"uuid": NAP_ID, "name": HAND}])      # both on the VM's record; the list gives it HAND alone

@@ -860,6 +860,9 @@ async def client_write(request: Request):
         except asyncio.CancelledError:      # the server is stopping while it holds this poll: answer empty, no traceback, no 500;
             deliveries = []                 # a line taken in that moment is leased, and returns to the inbox when its lease runs out
         return JSONResponse({"deliveries": deliveries, "machine": machine, "current": current}, headers=nocache)
+    # a header, so a server that does not read it takes the call all the same
+    if what == "job-failed" and (said := request.headers.get("x-stackshot-job-elsewhere")):
+        body = {**body, "elsewhere": said}
     status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
         _requestlog.note(request, route="/client/" + what)          # a verb the table took is a route of its own; a guess stays `/client/{other}` in the request log

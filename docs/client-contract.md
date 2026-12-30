@@ -602,6 +602,15 @@ POST /client/job-failed   {"unit", "host", "time", "project"}  ->  200 {item, un
 POST /client/job-ok       {"unit", "host", "time"}             ->  200 {unit, host, closed: [ids as shown], note}
 ```
 
+**A board that does not let the machine in.** When the job's project is another board's, the client sends
+`job-failed` there; if that board answers 401 (it does not know the token) or 403 (the call is not open to it), or
+this machine has no way to call it, the client files the run once on the machine's own board, with `-` as the
+project, so under that board's `[job_alert] fallback_project`. It sends
+`X-Stackshot-Job-Elsewhere: <board> <project the job named>` with it, and the item says both; a server that does not
+read the header files it as a job with no project. With no `fallback_project` there, or any other refusal, the
+command exits 1 with one stderr line that says both refusals. A board that is not reached, or answers any other
+error, is as before.
+
 400 a check or a refusal (a key outside the body's keys, a malformed unit, host, time or project, or the tool's own text for the item); 409 no front agent is listed (the board's roster) and no background agent (nobody to keep the item; its text says so), a project key or label that names several pages (send its full key), or no general project to file a job with no project under (the instance has no `[job_alert] fallback_project` set, or it names no page); 503 the project record cannot be read. All four fields are text.
 
 - **One open item per unit and host, read from the item itself.** The item is marked `metadata.job_alert` = `<unit> on <host>`, and the failed runs' times (the newest 20), their count, the unit, the host and the note on where it was filed are in its metadata too, so a restart of the server loses nothing. A failure while an item with the mark is open adds the run's time and counts it (`action: added`) and files nothing; a time the item already holds counts once (`action: seen`), so a call sent twice is one failure; a failure after the close opens a new item, unless its time is no later than the success that closed the last item (the close keeps that time in `metadata.closed_by_ok_at`): a retry or a call that came late is `seen` on that closed item and opens nothing. Unit and host are matched exactly, case-sensitive, so the failure hook and the success hook must send the same host string (`Host-A` and `host-a` are two jobs).
