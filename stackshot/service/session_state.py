@@ -21,7 +21,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import nums as _nums
 from stackshot.core import readonly as _ro
@@ -58,7 +57,7 @@ def _board() -> str:
     name = _registry_agents.own_board()
     if name:
         return name
-    return _boards.MAIN if os.path.realpath(_cfg.PATH) == os.path.realpath(os.path.expanduser(_cfg.INSTANCE_CONFIG)) else ""
+    return "main" if os.path.realpath(_cfg.PATH) == os.path.realpath(os.path.expanduser(_cfg.INSTANCE_CONFIG)) else ""
 
 
 def enabled() -> bool:
