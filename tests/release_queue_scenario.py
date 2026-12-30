@@ -1305,12 +1305,12 @@ def gate_lines(s): return [l.split() for l in (s["dir"] / "gate.log").read_text(
 # [release] review_verdicts on, a group: `salamander mq add` takes no head and nothing gates again, so every merged commit is judged before the deploy
 s = grp("on-group-review-on", verdicts="on", fplist=f"{M2},{M1}")
 check("second review, group: each PR is judged before the hand-over and again with its own merge commit before the one deploy", s["rc"] == 0 and s["deploys"] == [M2]
-      and {(l[0], l[4]) for l in gate_lines(s) if "--merged" in l} == {("23", M1), ("25", M2)}, (s["rc"], gate_lines(s), glog(s)[-900:]))
+      and {(l[0], l[4]) for l in gate_lines(s) if "--merged" in l} == {("23", M1), ("25", M2)}, (s["rc"], gate_lines(s), s["log"][-900:]))
 s = grp("on-group-review-fail-queued", verdicts="on", fplist=f"{M2},{M1}", gate_alarm="25", gate_merged_only="1")
-check("second review, group: a FAIL that came while queued stops the deploy of the whole tree and pauses the release queue", s["rc"] != 0 and not s["deploys"] and s["paused"] and "FAILED at second review" in prlog(s, 25), (s["rc"], s["deploys"], s["paused"], glog(s)[-900:]))
+check("second review, group: a FAIL that came while queued stops the deploy of the whole tree and pauses the release queue", s["rc"] != 0 and not s["deploys"] and s["paused"] and "FAILED at second review" in prlog(s, 25), (s["rc"], s["deploys"], s["paused"], s["log"][-900:]))
 s = grp("on-group-review-ff-head", verdicts="on", prstate=f"23=MERGED#{H1},25=OPEN", mq_prs=f"25=merged@{M2[:7]}", landing=f"{H1}={M2}/{M1}", fullshas=f"{M1},{M2},{H1}", fplist=f"{M2},{M1}", files=QF(["23", "25"], started=["23"]))
 check("second review, group: a PR merged already that reads head:<oid> is judged on the commit that brought it in", s["rc"] == 0 and s["deploys"] == [M2]
-      and ["--merged", M1] in [l[3:5] for l in gate_lines(s) if l[0] == "23"], (s["rc"], gate_lines(s), glog(s)[-900:]))
+      and ["--merged", M1] in [l[3:5] for l in gate_lines(s) if l[0] == "23"], (s["rc"], gate_lines(s), s["log"][-900:]))
 s = grp("on-group-review-off", gate_alarm="25", gate_merged_only="1")
 check("second review, group, switch off: two calls of three words, nothing judged after the merge", s["rc"] == 0 and s["deploys"] == [M2] and [len(l) for l in gate_lines(s)] == [3, 3], (s["rc"], gate_lines(s)))
 

@@ -2095,12 +2095,12 @@ s = fast("second-review-merged-refused", viewstate="MERGED", gate_alarm="23", ga
 check("second review: a refused PR that is merged already is not deployed", s["rc"] != 0 and not s["deployed"] and "FAILED at second review" in s["log"] and s["paused"], (s["rc"], s["log"][-600:]))
 # an earlier release left PR 25 merged and refused: the next release, of another PR, does not deploy it along
 EARLIER = "ea" * 20
-s = fast("second-review-held", merge="ok", verdicts="on", gate_alarm="25", history=",".join([GOOD, BASE, EARLIER, MERGE]), fplist=f"{MERGE},{EARLIER}", fullshas=EARLIER, files={"releases/review-owed": f"25 {EARLIER}\n"})
+s = fast("second-review-held", merge="ok", verdicts="on", gate_alarm="25", history=",".join([GOOD, BASE, EARLIER, MERGE]), live=BASE, live_after=MERGE, fplist=f"{MERGE},{EARLIER}", fullshas=EARLIER, files={"releases/review-owed": f"25 {EARLIER}\n"})
 check("second review, on: a commit an earlier release still owes is judged before the deploy, and its refusal stops the deploy", s["rc"] != 0 and merges(s) and not s["deployed"] and s["paused"]
       and any(l[0] == "25" and l[3:5] == ["--merged", EARLIER] for l in gated(s)), (s["rc"], gated(s), s["log"][-900:]))
-s = fast("second-review-held-passes", merge="ok", verdicts="on", history=",".join([GOOD, BASE, EARLIER, MERGE]), fplist=f"{MERGE},{EARLIER}", fullshas=EARLIER, files={"releases/review-owed": f"25 {EARLIER}\n"})
+s = fast("second-review-held-passes", merge="ok", verdicts="on", history=",".join([GOOD, BASE, EARLIER, MERGE]), live=BASE, live_after=MERGE, fplist=f"{MERGE},{EARLIER}", fullshas=EARLIER, files={"releases/review-owed": f"25 {EARLIER}\n"})
 check("second review, on: once it passes the deploy goes on", s["rc"] == 0 and s["deployed"] and any(l[0] == "25" for l in gated(s)), (s["rc"], gated(s), s["log"][-900:]))
-s = fast("second-review-held-off", merge="ok", gate_alarm="25", history=",".join([GOOD, BASE, EARLIER, MERGE]), files={"releases/review-owed": f"25 {EARLIER}\n"})
+s = fast("second-review-held-off", merge="ok", gate_alarm="25", history=",".join([GOOD, BASE, EARLIER, MERGE]), live=BASE, live_after=MERGE, files={"releases/review-owed": f"25 {EARLIER}\n"})
 check("second review, off: the list is not read", s["rc"] == 0 and s["deployed"] and [l[0] for l in gated(s)] == ["23"], (s["rc"], gated(s)))
 
 finish()
