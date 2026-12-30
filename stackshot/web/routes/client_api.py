@@ -784,7 +784,7 @@ async def _capped_body(request: Request, svc: Any) -> tuple[bytes | None, str]:
 
 
 async def _session_state_write(request: Request, key: str) -> Response:
-    """`POST /client/session-state` with an agent key: the VM is the one the key's record names (service/session_state.py `vm_of`)."""
+    """`POST /client/session-state` with an agent key: the VM is the one the server holds for that key (service/session_state.py `vm_of`)."""
     from starlette.concurrency import run_in_threadpool
     nocache = {"Cache-Control": "no-store"}
     machine = await run_in_threadpool(_session_state.vm_of, key)

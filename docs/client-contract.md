@@ -431,13 +431,20 @@ A board's agents VM tells the server the state of its own sessions, and the boar
 ```toml
 [session_state]
 boards = ["main", "example-board"]
+
+[session_state.vms]      # only for keys whose record names no VM
+"example-agent" = "example-vm"
 ```
 
 - A name is the board's `[behind_frontdoor] board_name`. The main board is `main` when nothing else names it; another board with no `board_name` goes by its folder under the boards folder.
 - The table is read from the instance config on every board of the instance (a copy in a board's own file is not read). It routes nothing: it is not part of `[agents_box]`, and a board needs no entry there.
 - A missing table, a `boards` that is not a list and a name no board has leave the board off.
+- `vms` names the VM of an agent's VM-held key whose record names none. The server's operator alone writes it. The agent name matches in any case; the VM name is the machine name the server knows the VM by, matched exactly. A missing table, one that is no table and a value that is no text name no VM.
 
-- **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: a VM-held key that `vm/keys.py issue` made. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is the one the key's record names.
+- **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: an agent's VM-held key. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is never read from the request:
+  - A key that `vm/keys.py issue` made carries the VM's token and a member: the VM is the one its record names, and the member must have the board. If `vms` names another VM for the agent, the key is refused.
+  - A VM-held key with no VM token is taken only for an agent `vms` lists, as that VM. A member its record names must have the board.
+  - Either key works only on the board its record names, which must be listed in `boards`.
 - **The script client.** `stackshot/fleet/client.py post session-state --file <path>` sends the file byte for byte, with the VM's agent key in `STACKSHOT_CLIENT_PASS`. A file over 64,000 bytes is refused there.
 - **The body**, these fields and no other (the names and lists are in `stackshot/service/session_state.py`):
 
@@ -628,7 +635,7 @@ alert_to = "a-session"          # told of a hit cap or of verdicts that are not 
 ```
 
 - **Write.** `POST /client/review-verdict`, bearer the reviewer's key: exactly `{repo, pr, head, base, patch_id, result, reasons, run}`; `result` is `PASS`, `FAIL` or `UNCLEAR`, `run` 1 or 2, `head`, `base` and `patch_id` 40 hex digits, `reasons` at most 5 lines and 600 characters. No other key, token, pass or sign-in writes, and the reviewer's key calls nothing else. No token over the API mints a name ending `-verdict`. The route is 404 while no key is set.
-- **Read.** `POST /client/review-verdicts`, bearer a delivery key `[vm_github] delivery` names: `{repo, pr, head}` or `{repo, patch_id}` → `{"on", "verdict", "verdicts": [{"base", "result", "run", "at"}]}`. `reasons` is never answered. A release calls `python3 -m stackshot.core.review_verdicts check <repo> --patch-id <id>` or `commit <repo> <commit>` (exit 0 passes; with the switch off it passes without looking at a commit or diff; over ssh when `[release] deploy_ssh` names the server). The change to release.sh and `tools/review_gate.py` that makes these calls is separate and not yet in.
+- **Read.** `POST /client/review-verdicts`, bearer a delivery key `[vm_github] delivery` names: `{repo, pr, head}` or `{repo, patch_id}` → `{"on", "verdict", "verdicts": [{"pr", "head", "base", "result", "run", "at"}]}`, each row naming the pull request and head it was recorded on. `reasons` is never answered. A release calls `python3 -m stackshot.core.review_verdicts check <repo> --patch-id <id>` or `commit <repo> <commit>` (exit 0 passes; with the switch off it passes without looking at a commit or diff; over ssh when `[release] deploy_ssh` names the server). The change to release.sh and `tools/review_gate.py` that makes these calls is separate and not yet in.
 - **What stands.** A verdict is judged by its patch id: a FAIL beats every PASS, then UNCLEAR does, whatever the head or pull request. The record is one append-only file in the state folder.
 - **A rerun.** The board's owner, signed in on the board, opens `/review-verdicts/allow?repo=<owner/name>&patch_id=<id>` and presses the button. Only verdicts written after it count.
 - **Caps.** a `PASS` is turned away once one repo, pull request and head has 4 verdicts since the last allow, or 100 were written in 24 hours; a `FAIL` or `UNCLEAR` is stored past both. A hit cap, and a verdict a release asked for that is still missing an hour later, are each told to `alert_to` at most once in 24 hours.

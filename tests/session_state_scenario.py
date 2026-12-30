@@ -11,6 +11,7 @@ Fixture sessions in a temporary folder, the real server's routes, keys issued by
   8  the VM's key opens this one call and no other; no other key or token posts here
   9  `client.py post session-state --file` sends the file with the key in $STACKSHOT_CLIENT_PASS, and prints the key nowhere
  10  the main board is named like any other, with no `[agents_box]` entry: on when listed, off when not
+ 11  `[session_state] vms` names the VM of a VM-held key with no VM token, and of no other key; it never overrides the record of a key that has one
 
     tests/run-suite session_state       -> exit 0 / 1"""
 import ast, contextlib, hashlib, io, json, logging, os, pathlib, sys, time, types, urllib.error, urllib.parse
@@ -244,6 +245,52 @@ with TestClient(app) as c:
         for k, v in env_was.items():
             if v is None: os.environ.pop(k, None)
             else: os.environ[k] = v
+
+    # ------------------------------------------------------------ 11. the table of VMs (before 8, which ends by revoking the VM's token)
+    def table(vms, board="testboard"):
+        turn([board])
+        _cfg.CFG["session_state"]["vms"] = vms
+    record = KS._load()["vm-back"]      # issued as tools/agent_keys.py issues one: no VM token, no member, this box as its machine
+    check("11 the key's record names no VM", record["mark"] == KS.VM_HELD and "vm_token" not in record and "member" not in record and record["machine"] not in VM_TOKEN, sorted(record))
+    FILE.unlink(missing_ok=True)
+    post(TWO, report({"other-build": entry()}))
+    two = stored()["vm-two"]
+    table({"VM-Back": "vm-one"})
+    r = post(BY_HAND, report({"vm-back": entry(), "other-build": entry("idle")}))
+    check("11 a listed key is taken as the VM the table names, and another VM's rows stay", r.status_code == 200 and set(stored()["vm-one"]["sessions"]) == {"vm-back"} and stored()["vm-two"] == two, (r.status_code, r.text, stored()))
+    r = post(BY_HAND, report({}))
+    check("11 ... and its empty push ends its VM's report alone", r.status_code == 200 and stored()["vm-one"]["sessions"] == {} and stored()["vm-two"] == two, (r.status_code, r.text, stored()))
+    kept = stored()
+    r = post(BY_HAND, report({}, machine="vm-two"))
+    check("11 a machine in the body is refused", r.status_code == 400 and stored() == kept, (r.status_code, r.text))
+    for value in (None, "vm-one", ["vm-back"], {}, {"vm-back": 1}, {"vm-back": ["vm-one"]}, {"vm-back": ""}, {"vm-front": "vm-one"}, {"vm-back": "vm-one", "VM-BACK": "vm-two"}):
+        table(value)
+        r = post(BY_HAND, report({}))
+        check(f"11 refused with vms = {value!r}", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+    listed = {"vm-back": "vm-one", NAMES["a"][0]: "vm-one"}
+    table(listed)
+    for label, token, codes in (("a listed ordinary key", PLAIN, (401,)), ("this box's machine token", box_token, (403, 404)), ("the VM's machine token", VM_TOKEN["vm-one"], (403, 404))):
+        r = post(token, report({}))
+        check(f"11 refused: {label}", r.status_code in codes and stored() == kept, (r.status_code, r.text))
+    table(listed, "nosuch")
+    r = post(BY_HAND, report({}))
+    check("11 refused while the board is not listed", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+    _cfg.CFG["behind_frontdoor"]["board_name"] = "otherboard"
+    table(listed, "otherboard")
+    r = post(BY_HAND, report({}))
+    check("11 refused on a board the key's record does not name", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+    _cfg.CFG["behind_frontdoor"]["board_name"] = "testboard"
+    table({"vm-front": "vm-two"})
+    r = post(ONE, report({}))
+    check("11 refused: the table and the record of a VM's key disagree", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+    table({"vm-front": "vm-one"})
+    r = post(ONE, report({"vm-front": entry()}))
+    check("11 taken: the table and the record agree", r.status_code == 200 and set(stored()["vm-one"]["sessions"]) == {"vm-front"}, (r.status_code, r.text))
+    kept = stored()
+    table({"vm-moved": "vm-one"})
+    r = post(KS.issue("vm-moved", member="Nobody", mark=KS.VM_HELD), report({}))
+    check("11 refused: a listed key of a member who does not have the board", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+    turn(["testboard"])
 
     # ------------------------------------------------------------ 8. one call for one key
     kept = stored()

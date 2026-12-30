@@ -3,7 +3,8 @@
 
     deploy_timer.py                  one tick: deploy the allowed commit when every gate is open, then check the server
     deploy_timer.py facts <commit>   what an allow of that commit would cover: its PRs' verify PASS lines, the listed paths, database changes
-    deploy_timer.py allow <commit>   print those facts, then record one yes for that one commit
+    deploy_timer.py allow <commit> [--reader <PR>=<session>]...
+                                     print those facts, then record one yes for that one commit, with the reader of each merged PR as given by whoever allows
     deploy_timer.py stop [why...]    the stop switch: no tick moves anything until `resume`
     deploy_timer.py resume           the way back from `stop`, typed or set by the timer itself
     deploy_timer.py status           the switch, the live commit, the allows, the failed commits and the alarms not yet delivered
@@ -74,6 +75,7 @@ NOTICE_PATHS = ("tests/tool_text.snapshot/*", "stackshot/model/next_rules.py", "
 DRILL = "STACKSHOT_DEPLOY_DRILL"      # a full commit id whose after-deploy check counts as failed; only with drill_allowed
 SENDER = "deploy-timer"
 COMMAND = "sudo stackshot-deploy"      # the wrapper tools/deploy_timer_install.sh writes
+READERS = " --reader <PR>=<session> (one for each merged PR that `facts` names)"
 LIVE_TIMEOUT = 240
 NOTICE_TIMEOUT = 60
 RETRY = 600      # an allowed commit that was not deployed: GitHub is asked about it again no sooner than this...
@@ -84,7 +86,7 @@ RELEASED_TIMEOUT = 600      # every `client.py released` of one deploy together
 ROOT_GROUPS = ("root", "sudo", "wheel", "admin", "docker", "lxd", "incus-admin", "disk")
 NO_ADDRESS = ("example.com", "example.org", "example.net")
 SHA = r"[0-9a-f]{40}"
-READER = re.compile(r"^reader: +([A-Za-z0-9][A-Za-z0-9._-]*)[ \t\r]*$", re.M)      # the line of a PASS comment that names the reader's session
+READER = re.compile(r"([1-9][0-9]*)=([A-Za-z0-9][A-Za-z0-9._-]*)")      # what follows --reader: a PR number and its reader's session
 def standin() -> bool:
     return os.environ.get(STANDIN) == "1" and os.geteuid() != 0
 
@@ -616,48 +618,52 @@ def read_pull(pr: int, repo: str) -> dict:
 rg.read_pull = read_pull
 
 
-def pr_facts(number: int, merge: str, base: str, head: str, entries: list[str], db_paths: list[str]) -> tuple[list[str], bool]:
-    """One merged PR: its author, what it touches, and every verify PASS comment that covers its diff, as GitHub records it; and whether one of them names its reader and this exact head."""
+def pr_facts(number: int, merge: str, base: str, head: str, entries: list[str], db_paths: list[str], reader: str | None) -> tuple[list[str], bool]:
+    """One merged PR: its author, what it touches, and every verify PASS comment that covers its diff, as GitHub records it; and whether one of them names this exact head."""
     pull = rg.read_pull(number, repository())
     names = changed(base, merge)
     listed = [n for n in names if rg.listed(n, entries)]
     database = [n for n in names if any(fnmatch.fnmatchcase(n, g) for g in db_paths)]
     now = rg.patch_id(head, base)
     try:
-        author, passes, named = rg.who(pull["author"]), [], False
+        author, passes, exact = rg.who(pull["author"]), [], False
         for c in pull["comments"]["nodes"]:
             by = rg.who(c.get("author"))
             first, _, rest = (c.get("body") or "").partition("\n")
             m = rg.VERDICT_RE.fullmatch(first.rstrip("\r"))
             if m and by in rg.ALLOWED and (by != author or by == rg.BOT) and (m[1] == now or m[2] == head):
-                reader = READER.search(rest)
-                named = named or bool(reader and m[2] == head)
-                passes.append(f"  verify PASS by {printable(c['author']['login'])} at {printable(c['createdAt'])}, head {m[2]}, reader {reader[1] if reader else 'NOT NAMED'}" + (f": {printable(rest)[:300]}" if rest.strip() else ""))
+                exact = exact or m[2] == head
+                passes.append(f"  verify PASS by {printable(c['author']['login'])} at {printable(c['createdAt'])}, head {m[2]}, reader {reader or 'not given'}" + (f": {printable(rest)[:300]}" if rest.strip() else ""))
         opened = printable((pull["author"] or {}).get("login") or "?")
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise du.Refused(f"the comments of PR #{number} could not be read") from e
-    return [f"PR #{number} opened by {opened}; listed paths: {listing(listed) or 'none'}; database: {listing(database) or 'none'}; PASS comments for this diff: {len(passes)}", *passes], named
+    return [f"PR #{number} opened by {opened}; listed paths: {listing(listed) or 'none'}; database: {listing(database) or 'none'}; PASS comments for this diff: {len(passes)}", *passes], exact
 
 
-def facts(cfg: dict, base: str, target: str) -> tuple[str, list[str]]:
-    """What the person who allows `target` checks: for each PR since `base` its PASS lines, then the listed paths and database changes of the whole step. Second, what `allow` refuses for."""
+def facts(cfg: dict, base: str, target: str, readers: dict[int, str]) -> tuple[str, list[str], list[int]]:
+    """What the person who allows `target` checks: for each PR since `base` its PASS lines, then the listed paths and database changes of the whole step. Second, what `allow` refuses for; third, the merged PRs `readers` names no reader for."""
     text = du.git("show", f"{base}:{rg.LIST}", check=False).stdout
     entries = [e for e in (x.split("#", 1)[0].strip() for x in text.splitlines()) if e]
     lines = [f"commit {target} (changes since {base})", f"required checks: merge queue {queue_verdict(target)}, main's run {main_verdict(target)}"]
-    lacking = []
+    lacking, merged = [], []
     for line in du.git("log", "--first-parent", "--reverse", "--format=%H%x09%P%x09%s", f"{base}..{target}").stdout.splitlines():
         sha, parents, subject = line.split("\t", 2)
         m = re.match(r"Merge pull request #([0-9]+) ", subject)
         if m and len(parents.split()) == 2:
             first, head = parents.split()
-            said, named = pr_facts(int(m[1]), sha, first, head, entries, cfg["db_paths"])
+            merged.append(int(m[1]))
+            said, exact = pr_facts(int(m[1]), sha, first, head, entries, cfg["db_paths"], readers.get(int(m[1])))
             lines += said
-            if not named:
-                lacking.append(f"PR #{m[1]} has no verify PASS with head={head} and a `reader: <session>` line")
+            if not exact:
+                lacking.append(f"PR #{m[1]} has no verify PASS with head={head}")
         else:
             lines.append(f"{sha[:12]} is NOT the merge of a pull request: {printable(subject)[:100]}")
             lacking.append(f"{sha[:12]} is not the merge of a pull request")
-    lines.append("The PRs' comments are written by shared accounts: a login names no reader unless the comment's text does.")
+    lacking += [f"--reader names PR #{n}, which is not merged in this range" for n in readers if n not in merged]
+    unread = [n for n in merged if n not in readers]
+    lines.append("The PRs' comments are written by shared accounts: a login names no reader, so whoever allows names each PR's.")
+    if unread:
+        lines.append(f"`allow` needs: {' '.join(f'--reader {n}=<session>' for n in unread)}")
     listed, db = guarded(base, target), db_changes(base, target, cfg["db_paths"])
     lines.append(f"listed paths touched (two readers): {'yes: ' + listing(listed) if listed else 'no'}")
     lines.append(f"database change: {'yes: ' + listing(db) if db else 'no'}")
@@ -665,7 +671,7 @@ def facts(cfg: dict, base: str, target: str) -> tuple[str, list[str]]:
     if why:
         lines.append(f"THE TIMER WILL REFUSE THIS COMMIT: {why}")
     lines += [f"ALLOW WILL REFUSE: {x}" for x in lacking]
-    return "\n".join(lines), lacking
+    return "\n".join(lines), lacking, unread
 
 
 # ---------------------------------------------------------------- after a deploy
@@ -763,7 +769,7 @@ def conclude(store: Store, cfg: dict, rc: int, said: str, at: str) -> str:
     keep = False      # pending stays while a way back is not done: the tick after `resume` finishes it
     if rc and not moved and "the checkout did not move" in said:      # deploy.sh refused: the allow is spent, the commit is not given up
         store.data["pending"] = None
-        store.alarm(f"refused:{after}:{int(time.time())}", f"deploy.sh refused {short} and nothing moved ({(said.splitlines() or [''])[-1][:300]}). The allow is spent: {COMMAND} allow {after}")
+        store.alarm(f"refused:{after}:{int(time.time())}", f"deploy.sh refused {short} and nothing moved ({(said.splitlines() or [''])[-1][:300]}). The allow is spent: {COMMAND} allow {after}{READERS}")
         du.record(store.folder, f"timer-{short}-{int(time.time())}", rc, said, {"by": SENDER, "from": before, "target": after, "db": db, "outcome": "refused", "to": at})
         print(f"{short}: refused", flush=True)
         return "refused"
@@ -845,7 +851,7 @@ def interrupted(store: Store, cfg: dict, at: str, moves: str) -> None:
     if at == before and after not in store.data["failed"] and moves and p.get("moves") == moves:
         # HEAD has not moved since the deploy was asked for, and deploy.sh restarts nothing before it moves the checkout: the commit never started
         store.data["pending"] = None
-        store.alarm(f"unstarted:{after}:{int(time.time())}", f"the deploy of {after[:12]} never started and nothing moved. The allow is spent: {COMMAND} allow {after}")
+        store.alarm(f"unstarted:{after}:{int(time.time())}", f"the deploy of {after[:12]} never started and nothing moved. The allow is spent: {COMMAND} allow {after}{READERS}")
         du.record(store.folder, f"timer-{after[:12]}-{int(time.time())}", 1, "never started", {"by": SENDER, "from": before, "target": after, "db": p["db"], "outcome": "not started", "to": at})
         print(f"{after[:12]}: not started", flush=True)
         return
@@ -952,7 +958,7 @@ def step(store: Store, cfg: dict) -> str:
     if target not in allowed:      # asked from the timer's own git: GitHub is read only for an allowed commit
         listed = guarded(base, target)
         what = f"listed paths: {listing(listed[:5]) or 'none'}; database change: {'yes (' + listing(db[:5]) + '), which a rollback does not undo' if db else 'no'}"
-        store.alarm(f"ask:{target}", f"OWNER TO DECIDE: {target} is on main and waits for an allow ({what}). Read it: {COMMAND} facts {target} ; then: {COMMAND} allow {target}")
+        store.alarm(f"ask:{target}", f"OWNER TO DECIDE: {target} is on main and waits for an allow ({what}). Read it: {COMMAND} facts {target} ; then: {COMMAND} allow {target}{READERS}")
         return f"{short} waits for an allow"
     stamp = (store.allow / target).stat().st_mtime_ns      # a new allow asks at once
     last = store.data.get("asked") or {}
@@ -976,7 +982,7 @@ def step(store: Store, cfg: dict) -> str:
     r = server(cfg, "deploy", timeout=DEPLOY_TIMEOUT, folder=look["folder"], target=target, rollback="-" if db else reported, expect=reported, stop_file=str(store.stop))
     if "refused" in r:
         store.data["pending"] = None      # refused before anything moved
-        store.alarm(f"refused:{target}:{int(time.time())}", f"{short} was not deployed and nothing moved: {r['refused'][:300]}. The allow is spent: {COMMAND} allow {target}")
+        store.alarm(f"refused:{target}:{int(time.time())}", f"{short} was not deployed and nothing moved: {r['refused'][:300]}. The allow is spent: {COMMAND} allow {target}{READERS}")
         return f"waiting: {r['refused']}"
     shown(r["said"])
     conclude(store, cfg, r["rc"], r["said"], r["head"])
@@ -1016,7 +1022,20 @@ def tick() -> int:
     return 0
 
 
-def allow(sha: str, record: bool) -> int:
+def reader_args(words: list[str]) -> dict[int, str] | None:
+    """`--reader <PR>=<session>` pairs, one per PR; None for anything else."""
+    if len(words) % 2:
+        return None
+    found = {}
+    for flag, value in zip(words[::2], words[1::2], strict=True):
+        m = READER.fullmatch(value)
+        if flag != "--reader" or not m or int(m[1]) in found:
+            return None
+        found[int(m[1])] = m[2]
+    return found
+
+
+def allow(sha: str, record: bool, readers: dict[int, str]) -> int:
     cfg = settings()
     why = refusal(cfg)
     if why:
@@ -1031,13 +1050,14 @@ def allow(sha: str, record: bool) -> int:
     if sha in store.data["failed"]:
         print(f"refused: {sha[:12]} failed before and is not tried again", file=sys.stderr)
         return 1
-    said, lacking = facts(cfg, base_of(store, reported), sha)
+    said, lacking, unread = facts(cfg, base_of(store, reported), sha, readers)
+    lacking += [f"PR #{n} has no --reader {n}=<session>" for n in unread]
     print(said, flush=True)
     if record and lacking:
         print(f"refused: nothing is recorded: {'; '.join(lacking)}", file=sys.stderr)
         return 1
     if record:
-        put(store.allow / sha, f"{int(time.time())} {printable(os.environ.get('SUDO_USER') or '')}\n")
+        put(store.allow / sha, f"{int(time.time())} {printable(os.environ.get('SUDO_USER') or '')}\n" + "".join(f"reader {n}={s}\n" for n, s in sorted(readers.items())))
         drop_older(store, sha)
         print(f"recorded: one allow for {sha}")
     return 0
@@ -1086,12 +1106,14 @@ def main(argv: list[str]) -> int:
                 why = "two names in alarm_to are needed: without them a failed deploy would not be told"
             print(f"refused: {why}" if why else "owners and modes are right")
             return 1 if why else 0
-        if argv[0] in ("allow", "facts") and len(argv) == 2 and re.fullmatch(SHA, argv[1]):
-            return allow(argv[1], argv[0] == "allow")
+        if argv[0] in ("allow", "facts") and len(argv) >= 2 and re.fullmatch(SHA, argv[1]):
+            readers = reader_args(argv[2:])
+            if readers is not None and (argv[0] == "allow" or not readers):
+                return allow(argv[1], argv[0] == "allow", readers)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, du.Refused, rg.Refused) as e:
         print(f"deploy timer: {e}", file=sys.stderr)
         return 1
-    print("usage: deploy_timer.py [stop [why] | resume | status | check [--modes] | facts <full commit id> | allow <full commit id>]", file=sys.stderr)
+    print("usage: deploy_timer.py [stop [why] | resume | status | check [--modes] | facts <full commit id> | allow <full commit id> [--reader <PR>=<session>]...]", file=sys.stderr)
     return 2
 
 
