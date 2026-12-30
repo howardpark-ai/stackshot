@@ -41,7 +41,7 @@ def _collected(when: str, _info: dict) -> None:
 # ---- where a write's time goes: one stderr line for each update, create, complete and answer of a person
 ARRIVED = "stackshot.arrived"      # the ASGI scope key of the request's arrival time (time.perf_counter), set by the request log's wrapper
 PARTS = ("sign_in", "registry", "lock_wait", "gates", "model", "page_debt", "github", "tell", "save", "reply")      # the line's parts, in order; no part holds another's time, so they add up to the total
-ITEM_PARTS = ("sign_in", "queue", "registry", "sessions", "load", "contact", "chips", "draw", "header", "panel", "css", "other")      # those of an item's page (op=item_page)
+ITEM_PARTS = ("sign_in", "queue", "registry", "sessions", "load", "contact", "chips", "history", "draw", "header", "panel", "css", "other")      # those of an item's views (op=item_page|item_full|item_panel)
 _write: "contextvars.ContextVar[_Write | None]" = contextvars.ContextVar("stackshot.timing.write", default=None)
 _frames: "contextvars.ContextVar[list | None]" = contextvars.ContextVar("stackshot.timing.write.frame", default=None)      # the open part: the time parts inside it took, and its name
 _AS_PART = {"registrydb": "registry", "sessionfile": "sessions"}      # a page phase that is also a part of a write

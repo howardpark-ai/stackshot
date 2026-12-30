@@ -61,7 +61,7 @@ async def item_brief(request: Request) -> Response:
 
 async def drawn(request: Request, gid: str, bare: bool = False, counts_later: bool = False) -> Response:
     """The item's full view (or with `bare` its article), drawn off the event loop. The caller has passed the sign-in."""
-    with _timing.write("item_page" if not bare else "item_panel", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS):
+    with _timing.write("item_panel" if bare else "item_full", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS) as timed:
         box = _answer_box(request, _signin._ui_email(request), gid)
         _timing.sign_in_done()
         try:
@@ -71,6 +71,8 @@ async def drawn(request: Request, gid: str, bare: bool = False, counts_later: bo
             with item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
                 page = await _timing.in_thread(_draw, gid, box, bare, marks, counts_later, framed)
         except KeyError:
+            if timed is not None:
+                timed.refused = True
             return PlainTextResponse("no such item", status_code=404)
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 

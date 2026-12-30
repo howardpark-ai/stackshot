@@ -128,7 +128,7 @@ async def _item_page(request: Request, gid: str):
     if _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell an item's address shows its full view
         from stackshot.web.routes import brief      # at the call: that module reads this one
         return await brief.drawn(request, gid, counts_later=True)
-    with _timing.write("item_page", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS):
+    with _timing.write("item_page", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS) as timed:
         email = _signin._ui_email(request)
         _timing.sign_in_done()
         rmod = _ui_mods()[0]
@@ -154,6 +154,8 @@ async def _item_page(request: Request, gid: str):
                 page = await _timing.in_thread(draw)
             return HTMLResponse(page, headers={"Cache-Control": "no-store"})
         except KeyError:
+            if timed is not None:
+                timed.refused = True
             return PlainTextResponse("no such item", status_code=404)
 
 

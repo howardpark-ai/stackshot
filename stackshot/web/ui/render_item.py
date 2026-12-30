@@ -469,7 +469,7 @@ class ItemMixin:
         return f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], gid)}</div></li>'
     def _history(self, r) -> tuple:
         """(the count the History's heading says, the fold's inside), from the store's git."""
-        evs, more = self.item_log(r)
+        evs, more = _timing.parted("history")(self.item_log)(r)
         changes = [x for x in evs if not x["comment"]]
         rows = (f'<ul class="hist">{"".join(self._log_row(x, r["gid"]) for x in changes)}</ul>' + (f'<p class="empty">{_t("item.older_events", n=more)}</p>' if more else "")) if changes else f'<p class="empty">{_t("item.no_history")}</p>'
         return f'{len(changes)}{"+" if more else ""}', rows
