@@ -228,7 +228,7 @@ def old_items(key):
     from stackshot.service.store import _legacy_needs
     _ns = {**vars(cr), "_item_files": _item_files, "_ip": _ip, "_legacy_needs": _legacy_needs}      # what the per-read path read with
     exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
-    wait_s, cold_s = cr.VIEW_WAIT_S, cr.VIEW_COLD_WAIT_S
+    wait_s = cr.VIEW_WAIT_S
     cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # the checks up to 7c are of what a view holds: each read waits for the look made after it arrived, however slow the run is
     def reset(): cr._VIEW["v"] = None
     def sans(got):         # an `items` answer without `taken`, which a kept view's answer carries: the rest is the bytes a look's answer would be
@@ -768,7 +768,7 @@ def old_items(key):
     try:
         pg.LOCAL_ONLY = False
         for status, body, unread in ((503, "the items cannot be read right now", True), (200, '{"items": []}', False)):
-            pg.BUSY.clear(); client.get = lambda *a, **k: (status, body)
+            pg.BUSY.clear(); client.get = lambda *a, said=(status, body), **k: said
             due, act = pg.board_due("s", "alpha-main", {}, lambda: {"writes": True, "start": 1})
             check(f"a turn that wrote, items answered {status}: nothing is listed, and it is marked unread only when the server could not read", due == [] and bool(act.get("unread")) is unread, (due, act))
     finally:
