@@ -237,11 +237,13 @@ def boards(source: str, wait: int, *units: str) -> tuple[str, set[str], set[str]
     return "", seen, bad
 
 
-def deploy_sh(to: str, state: Path, *, rollback: bool, down: str) -> tuple[int, str]:
+def deploy_sh(to: str, state: Path, *, rollback: bool, down: str, came_from: str = "") -> tuple[int, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("DEPLOY_")}
     env.update(DEPLOY_TO=to, DEPLOY_LOCK_FILE=str(state / "deploy.lock"))
     if rollback:
         env["DEPLOY_ROLLBACK"] = "1"
+    if came_from:      # the checkout is at `to` already: deploy.sh's second step, which restarts what differs from `came_from` and checks
+        env["DEPLOY_ROLLED_BACK_FROM"] = came_from
     if down:
         env["DEPLOY_BOARDS_DOWN_BEFORE"] = down
     with tempfile.TemporaryFile() as out:      # a file, not a pipe: a process a restart leaves behind never holds the unit
@@ -270,7 +272,7 @@ def record_good(state: Path, sha: str) -> str:
     return ""
 
 
-def deploy(target: str, rollback: str, state: Path) -> tuple[int, str]:
+def deploy(target: str, rollback: str, state: Path, last_look=None) -> tuple[int, str]:
     before = head()
     back_now = rollback == target and before != target      # deploy.sh refuses one that is not older than the checkout: never a forward deploy
     if back_now and target in NEVER_ROLLBACK:
@@ -282,6 +284,9 @@ def deploy(target: str, rollback: str, state: Path) -> tuple[int, str]:
             main_passed(sha, until)
     asks, moves = checker(), reflog()      # read before anything moves
     unknown, seen, down = boards(asks, 15)
+    why = last_look() if last_look else ""      # after every wait, before anything moves
+    if why:
+        raise Refused(why)
     rc, said = deploy_sh(target, state, rollback=back_now, down="unknown" if unknown else " ".join(sorted(down)))
     unvouched = unknown
     if rc == 0:
