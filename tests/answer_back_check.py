@@ -88,6 +88,22 @@ try:
         def tab(js=True):
             ctx = br.new_context(java_script_enabled=js, viewport={"width": 412, "height": 900}); ctx.add_cookies([COOKIE]); return ctx, ctx.new_page()
 
+        # 0. the History comes after the page: 'Loading…' stands there, a failed fetch offers 'Try again', which draws it
+        ctx, pg = tab()
+        pg.route(lambda u: "part=history" in u, lambda r: r.abort())
+        body = pg.goto(BASE + "/items/a5").text()
+        check("history: the page's own answer holds 'Loading…' and no History rows", 'id="hist-later"' in body and 'class="hist"' not in body.split('id="comments"')[0].split('id="history"')[-1], body.split('id="history"')[-1][:300])
+        pg.click("#history > summary")
+        pg.wait_for_timeout(500)
+        check("history: a failed fetch says so and offers Try again", pg.is_visible("#hist-later .hf button") and not pg.is_visible("#hist-later .hl"), pg.inner_text("#history"))
+        pg.unroute_all()
+        if pg.is_visible("#hist-later .hf button"):
+            pg.click("#hist-later .hf button")
+        pg.wait_for_timeout(1500)
+        check("history: Try again draws the History in its place, with its count", pg.locator("#history li.ev").count() >= 1 and pg.locator("#hist-later").count() == 0 and pg.inner_text("#history > summary .count").strip() != "",
+              pg.inner_text("#history"))
+        ctx.close()
+
         # 1. with script: the answer replaces the page; Back goes to the board
         ctx, pg = tab()
         pg.goto(BASE + "/"); pg.goto(BASE + "/items/a1"); h0 = pg.evaluate("history.length")

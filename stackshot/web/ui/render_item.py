@@ -7,7 +7,7 @@ from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACH
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import _FAB_PAIR, _STICK_JS, _abox, _back_to_panel, _frame_open, _send_btn, _step_done_chip, _view
 from stackshot.anchors import anchor_scope as _ascope
-from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl
+from stackshot.web.ui import asset, attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
 from stackshot.service import memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
@@ -33,6 +33,9 @@ from stackshot.core import proc as _proc
 from stackshot.core.text import one_line as _one_line
 from stackshot.model.item import is_completed, is_open, meta_of
 from stackshot.model.answer_code import AnswerKind
+
+
+_HISTORY_JS = "<script>" + asset("item-history.js").removesuffix("\n") + "</script>"
 
 
 class ItemMixin:
@@ -460,11 +463,30 @@ class ItemMixin:
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
     @one_read()
     @_timing.timed("draw", cpu=True)
-    def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
+    def _log_row(self, x, gid) -> str:
+        """One entry of the History or the Comments."""
+        e = esc
+        return f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], gid)}</div></li>'
+    def _history(self, r) -> tuple:
+        """(the count the History's heading says, the fold's inside), from the store's git."""
+        evs, more = self.item_log(r)
+        changes = [x for x in evs if not x["comment"]]
+        rows = (f'<ul class="hist">{"".join(self._log_row(x, r["gid"]) for x in changes)}</ul>' + (f'<p class="empty">{_t("item.older_events", n=more)}</p>' if more else "")) if changes else f'<p class="empty">{_t("item.no_history")}</p>'
+        return f'{len(changes)}{"+" if more else ""}', rows
+    def _history_later(self, src) -> str:
+        """What stands in the History fold until its fetch answers: 'Loading…', or on a failure a line and 'Try again' (static/item-history.js)."""
+        return (f'<div id="hist-later" data-src="{esc(src)}"><p class="empty hl">{esc(_t("item.history_loading"))}</p>'
+                f'<p class="empty hf" hidden>{esc(_t("item.history_failed"))} <button type="button" class="b">{esc(_t("item.history_retry"))}</button></p></div>' + _HISTORY_JS)
+    def history_html(self, gid) -> str:
+        """The History fold's inside alone, for the page's fetch; its `data-count` is the heading's count. KeyError for an unknown id."""
+        with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):
+            count, rows = self._history(self.item(gid))
+        return f'<div class="hbody" data-count="{count}">{rows}</div>'
+    def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "", history: str = "") -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):
-            return self._item_html(gid, answer=answer, contact=contact, parts=parts, chips=chips)
-    def _item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
+            return self._item_html(gid, answer=answer, contact=contact, parts=parts, chips=chips, history=history)
+    def _item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "", history: str = "") -> str:
         """An item's own page at /items/<gid>, on the item model (the layout is GitHub's: a main column beside a right-hand sidebar, one
         column under 768px). The goal as the title (the subject when it has none; the id first, muted, beside the item's GitHub issue link), then in the main column: one state line in
         words (alive · since; waiting on · watched by · until · then; done · date · outcome; the mover and the `then` are the sidebar's Mover and Then rows) on its own (the History keeps every change),
@@ -508,10 +530,10 @@ class ItemMixin:
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
         # ---- the History (what changed), and apart from it the Comments (what people said)
-        evs, more = self.item_log(r) if parts is None else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
-        changes = [x for x in evs if not x["comment"]]
+        # `history`: the address the page fetches its History from once drawn (history_html); "" draws it here. Reading it is the store's git (a whole `git log --follow` for an item not read since
+        # the server started), and the brief panel (parts) never draws the History or Comments
+        count, hist = self._history(r) if parts is None and not history else ("", self._history_later(history) if history else "")
         said_ = self.comments_log(r) if parts is None else []
-        li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
         extra = []
         if not done and waits_recycle(r): extra.append(badge(_t("item.waits_recycle"), "recycle"))   # held ones too (they keep the field)
         # ---- Next: every line, numbered, each `<mover>: <action>` (no "+N more" fold)
@@ -659,9 +681,7 @@ class ItemMixin:
         goal_html = f'<p class="igoal">{self.mentions(e(_words.tr(goal)), r["gid"])}</p>' if goal and goal != title else ""
         font_css = str(_cfg.get("instance", "font_css") or "")
         # Next, Background, History and Comments are folds: Next and Background open, History and Comments closed (the page's folds remember a reader's choice per browser, as the board's)
-        none = _t("item.no_history")
-        hist = (f'<ul class="hist">{"".join(li(x) for x in changes)}</ul>' + (f'<p class="empty">{_t("item.older_events", n=more)}</p>' if more else "")) if changes else f'<p class="empty">{none}</p>'
-        comm = f'<ul class="hist">{"".join(li(x) for x in said_)}</ul>' if said_ else f'<p class="empty">{_t("item.no_comments")}</p>'      # the list only: the form is drawn in the answer box's slot
+        comm = f'<ul class="hist">{"".join(self._log_row(x, r["gid"]) for x in said_)}</ul>' if said_ else f'<p class="empty">{_t("item.no_comments")}</p>'      # the list only: the form is drawn in the answer box's slot
         desc = (r.get("description") or "").strip()
         dsc = f'<div class="desc md">{self.md_html(desc, r["gid"])}</div>' if desc and desc != r["subject"] else f'<p class="empty">{_t("item.none")}</p>'
         outcome_text = str(m.get("outcome_text") or "").strip() if done else ""      # how a closed item ended, in bullets, kept apart from the description (a close leaves that as it was); an open item, or a close with no outcome text, has no block
@@ -700,7 +720,7 @@ class ItemMixin:
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'{_pt.head(f"{rid(r)} · {title_shown}", _pt.board_name())}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>' + _frame_open('class="itempage" id="top"') + self.page_header(chips=chips) +
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{_timing.parted("css")(self._css)()}</style></head>' + _frame_open('class="itempage" id="top"') + _timing.parted("header")(self.page_header)(chips=chips) +
                 _back_to_panel(_gh.href_id(r["gid"])) + f'<div class="ihead"><h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title_shown), r["gid"])}</h1>{_words.control(r)}</div>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
@@ -708,9 +728,9 @@ class ItemMixin:
                 f'<div class="istat"><p class="istate">{sline}</p>{" ".join(extra)}{act_html}</div>{reason_html}{outcome_html}{cline_html}{canvas_html}{sb_html}{draft_html}{"" if "ianswer cvcarried" in form else ask_html}{"" if sb_html else (form or cform)}{wait_html}'
                 + ("" if done and not checklist else fold("next", _t("item.after_wait") if waiting else _t("item.next"), nxt, True))
                 + fold("description", _t("item.background"), dsc, True)
-                + fold("history", _t("item.history", count=f'<span class="count">{len(changes)}{"+" if more else ""}</span>'), hist)
+                + fold("history", _t("item.history", count=f'<span class="count">{count}</span>'), hist)
                 + fold("comments", _t("item.comments", count=f'<span class="count">{len(said_)}</span>'), comm)
-                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + _STICK_JS + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer' in form + cform else "") + '</body></html>')
+                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + _STICK_JS + '</main>' + _timing.parted("panel")(self.panel_tail)() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer' in form + cform else "") + '</body></html>')
     def wait_day(self, v) -> str:
         """A wait's end as a person reads it: "Sat Mar 28th" for a date, "Sat Mar 28th 09:00" for a date and a time (the board's zone); the text itself when it reads as neither."""
         t = str(v or "").strip().replace(" ", "T")

@@ -121,28 +121,50 @@ async def _item_page(request: Request, gid: str):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if request.query_params.get("part") == "history":      # the page's own fetch of its History: the same address, so the same sign-in, board and member rules as the page
+        return await _item_history(request, gid)
     if (shell := _my_boards.item_redirect(request, _gh.href_id(gid))) is not None:      # `/<board>/items/<key>` is the board's page in the `/` shell with the item open
         return shell
     if _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell an item's address shows its full view
         from stackshot.web.routes import brief      # at the call: that module reads this one
         return await brief.drawn(request, gid, counts_later=True)
-    email = _signin._ui_email(request)
-    rmod = _ui_mods()[0]
-    box = _answer_box(request, email, gid)
-    chips = _my_boards.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+    with _timing.write("item_page", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS):
+        email = _signin._ui_email(request)
+        _timing.sign_in_done()
+        rmod = _ui_mods()[0]
+        box = _answer_box(request, email, gid)
+        with _timing.part("chips"):
+            chips = _my_boards.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
+        def draw() -> str:
+            board = rmod.Board(str(_store.STORE))
+            board.admit_test_item(gid)
+            kw: dict[str, Any] = {"chips": chips}
+            if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
+                try:
+                    with _timing.part("contact"):
+                        kw["contact"] = _contact_label(_load(gid))
+                except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
+                    pass
+            if "history" in inspect.signature(board.item_html).parameters:      # the page's own request reads no git: the History is fetched after
+                kw["history"] = under(_gh.item_path(gid)) + "?part=history"
+            return board.item_html(gid, answer=box, **kw)
+        try:
+            with _item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
+                page = await _timing.in_thread(draw)
+            return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+        except KeyError:
+            return PlainTextResponse("no such item", status_code=404)
+
+
+async def _item_history(request: Request, gid: str):
+    """The History of an item's page, drawn off the event loop from the store's git. The caller has passed the page's own guard."""
     def draw() -> str:
-        board = rmod.Board(str(_store.STORE))
+        board = _ui_mods()[0].Board(str(_store.STORE))
         board.admit_test_item(gid)
-        kw: dict[str, Any] = {"chips": chips}
-        if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
-            try:
-                kw["contact"] = _contact_label(_load(gid))
-            except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
-                pass
-        return board.item_html(gid, answer=box, **kw)
+        return board.history_html(gid)
     try:
-        with _item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
+        with _item_words.reading(request.cookies):
             page = await _timing.in_thread(draw)
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
     except KeyError:

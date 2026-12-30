@@ -356,7 +356,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     a33 = rd(33)["metadata"]; ans33 = (a33.get("answers") or [{}])[-1]
     check("answer with a lettered choice: recorded as the label with its letter, the note and the option's line kept", r.status_code == 303 and r.headers["location"].startswith("/items/a33?sent=decision")
           and ans33.get("choice") == "Beta" and ans33.get("letter") == "B" and ans33.get("text") == "go with it" and ans33.get("choice_line") == LONG["Beta"] and "options" not in a33, ans33)
-    check("…and the History line, the saved note and the notice words show \"B · Beta\"", "B · Beta" in get("/items/a33").text and "**B · Beta**" in _web_answers._answer_note(ans33) and _web_answers._answer_words(ans33).startswith("B · Beta — go with it"), _web_answers._answer_words(ans33))
+    check("…and the History line, the saved note and the notice words show \"B · Beta\"", "B · Beta" in get("/items/a33").text + get("/items/a33?part=history").text and "**B · Beta**" in _web_answers._answer_note(ans33) and _web_answers._answer_words(ans33).startswith("B · Beta — go with it"), _web_answers._answer_words(ans33))
     r = post("/items/a34/answer", {"token": tok("a34"), "choice": "C · Beta"})
     check("a letter that is not the option's place is refused as stale, nothing recorded", r.status_code == 303 and "sent=stale" in r.headers["location"] and not rd(34)["metadata"].get("answers"), (r.headers.get("location"), rd(34)["metadata"].get("answers")))
     r = post("/items/a35/answer", {"token": tok("a35"), "choice": "B · Nowhere"})

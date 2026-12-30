@@ -438,9 +438,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the page after: the sent notice, no option buttons any more (decision is in), the comment box still there",
           '<p class="isent ok" role="status">Sent: your answer is on the item, it has left your queue, and the agent on it has been told.</p>' in pg.text
           and 'name="choice"' not in pg.text and '<button type="submit" class="b main sendbtn" name="act" value="comment" aria-label="Send"><svg' in pg.text, re.findall(r'<p class="isent.*?</p>', pg.text))
+    pg_full = _env.history_in(pg.text, page("/items/a1?part=history").text)
     check("…and no stale options, ask or recommended badge anywhere on the page; his answer shows in History",
-          'class="iopts"' not in pg.text and 'class="iask"' not in pg.text and 'badge rec' not in pg.text and "Oliver (board): <b>Ship</b>" in pg.text,
-          re.findall(r'<li class="ev ev-answer">.*?</li>', pg.text))
+          'class="iopts"' not in pg_full and 'class="iask"' not in pg_full and 'badge rec' not in pg_full and "Oliver (board): <b>Ship</b>" in pg_full,
+          re.findall(r'<li class="ev ev-answer">.*?</li>', pg_full))
     comments = lambda t: t[t.index('id="comments"'):t.index("</details>", t.index('id="comments"'))]
     check("…and an answer to an ask is no comment: the Comments fold stays empty", "no comments" in comments(pg.text), comments(pg.text))
     told.clear()

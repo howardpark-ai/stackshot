@@ -41,15 +41,16 @@ def _collected(when: str, _info: dict) -> None:
 # ---- where a write's time goes: one stderr line for each update, create, complete and answer of a person
 ARRIVED = "stackshot.arrived"      # the ASGI scope key of the request's arrival time (time.perf_counter), set by the request log's wrapper
 PARTS = ("sign_in", "registry", "lock_wait", "gates", "model", "page_debt", "github", "tell", "save", "reply")      # the line's parts, in order; no part holds another's time, so they add up to the total
+ITEM_PARTS = ("sign_in", "queue", "registry", "sessions", "load", "contact", "chips", "draw", "header", "panel", "css", "other")      # those of an item's page (op=item_page)
 _write: "contextvars.ContextVar[_Write | None]" = contextvars.ContextVar("stackshot.timing.write", default=None)
-_frames: "contextvars.ContextVar[list[float] | None]" = contextvars.ContextVar("stackshot.timing.write.frame", default=None)      # the open part's own tally of the time that parts inside it took
-_AS_PART = {"registrydb": "registry"}      # a page phase that is also a part of a write
+_frames: "contextvars.ContextVar[list | None]" = contextvars.ContextVar("stackshot.timing.write.frame", default=None)      # the open part: the time parts inside it took, and its name
+_AS_PART = {"registrydb": "registry", "sessionfile": "sessions"}      # a page phase that is also a part of a write
 
 
 class _Write:
-    def __init__(self, t0: float) -> None:
+    def __init__(self, t0: float, parts: tuple[str, ...]) -> None:
         self.t0 = t0
-        self.ms: dict[str, float] = dict.fromkeys(PARTS, 0.0)
+        self.ms: dict[str, float] = dict.fromkeys(parts, 0.0)
         self.gates: float | None = None      # set when the first save starts: what came before it and is in no other part
         self.open = True                      # False once the line is written: a thread that runs on adds nothing
         self.refused = False
@@ -70,13 +71,17 @@ def _take(w: "_Write", name: str, own: float, whole: float) -> None:
 def part(name: str) -> Iterator[None]:
     """Count the block as part `name` of the write being timed (PARTS), less what parts inside it count; nothing with no write timed or for another name. The first `save` also closes `gates`."""
     w = _write.get()
-    if w is None or not w.open or name not in PARTS:
+    if w is None or not w.open or name not in w.ms:
         yield
         return
     if name == "save" and w.gates is None:
         with _lock:
             w.gates = max(0.0, w.since() - sum(w.ms.values()))
-    inner = [0.0]
+    outer = _frames.get()
+    if name == "draw" and outer is not None and outer[1] in ("header", "panel", "css"):      # the header's and the panel's own `draw` phase: their time is theirs
+        yield
+        return
+    inner: list = [0.0, name]
     token = _frames.set(inner)
     t0 = time.perf_counter()
     try:
@@ -100,7 +105,7 @@ def parted(name: str) -> Callable:
 
 def _lock_waited(seconds: float) -> None:
     w = _write.get()
-    if w is not None and w.open:
+    if w is not None and w.open and "lock_wait" in w.ms:
         _take(w, "lock_wait", seconds * 1000, seconds * 1000)
 
 
@@ -116,13 +121,13 @@ def sign_in_done() -> None:
 
 
 @contextlib.contextmanager
-def write(op: str, arrived: float | None = None) -> "Iterator[_Write | None]":
+def write(op: str, arrived: float | None = None, parts: tuple[str, ...] = PARTS) -> "Iterator[_Write | None]":
     """Time one write and print its line when the block ends: `write timing: op=<op> outcome=ok|refused total=<n>ms <part>=<n>ms …`. No item, person or text is on it. `arrived`: the request's arrival
-    (ARRIVED), where the total starts. Inside a write already timed this does nothing."""
+    (ARRIVED), where the total starts. `parts`: the line's parts; a page passes ITEM_PARTS, and what no part claims is `other`. Inside a write already timed this does nothing."""
     if _write.get() is not None:
         yield None
         return
-    w = _Write(arrived if arrived is not None else time.perf_counter())
+    w = _Write(arrived if arrived is not None else time.perf_counter(), parts)
     token = _write.set(w)
     try:
         yield w
@@ -134,12 +139,14 @@ def write(op: str, arrived: float | None = None) -> "Iterator[_Write | None]":
             w.open = False
             total = w.since()
             rest = max(0.0, total - sum(w.ms.values()) - (w.gates or 0.0))
-            if w.gates is None:
+            if "gates" not in w.ms:
+                w.ms["other"] = rest
+            elif w.gates is None:
                 w.ms["gates"] = rest          # nothing was saved: all of it was checking
             else:
                 w.ms["gates"], w.ms["reply"] = w.gates, rest
         _write.reset(token)
-        print(f"write timing: op={op} outcome={'refused' if w.refused else 'ok'} total={total:.0f}ms " + " ".join(f"{k}={w.ms[k]:.0f}ms" for k in PARTS), file=sys.stderr, flush=True)
+        print(f"write timing: op={op} outcome={'refused' if w.refused else 'ok'} total={total:.0f}ms " + " ".join(f"{k}={ms:.0f}ms" for k, ms in w.ms.items()), file=sys.stderr, flush=True)
 
 
 def written(op: str) -> Callable:
@@ -198,19 +205,19 @@ def count(name: str, n: int) -> None:
 @contextlib.contextmanager
 def phase(name: str, cpu: bool = False, longest: bool = False) -> Iterator[None]:
     """Time the block as phase `name`. `cpu`: the thread's CPU time of the block is added to `cpu` as well (wall far above it means the thread waited: a busy process or box, or a disk)."""
-    if _held.get() is None or name in _open.get():
-        with part(_AS_PART.get(name, name)):
+    with part(_AS_PART.get(name, name)):      # also a part of the line of a write or an item's page, when one is being timed
+        if _held.get() is None or name in _open.get():
             yield
-        return
-    token = _open.set(_open.get() | {name})
-    t0, c0 = time.perf_counter(), time.thread_time()
-    try:
-        yield
-    finally:
-        add(name, (time.perf_counter() - t0) * 1000, longest)
-        if cpu:
-            add("cpu", (time.thread_time() - c0) * 1000)
-        _open.reset(token)
+            return
+        token = _open.set(_open.get() | {name})
+        t0, c0 = time.perf_counter(), time.thread_time()
+        try:
+            yield
+        finally:
+            add(name, (time.perf_counter() - t0) * 1000, longest)
+            if cpu:
+                add("cpu", (time.thread_time() - c0) * 1000)
+            _open.reset(token)
 
 
 def timed(name: str, cpu: bool = False) -> Callable:
@@ -237,7 +244,11 @@ async def in_thread(fn: Callable, *a: Any, **kw: Any) -> Any:
     asked = time.perf_counter()
 
     def run() -> Any:
-        add("queue", (time.perf_counter() - asked) * 1000)
+        waited = (time.perf_counter() - asked) * 1000
+        add("queue", waited)
+        w = _write.get()
+        if w is not None and w.open and "queue" in w.ms:
+            _take(w, "queue", waited, waited)
         return fn(*a, **kw)
     return await run_in_threadpool(run)
 
