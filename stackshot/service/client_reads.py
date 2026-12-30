@@ -49,7 +49,7 @@ from stackshot.model import queued as _queued
 from stackshot.model import states as _states
 from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
-from stackshot.model.needs import _needs_of, _needs_sessions, _observers_of
+from stackshot.model.needs import _after_of, _needs_of, _needs_sessions, _observers_of
 from stackshot.projects import page_upstream as _page_upstream
 from stackshot.projects import project_registry as _pr
 from stackshot.projects import projects as _prj
@@ -395,11 +395,15 @@ _ROLE_MOVER, _ROLE_THEN, _ROLE_NEEDS = "mover", "then", "needs"     # the values
 _VIEW_TTL = 30.0        # s: the longest a board view is served whatever else holds. A backstop only: the files are in the stamp, the dates the rows read in `valid_until` (`_next_edge`, `_clock_edge`) and the queue map is compared at each read; no input is left to this bound
 _VIEW_FRESH_NS = 200_000_000   # a file written within this long before its stamp is read could be written again with the same stamp: such a view is never taken to hold
 _VIEW_KEYS_MAX = 512    # the answers kept per view, one per asking session; a view that has this many serves the others without keeping them
-VIEW_WAIT_S = 0.2       # s: the longest an ask waits for the look made after it arrived when there is a kept view to answer from
-VIEW_COLD_WAIT_S = 2.0  # s: the longest it waits when there is none
-_OVERLAY_MAX = 128      # item files written since the kept view was read that an ask reads itself, at most: with more, the newest of them
+VIEW_WAIT_S = 0.2       # s: the longest an ask waits for the look made after it arrived before it is answered from the kept view (`_kept_answer`)
+VIEW_COLD_WAIT_S = 5.0  # s: the longest it waits in all when the kept view may not answer or there is none; a caller gives up at 6 s
+VIEW_WAITERS_MAX = 8    # the asks that may wait past `VIEW_WAIT_S` at once, so that waiting never takes all the route's worker threads: one over this is told at once that the items cannot be read
+VIEW_FAILED_MAX_AGE_S = 120.0  # s: while the latest look failed, the oldest kept view an ask is answered from, counted from when its read began
+_OVERLAY_MAX = 128      # item files this process wrote since the kept view was read that an ask reads itself; with more the view is not answered from
 _VIEW_BUILD = threading.Lock()      # held by the thread that looks, for the length of one look (`_make_looks`); no ask takes it
 _VIEW: dict[str, "_ItemsView | None"] = {"v": None}
+_LOOK_FAILED = {"v": False}                          # did the latest look that ended fail
+_WAITERS = threading.BoundedSemaphore(VIEW_WAITERS_MAX)
 _EDGE_FIELDS = ("until", "wake", "ask_by")      # the metadata fields that hold a date the model, the dated-wait rule or a relay's ask-by day reads against the clock
 
 
@@ -514,11 +518,24 @@ class _ItemsView:
             r = self.rows[gid] = _item_row(gid, p, it, self.ctx, self.queue, self.sc)
         return r
 
-    def written_over(self) -> "dict[str, tuple | None]":
-        """The items this process wrote since this view's read began, as their files hold them now: gid -> its entry as `entries` holds one, None for one that is no open item with anyone on it any more.
-        At most `_OVERLAY_MAX` files, the newest; none when they cannot be told (`core/store.py written_since`): the ask then gets the view's own rows, whose age its answer says. A write by another process is not
-        in it: it shows at the next view."""
-        paths = (_store.written_since(self.seq) or [])[-_OVERLAY_MAX:]
+    def to_read_over(self) -> "list[Any] | None":
+        """The item files to read over this view for it to say what the board holds now: the ones this process wrote since its read began. None when that does not do it: the view was built from a file written a
+        moment before (`settled`) or under another config, a date it read has come, a file it stands on is not as it was and is none of those writes, or the writes cannot be told or are more than `_OVERLAY_MAX`.
+        The view's age is no part of it. The queue map is not compared: a row's `list` alone reads it, and working it out may read the whole board."""
+        if not (self.settled and self.cfg is _cfg.CFG and self.at <= time.time() < self.valid_until):
+            return None
+        stamp = contextvars.Context().run(_board_stamp)[0]      # as the thread that looks takes it
+        paths = _store.written_since(self.seq)      # asked after the stamp: a write between the two is read over the view as well
+        if paths is None or len(paths) > _OVERLAY_MAX:
+            return None
+        told = {("store/" + p.parent.name, p.name) for p in paths if p.parent.parent == _store.STORE}
+        return paths if all(e[:2] in told for e in self.stamp ^ stamp) else None
+
+    def written_over(self, paths: list[Any]) -> "dict[str, tuple | None]":
+        """The items of `paths` (`to_read_over`) as their files hold them now: gid -> its entry as `entries` holds one, None for one that is no open item with anyone on it any more. With any of them, every item of the
+        view that waits on another (`after`) is read again too: its row and its mover read the other's file."""
+        if paths:
+            paths = paths + [p for _gid, p, it, *_on in self.entries if _after_of(meta_of(it))]
         over: dict[str, tuple | None] = {}
         ids = _identities(self.nm)
         for p in paths:
@@ -641,7 +658,7 @@ class _Look:
 
 
 class _NotRead(Exception):
-    """No view to answer from: the look is still going after the wait and none is kept that may be served."""
+    """No view to answer from: the look is still going after the wait, was not waited for or failed, and no kept view may answer."""
 
 
 _LOOK_JOIN = threading.Lock()                       # guards the two below, for a few instructions
@@ -679,6 +696,7 @@ def _make_looks() -> None:
                 look.error = e
                 print(f"client items: the board was not read: {type(e).__name__}", file=sys.stderr, flush=True)
             finally:
+                _LOOK_FAILED["v"] = look.view is None
                 look.done.set()
 
 
@@ -697,10 +715,14 @@ def _current_view() -> _ItemsView:
 
 
 def _kept_answer() -> "tuple[_ItemsView, dict, float] | None":
-    """The kept view, however old, with this process's later writes to lay over it and when its read began; None only when none was ever kept. An age limit here would refuse every ask of a board read that takes longer
-    than the cold wait and is asked for more seldom than the limit."""
+    """The kept view with this process's later writes to lay over it and when its read began, while that says what the board holds now (`_ItemsView.to_read_over`), however old it is: an age limit would refuse every
+    ask of a board read that takes longer than the wait and is asked for more seldom than the limit. None with no view, when something else changed, and after a failed look once the view is older than
+    `VIEW_FAILED_MAX_AGE_S`."""
     v = _VIEW["v"]
-    return None if v is None else (v, v.written_over(), v.at)
+    if v is None or (_LOOK_FAILED["v"] and time.time() - v.at > VIEW_FAILED_MAX_AGE_S):
+        return None
+    paths = v.to_read_over()
+    return None if paths is None else (v, v.written_over(paths), v.at)
 
 
 def _aged(body: str, taken: float) -> str:
@@ -709,23 +731,25 @@ def _aged(body: str, taken: float) -> str:
 
 
 def _items_view() -> "tuple[_ItemsView, dict, float | None]":
-    """(the view this ask is answered from, the items written since it was read to lay over it, when a kept view's read began: None for the view of a look made after the ask). The ask asks for such a look and
-    waits `VIEW_WAIT_S` for it at most: in time, that look's view as it is; else the kept view (`_kept_answer`) while the look goes on behind. With no view ever kept it waits up to `VIEW_COLD_WAIT_S` in all. Then
-    `_NotRead`, or the look's own failure."""
+    """(the view this ask is answered from, the items written since it was read to lay over it, when a kept view's read began: None for the view of a look made after the ask). The ask asks for such a look, which
+    starts a new read on the thread that looks as soon as the board is not as the kept view has it, and waits `VIEW_WAIT_S` for it: in time, that look's view as it is; else the kept view if it may answer
+    (`_kept_answer`) while the look goes on behind. Else it waits, `VIEW_COLD_WAIT_S` in all, as one of `VIEW_WAITERS_MAX` at most. `_NotRead` when no view may answer then: never the old or partial rows."""
     look = _ask_look()
     if not look.done.wait(VIEW_WAIT_S):
         kept = _kept_answer()
         if kept:
             return kept
-        look.done.wait(max(0.0, VIEW_COLD_WAIT_S - VIEW_WAIT_S))
+        if _WAITERS.acquire(blocking=False):
+            try:
+                look.done.wait(max(0.0, VIEW_COLD_WAIT_S - VIEW_WAIT_S))
+            finally:
+                _WAITERS.release()
     if look.view is not None:
         return look.view, {}, None
-    kept = _kept_answer()
+    kept = _kept_answer()      # a read that began before the ask may have ended meanwhile; after a failed look a young view still answers
     if kept:
         return kept
-    if look.error is not None:
-        raise look.error
-    raise _NotRead
+    raise _NotRead from look.error
 
 
 def _scope_ctx() -> tuple[dict, dict, dict]:
@@ -763,8 +787,8 @@ def _client_items(key: str) -> tuple[int, str, str]:
     pages.py. key = the asking session as its hook knows it: a transcript uuid, a cse_ id or a pane name. An item is its own when
     it moves (its needs, its stored mover, or the project's builder, else its -main agent when nothing names one) or takes after the answer (`then`: the creator is no
     one's), or when it names the session in its needs, with role "agent" (the key the hooks have read since an earlier change). Every row carries `roles`: the asking session's live roles on the item, from "mover", "then" and "needs" (named in it); the alive item a session moves without keeping or being named is listed too. One pass over the store serves every session (`_ItemsView`: it holds while the files it stands on, the dates it read against the clock and the queue map are as they were, `_VIEW_TTL` seconds at most), one read of
-    the fleet's names, made on a thread of its own. An ask that the pass does not reach in `VIEW_WAIT_S` is answered from the last view with this process's later item writes read over it (`_items_view`), so what it reads of
-    the items this server wrote is current; what else changed (another process's writes, the sessions, the project registry) is as of `taken`, which such an answer carries. 503 only when no view was ever made and the look did not end in time. Held items, items that wait on an open item (after) and doing items the board lists as waiting for a wake that states its reason (wait_basis) are listed with held: true (the hook skips them). Every row carries `list`: the home page's list the item is in, "your-move", "agents" or "waiting" (home.list_of), the key the fleet tool's items sheet groups by, so it shows the page's three groups; never empty (an item the page cannot place is in "agents", as there)."""
+    the fleet's names, made on a thread of its own. An ask that the pass does not reach in `VIEW_WAIT_S` is answered from the last view, with this process's later item writes read over it, only while nothing else it
+    stands on has changed (`_items_view`); such an answer carries `taken`. Else it waits for the pass, `VIEW_COLD_WAIT_S` at most; 503 when that does not end in time, fails, or `VIEW_WAITERS_MAX` asks wait already. Held items, items that wait on an open item (after) and doing items the board lists as waiting for a wake that states its reason (wait_basis) are listed with held: true (the hook skips them). Every row carries `list`: the home page's list the item is in, "your-move", "agents" or "waiting" (home.list_of), the key the fleet tool's items sheet groups by, so it shows the page's three groups; never empty (an item the page cannot place is in "agents", as there)."""
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
         return 400, "text/plain", "key = the asking session: its transcript uuid, cse_ id or pane name"
