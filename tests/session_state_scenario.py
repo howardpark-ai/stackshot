@@ -4,14 +4,15 @@ Fixture sessions in a temporary folder, the real server's routes, keys issued by
   1  off unless the board's own entry says so: the VM key is refused and nothing is shown
   2  the VM is the key's: one VM's push never overwrites or ends another's; a push creates no agent, board entry or permission; a name live on another machine is left out, unsaid
   3  fixed fields and words only: an unknown field or value refuses the whole body; the size and the number of sessions are capped
-  4  `window` "unknown", `since` null and `activity` "asleep" are taken and shown as they are
+  4  `window` "unknown", `since` null and `activity` "asleep" or "unknown" are taken and shown as they are
   5  a report older than ten minutes reads "no report since", never idle
   6  no turn, notice or item move; nothing but the route and the tool imports the module
   7  only the owner's own sign-in reads it
   8  the VM's key opens this one call and no other; no other key or token posts here
+  9  `client.py post session-state --file` sends the file with the key in $STACKSHOT_CLIENT_PASS, and prints the key nowhere
 
     tests/run-suite session_state       -> exit 0 / 1"""
-import ast, hashlib, json, logging, os, pathlib, sys, time, types
+import ast, contextlib, hashlib, io, json, logging, os, pathlib, sys, time, types, urllib.error, urllib.parse
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 
@@ -165,6 +166,8 @@ with TestClient(app) as c:
     # ------------------------------------------------------------ 4. unknown window, unknown since, asleep
     for mode in SVC.MODES:
         check(f"4 mode {mode} is taken", post(ONE, report({"vm-front": entry(mode=mode)})).status_code == 200)
+    post(ONE, report({"vm-front": entry("unknown")}))
+    check("4 activity unknown is taken and shown as it is", "VM reports unknown" in row(OWNER, "vm-front"), row(OWNER, "vm-front"))
     post(ONE, report({"vm-front": entry(window="unknown"), "vm-back": entry()}))
     check("4 window unknown is shown as unknown, never none", "window unknown" in row(OWNER, "vm-front") and "window none" not in row(OWNER, "vm-front"), row(OWNER, "vm-front"))
     post(ONE, report({"vm-front": entry(since=None)}))
@@ -206,6 +209,41 @@ with TestClient(app) as c:
     check("7 another member sees what they saw before", with_report == listing(MEMBER) and "VM reports" not in with_report, with_report)
     check("7 turned off, the owner sees nothing of it", "VM reports" not in listing(OWNER))
     turn(True)
+
+    # ------------------------------------------------------------ 9. the script client (before 8, which ends by revoking the VM's token)
+    def through(req, timeout=None):
+        """The client's request, handed to the app in this process."""
+        r = c.post(urllib.parse.urlsplit(req.full_url).path, content=req.data, headers=dict(req.header_items()))
+        if r.status_code >= 400:
+            raise urllib.error.HTTPError(req.full_url, r.status_code, "", r.headers, io.BytesIO(r.content))
+        return contextlib.nullcontext(types.SimpleNamespace(status=r.status_code, headers=r.headers, read=lambda: r.content))
+    def cli(key, path):
+        os.environ[client.PASS_ENV] = key
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = client.main(["client.py", "post", "session-state", "--file", str(path)])
+        return rc, out.getvalue(), err.getvalue()
+    sending = T / "report.json"
+    sending.write_text(json.dumps(report({"vm-front": entry("unknown")})))
+    env_was = {k: os.environ.get(k) for k in ("STACKSHOT_URL", client.PASS_ENV)}; local_was = client._local
+    try:
+        os.environ["STACKSHOT_URL"] = "http://stub.invalid"
+        client._local = types.SimpleNamespace(urlopen=through)
+        FILE.unlink()
+        rc, out, err = cli(ONE, sending)
+        check("9 the client's post is taken with the VM's key", rc == 0 and json.loads(out or "{}") == {"ok": True, "sessions": 1} and stored()["vm-one"]["sessions"]["vm-front"]["activity"] == "unknown", (rc, out, err))
+        check("9 the key is printed nowhere", ONE not in out + err)
+        kept = stored()
+        rc, out, err = cli(PLAIN, sending)
+        check("9 a refused key exits 1, stores nothing and is printed nowhere", rc == 1 and "[401]" in err and PLAIN not in out + err and stored() == kept, (rc, out, err))
+        sending.write_text(" " * (SVC.MAX_BYTES + 1))
+        rc, out, err = cli(ONE, sending)
+        check("9 a file over the server's cap is not sent", rc == 1 and f"over the {SVC.MAX_BYTES}-byte limit" in err and stored() == kept, (rc, out, err))
+    finally:
+        client._local = local_was
+        for k, v in env_was.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
 
     # ------------------------------------------------------------ 8. one call for one key
     kept = stored()

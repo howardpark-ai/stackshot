@@ -34,7 +34,7 @@ SCHEMA = 1
 BODY_FIELDS = frozenset({"schema", "written", "sessions"})
 SESSION_FIELDS = frozenset({"mode", "activity", "since", "window"})
 MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk", "unknown")
-ACTIVITIES = ("working", "idle", "asleep")
+ACTIVITIES = ("working", "idle", "asleep", "unknown")       # "unknown": a status the sender does not recognise
 WINDOWS = ("none", "permission", "question", "other", "unknown")      # "unknown": a screen the sender could not read or did not recognise, never "none"
 
 FILE = "session-state.json"   # in <paths.state>

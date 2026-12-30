@@ -429,18 +429,19 @@ subagents are the detail a line says and the audit ties to an item by name. 200 
 A board's agents VM tells the server the state of its own sessions, and the board's owner reads it at the end of each session's row in the `sessions` tool. Off unless the board's own `[agents_box.boards.<name>]` entry says `session_state = true`.
 
 - **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: a VM-held key that `vm/keys.py issue` made. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is the one the key's record names.
+- **The script client.** `stackshot/fleet/client.py post session-state --file <path>` sends the file byte for byte, with the VM's agent key in `STACKSHOT_CLIENT_PASS`. A file over 64,000 bytes is refused there.
 - **The body**, these fields and no other (the names and lists are in `stackshot/service/session_state.py`):
 
 ```
 {"schema": 1, "written": <epoch s>,
  "sessions": {"<session name>": {"mode": "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions" | "dontAsk" | "unknown",
-                                 "activity": "working" | "idle" | "asleep",
+                                 "activity": "working" | "idle" | "asleep" | "unknown",
                                  "since": <epoch s> | null,
                                  "window": "none" | "permission" | "question" | "other" | "unknown"}}}
 ```
 
 - **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
-- **Reading.** `since` null reads "since unknown". A report older than ten minutes reads "no report since <time>". It starts no turn, sends no notice and moves no item.
+- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". A report older than ten minutes reads "no report since <time>". It starts no turn, sends no notice and moves no item.
 
 ## The machine list the fleet manager posts
 
