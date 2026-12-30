@@ -2,6 +2,31 @@
 
 What this page covers: the design that moves a board's current state from files to PostgreSQL: why, the end state, what moves, the schema, the write and read paths, the staged migration, the trial, the drawbacks and the risks. A design: nothing here is built yet. Back to the [docs index](../README.md).
 
+## What git history is read for today, and where each value goes
+
+Each row is one reason the code reads git history now. "Home" is where the value lives in this design. Four rows had no home; the home proposed here is marked **Proposed**.
+
+| Read from history today | Why it is read | Home |
+|---|---|---|
+| When an item was created, closed and last moved, and last confirmed | To see whether work moves or stands still, and what finished when. `get` and `brief` no longer read git for these | `items.created_at`, `completed_at`, `progressed_at`, `confirmed_at`, set at each save |
+| The stall alarm | To tell the mover and the owner's agent that urgent work has stopped. It does not read git: it reads the last-progress record kept on the item | `items.doc` and `progressed_at`. Its own once-an-hour record stays a file |
+| An item's History | To show each change, who made it and who created the item | `item_versions` (`at`, `writer`, `doc`) and `items.created_by` |
+| The search index | To find an item by words that appear only in its History | The index reads `item_versions`. An `outbox` entry tells it what changed |
+| Delivery and decision figures | To see how long work and decisions take, and how long they stood parked | Worked out from `item_versions`. The kept figure stays held in memory |
+| Filling an item's last-activity record | So that older items show when they last saw activity | `item_versions` |
+| Who wrote an item since a given time | To decide whether an agent is told of a change, and to check that it did its work | `item_versions.writer` |
+| What an item's state was before its current wait | To accept the owner's words as the reason an item is parked | `item_versions` |
+| The commit that first held those words | To show where a recorded quote came from | **Proposed:** `item_versions.git_commit`, filled by the import. A quote recorded later names the version's `seq` |
+| Older text of closed items | To put back a description that a close replaced | `item_versions` |
+| Older text of items, for translation | To translate the earlier entries that History shows | `item_versions`; translations in `item_text` |
+| The creation time of an item moved to another board | So the moved item does not look new | The new board's `items.created_at`, set from the date the move records |
+| When a project page was last edited | To show page dates and to settle a page debt | `page_times.changed_at` |
+| Whether a page's Current state changed since a write | A page keeper's debt is settled only by that, not by a new timeline line | **Proposed:** `page_times.current_state_at`, set when the pages repository is committed or pulled |
+| Page edits fetched but not yet pulled | So a page already written is not still named as owed | **Proposed:** the background fetch writes their times into the same two `page_times` columns |
+| How fresh a second notes copy is | To skip pages of a copy that has stopped syncing | **Proposed:** not board data, so held in memory and read behind, like running releases |
+| Earlier versions of the project record | For an operator to restore it | Stays in git: the record stays a file and `project_restore` keeps using git |
+| What code is merged, released and running | To settle release steps, show release state and name stale services | Stays in the code repositories' git. Passes read it; pages use the copy held in memory |
+
 ## Why
 
 A read asks what is true now. Its cost should follow the size of its answer, not the length of the board's history and not what anyone else is doing. Today current state is spread over files, and facts such as an item's dates are worked out from git history when asked. On a board of about 2,500 items and 30,000 commits that takes seconds, far more than the processor time a page needs (*Numbers* below).
@@ -68,11 +93,11 @@ items(uid bigint identity PK, gid text UNIQUE,     -- uid never changes; gid is 
       updated_at, created_at, completed_at, progressed_at, confirmed_at timestamptz,
       created_by text, written_by text)
 item_alias(alias text PK, uid)        -- old and temporary ids
-item_versions(seq bigint identity PK, uid, rev, at, writer, doc json)   -- one per save: one transaction may save twice
+item_versions(seq bigint identity PK, uid, rev, at, writer, doc json, git_commit text)   -- one per save: one transaction may save twice; git_commit: imported ones only
 item_text(uid, lang, doc json, rev, PRIMARY KEY (uid, lang))            -- translations and their retry state
 records(kind, key, doc json, rev, PRIMARY KEY (kind, key))   -- For you, Landed, pending answers, debts, held lines, recheck
 canvases(number int PK, doc json, items bigint[], decision json, rev) -- record and decision block; bytes stay on disk under their hash
-page_times(path text PK, changed_at)  -- page dates, filled when the pages repository is committed or pulled
+page_times(path text PK, changed_at, current_state_at)  -- page dates, filled when the pages repository is committed, pulled or fetched
 outbox(seq bigint identity PK, rev, kind, key, payload json, done_at)        -- everything owed outside the database
 ```
 
