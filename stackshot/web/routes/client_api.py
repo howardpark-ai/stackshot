@@ -1111,6 +1111,13 @@ async def client_review_verdicts(request: Request):
     return await _review_call(request, _review.read)
 
 
+async def client_vm_release_autonomy(request: Request):
+    """`POST /client/vm-release-autonomy`: whether `release` is `auto`, to a VM's delivery key (service/vm_github.py). As `client_vm_github`: a client token alone, and nothing but its Authorization header is read."""
+    from starlette.concurrency import run_in_threadpool
+    status, out = await run_in_threadpool(_vm_github.release_autonomy, _client_machine(request.headers.get("authorization", ""), request))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
 # The caller's own key: enroll it (no token, a rate limit for each source address, at most 5 keys waiting and 3 from one address) and trade a claim signed with it for a pass. What each takes and answers is service/caller_pass.py's text and docs/client-contract.md's.
 _KEYS_BODY_MAX = 8192
 
@@ -1161,6 +1168,7 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     global _client_get, _recycle_wanted_tokens
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
     mcp.custom_route("/client/vm-github-tokens", methods=["POST"])(client_vm_github)     # before the {what} route, which would take it
+    mcp.custom_route("/client/vm-release-autonomy", methods=["POST"])(client_vm_release_autonomy)
     mcp.custom_route("/client/review-verdict", methods=["POST"])(client_review_verdict)
     mcp.custom_route("/client/review-verdicts", methods=["POST"])(client_review_verdicts)
     _review_allow.register(mcp)
