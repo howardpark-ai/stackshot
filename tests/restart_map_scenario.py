@@ -72,6 +72,10 @@ check("the shared child-process helper restarts every long-running unit that imp
 got = flags(STACK, ["stackshot/core/datewords.py"])
 check("the date words restart every unit that imports them at start", {"server", "minute", "hub"} <= set(got), got)
 
+boxed = [f for f in tree if f.startswith("containers/")]
+got = flags(STACK, boxed)
+check("a change under containers/ restarts nothing", "containers/dropins.py" in boxed and got == [], (boxed, got))
+
 copy = T / "copy"; (copy / "units").mkdir(parents=True)
 shutil.copy(STACK / "deploy.sh", copy / "deploy.sh")
 NEW = "stackshot/fleet/a_new_puller_file.py"
