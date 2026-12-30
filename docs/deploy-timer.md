@@ -9,7 +9,7 @@
 | the gates, the allows, the settings, the state, the program itself | root | `/usr/local/lib/stackshot-deploy/`, `/etc/stackshot-deploy/`, `/var/lib/stackshot-deploy/` |
 | `deploy.sh`, git in the server's checkout, the board and live checks, `client.py`, `alarm_cmd`, `notice_cmd` | the server account | the server's checkout |
 
-The timer is a system unit, apart from the server's own units. For each step that touches the checkout it starts a new process as the server account, with an environment of its own, and takes back only what that account says happened. Root never imports from the checkout and never runs git, a hook or a script there; the gates read a bare repository of the timer's own, fetched from `repo_url`. Deployed code therefore cannot write an allow or change the timer, unless the server account can act as root (the known gap below). It can still misreport its own deploy and checks, and what it can do to its own server is not limited by this.
+The timer is a system unit, apart from the server's own units. For each step that touches the checkout it starts a new process as the server account, with an environment of its own, and takes back only what that account says happened. Root never imports from the checkout and never runs git, a hook or a script there; the gates read a bare repository of the timer's own, fetched from `repo_url`. The one exception to what the gates read is the server's review verdicts (below), which the server account answers. Deployed code therefore cannot write an allow or change the timer, unless the server account can act as root (the known gap below). It can still misreport its own deploy and checks, and what it can do to its own server is not limited by this.
 
 Each tick and each `allow` refuses when a file the timer relies on is owned by anyone but root, is writable by a group or everyone (a folder above it too), or has an access list; when the token file is readable by others; or when the server account is root.
 
@@ -40,12 +40,13 @@ The people who allow commits need their own login on the server with `sudo`, nev
 
 Both print, for each merged PR since the live commit, who opened it and every `verify: PASS` comment that covers its diff (the account, the time, the head, the reader you gave and what else the comment says), then the listed paths touched and whether a database changes.
 
-`allow` records the yes only when every merged PR in that range has both of these, and otherwise refuses and names what is missing:
+`allow` records the yes only when every merged PR in that range has each of these, and otherwise refuses and names what is missing:
 
 - a PASS comment whose one line names the PR's merged head; `PASS+NOTES` counts as `PASS`, and a PASS that names an earlier head does not count, even for the same diff:
 
       verify: PASS patch-id=<40 hex> head=<the PR's merged head, 40 hex>
 
+- where the server lists the repository in `[review_verdicts] repos`, the server's PASS as well (see *The server's verdicts*);
 - a `--reader <PR>=<session>` from the person allowing; the session is one word of letters, digits, `.`, `_` or `-`, starting with a letter or digit.
 
 `facts` ends each range with the `--reader` words `allow` needs. A `--reader` for a PR that is not merged in the range is refused. The readers are recorded in the allow's file, which only root writes, and printed on that PR's PASS lines.
@@ -63,11 +64,26 @@ It runs `tools/deploy_timer.py`. It reads GitHub only when `main` is ahead of th
 - main's own push run passed on it (a run not done yet: it is looked at again, see *Reading GitHub*);
 - the commit has not failed here before, and was not rolled back by hand (a `last-good` that names no commit of main refuses the deploy);
 - every merge since the live commit has a standing `verify: PASS` (judged as `tools/review_gate.py` does);
+- where the server lists the repository, every merge since the live commit has the server's PASS (*The server's verdicts*);
 - the commit is allowed.
 
 The deploy itself is the deploy unit's: `deploy.sh`, the boards asked before and after, a rollback when it fails and `last-good`. The record is `/var/lib/stackshot-deploy/deploy-record.jsonl`. No request ref is read.
 
 The live commit is kept in `/var/lib/stackshot-deploy/live`, so what an allow covers does not depend on what the checkout reports. After a release by hand, remove that file; the next tick takes the checkout's commit.
+
+## The server's verdicts
+
+For a repository named in `[review_verdicts] repos` of the server's config, `allow` and the tick that deploys also need the server's PASS for every merged PR between the live commit and the new one, judged as `release.sh` judges a merged PR (`tools/review_gate.py`, *The server's verdicts* in [tool-notes.md](tool-notes.md)). No PASS, a FAIL or UNCLEAR, a record or config that cannot be read, a question that cannot be asked, and a commit that is no PR merge deploy nothing; the tick sends one alarm for that commit. A repository that is not listed needs none. `[release] review_verdicts` of `release.sh` is not read here.
+
+The installed root-owned `review_gate.py` judges. The list and the verdict record are the server account's, so the question runs as that account, with its checkout's `config.py` and `core/review_verdicts.py`, and root takes its answer:
+
+| Root now takes into account | Who can write it |
+| --- | --- |
+| the server's config file (`[review_verdicts] repos`, `[paths] state`) and any base it includes | the server account, root |
+| `review-verdicts.jsonl` in the server's state folder | the server account (the server appends what the reviewer's key sends), root |
+| `stackshot/core/config.py`, `stackshot/core/review_verdicts.py` and what they import, in the server's checkout | the server account, root |
+
+So a server account that is taken over, or deployed code, can unlist the repository or forge a PASS. The verdicts therefore add a refusal against a missing or failed review and are no guard against the server account: the allow, which only root writes, stays that guard.
 
 ## Reading GitHub
 
@@ -116,6 +132,7 @@ What the server account prints is shown on lines that start `server| `, without 
 
 - A server account that can act as root (see "Who runs what").
 - The commit a deploy starts from, and is rolled back to, is the head the server account reports.
+- The server's review verdicts are the server account's word (*The server's verdicts*).
 - Alarms leave through the server account (`client.py`, `alarm_cmd`, `notice_cmd`): deployed code can drop one or report it as sent.
 
 ## The stop switch and the way back
@@ -155,7 +172,7 @@ The tick deploys main's head for real, counts its check as failed, goes back wit
 | the rollback command in the report | dropped: the timer rolls back |
 | the release queue's pause | dropped: the timer does not read `queue.paused` |
 | machine holds and pauses made on the releasing machine | dropped: only the ones on this box are seen |
-| verdict and codex review (only the recorded `verify: PASS` is read, and shown at `allow`), waiting for PR checks, enqueueing, mending generated files, groups and the `salamander mq` mode | dropped: they are before the merge |
+| verdict and codex review (only the recorded `verify: PASS` and, for a listed repository, the server's PASS are read), waiting for PR checks, enqueueing, mending generated files, groups and the `salamander mq` mode | dropped: they are before the merge |
 | retargeting and deleting the merged branch | dropped |
 | session pick: the notice to running sessions | kept, through `[fleet] notice_cmd` |
 | session pick: the recycle | dropped |

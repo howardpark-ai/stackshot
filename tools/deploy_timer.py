@@ -21,6 +21,7 @@ import functools
 import grp
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pwd
@@ -298,6 +299,14 @@ def server_side(op: str, a: dict) -> dict:
             if read(folder / "last-good").strip() == a["after"]:
                 put(folder / "last-good", a["before"] + "\n")
         return {}
+    if op == "verdicts":      # review_gate's `--answer`, by this copy of it, from this checkout's config and verdict record; --here: the timer runs on the server's box
+        rg.ENGINE = du.HERE
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            try:
+                rc, err = rg.answer(["--here", *a["args"]]), ""
+            except Exception as e:  # noqa: BLE001  (whatever fails, the answer was not had)
+                rc, err = 1, f"{type(e).__name__}: {e}"
+        return {"rc": rc, "out": out.getvalue(), "err": err}
     if op == "boards":
         why, _, bad = du.boards(du.checker(), 90)
         return {"why": why, "bad": sorted(bad)}
@@ -581,6 +590,32 @@ def unreviewed(before: str, target: str) -> str:
     return ""
 
 
+def ask_server(cfg: dict, args: list[str]) -> tuple[int, bytes, str]:
+    """review_gate.asked: the server account answers, so root imports nothing of the checkout."""
+    try:
+        r = server(cfg, "verdicts", timeout=180, quiet=True, args=args)
+        return int(r["rc"]), str(r["out"]).encode(), str(r["err"])
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise rg.Alarm(f"the server's verdicts could not be asked for ({e})") from None
+
+
+def unpassed(cfg: dict, before: str, target: str) -> str:
+    """Why a merge between the two may not go out on the server's review verdicts, "" when each may. A repository [review_verdicts] repos does not name needs none; when it is named,
+    each merged PR needs the server's PASS as release.sh asks for it (review_gate.judge_merged). What cannot be asked or read refuses."""
+    rg.asked = functools.partial(ask_server, cfg)
+    repo = repository()
+    for line in du.git("log", "--first-parent", "--reverse", "--format=%H%x09%P%x09%s", f"{before}..{target}").stdout.splitlines():
+        sha, parents, subject = line.split("\t", 2)
+        m = re.match(r"Merge pull request #([0-9]+) ", subject)
+        if not m or len(parents.split()) != 2:
+            return f"{sha[:12]} is not the merge of a pull request"
+        try:
+            rg.judge_merged(int(m[1]), parents.split()[1], repo, sha)
+        except rg.Refused as e:
+            return f"PR #{m[1]}: {e}"
+    return ""
+
+
 def guarded(before: str, target: str) -> list[str]:
     """The changed paths on the running commit's second-review list: whoever allows them checks for two readers."""
     text = du.git("show", f"{before}:{rg.LIST}", check=False).stdout
@@ -670,6 +705,9 @@ def facts(cfg: dict, base: str, target: str, readers: dict[int, str]) -> tuple[s
     why = unreviewed(base, target)
     if why:
         lines.append(f"THE TIMER WILL REFUSE THIS COMMIT: {why}")
+    passless = unpassed(cfg, base, target)
+    if passless:
+        lacking.append(passless)
     lines += [f"ALLOW WILL REFUSE: {x}" for x in lacking]
     return "\n".join(lines), lacking, unread
 
@@ -891,8 +929,8 @@ def drop_older(store: Store, sha: str) -> None:
     sync_folder(store.allow)
 
 
-def not_ready(store: Store, base: str, target: str) -> str:
-    """The gates GitHub answers: "" when the runs and the reviews of the allowed commit pass, else why it waits."""
+def not_ready(store: Store, cfg: dict, base: str, target: str) -> str:
+    """The gates GitHub and the server's verdicts answer: "" when the runs and the reviews of the allowed commit pass, else why it waits."""
     short = target[:12]
     queue = queue_verdict(target)
     if queue in ("none", "failed"):
@@ -907,6 +945,10 @@ def not_ready(store: Store, base: str, target: str) -> str:
     if why:
         store.alarm(f"review:{target}:{why[:60]}", f"{short} is not deployed: {why[:400]}. A merged PR needs a standing `verify: PASS`; release it by hand with release.sh.")
         return f"{short}: no verify PASS ({why})"
+    why = unpassed(cfg, base, target)
+    if why:
+        store.alarm(f"verdict:{target}", f"{short} is not deployed: {why[:400]}. Where the server lists this repository in [review_verdicts] repos, each merged PR needs the server's PASS.")
+        return f"{short}: no server PASS ({why})"
     return ""
 
 
@@ -966,7 +1008,7 @@ def step(store: Store, cfg: dict) -> str:
         return f"{short}: not ready at the last look; GitHub is asked again in {int((last['until'] - time.time()) // 60) + 1} min"
     count = len(READS)
     try:
-        why = not_ready(store, base, target)
+        why = not_ready(store, cfg, base, target)
     finally:
         store.data["asked"] = {"commit": target, "allow": stamp, "until": time.time() + max(RETRY, (len(READS) - count) * PER_READ)}
         store.save()
