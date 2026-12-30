@@ -350,6 +350,16 @@ def _same_agent(sender: str, agent: str) -> bool:
     return r if r is not None else _name(agent) in {_name(n) for n in (sender, *_names_of_id(sender))}
 
 
+def same_agent(sender: str, agent: str) -> bool:
+    """`_same_agent`, for service/sender_proof.py."""
+    return _same_agent(sender, agent)
+
+
+def log_name(text: str) -> str:
+    """`_name`, for service/sender_proof.py."""
+    return _name(text)
+
+
 def verify(tool: str, args: Any, headers: Any) -> str:
     """The agent the request's key proves ("" for none), and one `agent_key_mismatch` line when a write's key proves nobody or another agent than its sender. Mode off returns "" without reading the key. A fault of the check answers UNCHECKED. Never raises, never blocks."""
     try:

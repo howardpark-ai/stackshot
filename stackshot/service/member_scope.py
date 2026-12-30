@@ -95,6 +95,12 @@ def _recorded(member: str) -> _members.Person | None:
     return person(member) or next((p for p in _members.members() if plain(member) in {plain(e) for e in p.emails}), None)
 
 
+def instance_owner(member: str) -> bool:
+    """Whether the member a key records is one who runs the instance, for service/sender_proof.py. A name this board lists no member by is a no."""
+    p = _recorded(member)
+    return p is not None and _runs_instance(p)
+
+
 def _token_member(machine: str) -> str | None:
     """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read. For a key's pass (`pass:<fingerprint>`), the member
     on the key's entry (`keys approve --member`)."""
