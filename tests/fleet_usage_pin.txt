@@ -371,6 +371,7 @@ runs on every box.
                                 (usage on stderr).
   client.py post session-state --file <path>
                                 for a board's agents VM: report the state of its own sessions, one JSON file that REPLACES this VM's last report (`POST /client/session-state`; docs/client-contract.md has the body).
+                                A session's "window" is one of none, permission, question, startup, other, unknown.
                                 Set STACKSHOT_CLIENT_PASS to the VM's agent key: the route takes no machine token. A file that is missing, unreadable, not a regular file or over 64,000 bytes is refused here with one
                                 line and exit 1, and nothing is sent. Prints the server's answer, {"ok": true, "sessions": N}, and exits 0; any other answer prints the reason on stderr and exits 1.
   client.py post machines --file <path>
