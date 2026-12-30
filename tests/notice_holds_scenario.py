@@ -362,6 +362,7 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
     import contextlib, io
     from stackshot.core import config as _cfg
     from stackshot.service import job_alert as _ja
+    from stackshot.service.store import _path
 
     SIDE = T / "boards" / "side-board"
     for d in ("store", "state"): (SIDE / d).mkdir(parents=True)
@@ -472,6 +473,28 @@ the record, so the sweep reads it again. The client sends a refused job-failed t
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         _cl.job_ok(["sweep.service", "box-a", NOW])
     check("job-ok: a call that named its board (--board) stays on it", len(calls) == 1, calls)
+
+    # a `-` that another board's refusal sent here: the item says the board and the project, after the grace too
+    def elsewhere(unit, host, when, said):
+        body = {"unit": unit, "host": host, "time": when, "project": "-", "elsewhere": said}
+        return _ja._jobalert_failed_post("a", body)
+
+    def filed(mark):
+        return json.loads(_path(_ja._jobalert_open_items(mark)[0]).read_text())["description"]
+
+    refused = "board side-board refused this machine's call"
+    code, got = elsewhere("once.service", "box-b", NOW, "side-board projects/moved")
+    text = filed("once.service on box-b") if code == 200 else ""
+    check("elsewhere: the item names the project the job named and the board that refused",
+          "the job named projects/moved; " + refused in text and "names no project" not in text, (code, got, text))
+    code, got = elsewhere("slow.service", "box-b", "2020-01-01T00:00:00Z", "side-board -")
+    sweep()
+    text = filed("slow.service on box-b")
+    check("elsewhere: a pending record keeps it for the item opened later",
+          got["action"] == "pending" and refused in text, (got, text))
+    code, got = elsewhere("once.service", "box-c", NOW, "no\nform at all")
+    check("elsewhere: a text of another form never costs the alarm",
+          code == 200 and got["action"] == "opened", (code, got))
 
     finish("job alert, a project on another board")
 

@@ -549,6 +549,11 @@ runs on every box.
                                 run's time to it and counts it; prints the item's id, exit 0. job-ok closes the open item of (unit, host) with the run's time as the reason (with any other step open, only the server's own step is marked done and the item stays open), and turns every item that waits on `job_ok <unit>` (the unit with or without .service);
                                 with none open (or the success older than the item's latest failed run) it prints nothing and exits 0, and sending it twice closes once. With none open on this machine's own board
                                 it asks each other board kept here; when none closes anything and one was not reached or answered an error, it exits 1.
+                                A job-failed whose project is on another board that does not let this machine
+                                in (401 or 403, or no way to call it from here) is filed on this machine's own
+                                board under [job_alert] fallback_project, and the item names the project and that
+                                board; when this board does not file it either, one line says both refusals and
+                                it exits 1.
                                 A unit `sala-question.<session>.<epoch>` or `sala-promise.…` asks to answer that session: its item opens at once.
                                 Exit 1 and the reason on stderr when refused, not reached or misused (usage): a caller that must not fail on it ignores the status,
                                 and re-sends a job-ok that did not arrive.
@@ -1196,7 +1201,9 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         held = _project_board(_project_of(a))
         if held:
             why = _activate(*held)
-            if why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
+            if why and a[1] == "job-failed":      # the alarm is not lost: it is filed on this machine's own board
+                _CALL.clear(); _CALL.update(cli=True, board="", shut=(held[0], why))
+            elif why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
         if parts and not parts[0] and not parts[1]: a[pos] = f"board#{parts[2]}"      # only a bare number: `board#N` and `board-tmp-<x>#N` pass as typed
         return a, None
     main, alias, others = _boards()
@@ -1318,12 +1325,16 @@ def _get_ready(what: str, key: str, timeout: float, machine_token: bool = False,
     return send
 
 
-def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None):
+def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None,
+         headers: dict[str, str] | None = None):
     """One write to the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, the decoded JSON answer, or the text when it is not
-    JSON). 0 = the server could not be reached. `raw`: the body's bytes, sent exactly as they are in place of `body` (never parsed or encoded again)."""
+    JSON). 0 = the server could not be reached. `raw`: the body's bytes, sent exactly as they are in place of `body`
+    (never parsed or encoded again). `headers`: further request headers."""
     pas, tok, why = _auth()
     if why: return 401, why
-    req = _request(f"{server_url()}/client/{what}", {"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "stackshot-client"},
+    req = _request(f"{server_url()}/client/{what}",
+                   {"Authorization": "Bearer " + tok, "Content-Type": "application/json",
+                    "User-Agent": "stackshot-client", **(headers or {})},
                    data=json.dumps(body).encode() if raw is None else raw, method="POST")
     def dec(answer: bytes):
         text = _scrub(answer.decode("utf-8", "replace"), pas)
@@ -2359,12 +2370,16 @@ JOB_FAILED_USAGE = "usage: client.py job-failed <unit> <host> <ISO-Z time of the
 JOB_OK_USAGE = "usage: client.py job-ok <unit> <host> <ISO-Z time of the successful run, 2026-11-23T02:15:00Z>"
 
 
-def _on_board(name: str, what: str, body: dict, timeout: float, refused: tuple | None) -> tuple:
-    """`post(what, body)` to the other board `name` kept on this machine, with that board's address and token → (status, answer); `refused` (the answer already had) when this machine cannot call it, else (0, why). The calls that follow go where they went before."""
+def _on_board(name: str, what: str, body: dict, timeout: float, refused: tuple | None, cannot: int = 0) -> tuple:
+    """`post(what, body)` to the other board `name` kept on this machine, with that board's address and token →
+    (status, answer); `refused` (the answer already had) when this machine cannot call it, else (0, why); with
+    `cannot`, (cannot, {"error": why}) and nothing printed, for a caller that says it itself. The calls that follow
+    go where they went before."""
     other = _boards()[2].get(name)
     was = dict(_CALL)
     try:
         why = _activate(name, other) if other is not None else f"no board named {name} on this machine"
+        if why and cannot: return cannot, {"error": why}
         if why: print(f"stackshot: {what} not sent to board {name}: {why}"[:400], file=sys.stderr); return refused or (0, why)
         return post(what, body, timeout)
     finally:
@@ -2399,22 +2414,68 @@ def _question_elsewhere(body: dict, timeout: float, status: int, d) -> tuple:
 
 def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, timeout: float) -> int:
     """`job-failed <unit> <host> <time> <project>` / `job-ok <unit> <host> <time>`: positional only (a project of `-` is a value, never an option) -> exit 0 (job-failed prints the item's id, job-ok the ids it
-    closed, none when none was open), 1 and the reason on stderr when refused, not reached or misused."""
+    closed, none when none was open), 1 and the reason on stderr when refused, not reached or misused.
+    A job-failed whose project is another board's, and that board does not let this machine in (_NO_ACCESS, or no
+    way to call it from here), is filed once on this machine's own board as a job with no project."""
     if len(argv) != len(keys) or any(not a.strip() for a in argv): print(usage, file=sys.stderr); return 1
     body = dict(zip(keys, (a.strip() for a in argv)))
-    status, d = post(what, body, timeout)
-    if what == "job-failed" and status == 409 and isinstance(d, dict) and d.get("board"): status, d = _on_board(str(d["board"]), what, dict(body, project=str(d.get("project") or body["project"])), timeout, (status, d))      # the project's live page is another board's: the call goes there, once, under its key there
-    if what == "job-ok" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("closed")): status, d = _ok_elsewhere(body, timeout, status, d)      # the item may sit on another board (the job's project is not this one's)
+    shut = _CALL.pop("shut", None)      # (board, why): the project's board, which the call was to go to and cannot
+    other = shut[0] if shut else str(_CALL.get("board") or "")      # the board the call went to, "" for own
+    status, d = (403, {"error": shut[1]}) if shut else post(what, body, timeout)
+    if what == "job-failed" and status == 409 and isinstance(d, dict) and d.get("board"):
+        # the project's live page is another board's: the call goes there, once, under its key there
+        other = str(d["board"])
+        there = dict(body, project=str(d.get("project") or body["project"]))
+        status, d = _on_board(other, what, there, timeout, None, cannot=403)
+    if what == "job-failed" and status in _NO_ACCESS and other and not is_own_board(other.lower()):
+        return _file_here(other, body, timeout, status, d)
+    if what == "job-ok" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("closed")):
+        # the item may sit on another board (the job's project is not this one's)
+        status, d = _ok_elsewhere(body, timeout, status, d)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: {what} not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
-    if what == "job-failed":
-        if d.get("action") == "pending": print(f"stackshot: job-failed noted, no item yet ({d.get('failures')} failed run(s) so far): the item opens if the unit stays failed past its grace period", file=sys.stderr); return 0
-        if not d.get("item"): print("stackshot: job-failed not filed [200] the server answered no item id", file=sys.stderr); return 1
-        if d.get("fallback"): print(f"stackshot: {d['item']} is with {d.get('mover')}: the job's project was not its own builder's", file=sys.stderr)
-        print(d["item"]); return 0
+    if what == "job-failed": return _job_filed(d)
     for gid in d.get("closed") or []: print(gid)
     if not d.get("closed") and "older" in str(d.get("note") or ""): print(f"stackshot: {d['note']}", file=sys.stderr)
     return 0
+
+
+def _job_filed(d: dict) -> int:
+    """What a 200 answer to job-failed says -> the exit code."""
+    if d.get("action") == "pending":
+        print(f"stackshot: job-failed noted, no item yet ({d.get('failures')} failed run(s) so far): the item opens "
+              "if the unit stays failed past its grace period", file=sys.stderr)
+        return 0
+    if not d.get("item"):
+        print("stackshot: job-failed not filed [200] the server answered no item id", file=sys.stderr); return 1
+    if d.get("fallback"):
+        print(f"stackshot: {d['item']} is with {d.get('mover')}: the job's project was not its own builder's",
+              file=sys.stderr)
+    print(d["item"]); return 0
+
+
+# a board that does not know this machine's token (401) or does not open the call to it (403): sending the call
+# again changes neither
+_NO_ACCESS = (401, 403)
+
+
+def _file_here(other: str, body: dict, timeout: float, status: int, d) -> int:
+    """File the failed run on this machine's own board, which the board `other` did not let this machine file: the
+    project is `-` (the board's general project), and the board and the project the job named go in a header the
+    server writes on the item (a server that does not read it ignores it). -> the exit code; when this board does
+    not file it either, one line that says both refusals."""
+    said = lambda got: " ".join(str(got.get("error") if isinstance(got, dict) else got).split())[:500]
+    first = f"board {other} refused [{status}] {said(d)}"
+    named = body["project"] if re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", body["project"]) else "-"
+    _CALL.clear(); _CALL.update(cli=True, board="")
+    told = {"X-Stackshot-Job-Elsewhere": f"{other} {named}"}
+    status, d = post("job-failed", dict(body, project="-"), timeout, headers=told)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: job-failed not sent: {first}; this machine's own board refused [{status}] {said(d)}",
+              file=sys.stderr)
+        return 1
+    print(f"stackshot: {first}; sent to this machine's own board instead", file=sys.stderr)
+    return _job_filed(d)
 
 
 def job_failed(argv: list[str], timeout: float = 30.0) -> int:

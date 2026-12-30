@@ -504,6 +504,49 @@ for status in (503, 0):
     BROKEN.clear()
 client._boards = _real_boards
 
+# ---- job-failed for a project of a board that does not let this machine in: filed on the own board, the project
+# and the board in a header
+_urlopen = client.urllib.request.urlopen
+shut: dict[str, int] = {}      # host -> the status it refuses a job call with
+sent: list[tuple] = []
+
+
+def guarded(req, timeout=0):
+    u = urllib.parse.urlsplit(req.full_url)
+    if u.path == "/client/job-failed":
+        hdr = {k.lower(): v for k, v in req.header_items()}
+        sent.append((u.hostname, hdr.get("x-stackshot-job-elsewhere"), json.loads(req.data).get("project")))
+        if u.hostname in shut:
+            said = io.BytesIO(json.dumps({"error": "not open to this token"}).encode())
+            raise urllib.error.HTTPError(req.full_url, shut[u.hostname], "x", {}, said)
+    return _urlopen(req, timeout=timeout)
+
+
+client.urllib.request.urlopen = guarded
+ROSTER.update(mode="ok", only="", doc={"board": "alpha", "projects": {
+    "projects/dev": {"board": "beta", "id": "prj_dev1"},
+    "projects/nocred": {"board": "zeta-nocred", "id": "prj_dev2"}}})
+for status in (401, 403):
+    shut.clear(); shut["dev.invalid"] = status; sent.clear()
+    rc, out, err, c = run("job-failed", "unit.service", "host1", "2026-12-01T00:00:00Z", "projects/dev")
+    want = [("dev.invalid", None, "projects/dev"), ("main.invalid", "beta projects/dev", "-")]
+    check(f"job-failed: the project's board answers {status}: filed once on the own board as `-`, both in the header",
+          rc == 0 and out.strip() and sent == want and f"board beta refused [{status}]" in err, (rc, out, err, sent))
+sent.clear(); shut.clear()
+rc, out, err, c = run("job-failed", "unit.service", "host1", "2026-12-01T00:00:00Z", "projects/nocred")
+check("job-failed: the project's board has no token on this machine: filed on the own board",
+      rc == 0 and sent == [("main.invalid", "zeta-nocred projects/nocred", "-")], (rc, out, err, sent))
+shut.update({"dev.invalid": 403, "main.invalid": 409}); sent.clear()
+rc, out, err, c = run("job-failed", "unit.service", "host1", "2026-12-01T00:00:00Z", "projects/dev")
+check("job-failed: both boards refuse: exit 1, one line with both",
+      rc == 1 and not out and len(err.strip().splitlines()) == 1
+      and "board beta refused [403]" in err and "refused [409]" in err, (rc, out, err))
+shut.clear(); shut["dev.invalid"] = 503; sent.clear()
+rc, out, err, c = run("job-failed", "unit.service", "host1", "2026-12-01T00:00:00Z", "projects/dev")
+check("job-failed: a project's board that fails otherwise is not filed elsewhere",
+      rc == 1 and [s[0] for s in sent] == ["dev.invalid"], (rc, err, sent))
+client.urllib.request.urlopen = _urlopen
+
 # ---- no token is ever printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS, BPASS, GPASS)), None)
 
