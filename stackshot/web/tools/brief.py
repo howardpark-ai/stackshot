@@ -20,7 +20,6 @@ from stackshot.service.items import item_rows, open_items
 from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod, whatschanged as _wc
 from stackshot.web.auth import admin as _admin, oauth as _oauth
-from stackshot.web.page_debts import _nag
 from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
 from stackshot.model.item import is_completed, is_open, meta_of
@@ -75,12 +74,12 @@ def _completed_text(spec: str) -> str:
         if not is_completed(it):
             continue
         try:
-            if float(it.get("updated") or 0) < start - 3600:      # an item's clock is never earlier than its close: skip it before its History is read
+            if float(it.get("updated") or 0) < start - 3600:      # an item's clock is never earlier than its close: skip it early
                 continue
         except (TypeError, ValueError):
             pass
-        tm = _item_times.of(gid, now)
-        done = tm.completed or float(it.get("state_updated") or it.get("updated") or 0) or None      # a History that cannot be read: the close as the file dates it
+        tm = _item_times.kept(gid)
+        done = tm.completed or float(it.get("state_updated") or it.get("updated") or 0) or None      # no kept times: the close as the file dates it
         if not done or done < start:
             continue
         m = meta_of(it)
@@ -181,7 +180,7 @@ def _stackshot_brief_body() -> str:
         _ip.read_through(it)
         if is_open(it):
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
-    tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool" + _nag()
+    tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool"      # no pages-owed line: settling runs git, and the unsettled ledger can name a paid debt
     cut = _fit([held, mine], REPLY_MAX - _wire(head + tail) - 1000)      # the parked ones are shortened first; 1000 covers the lines between
     if cut:
         head += f"\n\n{cut} items below are shortened to keep this reply under the size one call can carry (parked ones first)."
