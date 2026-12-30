@@ -12,6 +12,7 @@ from stackshot.model import model as _model
 from stackshot.model import step_split as _step_split
 from stackshot.service import create as _create_svc, gates as _gates, job_alert as _job_alert, released_live as _rlive, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.create_args import CreateArgs
+from stackshot.service.wait_call import WaitCall
 from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
@@ -126,7 +127,7 @@ def _prepare(call: CreateArgs, sender: str) -> _Prepared:
     _why_browser = _browser_wait.refusal([call.wait_reason, call.wait_event], sets_wait=bool(call.until.strip() or call.ask_by.strip() or call.after or call.waits or call.wait_kind.strip() or call.wait_event.strip()))      # a wait that waits on a browser being connected (waits/browser_wait.py), before any model is asked
     if _why_browser:
         raise ToolError(_why_browser)
-    _gates.gate_self_wait("", owner, next_text=call.next, mover=call.mover, needs=call.needs, after=call.after, wait_kind=_wlw.judged_as(call.waits) if _wlw.passed(call.waits) and not _wlw.clearing(call.waits) else call.wait_kind, wait_reason=call.wait_reason, creating={"subject": call.subject, "project": call.project})   # before the item lock: it may ask a model; a list names its blockers (its lines that are not dates)
+    _gates.gate_self_wait("", WaitCall(owner, next_text=call.next, mover=call.mover, needs=call.needs, after=call.after, wait_kind=_wlw.judged_as(call.waits) if _wlw.passed(call.waits) and not _wlw.clearing(call.waits) else call.wait_kind, wait_reason=call.wait_reason), creating={"subject": call.subject, "project": call.project})   # before the item lock: it may ask a model; a list names its blockers (its lines that are not dates)
     return _Prepared(call, fix_note, gloss_note, owner_note)
 
 
