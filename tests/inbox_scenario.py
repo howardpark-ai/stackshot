@@ -554,6 +554,23 @@ finally:
     other.unlink(missing_ok=True)
     inbox.log.removeHandler(catch); logging.disable(logging.WARNING)
 
+# ================================================================= a machine confirms the lines it was handed
+from stackshot.web.routes import client_api as capi
+ack = lambda machine, **body: capi._client_post(machine, "ack", body)
+here = {U(61): "ops-mine"}
+mine = inbox.put("ops-mine", "for this machine", "msg")
+theirs = inbox.put("ops-theirs", "for another machine", "msg")
+inbox.take(here, known=set(here), taker="box-one")
+inbox.take({U(62): "ops-theirs"}, known={U(62)}, taker="box-two")
+check("own: another machine's line stays", ack("box-one", delivered=[theirs], failed=[theirs]) == (200, {"removed": 0}) and inbox.exists(theirs))
+check("own: an unknown id removes nothing", ack("box-one", delivered=["0000000000000-abcdef"]) == (200, {"removed": 0}) and inbox.exists(mine) and inbox.exists(theirs))
+check("own: a line handed out is confirmed after its lease ran out", inbox.take({}, known=set(), now=time.time() + inbox.LEASE + 1, taker="box-one") == [] and ack("box-one", delivered=[mine]) == (200, {"removed": 1}))
+check("own: the other machine confirms its own", ack("box-two", delivered=[theirs]) == (200, {"removed": 1}))
+again = inbox.put("ops-mine", "offered twice", "msg")
+inbox.take(here, known=set(here), taker="box-one")
+inbox.take({U(63): "ops-mine"}, known={U(63)}, now=time.time() + inbox.LEASE + 1, taker="box-two")
+check("own: a machine that was handed a line first still confirms it", ack("box-one", delivered=[again]) == (200, {"removed": 1}))
+
 # the pull of everything above: nothing is left in the inbox
 check("nothing waits at the end", inbox.waiting() == {}, inbox.waiting())
 shutil.rmtree(tmp, ignore_errors=True)

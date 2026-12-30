@@ -72,6 +72,31 @@ def _save_leases(d: dict[str, float]) -> None:
     json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, DIR / "leases.json")
 
 
+def _taken() -> dict[str, list[str]]:
+    """line id → the machines that line was handed to (<inbox>/taken.json). Kept apart from the leases, which run out before a late confirmation."""
+    try:
+        d = json.loads((DIR / "taken.json").read_text(encoding="utf-8"))
+        return {str(k): v for k, v in d.items() if isinstance(v, list)}
+    except Exception:
+        return {}
+
+
+def _note_taken(machine: str, ids: list[str]) -> None:
+    """Records that `machine` was handed the lines `ids`; a line that no longer waits leaves the record. The caller holds the lock."""
+    d = {k: v for k, v in _taken().items() if exists(k)}
+    for iid in ids:
+        if machine not in d.setdefault(iid, []):
+            d[iid].append(machine)
+    tmp = DIR / ".taken.json.tmp"
+    json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, DIR / "taken.json")
+
+
+def taken_by(machine: str, ids: list[str]) -> list[str]:
+    """Those of `ids` that name a line handed to `machine`."""
+    d = _taken()
+    return [i for i in _well_formed(ids) if machine in d.get(i, [])]
+
+
 def _items(src: str | None = None) -> list[dict[str, Any]]:
     out = []
     for s in ([src] if src else SOURCES):
@@ -367,12 +392,13 @@ def filed_as_fyi(digest: Digest | None, name: str, lines: list[str], kinds: list
 
 
 def take(live: dict[str, str], known: set[str] | None = None, only_src: str | None = None, now: float | None = None,
-         rank: dict[str, float] | None = None, digest: Digest | None = None, on_filed: Filed | None = None) -> list[dict[str, Any]]:
+         rank: dict[str, float] | None = None, digest: Digest | None = None, on_filed: Filed | None = None, taker: str = "") -> list[dict[str, Any]]:
     """What a puller is handed for the sessions live on its machine (uuid → name): one delivery per (session, source),
     several waiting lines folded into one turn, each line leased until it is confirmed. `live` carries the server's own name for
     each session (the poll passes what the server kept, never the CLI's placeholder a relaunched pane reports); `rank` (uuid →
     when the session was registered) settles several live namesakes or several live carriers of one permanent id (`_newest`).
     `digest`: the server's ruling on the folded lines of a session (`filed_as_fyi`); lines it files as an fyi are removed here and no delivery is made for them, the others of the session are handed out as one turn.
+    `taker`: the machine these lines are handed to, recorded for `taken_by`.
     `on_filed`: told which lines (as stored) were filed, once they are acked: a filed line is a confirmed delivery, so the server marks the hand-off it carries delivered, as its ack route does (`_notify_filed`).
     → [{session, name, src, ids: [...], text}]"""
     now = time.time() if now is None else now
@@ -411,6 +437,8 @@ def take(live: dict[str, str], known: set[str] | None = None, only_src: str | No
         for (u, src), its in out.items():
             for it in its:
                 leases[it["id"]] = now + LEASE
+        if taker and out:
+            _note_taken(taker, [it["id"] for its in out.values() for it in its])
         _save_leases(leases)
     res = []
     for (u, src), its in out.items():
