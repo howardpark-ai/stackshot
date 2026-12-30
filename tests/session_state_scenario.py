@@ -43,7 +43,7 @@ def gone(letter, key, name):
 gone("a", "1d", "vm-front"); gone("b", "1e", "vm-front"); gone("b", "1f", "vm-gone")
 (T / "state/clients/state.json").write_text(json.dumps({"machines": {"vm-one": {"letter": "b", "fleet": "box-b"}, "vm-two": {"letter": "c", "fleet": "box-c"}}, "sessions": {},
                                                        "released": {"vm-moved": {"name": "vm-moved", "to": "vm-one", "ids": []}}}))
-AGENTS = {n: "builds it" for names in (*NAMES.values(), ("vm-gone",)) for n in names}
+AGENTS = {n: "builds it" for names in (*NAMES.values(), ("vm-gone", "vm-keyed", "vm-tabled", "vm-placed")) for n in names}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "owner-build", "status": "active",
                                                                               "board": [], "board_open": 0, "agents": AGENTS, "back_agents": AGENTS}}}))
 _stored_roles.backfill(T / "store")
@@ -86,6 +86,8 @@ def vm_key(agent, machine):
     return KS.issue(agent, machine=machine, member="Rio", mark=KS.VM_HELD, vm_token=records[machine]["sha256"])
 ONE, TWO = vm_key("vm-front", "vm-one"), vm_key("other-build", "vm-two")
 PLAIN = KS.issue("owner-build", mark=KS.ORDINARY)
+vm_key("vm-keyed", "vm-one")      # agents with a recorded VM and no row anywhere: by a key, by the table and by an ownership record (test 12)
+(T / "state/owners.json").write_text(json.dumps({"owners": {"vm-placed": {"machine": "vm-two", "epoch": 1, "state": "owned", "at": int(now0)}}}))
 BY_HAND = KS.issue("vm-back", mark=KS.VM_HELD)      # VM-held, but issued beside no VM token: it names this box
 
 FILE = T / "state" / SVC.FILE
@@ -122,7 +124,7 @@ with TestClient(app) as c:
     check("1 a session_state that is no table is off", not SVC.enabled())
     check("1 the table is the instance config's on every board", "session_state" in _cfg.INSTANCE_TABLES)
     turn(["testboard"])
-    check("1 nothing is shown before any report", row(OWNER, "vm-front") and "report" not in listing(OWNER), listing(OWNER))
+    check("1 no state is shown before any report", row(OWNER, "vm-front") and "VM reports" not in listing(OWNER), listing(OWNER))
 
     # ------------------------------------------------------------ 2. the VM is the key's
     before = untouched()
@@ -210,6 +212,12 @@ with TestClient(app) as c:
     post(ONE, report({"vm-gone": entry("idle")}, written=time.time() - SVC.STALE_S - 30))
     only = rows(OWNER, "vm-gone")
     check("12 a row that reads not running is given no state", len(only) == 1 and "not running" in only[0] and only[0].endswith(" · no report"), listing(OWNER))
+    turn(["testboard"])
+    _cfg.CFG["session_state"]["vms"] = {"vm-tabled": "vm-one"}
+    for name in ("vm-keyed", "vm-tabled", "vm-placed"):
+        lost = rows(OWNER, name)
+        check(f"12 a board agent with a recorded VM and no row reads no report: {name}", len(lost) == 1 and lost[0].endswith(" · no report") and name not in listing(MEMBER), listing(OWNER))
+    turn(["testboard"])
     post(ONE, report({"vm-front": entry(window="startup")}))
     check("12 a session held at a startup window shows as that", "window startup" in row(OWNER, "vm-front"), listing(OWNER))
 

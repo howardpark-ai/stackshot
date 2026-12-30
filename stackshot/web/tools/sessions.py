@@ -65,7 +65,7 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
     personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
     listed, on any board: no operator, no cloud mover (no roster says whose it is), no "Machines:" block and no machine on a session's row. `links` False (a member who is no admin): each name with no link. `reports`
-    (the board's owner alone, service/session_state.py): a session on a VM that reports ends its row with what the newest report says of it; a name in a fresh report has a row whether or not a puller reports it
+    (the board's owner alone, service/session_state.py): a session on a VM that reports ends its row with what the newest report says of it; a name in a fresh report, and a board agent the server records a VM for, has a row whether or not a puller reports it
     (its row is not "not running", and a name with no row gets one here alone, which makes nothing). `now` is for tests."""
     states = _machine_states() if only is None else {}
     names = _fleet_names()
@@ -116,7 +116,8 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
     for o in [x for x in owners if _sr.is_perm_id(x)]:        # a mover stored as a permanent id is its session's transcripts and names too
         owners.update(_sr.transcripts(o)); owners.update(_sr.names_of(o))
     now = time.time() if now is None else now
-    reports = reports or {}
+    known = _state.known_vms() if reports is not None else {}      # only for who is shown reports
+    reports = {**{L: {"at": 0.0, "sessions": {}} for _, L in known.values()}, **(reports or {})}      # a VM with no report yet says nothing of any session
     # (machine, case-folded name) of every session a fresh report lists and this view may show → the name as reported
     fresh = {(L, n): s["name"] for L, vm in reports.items() if now - vm["at"] <= _state.STALE_S
              for n, s in vm["sessions"].items() if (not q or q in n) and (only is None or s["name"] in only)}
@@ -152,13 +153,20 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
         placed.update((key, key[1]))
         box = f" · {names.get(v.get('machine', ''), v.get('machine', ''))}" if only is None else ""
         link = f" — {v.get('url') or '(no link now)'}" if links else ""      # a member opens no session: the name alone
-        rows.append((v["name"].lower(), f"- {v['name']}{link}{box}{role(v['name'], sid)}{tag}{_report(reports.get(key[0]), key[1], now, up)}"))
+        rows.append((v["name"].lower(), f"- {v['name']}{link}{box}{role(v['name'], sid)}{tag}{_report(reports.get(key[0] if up or key[1] not in known else known[key[1]][1]), key[1], now, up)}"))
     for key, name in fresh.items():               # a session only its VM's report knows: a row of this listing and nothing else
         if key in placed or key[1] in running:
             continue
         box = f" · {names.get(key[0], key[0])}" if only is None else ""
         link = " — (no link now)" if links else ""
         rows.append((key[1], f"- {name}{link}{box}{role(name)}{_report(reports[key[0]], key[1], now, True)}"))
+    listed = running | {n for n in placed if isinstance(n, str)} | {n for _, n in fresh}
+    for folded, (name, L) in known.items():       # a board agent with a known VM and no row: listed all the same, never missing
+        if folded in listed or (q and q not in folded) or (only is not None and name not in only) or not role(name):
+            continue
+        box = f" · {names.get(L, L)}" if only is None else ""
+        link = " — (no link now)" if links else ""
+        rows.append((folded, f"- {name}{link}{box}{role(name)}{_report(reports[L], folded, now, True)}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
     out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")
