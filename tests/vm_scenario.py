@@ -405,6 +405,16 @@ rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
 check("rebuild without the data disk is refused", rc == 1 and "data disk is missing" in out and (tmp / "life-fake/dom-alice").read_text() == "running", out)
 (vm / "data.aside").rename(vm / "data.qcow2")
 
+# the guest's resolvers: a record with the former default gets the third at its next rebuild, another list stays as it is
+record = h / "var/lib/stackshot-vm/alice/vm.json"
+kept = record.read_text()
+resolvers = lambda: json.loads((vm / "network-config").read_text())["ethernets"]["lan"]["nameservers"]["addresses"]
+for had, gets in ((["1.1.1.1", "9.9.9.9"], ["1.1.1.1", "9.9.9.9", "8.8.8.8"]), (["192.0.2.53"], ["192.0.2.53"])):
+    record.write_text(json.dumps({**json.loads(kept), "dns": had}))
+    rc, out = run(h, "rebuild", "alice", "--image", str(image), "--apply")
+    check(f"a rebuild of a VM recorded with {had} gives it {gets}", rc == 0 and resolvers() == gets, (rc, out))
+record.write_text(kept)
+
 with open(h / "etc/stackshot-vm/lock", "a") as lock:     # another command is changing this host
     fcntl.flock(lock, fcntl.LOCK_EX)
     held = tree(h)

@@ -16,7 +16,8 @@ write  <root>/var/lib/stackshot-vm/alice/vm.json (600)
     |  "forward_port": 24001,
     |  "dns": [
     |   "1.1.1.1",
-    |   "9.9.9.9"
+    |   "9.9.9.9",
+    |   "8.8.8.8"
     |  ],
     |  "account": "member"
     | }
@@ -46,7 +47,8 @@ write  <root>/var/lib/stackshot-vm/alice/network-config (644)
     |    "nameservers": {
     |     "addresses": [
     |      "1.1.1.1",
-    |      "9.9.9.9"
+    |      "9.9.9.9",
+    |      "8.8.8.8"
     |     ]
     |    }
     |   }
