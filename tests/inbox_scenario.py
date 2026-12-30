@@ -571,6 +571,25 @@ inbox.take(here, known=set(here), taker="box-one")
 inbox.take({U(63): "ops-mine"}, known={U(63)}, now=time.time() + inbox.LEASE + 1, taker="box-two")
 check("own: a machine that was handed a line first still confirms it", ack("box-one", delivered=[again]) == (200, {"removed": 1}))
 
+# ================================================================= a line leased while there is no record of machines yet
+record = inbox.DIR / "taken.json"
+waiting_one = inbox.put("ops-mine", "leased before the record", "msg")
+inbox.take(here, known=set(here))                                     # leased, no machine noted
+record.unlink(missing_ok=True)
+unsent = inbox.put("ops-theirs", "never handed out", "msg")
+check("first record: a line never handed out stays", ack("box-one", delivered=[unsent]) == (200, {"removed": 0}) and inbox.exists(unsent))
+other_line = inbox.put("ops-mine", "handed out after", "msg")
+inbox.take(here, known=set(here), taker="box-two")                   # writes the record before the earlier line is confirmed
+check("first record: a line leased before it is confirmed", ack("box-one", delivered=[waiting_one]) == (200, {"removed": 1}))
+check("first record: …once, and not offered again", ack("box-one", delivered=[waiting_one]) == (200, {"removed": 0})
+      and waiting_one not in [i for d in inbox.take(here, known=set(here), now=time.time() + inbox.LEASE + 1, taker="box-two") for i in d["ids"]])
+check("first record: a line handed out after it is its machine's alone", ack("box-one", delivered=[other_line]) == (200, {"removed": 0}) and ack("box-two", delivered=[other_line]) == (200, {"removed": 1}))
+last = inbox.put("ops-mine", "record unreadable", "msg")
+inbox.take(here, known=set(here), taker="box-one")
+record.write_text("not json")
+check("first record: an unreadable record confirms nothing", ack("box-one", delivered=[last]) == (200, {"removed": 0}) and inbox.exists(last))
+inbox.ack([last, unsent])
+
 # the pull of everything above: nothing is left in the inbox
 check("nothing waits at the end", inbox.waiting() == {}, inbox.waiting())
 shutil.rmtree(tmp, ignore_errors=True)

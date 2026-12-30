@@ -73,10 +73,13 @@ def _save_leases(d: dict[str, float]) -> None:
 
 
 def _taken() -> dict[str, list[str]]:
-    """line id → the machines that line was handed to (<inbox>/taken.json). Kept apart from the leases, which run out before a late confirmation."""
+    """line id → the machines that line was handed to (<inbox>/taken.json). Kept apart from the leases, which run out before a late confirmation.
+    While the file is not there yet, every leased line counts as handed to any machine ("*"): its lease names none. A file that cannot be read records nothing."""
     try:
         d = json.loads((DIR / "taken.json").read_text(encoding="utf-8"))
         return {str(k): v for k, v in d.items() if isinstance(v, list)}
+    except FileNotFoundError:
+        return {k: ["*"] for k in _leases()}
     except Exception:
         return {}
 
@@ -85,8 +88,7 @@ def _note_taken(machine: str, ids: list[str]) -> None:
     """Records that `machine` was handed the lines `ids`; a line that no longer waits leaves the record. The caller holds the lock."""
     d = {k: v for k, v in _taken().items() if exists(k)}
     for iid in ids:
-        if machine not in d.setdefault(iid, []):
-            d[iid].append(machine)
+        d[iid] = [m for m in d.get(iid, []) if m not in ("*", machine)] + [machine]      # handed out anew: the machines are known
     tmp = DIR / ".taken.json.tmp"
     json.dump(d, open(tmp, "w", encoding="utf-8")); os.replace(tmp, DIR / "taken.json")
 
@@ -94,7 +96,7 @@ def _note_taken(machine: str, ids: list[str]) -> None:
 def taken_by(machine: str, ids: list[str]) -> list[str]:
     """Those of `ids` that name a line handed to `machine`."""
     d = _taken()
-    return [i for i in _well_formed(ids) if machine in d.get(i, [])]
+    return [i for i in _well_formed(ids) if {machine, "*"} & set(d.get(i, []))]
 
 
 def _items(src: str | None = None) -> list[dict[str, Any]]:
