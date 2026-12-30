@@ -675,7 +675,7 @@ _VERBS: dict[str, _Verb] = {
     "repoint": _Verb(_tool(lambda m, b: _repoint.repoint(str(b.get("from") or ""), str(b.get("to") or ""), apply=b.get("apply") is True))),       # what open items hold under a leaving session's name goes to another (client.py repoint FROM TO); a dry run unless the body says apply
     "event": _Verb(_event),
     "setup-result": _Verb(_setup_result),
-    _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one body that replaces the last snapshot (the audit reads it)
+    _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, one machine's in one body that replaces that machine's last snapshot (the audit reads it)
     _machines_svc.VERB: _Verb(lambda m, b: _machines_svc.post(m, b), fleet_wide=True, capped=(_machines_svc, 413)),      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
     _owners.VERB: _Verb(_owner, fleet_wide=True),     # which machine may run a session, moved by the fleet's session manager (client.py post owner claim | set | rename | release)
     _canvas_svc.VERB: _Verb(lambda m, b: _canvas_svc.post(m, b), fleet_wide=True, capped=(_canvas_svc, 413)),      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
