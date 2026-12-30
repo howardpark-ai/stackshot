@@ -16,6 +16,8 @@ import threading
 import time
 from typing import Any, Callable, Iterator
 
+from stackshot.core import xlock as _xlock
+
 SLOW_MS = 800.0
 COUNTS = frozenset({"openrows"})      # what `count` records: a number beside the phases on the slow line, no time, and left out of the header
 _held: "contextvars.ContextVar[dict[str, float] | None]" = contextvars.ContextVar("stackshot.timing", default=None)
@@ -34,6 +36,124 @@ def _collected(when: str, _info: dict) -> None:
         _gc_from = time.perf_counter()
     elif _gc_from:
         _gc_ms += (time.perf_counter() - _gc_from) * 1000
+
+
+# ---- where a write's time goes: one stderr line for each update, create, complete and answer of a person
+ARRIVED = "stackshot.arrived"      # the ASGI scope key of the request's arrival time (time.perf_counter), set by the request log's wrapper
+PARTS = ("sign_in", "registry", "lock_wait", "gates", "model", "page_debt", "github", "tell", "save", "reply")      # the line's parts, in order; no part holds another's time, so they add up to the total
+_write: "contextvars.ContextVar[_Write | None]" = contextvars.ContextVar("stackshot.timing.write", default=None)
+_frames: "contextvars.ContextVar[list[float] | None]" = contextvars.ContextVar("stackshot.timing.write.frame", default=None)      # the open part's own tally of the time that parts inside it took
+_AS_PART = {"registrydb": "registry"}      # a page phase that is also a part of a write
+
+
+class _Write:
+    def __init__(self, t0: float) -> None:
+        self.t0 = t0
+        self.ms: dict[str, float] = dict.fromkeys(PARTS, 0.0)
+        self.gates: float | None = None      # set when the first save starts: what came before it and is in no other part
+        self.open = True                      # False once the line is written: a thread that runs on adds nothing
+        self.refused = False
+
+    def since(self) -> float:
+        return (time.perf_counter() - self.t0) * 1000
+
+
+def _take(w: "_Write", name: str, own: float, whole: float) -> None:
+    with _lock:
+        w.ms[name] += max(0.0, own)
+        outer = _frames.get()
+        if outer is not None:
+            outer[0] += whole
+
+
+@contextlib.contextmanager
+def part(name: str) -> Iterator[None]:
+    """Count the block as part `name` of the write being timed (PARTS), less what parts inside it count; nothing with no write timed or for another name. The first `save` also closes `gates`."""
+    w = _write.get()
+    if w is None or not w.open or name not in PARTS:
+        yield
+        return
+    if name == "save" and w.gates is None:
+        with _lock:
+            w.gates = max(0.0, w.since() - sum(w.ms.values()))
+    inner = [0.0]
+    token = _frames.set(inner)
+    t0 = time.perf_counter()
+    try:
+        yield
+    finally:
+        whole = (time.perf_counter() - t0) * 1000
+        _frames.reset(token)
+        _take(w, name, whole - inner[0], whole)
+
+
+def parted(name: str) -> Callable:
+    """`part` around every call of a plain function."""
+    def wrap(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def called(*a: Any, **kw: Any) -> Any:
+            with part(name):
+                return fn(*a, **kw)
+        return called
+    return wrap
+
+
+def _lock_waited(seconds: float) -> None:
+    w = _write.get()
+    if w is not None and w.open:
+        _take(w, "lock_wait", seconds * 1000, seconds * 1000)
+
+
+_xlock.XLock.waited = staticmethod(_lock_waited)
+
+
+def sign_in_done() -> None:
+    """The caller is known and checked: what passed since the request arrived, less the parts counted already, is `sign_in`."""
+    w = _write.get()
+    if w is not None and w.open:
+        with _lock:
+            w.ms["sign_in"] = max(0.0, w.since() - sum(v for k, v in w.ms.items() if k != "sign_in"))
+
+
+@contextlib.contextmanager
+def write(op: str, arrived: float | None = None) -> "Iterator[_Write | None]":
+    """Time one write and print its line when the block ends: `write timing: op=<op> outcome=ok|refused total=<n>ms <part>=<n>ms …`. No item, person or text is on it. `arrived`: the request's arrival
+    (ARRIVED), where the total starts. Inside a write already timed this does nothing."""
+    if _write.get() is not None:
+        yield None
+        return
+    w = _Write(arrived if arrived is not None else time.perf_counter())
+    token = _write.set(w)
+    try:
+        yield w
+    except BaseException:
+        w.refused = True
+        raise
+    finally:
+        with _lock:
+            w.open = False
+            total = w.since()
+            rest = max(0.0, total - sum(w.ms.values()) - (w.gates or 0.0))
+            if w.gates is None:
+                w.ms["gates"] = rest          # nothing was saved: all of it was checking
+            else:
+                w.ms["gates"], w.ms["reply"] = w.gates, rest
+        _write.reset(token)
+        print(f"write timing: op={op} outcome={'refused' if w.refused else 'ok'} total={total:.0f}ms " + " ".join(f"{k}={w.ms[k]:.0f}ms" for k in PARTS), file=sys.stderr, flush=True)
+
+
+def written(op: str) -> Callable:
+    """`write` around an async route: the arrival is read off the request's scope, and an answer of 400 or more is `refused`."""
+    def wrap(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        async def called(request: Any) -> Any:
+            with write(op, request.scope.get(ARRIVED)) as w:
+                response = await fn(request)
+                if w is not None:
+                    w.refused = getattr(response, "status_code", 200) >= 400
+                return response
+        return called
+    return wrap
 
 
 def page(name: str) -> None:
@@ -79,7 +199,8 @@ def count(name: str, n: int) -> None:
 def phase(name: str, cpu: bool = False, longest: bool = False) -> Iterator[None]:
     """Time the block as phase `name`. `cpu`: the thread's CPU time of the block is added to `cpu` as well (wall far above it means the thread waited: a busy process or box, or a disk)."""
     if _held.get() is None or name in _open.get():
-        yield
+        with part(_AS_PART.get(name, name)):
+            yield
         return
     token = _open.set(_open.get() | {name})
     t0, c0 = time.perf_counter(), time.thread_time()

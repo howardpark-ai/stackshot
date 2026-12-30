@@ -101,6 +101,7 @@ class XLock:
 
     _by_name: dict[str, "XLock"] = {}
     _by_name_lock = threading.Lock()
+    waited: "Any" = None                 # set by core/timing.py: called with the seconds an outermost hold waited
 
     def __new__(cls, name: str) -> "XLock":
         with cls._by_name_lock:
@@ -242,6 +243,7 @@ class XLock:
             return True
         if strict:
             self._order_check()          # before anything is held or waited for
+        asked = time.perf_counter()
         if not self._t.acquire(blocking, -1 if deadline is None else max(0.0, deadline - time.monotonic())):
             return False
         try:
@@ -254,6 +256,8 @@ class XLock:
             return False
         self._n = 1
         _held().append(self.name)
+        if XLock.waited is not None:
+            XLock.waited(time.perf_counter() - asked)
         return True
 
     @staticmethod

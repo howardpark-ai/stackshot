@@ -82,6 +82,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
 
+from stackshot.core import timing as _timing
 from stackshot.core import agentbox as _ab
 from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
@@ -1962,6 +1963,7 @@ def build_argv(system: str | None = None, model_name: str | None = None, lane: s
     return ["env", *(a for n in names for a in ("-u", n)), *put, *wrap, *command(), *cli]
 
 
+@_timing.parted("model")
 def run_call(message: str, system: str | None = None, model_name: str | None = None, lane: str | None = None, timeout: float | None = None, env: dict[str, str] | None = None) -> dict[str, Any]:
     """Start one call with `message` on stdin → {status, exit, duration_s, text, usage, cost_usd, api_ms, turns, stop_reason, note}.
     status: ok (the CLI answered) · timeout (killed after [router] timeout_seconds) · exit (non-zero exit status) · error (the

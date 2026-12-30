@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import timing as _timing
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -264,6 +265,7 @@ def _strict(owner: str) -> bool:
         return False
 
 
+@_timing.parted("page_debt")
 def _owed_settle() -> dict[str, dict[str, dict[str, Any]]]:
     """Drop every debt whose page changed after the board write (minus the slack); return what is still owed. For a page
     keeper the page's compiled truth must have changed too — a timeline line alone does not settle it.
@@ -360,6 +362,7 @@ def _debt_mover(project: str = "", keeper: str = "") -> str:
     return "the router, which passes the page update to the agent that keeps the page"
 
 
+@_timing.parted("page_debt")
 def _nag(owner: str = "") -> str:
     """Appended to replies: the caller's own debts in full (when the call names its owner), everyone else's as one line of page keys."""
     d = _owed_readable(_owed_settle())
@@ -387,6 +390,7 @@ def _nag(owner: str = "") -> str:
     return ("\n\n" + "\n".join(out)) if out else ""
 
 
+@_timing.parted("page_debt")
 def _owing_note(owner: str) -> str:
     """The one line a write's reply carries when the write went through while its writer had a page owed longer than the grace, else "". A board write is
     never refused or held for a page debt: the debt stays in the ledger (and in the brief and the pages owed) and settles as before, when the page's Current
