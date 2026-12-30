@@ -34,6 +34,7 @@ class Size:
 
 
 SIZES = {"light": Size(2, 4096, 30, 60), "heavy": Size(4, 8192, 40, 200)}
+PEER = Size(1, 1024, 10, 10)          # the net proof's second guest: it only listens
 
 
 @dataclass(frozen=True)
@@ -311,7 +312,7 @@ def room(cfg, size, running_sizes, total_cpus, total_mib, available_mib):
 
 
 def free_slots(cfg, jobs_up, pending, running, total_cpus, total_mib, available_mib):
-    sizes = [*running, cfg.build, *[cfg.size] * pending]        # the build guest's room is always kept
+    sizes = [*running, cfg.build, PEER, *[cfg.size] * pending]        # the room of the net proof's two guests is always kept
     free = 0
     while jobs_up + pending + free < cfg.slots and room(cfg, cfg.size, sizes, total_cpus, total_mib, available_mib) is None:
         sizes.append(cfg.size)

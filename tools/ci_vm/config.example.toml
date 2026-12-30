@@ -3,6 +3,10 @@
 # state_dir = "/var/lib/ci-vm"
 repositories = ["example-account/example"]
 
+# slots is this host's fixed share of places, each 4 processors and 8 GiB (the heavy size); test runs never borrow them, nor the
+# other way round. The first run on the first host: 1, alone. Then 2 on a 12-processor 24 GiB host that keeps 1 place for test runs,
+# 4 on a 24-processor 48 GiB one that keeps 2. A host that only does CI takes what it can spare. Before the first CI VM starts, shrink
+# the host's test guest to its share. A job guest starts only with 3 processors and 5 GiB left over for the image build and proofs.
 [host]
 slots = 2
 kind = "heavy"

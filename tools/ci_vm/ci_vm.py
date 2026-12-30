@@ -333,6 +333,14 @@ class Controller:
             create.say(f"measure: slot {index}: the next guest was ready {now - self.ended.pop(index):.0f} s after the last job's guest ended")
         return {**record, "listening_at": now}
 
+    def leftover(self, index):
+        """print what stays on the host between a job's guest and the next"""
+        cfg, folder = self.cfg, slot_folder(self.cfg, index)
+        left = sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+        create.say(f"measure: slot {index}: left after the job: {'its guest still runs' if logic.name(index) in running() else 'no guest'}, "
+                   f"{'files ' + ' '.join(left) if left else 'no file of the slot'}, {len(spooled(cfg, time.time()))} runner configs waiting, "
+                   f"{host_has()[2]} MiB of host memory available, {shutil.disk_usage(cfg.state_dir).free // 2 ** 30} GiB of disk free")
+
     def note(self, index, message):
         if self.notes.get(index) != message:
             self.notes[index] = message
@@ -388,6 +396,7 @@ class Controller:
             self.note(index, reason)
             if record and record["phase"] == "busy":
                 self.ended[index] = now
+                self.leftover(index)
             if rules and proof and reason != "giving way":
                 if logic.failed(record, now):
                     self.fail(index, now)
@@ -404,7 +413,7 @@ class Controller:
         base = current_base(cfg)
         if base.name != proof["base"]:
             return
-        why = host_room(cfg, cfg.size, job_sizes(cfg, up) + [cfg.build])
+        why = host_room(cfg, cfg.size, job_sizes(cfg, up) + [cfg.build, logic.PEER])
         if why:
             return self.note(index, why)
         if shutil.disk_usage(cfg.state_dir).free < cfg.size.disk_gib * 2 ** 30:
@@ -517,31 +526,35 @@ def publish(cfg, base):
 
 # ---- the proofs --------------------------------------------------------------------------------------------------------
 
-def room_for_probe(cfg, n):
+class NoRoom(Refused):
+    """a guest that could not be started for lack of room says nothing about the image: the proof on record stays"""
+
+
+def room_for_probe(cfg, n, size, held=()):
     discard(cfg, n)
-    why = host_room(cfg, cfg.build, all_sizes(cfg, running()))
+    why = host_room(cfg, size, [*job_sizes(cfg, running()), *held])
     if why:
-        raise Refused(f"cannot start a proof guest now: {why}")
+        raise NoRoom(f"cannot start a proof guest now: {why}")
     if not rules_loaded(cfg):
         raise Refused("the firewall rules are not loaded")
 
 
-def start_probe(cfg, n, base, params):
+def start_probe(cfg, n, size, base, params):
     """boot slot n from this image to run probe.py with these parameters; the nonce its report carries"""
     overlay(cfg, n, base)
     nonce = secrets.token_hex(8)
     files = [("/run/ci-vm-job/probe.py", guest_file("probe.py"), 0o700),
              ("/run/ci-vm-job/probe.json", json.dumps({**params, "nonce": nonce}), 0o600)]
-    boot(cfg, n, cfg.build, logic.user_data(files, ["sh", "-c", "python3 -I /run/ci-vm-job/probe.py; poweroff"]))
+    boot(cfg, n, size, logic.user_data(files, ["sh", "-c", "python3 -I /run/ci-vm-job/probe.py; poweroff"]))
     return nonce
 
 
 @contextlib.contextmanager
-def probe_guest(cfg, base, params):
+def probe_guest(cfg, base, params, held=()):
     """a guest of this image that runs probe.py with these parameters: (its folder, what it reported, whether it reached the end)"""
-    room_for_probe(cfg, logic.PROOF)
+    room_for_probe(cfg, logic.PROOF, cfg.build, held)
     try:
-        nonce = start_probe(cfg, logic.PROOF, base, params)
+        nonce = start_probe(cfg, logic.PROOF, cfg.build, base, params)
         wait_off(cfg, logic.PROOF, PROBE_WAIT)
         yield (slot_folder(cfg, logic.PROOF), *logic.probe_results(console(cfg, logic.PROOF), nonce))
     finally:
@@ -551,10 +564,10 @@ def probe_guest(cfg, base, params):
 @contextlib.contextmanager
 def peer_guest(cfg, base):
     """a second guest, on the build slot (the caller holds the image lock), that listens: its address, once it says it does"""
-    room_for_probe(cfg, logic.BUILD)
+    room_for_probe(cfg, logic.BUILD, logic.PEER)
     address = logic.guest(cfg, logic.BUILD)
     try:
-        nonce = start_probe(cfg, logic.BUILD, base, {"mode": "listen", "address": address, "port": PEER_PORT, "seconds": PROBE_WAIT})
+        nonce = start_probe(cfg, logic.BUILD, logic.PEER, base, {"mode": "listen", "address": address, "port": PEER_PORT, "seconds": PROBE_WAIT})
         end = time.monotonic() + PROBE_WAIT
         while True:
             said = logic.probe_results(console(cfg, logic.BUILD), nonce)[0].get("listening")
@@ -604,7 +617,7 @@ def proof_net(cfg, base):
         with peer_guest(cfg, base) as peer:          # another guest that does listen: no guest may reach it
             closed.append(["peer", peer, PEER_PORT])
             params = {"mode": "net", "connect": [*closed, ["internet", "1.1.1.1", 443]], "resolve": "github.com"}
-            with probe_guest(cfg, base, params) as (_, results, ended):
+            with probe_guest(cfg, base, params, held=[logic.PEER]) as (_, results, ended):
                 pass
             stayed = logic.name(logic.BUILD) in running()
     failures = logic.verdict(results, ended, {**{t[0]: "closed" for t in closed}, "internet": "open", "resolve": "open"})
@@ -658,6 +671,8 @@ def prove(cfg, base, names):
     for name in names:
         try:
             failures = PROOFS[name](cfg, base)
+        except NoRoom:
+            raise
         except (Refused, OSError, ValueError) as e:
             failures = [str(e)]
         if failures:

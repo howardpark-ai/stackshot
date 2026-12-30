@@ -91,6 +91,7 @@ check("free slots", logic.free_slots(cfg, 0, 0, [], 28, 62000, 60000) == 2)
 check("free slots with one up", logic.free_slots(cfg, 1, 0, [cfg.size], 28, 62000, 60000) == 1)
 check("free slots with one pending too", logic.free_slots(cfg, 1, 1, [cfg.size], 28, 62000, 60000) == 0)
 check("free slots on a small host", logic.free_slots(cfg, 0, 0, [], 10, 24000, 24000) == 1)
+check("room for both proof guests is kept", logic.free_slots(cfg, 0, 0, [], 8, 62000, 60000) == 0 and logic.free_slots(cfg, 0, 0, [], 9, 62000, 60000) == 1)
 
 # ---- file texts
 rules = logic.firewall(cfg, [ipaddress.ip_network("203.0.113.0/24")])
@@ -300,6 +301,52 @@ try:
 finally:
     ci_vm.running, ci_vm.overlay, ci_vm.boot, ci_vm.host_room = real
     os.umask(old_umask)
+
+# ---- one slot, a full cycle
+one = logic.parse_config(text.replace("slots = 2", "slots = 1").replace(str(state), str(tmp / "one")))
+up.clear()
+booted.clear()
+names = ("running", "destroy", "overlay", "boot", "host_room", "host_has", "rules_loaded", "console", "held_memory")
+real = {n: getattr(ci_vm, n) for n in names}
+guest_said = [""]
+try:
+    for n, stand_in in zip(names, (lambda: set(up), lambda n: up.discard(logic.name(n)), fake_overlay, fake_boot, lambda *a: None,
+                                   lambda: (12, 24000, 20000), lambda cfg: True, lambda cfg, n: guest_said[0], lambda n: "1500 MiB of host memory"), strict=True):
+        setattr(ci_vm, n, stand_in)
+    images = ci_vm.state_folder(one, "images")
+    (images / base.name).write_bytes(b"image")
+    (images / "current").write_text(base.name)
+    ci_vm.write_proof(one, images / base.name)
+    controller = ci_vm.Controller(one)
+    with contextlib.redirect_stderr(io.StringIO()) as printed:
+        for runner in ("a", "b"):
+            ci_vm.spool_put(one, json.dumps({"runner_name": runner, "jitconfig": "c", "digest": digest}))
+            start = time.time()
+            controller.tick(start)
+            guest_said[0] = f"{logic.RUNNER_UP} {logic.LISTENING}"
+            controller.tick(start + 30)
+            if runner == "a":
+                guest_said[0] += f" {logic.JOB_STARTED}"
+                controller.tick(start + 60)
+                up.clear()                              # the job's guest powered off
+                controller.tick(start + 90)
+                guest_said[0] = ""
+    said = printed.getvalue()
+    check("one slot: ready, what is left, ready again", said.count("guest holds 1500 MiB") == 2 and "the next guest was ready" in said
+          and "left after the job: no guest, no file of the slot" in said and len(booted) == 2, said)
+
+    def no_room(cfg, base):
+        raise ci_vm.NoRoom("full")
+
+    real_probe = ci_vm.PROOFS["keys"]
+    try:
+        ci_vm.PROOFS["keys"] = no_room
+        check("no room for a proof keeps the record", refused(ci_vm.prove, one, images / base.name, ["keys"]) and ci_vm.proven(one))
+    finally:
+        ci_vm.PROOFS["keys"] = real_probe
+finally:
+    for n, value in real.items():
+        setattr(ci_vm, n, value)
 
 # ---- the units: a stopped firewall takes the bridges down; an ended controller or build takes its guests with it
 rendered = ci_vm.units(cfg, TOOL / "config.example.toml")

@@ -61,8 +61,21 @@ It needs KVM, IPv4 forwarding (`net.ipv4.ip_forward = 1`), Python 3.11 or later,
 3. `systemctl enable --now ci-vm.service` starts the controller (setup does not).
 4. Add the host to the mint config.
 
-`slots` is how many jobs run at once. A guest starts only while the host keeps `reserve_cpus` and `reserve_memory_mib` free and the build
-guest's room besides. On a host that also carries a person's work sessions, set the reserves to what those need. `pause` and `resume`
+`slots` is how many jobs run at once: the host's fixed share, in places of 4 processors and 8 GiB. Test runs and CI guests share no count
+and borrow nothing from each other.
+
+| host | `slots` (CI) | places kept for test runs |
+|---|---|---|
+| the first host's first run | 1, one runner VM alone | as below |
+| 12 processors, 24 GiB | 2 | 1 |
+| 24 processors, 48 GiB | 4 | 2 |
+| only CI | what it can spare | none |
+
+**Before the first CI VM starts, shrink the host's test guest to its share** (its memory too: a guest does not hand memory back), and set
+`reserve_cpus` and `reserve_memory_mib` to that share. A job guest starts only while the host keeps the reserves free and 3 processors and
+5 GiB besides, for the build guest and the net proof's second guest. **So a share does not include the image build:** a host with no room
+beyond its places and reserves runs one job guest fewer than `slots` and says why in the journal. A proof that finds no room leaves the
+image and its record as they were. `pause` and `resume`
 stop and restart jobs; `proof` reruns the proofs; `clean` removes every slot's guest and every waiting config.
 
 ## Guests stand ready, and what is measured
@@ -73,7 +86,8 @@ minute in the line above) plus one boot. A job is one
 VM, however many tests it runs. Which jobs come here is decided by the workflows' labels; short checks stay on hosted runners.
 
 The controller prints `measure:` lines to its journal, to within its 5 s pass: from the start of a boot to the runner listening for a job;
-from the end of a job's guest to the next one in that slot listening; and the host memory the idle guest holds then.
+from the end of a job's guest to the next one in that slot listening; the host memory the idle guest holds then; and, when a job's guest
+is gone, what is left on the host before the next (guest, slot files, waiting configs, available memory, free disk).
 Read the first ones of a new host with `journalctl -u ci-vm.service | grep measure:`.
 
 ## A Windows host
