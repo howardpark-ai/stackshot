@@ -36,6 +36,9 @@ class DeliveryGate:
         self.app = app
         self.allowed = frozenset(f"{p}/client/{what}" for p in ("", prefix) for what in _reach.DELIVERY_ROUTES)
 
+    def __getattr__(self, name: str) -> Any:      # what the gate does not have itself (`state`, `router`, `routes` ...) is the app's, as the other wrappers do
+        return getattr(self.__dict__["app"], name)
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         kind = scope.get("type")
         if kind in ("http", "websocket") and (who := _delivery_caller(scope)):
