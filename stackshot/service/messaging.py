@@ -42,7 +42,6 @@ from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.fleet import front_door as _front_door
 from stackshot.fleet import fleet as _fleetstate   # publisher(): the box that runs this server
-from stackshot.fleet import front_door as _front_door
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import retired_recipient as _rr
 from stackshot.fleet import sessions_registry as _sr
