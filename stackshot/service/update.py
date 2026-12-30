@@ -92,7 +92,7 @@ from stackshot.service import update_tell as _update_tell
 from stackshot.service.update_close import _close_default
 from stackshot.service.update_hooks import Hooks, _hooks, install  # noqa: F401  (install: web/wiring.py fills the hooks through this module)
 from stackshot.service.update_notes import (_retired_note, _server_step_reworded, _with_lines, _left_out, _mark_next_stale,
-                                            _handoff_to, _contact_after_move, _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note)
+                                            _handoff_to, _contact_after_move, _answered_since_note, _draft_note, _handover_by_hand, _language_mix_note, _draft_box_note)
 from stackshot.service.update_waits import (_wait_is_bare, _wait_as_stored, _parked_with_end, _old_holder_goes, _list_end_words, _list_plan, _list_note,
                                             _doing_wait_note, _wait_tells, _fix_loose_reason, _basis_frame, _basis_end_day)
 from stackshot.waits import browser_wait as _browser_wait
@@ -1324,7 +1324,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     if dropped_hold:
         hint += (f"\n(note: {_gh.shown(gid)} waits on {_mgates.asked_member(meta)}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
-    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + (_brief_text.folded_note(brief_set) if brief_set else "") + (_gates.happened_hint(call.sender.strip(), happened_set) if done_ix or closing else "") + _language_mix_note(item, item_was, call.sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
+    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _draft_box_note(item, item_was) + _brief_text.hint(item) + (_brief_text.folded_note(brief_set) if brief_set else "") + (_gates.happened_hint(call.sender.strip(), happened_set) if done_ix or closing else "") + _language_mix_note(item, item_was, call.sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
                                                                  cmd=is_open(item) and bool(ask or next_judged or needs_set),
                                                                  ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + notes.written + wait_note + notes.unwatched + (_doing_wait_note(meta, next_judged, busy=call.busy_note) if is_open(item) else "") + (_wait_tells(call.sender, [wait_basis, wait_event, call.wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or call.waits))) if is_open(item) else "") + _retired_note(call.expected_by, call.expected_reason) + ((_wait_fixes._wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (_wait_fixes._wake_step_note({**item, "gid": gid}, (call.sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if is_open(item) else "")
             + answered_note + named + told + owing + h.nag(debtor) + _size_notice.note(gid, item, keeper_was))

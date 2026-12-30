@@ -61,6 +61,7 @@ from stackshot.service import page_marks_note as _page_marks_note
 from stackshot.service import canvas_words_note as _canvas_words_note
 from stackshot.service import elsewhere_address_note as _elsewhere_address_note
 from stackshot.service import size_notice as _size_notice
+from stackshot.service.update_notes import _draft_box_note
 from stackshot.service import gates as _gates
 from stackshot.service import item_read as _item_read
 from stackshot.service.items import readable_rows
@@ -485,4 +486,4 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + _owner_words._said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
-                 + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + dup_step_note + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if call.by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
+                 + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + _draft_box_note(item) + dup_step_note + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if call.by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))

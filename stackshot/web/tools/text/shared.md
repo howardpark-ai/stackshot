@@ -374,7 +374,8 @@ draft, with a step that names a text to post, send or paste ({{DRAFT_STEMS}}, an
 [keywords.draft]; a heuristic, not a complete list), is refused unless the item has a draft or its step or description
 links the document that holds the text (an https:// link to a doc, Drive file, Notion page or Slack thread; a GitHub
 issue, pull request or commit link, or a link to the board, does not count). draft="none" (or update clear_draft=true)
-removes it; a create can store one before the step exists.
+removes it; a create can store one before the step exists. The reply carries a note when a step or next line of a member
+names a draft box his page does not draw.
 An email's From, to, cc, subject and attachments go in draft_head, never into the draft text: the card draws them above the paste box and Copy takes the body alone. When the session sends the Gmail draft itself, set
 "in_gmail_draft": true with the Gmail draft in links, and the card draws the head and the link without a box that would only repeat the draft.
 Reference links for the decision (a Gmail draft, a canvas, a page): pass them as links=[{label, url}], never inside the draft text; the card shows them as clickable chips beside the ask. The paste box holds only text to paste: a save that changes the draft is Refused when it holds a link on a line of its own (a bare URL or "Label: https://..."), naming links; a URL inside a sentence passes.
