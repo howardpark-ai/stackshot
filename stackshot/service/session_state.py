@@ -3,8 +3,8 @@
     {"schema": 1, "written": <epoch s>,
      "sessions": {"<session name>": {"mode": <MODES>, "activity": <ACTIVITIES>, "since": <epoch s> | null, "window": <WINDOWS>}}}
 
-These fields and these words only: there is no free text, and an unknown field or value refuses the whole body. The caller is a VM's own agent key (`vm_of`) and the VM is the one the key's record names,
-never a field of the body. A push replaces that VM's last report and no other's. A name live on another machine is left out without a word: the answer is the same as for any name, so a key learns nothing of where one is.
+These fields and these words only: there is no free text, and an unknown field or value refuses the whole body. The caller is a VM's own agent key (`vm_of`) and the VM is the one the server holds for that key (the key's record, or the instance config's `[session_state] vms`),
+never anything in the request. A push replaces that VM's last report and no other's. A name live on another machine is left out without a word: the answer is the same as for any name, so a key learns nothing of where one is.
 
 Off unless the instance config's `[session_state] boards` lists the board's name (`main` for the main board): a VM key is otherwise refused here as on every `/client` route, and nothing is shown.
 The table routes nothing: it is no part of `[agents_box]`, which says where a board's agents run.
@@ -71,8 +71,20 @@ def offered(token: str) -> bool:
     return enabled() and _agent_keys.is_key(token)
 
 
+def _named(agent: str) -> str:
+    """The VM `[session_state] vms` names for `agent`, "" with none: a table of agent name (in any case) to VM name, which the server's operator alone writes. No table, a value that is no text and two
+    spellings of the agent's name name no VM."""
+    table = _cfg.get("session_state", "vms")
+    if not isinstance(table, dict):
+        return ""
+    found = [v for k, v in table.items() if k.casefold() == agent.casefold()]
+    return found[0] if len(found) == 1 and isinstance(found[0], str) else ""
+
+
 def vm_of(token: str) -> str:
-    """The VM whose key `token` is, "" for any other key: it must be a working key of this board, marked VM-held, issued beside a VM's machine token (vm/keys.py) for a member who has the board."""
+    """The VM whose key `token` is, "" for any other key: it must be a working key of this board (`sign_in` refuses one whose record names another board) marked VM-held, and a member its record names must
+    have the board. A key issued beside a VM's machine token (vm/keys.py) takes the VM from its record, and needs a member; `[session_state] vms` may not name another for it. Any other VM-held key names
+    this server's own box in its record, so its VM is the one that table names, or none."""
     signed = _agent_keys.sign_in(token)
     if signed is None or not signed.vm_held:
         return ""
@@ -80,12 +92,16 @@ def vm_of(token: str) -> str:
         entry = _agent_keys.live_entry(signed.agent)
     except _agent_keys.StoreError:
         return ""
-    if not entry or "vm_token" not in entry:      # a key issued by hand names this server's own box, not a VM
+    if not entry:
         return ""
     member = entry.get("member")
-    if not member or not _scope.has_board(str(member)):
+    if member and not _scope.has_board(str(member)):
         return ""
-    return str(entry.get("machine") or "")
+    named = _named(signed.agent)
+    if "vm_token" not in entry:
+        return named
+    machine = str(entry.get("machine") or "")
+    return machine if member and named in ("", machine) else ""
 
 
 def too_large(length: Any) -> str:

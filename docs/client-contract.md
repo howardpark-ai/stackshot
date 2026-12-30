@@ -431,13 +431,20 @@ A board's agents VM tells the server the state of its own sessions, and the boar
 ```toml
 [session_state]
 boards = ["main", "example-board"]
+
+[session_state.vms]      # only for keys whose record names no VM
+"example-agent" = "example-vm"
 ```
 
 - A name is the board's `[behind_frontdoor] board_name`. The main board is `main` when nothing else names it; another board with no `board_name` goes by its folder under the boards folder.
 - The table is read from the instance config on every board of the instance (a copy in a board's own file is not read). It routes nothing: it is not part of `[agents_box]`, and a board needs no entry there.
 - A missing table, a `boards` that is not a list and a name no board has leave the board off.
+- `vms` names the VM of an agent's VM-held key whose record names none. The server's operator alone writes it. The agent name matches in any case; the VM name is the machine name the server knows the VM by, matched exactly. A missing table, one that is no table and a value that is no text name no VM.
 
-- **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: a VM-held key that `vm/keys.py issue` made. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is the one the key's record names.
+- **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: an agent's VM-held key. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is never read from the request:
+  - A key that `vm/keys.py issue` made carries the VM's token and a member: the VM is the one its record names, and the member must have the board. If `vms` names another VM for the agent, the key is refused.
+  - A VM-held key with no VM token is taken only for an agent `vms` lists, as that VM. A member its record names must have the board.
+  - Either key works only on the board its record names, which must be listed in `boards`.
 - **The script client.** `stackshot/fleet/client.py post session-state --file <path>` sends the file byte for byte, with the VM's agent key in `STACKSHOT_CLIENT_PASS`. A file over 64,000 bytes is refused there.
 - **The body**, these fields and no other (the names and lists are in `stackshot/service/session_state.py`):
 
