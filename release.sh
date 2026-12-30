@@ -2458,11 +2458,19 @@ queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     hold_note
     q_locked queue_add_locked "$@"
 }
-review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff;
-                  # whatever it cannot read is refused). Its words, the reason of a refusal among them, come out on stdout. Another repository released through --repo is not asked: the list is this one's
+review_gate() {   # $1 = the PR, $2 = its head commit, $3 (a PR merged already) its merge commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a
+                  # verifier's recorded PASS for its diff, and a repository [review_verdicts] repos names needs the server's PASS too; whatever it cannot read is refused). Its words, the reason of a refusal among them,
+                  # come out on stdout. Another repository released through --repo is asked for the server's PASS alone: the comments' list is this one's. Exit 3 of the gate also raises an alarm
+    local out rc=0 to
     trace "fn review_gate"
-    [ -z "$OTHER" ] || return 0
-    python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
+    out="$(python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" ${3:+--merged "$3"} ${OTHER:+--other} 2>&1 9>&-)" || rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out"
+    if [ "$rc" = 3 ]; then
+        tell "[release] ALARM: no usable review verdict for $REPO PR #$1, nothing of it was released: $out"
+        to="$(cd "$ENGINE" && python3 -c 'from stackshot.core import config; print(config.get("review_verdicts", "alert_to", default="") or "")' 2>/dev/null)" || to=""
+        [ -z "$to" ] || REPORT_TO="$to" tell "[release] ALARM: no usable review verdict for $REPO PR #$1: $out"
+    fi
+    return "$rc"
 }
 gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
     gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
@@ -2789,7 +2797,16 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     done
     [ -z "$premerged" ] || pre_note="; $premerged had been merged by an earlier run of this group and went out with it"
     [ ${#merged_prs[@]} -eq 0 ] || q_fail=pause
-    if [ -z "$OTHER" ] && [ ${#addprs[@]} -gt 0 ]; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
+    local listed=""   # the server's verdicts are on for this repository, or that cannot be told
+    python3 "$ENGINE/tools/review_gate.py" --listed "$REPO" >/dev/null 2>&1 9>&- || listed=1
+    if [ -n "$listed" ]; then   # a PR merged before this group started is deployed with it: it needs the server's PASS too
+        local mg_out
+        for i in "${!merged_prs[@]}"; do
+            mg_out="$(review_gate "${merged_prs[$i]}" "$(gh_head "${merged_prs[$i]}")" "${shas[$i]}")" || fail "second review" "$mg_out (PR #${merged_prs[$i]} is merged; nothing of this group was deployed)"
+            [ -z "$mg_out" ] || gsay "$mg_out"
+        done
+    fi
+    if [ ${#addprs[@]} -gt 0 ] && { [ -z "$OTHER" ] || [ -n "$listed" ]; }; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
         local mhead rg_out i kept=() checked=()
         for m in "${addprs[@]}"; do
             mhead="$(gh_head "$m")"
@@ -3255,8 +3272,12 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         gq_mq=""; ghq_target "$pr" || :
         [ "$gq_mq" = 1 ] || { retry_no="main's merge queue is off, or GitHub's answer about it cannot be read"; return 1; }
     }
+    merged_review() {   # a PR merged already, before its deploy: with the server's verdicts on for this repository it needs its PASS too
+        rg_out="$(review_gate "$pr" "${headsha:-$(view_head)}" "$mergeoid")" || fail "second review" "$rg_out (merged as ${mergeoid:0:7}, not deployed by this release)"
+        [ -z "$rg_out" ] || say "$rg_out"
+    }
     mergeable_stage start
-    if [ $resumed = 1 ]; then resume_merged   # 4: merged already
+    if [ $resumed = 1 ]; then resume_merged; merged_review   # 4: merged already
     else
     say "PR #$pr: $title (head ${headsha:0:7})"
     stage_event pr_named pr_tests "$headsha"
@@ -3280,7 +3301,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         enqueue_pr
         wait_merged && break
         mergeable_stage removed
-        if [ $resumed = 1 ]; then resume_merged late; break; fi
+        if [ $resumed = 1 ]; then resume_merged late; merged_review; break; fi
         if [ "$regen_pushed" = 1 ]; then
             wait_pr_checks "pr tests" progress "the PR's tests pass on the regenerated head ${headsha:0:7}"
             q_paused_stop

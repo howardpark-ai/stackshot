@@ -735,6 +735,9 @@ with open(os.environ["RT_DIR"] + "/gate.log", "a") as f: f.write(" ".join(sys.ar
 if sys.argv[1] in os.environ.get("RT_GATE_REFUSE", "").split():
     print(f"PR #{sys.argv[1]} is not released: it changes a sensitive path and no verify comment by an allowed verifier is on the pull request")
     sys.exit(1)
+if sys.argv[1] in os.environ.get("RT_GATE_ALARM", "").split() and ("--merged" in sys.argv or not os.environ.get("RT_GATE_MERGED_ONLY")):
+    print(f"PR #{sys.argv[1]} is not released: the server holds no PASS for it")
+    sys.exit(3)
 """
 
 

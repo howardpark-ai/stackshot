@@ -240,6 +240,19 @@ verifiers that are sessions post through that one account, so what this can requ
 Exit 0: no sensitive path, or a standing PASS. Exit 1: refused, with the reason on stdout. Whatever cannot be read is refused. release.sh runs it before it puts a pull
 request into the merge queue, so it holds for a release by hand and for one a job starts. A merge made on GitHub itself does not pass through it. Standard library only.
 
+**The server's verdicts.** A repository named in `[review_verdicts] repos` of the server's config is released only when the server also holds a PASS for it. The list is the only
+switch, empty by default, and it is read on the server (over ssh when `[release] deploy_ssh` names it). This only adds refusals: the comment above is still wanted for a sensitive path,
+and a comment alone releases nothing in a listed repository.
+
+- **Counts:** a PASS in the server's record, which only the reviewer's key writes (`core/review_verdicts.py`). A FAIL or UNCLEAR for the head or its patch id refuses.
+- **Bound to:** the repository, pull request and head, that head's patch id, and a base on main since which main changed none of the pull request's files.
+- **Carries over:** to a later head that only merged main in cleanly, under the same base rule. A rebased head needs a new verdict.
+- **Sensitive paths:** runs 1 and 2, each with such a PASS. Elsewhere one is enough.
+- **Alarm (exit 3):** no usable PASS, the reviewer's cap (it leaves no PASS), a server that cannot be asked, a malformed answer, or no verdict record to ask. release.sh tells
+  `[release] report_to`, and `[review_verdicts] alert_to` when the releasing box's config names it.
+- **Merged already:** before the deploy the same is asked of the merge commit against its first parent. A merge whose commit is not that shape is refused.
+- A repository released with `--repo` is asked for the server's PASS alone, when listed.
+
 ## tools/scrub_step.py
 
 tools/scrub_step.py: replace the text of a dropped or done checklist line on an item, so a value typed into it by mistake (a password, a token) is gone from the item.

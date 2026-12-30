@@ -2072,5 +2072,12 @@ check("second review: asked once, about this PR, its head and this repository, a
 s = fast("second-review-refused", merge="ok", gate_refuse="23")
 check("second review: a refusal merges and deploys nothing", s["rc"] != 0 and not merges(s) and not s["deployed"], (s["rc"], merges(s), s["log"][-900:]))
 check("second review: the log says the step and why", "FAILED at second review: PR #23 is not released: it changes a sensitive path and no verify comment" in s["log"], s["log"][-900:])
+s = fast("second-review-alarm", merge="ok", gate_alarm="23")
+check("second review: a gate that finds no usable server verdict (exit 3) merges nothing and raises an alarm", s["rc"] != 0 and not merges(s) and not s["deployed"] and any("ALARM" in m and "holds no PASS" in m for m in s["msgs"]), (s["rc"], s["msgs"], s["log"][-600:]))
+s = fast("second-review-merged", viewstate="MERGED")
+gated = (s["dir"] / "gate.log").read_text().split() if (s["dir"] / "gate.log").exists() else []
+check("second review: a PR merged already is asked about with its merge commit, before the deploy", s["rc"] == 0 and s["deployed"] and len(gated) == 5 and len(gated[1]) == 40 and gated[3] == "--merged" and len(gated[4]) >= 7, (s["rc"], gated, s["log"][-600:]))
+s = fast("second-review-merged-refused", viewstate="MERGED", gate_alarm="23", gate_merged_only="1")
+check("second review: a refused PR that is merged already is not deployed", s["rc"] != 0 and not s["deployed"] and "FAILED at second review" in s["log"], (s["rc"], s["log"][-600:]))
 
 finish()
