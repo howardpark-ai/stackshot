@@ -49,6 +49,9 @@ VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 # All a VM's delivery key may call, each a POST of /client/<name> (web/delivery_gate.py refuses it everything else, and no other token is held by this list). The last two are built elsewhere.
 DELIVERY_ROUTES: tuple[str, ...] = ("vm-github-tokens", "vm-runner-check", "vm-scan")
 DELIVERY_CLOSED = "Refused: this call is not open to a VM's delivery key."
+# All a facts key (a client name ending `-facts`) may call, held by the same gate. The route is built elsewhere.
+FACTS_ROUTES: tuple[str, ...] = ("runner-hook-facts",)
+FACTS_CLOSED = "Refused: this call is not open to a facts key."
 
 # /client/vm-github-tokens is not in VM_TOKEN_ROUTES: it is for a delivery key alone (service/vm_github.py).
 # Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App, and never to a member who is no admin,

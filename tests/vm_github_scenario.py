@@ -210,6 +210,21 @@ st, text = reach(VM, "GET", "/client/whoami")
 check("control: the machine token is not held to the delivery key's routes", CLOSED not in text, (st, text[:200]))
 lines()
 
+# ---- a facts key: its one route, nothing else
+client.mint("sample-facts")
+FACTS = read_token("sample-facts")
+FACTS_SHUT = "not open to a facts key"
+for name, method, path in (*ELSEWHERE, ("the token route", "POST", "/client/vm-github-tokens"), ("a delivery key's other route", "POST", "/client/vm-scan"),
+                           ("another method on its route", "GET", "/client/runner-hook-facts")):
+    lines()
+    st, text = reach(FACTS, method, path); said = lines()
+    check(f"the facts key is refused on {name}", st == 403 and FACTS_SHUT in text and said == ["vm-github: machine=sample-facts refused: a facts key calls its own routes alone"], (st, text[:200], said))
+st, text = reach(FACTS, "POST", "/client/runner-hook-facts")
+check("the facts key passes the gate on its route", FACTS_SHUT not in text and CLOSED not in text, (st, text[:200]))
+st, text = reach(KEY, "POST", "/client/runner-hook-facts")
+check("the delivery key is refused on the facts route", st == 403 and CLOSED in text, (st, text[:200]))
+lines()
+
 # ---- the mint, with a caller that tries to widen it
 wide = json.dumps({"repositories": ["acme/secret"], "permissions": {"administration": "write"}, "write": ["acme/notes"], "machine": "other-box", "owner": "evil"}).encode()
 st, text, hdr = call(KEY, path="/client/vm-github-tokens?repositories=secret&permissions=administration&owner=evil", body=wide)
@@ -217,8 +232,8 @@ doc = json.loads(text)
 check("the VM is served", st == 200 and sorted(doc["tokens"]) == ["acme", "acme-org"], (st, text))
 check("no-store", hdr.get("cache-control") == "no-store", hdr)
 posts = {p: b for m, p, b in ASKED if m == "POST"}
-W = {"contents": "write", "metadata": "read"}
-check("asked of GitHub: exactly one owner's repositories, contents and metadata", posts.get("/app/installations/11/access_tokens") == {"repositories": ["site", "app"], "permissions": W}, posts)
+W = {"contents": "write", "pull_requests": "write", "metadata": "read"}
+check("asked of GitHub: exactly one owner's repositories, contents, pull requests and metadata", posts.get("/app/installations/11/access_tokens") == {"repositories": ["site", "app"], "permissions": W}, posts)
 check("asked of GitHub: exactly the other's", posts.get("/app/installations/22/access_tokens") == {"repositories": ["notes", "tools"], "permissions": W}, posts)
 entry = doc["tokens"]["acme-org"]
 check("the entry", entry == {"token": MINTED[0 if MINTED[0].endswith("_acme-org") else 1], "expires_at": 4070908800, "repositories": ["acme-org/app", "acme-org/site"], "permissions": W}, entry)
@@ -334,7 +349,8 @@ own = _cfg.load(T / "board.toml")["vm_github"]
 check("the board's own table counts, with nothing of the base's", own == {"machine": "own-vm", "app_dir": str(APP), "read": ["acme/notes"]}, own)
 
 # ---- a config or a key that cannot be used
-for label, conf in (("a repository in read", grouped(read=["third/x"])), ("a wider permission", grouped(permissions={"contents": "write", "pull_requests": "write"})),
+for label, conf in (("a repository in read", grouped(read=["third/x"])), *((f"a wider permission ({p})", grouped(permissions={"contents": "write", p: "write"})) for p in ("administration", "workflows", "organization_administration")),
+                    ("pull requests without contents", grouped(permissions={"pull_requests": "write"})),
                     ("a wider metadata", grouped(permissions={"contents": "write", "metadata": "write"})), ("a misspelt level", grouped(permissions={"contents": "wrote"})),
                     ("a misspelt permission", grouped(permissions={"content": "write"})), ("no permissions", grouped(permissions=None)), ("a misspelt group key", grouped(permisions={})),
                     ("a repo that is no owner/name", grouped(write=["stackshot"])), ("no app.json", grouped(app_dir=str(T / "nowhere"))), ("an owner with no installation", grouped(write=["third/x"])),

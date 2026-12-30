@@ -7,7 +7,7 @@
 A delivery key is a client token under a name of its own that ends `-deliver`, which `delivery` gives to one VM. Every session of a VM can use the VM's machine token, so that one is given nothing; the delivery key is held where no session reads it. web/delivery_gate.py refuses it everywhere but its own routes.
 
 [vm_github] machine, token_machines, delivery, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token; `delivery`, `{ <VM> = "<its delivery key's name>" }`: none is given while either is not written. Tokens come from the
-[vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` is `{ contents = "write" }` and nothing else (`metadata = "read"` may be written beside it), and `read` is left out or empty. A wider or
+[vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` holds `contents = "write"`, and may hold `pull_requests = "write"` and `metadata = "read"`, nothing else; a token is asked with all three whatever is written. `read` is left out or empty. A wider or
 misspelt value refuses every machine; nothing is widened or passed over. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
 `key` names it). One token per owner, since an installation belongs to one account.
 
@@ -32,7 +32,7 @@ from typing import Any, NamedTuple
 
 from stackshot.core import config as _cfg
 
-PERMISSIONS = {"contents": "write", "metadata": "read"}     # all a token is ever asked for
+PERMISSIONS = {"contents": "write", "pull_requests": "write", "metadata": "read"}     # what every token is asked for, whatever a group says
 _GROUP_KEYS = frozenset({"machines", "app_dir", "permissions", "write", "read"})
 REPO = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*)/((?!\.{1,2}$)[A-Za-z0-9._-]+)")
 
@@ -65,6 +65,11 @@ def token_machines(t: dict[str, Any]) -> tuple[str, ...]:
 def delivery_key(name: str) -> bool:
     """Whether the client name `name` is a delivery key's: by the name alone, so it is held to its routes whatever the config says, or once said."""
     return name.endswith(_cfg.VM_DELIVERY_SUFFIX)
+
+
+def facts_key(name: str) -> bool:
+    """Whether the client name `name` is a facts key's: by the name alone, as a delivery key's is. It is given no GitHub token."""
+    return name.endswith(_cfg.VM_FACTS_SUFFIX)
 
 
 def delivery(t: dict[str, Any]) -> dict[str, str]:
@@ -101,8 +106,9 @@ def _groups(groups: Any, listed: tuple[str, ...]) -> dict[str, dict[str, Grant]]
             raise Failed(f"{what} needs machines, each one a machine [vm_github] gives a token")
         if not isinstance(folder, str) or not folder.strip():
             raise Failed(f"{what} needs app_dir")
-        if g.get("permissions") not in ({"contents": "write"}, PERMISSIONS):
-            raise Failed(f'{what} permissions is {{ contents = "write" }}, nothing wider or else')
+        perms = g.get("permissions")
+        if not isinstance(perms, dict) or perms.get("contents") != "write" or not perms.items() <= PERMISSIONS.items():
+            raise Failed(f'{what} permissions is {{ contents = "write", pull_requests = "write" }} or contents alone, nothing wider or else')
         if g.get("read", []) != []:
             raise Failed(f"{what} read is left out or empty: a token is given for write repositories alone")
         if not isinstance(repos, list) or not repos:
