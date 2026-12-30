@@ -5,6 +5,8 @@ Wants=network-online.target ci-vm-firewall.service
 
 [Service]
 ExecStart=/usr/bin/python3 @CHECKOUT@/tools/ci_vm/ci_vm.py --config @CONFIG@ run
+# however the controller ends, no job guest is left running with nobody watching it
+ExecStopPost=/usr/bin/python3 @CHECKOUT@/tools/ci_vm/ci_vm.py --config @CONFIG@ halt jobs
 Environment=PYTHONUNBUFFERED=1
 Restart=always
 RestartSec=10

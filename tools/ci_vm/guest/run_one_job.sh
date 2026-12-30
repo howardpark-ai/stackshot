@@ -28,4 +28,8 @@ timeout --kill-after=60 "$cap" runuser -u runner -- env -i \
     HOME=/home/runner USER=runner LOGNAME=runner SHELL=/bin/bash LANG=C.UTF-8 \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/ci-vm/job_started.sh \
-    bash -c 'cd /opt/actions-runner && exec ./run.sh --jitconfig "$1"' run "$jitconfig"
+    bash -c 'cd /opt/actions-runner && exec ./run.sh --jitconfig "$1"' run "$jitconfig" \
+    > >(while IFS= read -r line; do          # the runner's own words, and a mark for the controller once GitHub may give it a job
+        printf '%s\n' "$line"
+        case $line in *"Listening for Jobs"*) echo CI_VM_LISTENING >> "$console" ;; esac
+    done)

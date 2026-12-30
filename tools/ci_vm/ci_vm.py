@@ -3,10 +3,10 @@
 The host holds no GitHub sign-in: runner configs are made elsewhere (mint.py) and handed to `spool-put`. Stdlib only.
 
     ci_vm.py --config FILE setup [--apply] | image | proof [net|keys|clean|pair|all] | run
-    ci_vm.py --config FILE pause | resume | lease --minutes N | demand | spool-state | spool-put | clean
+    ci_vm.py --config FILE pause | resume | lease --minutes N | demand | spool-state | spool-put | halt jobs|build | clean
 
 Everything but `setup` without --apply needs root. docs/ci-runner-vms.md is the page."""
-import argparse, contextlib, fcntl, http.client, ipaddress, json, os, re, secrets, shutil, socket, sys, time, urllib.request
+import argparse, contextlib, dataclasses, fcntl, http.client, ipaddress, json, os, re, secrets, shutil, socket, sys, time, urllib.request
 from pathlib import Path
 
 import logic
@@ -18,6 +18,7 @@ FETCH_WAIT = 60
 TICK = 5
 BUILD_WAIT = 45 * 60
 PROBE_WAIT = 10 * 60
+PEER_PORT = 7777                     # what the peer guest of the net proof listens on
 HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
 UNIT_FOLDER = Path("/etc/systemd/system")
@@ -161,11 +162,13 @@ def host_room(cfg, size, sizes):
 
 
 def proven(cfg):
-    """the record of the proofs, only while it is about the image in use"""
+    """the record of the proofs, only while it is about the image in use, the checkout's job scripts and the config's repository list:
+    a repository taken off the list is allowed no more, image rebuilt or not"""
     try:
         said = json.loads((cfg.state_dir / "proof.json").read_text())
         base = current_base(cfg)
-        if said["base"] == base.name and said["mtime_ns"] == base.stat().st_mtime_ns and said["digest"] and said["at"]:
+        if (said["base"] == base.name and said["mtime_ns"] == base.stat().st_mtime_ns and said["at"]
+                and said["digest"] == repo_digest() and said["repositories"] == logic.repositories_file(cfg)):
             return said
     except (OSError, ValueError, KeyError, TypeError, Refused):
         pass
@@ -182,6 +185,16 @@ def rules_loaded(cfg):
     except Refused:
         return False
     return bool(live.strip()) and live == wanted
+
+
+def held_memory(n):
+    """the host memory the guest's hypervisor process holds"""
+    try:
+        said = create.ask([*create.VIRSH, "dommemstat", logic.name(n)])
+    except Refused:
+        said = ""
+    found = re.search(r"^rss ([0-9]+)$", said, re.M)
+    return f"{int(found[1]) // 1024} MiB of host memory" if found else "an unknown amount of memory"
 
 
 def job_sizes(cfg, up):
@@ -297,6 +310,28 @@ class Controller:
         self.notes = {}
         self.paused_since = None
         self.paused_for = None
+        self.ended = {}          # per slot, when the guest of its last job ended
+
+    def reload(self, path):
+        """take the repository list as the config has it now (the rest holds until a restart); False when it cannot be read"""
+        try:
+            listed = logic.parse_config(path.read_text()).repositories
+        except (Refused, OSError, ValueError) as e:
+            self.note("config", str(e))
+            return False
+        self.notes.pop("config", None)
+        self.cfg = dataclasses.replace(self.cfg, repositories=listed)
+        return True
+
+    def measure(self, index, record, said, now):
+        """once per guest, when its runner listens for a job: print, to within a tick, how long that took from the start of its boot,
+        how long from the end of the slot's last job, and what the idle guest holds"""
+        if "listening_at" in record or logic.LISTENING not in said:
+            return record
+        create.say(f"measure: slot {index}: ready {now - record['created']:.0f} s after the boot began; the guest holds {held_memory(index)}")
+        if index in self.ended:
+            create.say(f"measure: slot {index}: the next guest was ready {now - self.ended.pop(index):.0f} s after the last job's guest ended")
+        return {**record, "listening_at": now}
 
     def note(self, index, message):
         if self.notes.get(index) != message:
@@ -307,14 +342,14 @@ class Controller:
         self.failures[index] = self.failures.get(index, 0) + 1
         self.retry_at[index] = now + logic.backoff(self.failures[index])
 
-    def tick(self, now):
+    def tick(self, now, config_read=True):
         cfg = self.cfg
         if not paused_now(cfg, now):
             self.paused_since = None
         elif self.paused_since is None:
             self.paused_since = now
         self.paused_for = None if self.paused_since is None else now - self.paused_since
-        up, rules, proof = running(), rules_loaded(cfg), proven(cfg)
+        up, rules, proof = running(), rules_loaded(cfg), proven(cfg) if config_read else None
         if not rules:          # the build and proof guests too: their own commands watch the rules, and may be gone
             for index in (logic.BUILD, logic.PROOF):
                 if logic.name(index) in up:
@@ -339,7 +374,8 @@ class Controller:
         cfg = self.cfg
         record = read_record(cfg, index)
         if record:
-            advanced = logic.advance(record, console(cfg, index), now)
+            said = console(cfg, index)
+            advanced = self.measure(index, logic.advance(record, said, now), said, now)
             if advanced != record:
                 write_record(cfg, index, advanced)
                 record = advanced
@@ -350,6 +386,8 @@ class Controller:
             discard(cfg, index)
             up.discard(logic.name(index))
             self.note(index, reason)
+            if record and record["phase"] == "busy":
+                self.ended[index] = now
             if rules and proof and reason != "giving way":
                 if logic.failed(record, now):
                     self.fail(index, now)
@@ -383,12 +421,12 @@ class Controller:
         self.note(index, f"started {runner}")
 
 
-def run(cfg):
+def run(cfg, config_path):
     with lock(cfg, "run"):
         controller = Controller(cfg)
         while True:
             try:
-                controller.tick(time.time())
+                controller.tick(time.time(), controller.reload(config_path))
             except (Refused, OSError) as e:
                 controller.note("host", str(e))
             time.sleep(TICK)
@@ -479,25 +517,57 @@ def publish(cfg, base):
 
 # ---- the proofs --------------------------------------------------------------------------------------------------------
 
-@contextlib.contextmanager
-def probe_guest(cfg, base, params):
-    """a guest of this image that runs probe.py with these parameters: (its folder, what it reported, whether it reached the end)"""
-    discard(cfg, logic.PROOF)
+def room_for_probe(cfg, n):
+    discard(cfg, n)
     why = host_room(cfg, cfg.build, all_sizes(cfg, running()))
     if why:
         raise Refused(f"cannot start a proof guest now: {why}")
     if not rules_loaded(cfg):
         raise Refused("the firewall rules are not loaded")
+
+
+def start_probe(cfg, n, base, params):
+    """boot slot n from this image to run probe.py with these parameters; the nonce its report carries"""
+    overlay(cfg, n, base)
+    nonce = secrets.token_hex(8)
+    files = [("/run/ci-vm-job/probe.py", guest_file("probe.py"), 0o700),
+             ("/run/ci-vm-job/probe.json", json.dumps({**params, "nonce": nonce}), 0o600)]
+    boot(cfg, n, cfg.build, logic.user_data(files, ["sh", "-c", "python3 -I /run/ci-vm-job/probe.py; poweroff"]))
+    return nonce
+
+
+@contextlib.contextmanager
+def probe_guest(cfg, base, params):
+    """a guest of this image that runs probe.py with these parameters: (its folder, what it reported, whether it reached the end)"""
+    room_for_probe(cfg, logic.PROOF)
     try:
-        folder = overlay(cfg, logic.PROOF, base)
-        nonce = secrets.token_hex(8)
-        files = [("/run/ci-vm-job/probe.py", guest_file("probe.py"), 0o700),
-                 ("/run/ci-vm-job/probe.json", json.dumps({**params, "nonce": nonce}), 0o600)]
-        boot(cfg, logic.PROOF, cfg.build, logic.user_data(files, ["sh", "-c", "python3 -I /run/ci-vm-job/probe.py; poweroff"]))
+        nonce = start_probe(cfg, logic.PROOF, base, params)
         wait_off(cfg, logic.PROOF, PROBE_WAIT)
-        yield (folder, *logic.probe_results(console(cfg, logic.PROOF), nonce))
+        yield (slot_folder(cfg, logic.PROOF), *logic.probe_results(console(cfg, logic.PROOF), nonce))
     finally:
         discard(cfg, logic.PROOF)
+
+
+@contextlib.contextmanager
+def peer_guest(cfg, base):
+    """a second guest, on the build slot (the caller holds the image lock), that listens: its address, once it says it does"""
+    room_for_probe(cfg, logic.BUILD)
+    address = logic.guest(cfg, logic.BUILD)
+    try:
+        nonce = start_probe(cfg, logic.BUILD, base, {"mode": "listen", "address": address, "port": PEER_PORT, "seconds": PROBE_WAIT})
+        end = time.monotonic() + PROBE_WAIT
+        while True:
+            said = logic.probe_results(console(cfg, logic.BUILD), nonce)[0].get("listening")
+            if not rules_loaded(cfg):
+                raise Refused("the firewall rules are not loaded")
+            if said == ["yes"]:
+                break
+            if said or logic.name(logic.BUILD) not in running() or time.monotonic() >= end:
+                raise Refused("the peer guest did not come to listen")
+            time.sleep(TICK)
+        yield address
+    finally:
+        discard(cfg, logic.BUILD)
 
 
 def connects(address, port):
@@ -531,10 +601,14 @@ def proof_net(cfg, base):
         closed = [[f"host{i}", a, port] for i, a in enumerate(dict.fromkeys([*reachable, logic.gateway(cfg, logic.PROOF)]))]
         closed += [[key, address, p] for key, (address, p) in cfg.proof.items()]
         closed.append(["ipv6", "2606:4700:4700::1111", 443])
-        params = {"mode": "net", "connect": [*closed, ["internet", "1.1.1.1", 443]], "resolve": "github.com"}
-        with probe_guest(cfg, base, params) as (_, results, ended):
-            pass
-    return logic.verdict(results, ended, {**{t[0]: "closed" for t in closed}, "internet": "open", "resolve": "open"})
+        with peer_guest(cfg, base) as peer:          # another guest that does listen: no guest may reach it
+            closed.append(["peer", peer, PEER_PORT])
+            params = {"mode": "net", "connect": [*closed, ["internet", "1.1.1.1", 443]], "resolve": "github.com"}
+            with probe_guest(cfg, base, params) as (_, results, ended):
+                pass
+            stayed = logic.name(logic.BUILD) in running()
+    failures = logic.verdict(results, ended, {**{t[0]: "closed" for t in closed}, "internet": "open", "resolve": "open"})
+    return failures if stayed else [*failures, "the peer guest ended before the probe did"]
 
 
 def proof_keys(cfg, base):
@@ -547,12 +621,12 @@ def proof_clean(cfg, base):
     before = create.checksum(base)
     with probe_guest(cfg, base, {"mode": "leave"}) as (_, results, ended):
         pass
-    failures = logic.verdict(results, ended, {"failed": "0"})
+    failures = logic.verdict(results, ended, {"failed": "0", "process": "running", "tool": "changed"})
     if failures:
         return failures
     with probe_guest(cfg, base, {"mode": "look"}) as (_, results, ended):
         pass
-    failures = [f"a later guest sees {f}" for f in results.get("present", [])] + logic.verdict(results, ended, {"seen": "0"})
+    failures = [f"a later guest sees {f}" for f in results.get("present", [])] + logic.verdict(results, ended, {"seen": "0", "process": "none", "tool": "unchanged"})
     if create.checksum(base) != before:
         failures.append("the base image changed")
     return failures
@@ -568,7 +642,15 @@ def proof_pair(cfg, base):
     return logic.verdict(results, ended, {"dotenv": "absent"}) + logic.pair_failures(results, repo_digest(), logic.repositories_file(cfg).encode())
 
 
-PROOFS = {"net": proof_net, "keys": proof_keys, "clean": proof_clean, "pair": proof_pair}
+def proof_fork(cfg, base):
+    """the image's job hook, run as the runner runs it: a listed repository's own push passes; a fork's pull request and an unlisted one are held"""
+    params = {"mode": "hook", "repository": cfg.repositories[0], "hook": "/opt/ci-vm/job_started.sh", "list": "/opt/ci-vm/repositories"}
+    with probe_guest(cfg, base, params) as (_, results, ended):
+        pass
+    return logic.verdict(results, ended, {"own": "passed", "fork": "held", "unlisted": "held"})
+
+
+PROOFS = {"net": proof_net, "keys": proof_keys, "clean": proof_clean, "pair": proof_pair, "fork": proof_fork}
 
 
 def prove(cfg, base, names):
@@ -588,12 +670,12 @@ def prove(cfg, base, names):
 
 
 def write_proof(cfg, base):
-    said = {"base": base.name, "mtime_ns": base.stat().st_mtime_ns, "digest": repo_digest(), "at": int(time.time())}
+    said = {"base": base.name, "mtime_ns": base.stat().st_mtime_ns, "digest": repo_digest(), "repositories": logic.repositories_file(cfg), "at": int(time.time())}
     create.write(cfg.state_dir / "proof.json", json.dumps(said), 0o600)
 
 
 def proof(cfg, which):
-    with lock(cfg, "proof"):
+    with lock(cfg, "image"), lock(cfg, "proof"):          # the net proof's second guest uses the build slot
         base = current_base(cfg)
         if prove(cfg, base, list(PROOFS) if which == "all" else [which]):
             return 1
@@ -675,6 +757,18 @@ def clean(cfg):
     return 0
 
 
+def halt(cfg, which):
+    """destroy the job slots' guests, or the build and proof guests: what a unit does when it ends, so that none runs unwatched"""
+    build = which == "build"
+    with lock(cfg, "image") if build else contextlib.nullcontext():          # held: someone else's build or proof is using them
+        found = {int(m[1]) for name in running() if (m := re.fullmatch(r"ci-vm-([0-9]+)", name))}
+        found |= {int(f.name) for f in (cfg.state_dir / "slots").glob("*") if f.name.isdigit()}
+        for n in sorted(found):
+            if (n < logic.FIRST_SLOT) is build:
+                discard(cfg, n)
+    return 0
+
+
 def pause(cfg):
     create.write(state_folder(cfg) / "pause", "", 0o600)
     return 0
@@ -696,6 +790,7 @@ def parser():
     verbs = p.add_subparsers(dest="verb", required=True)
     verbs.add_parser("setup").add_argument("--apply", action="store_true")
     verbs.add_parser("proof").add_argument("which", nargs="?", default="all", choices=[*PROOFS, "all"])
+    verbs.add_parser("halt").add_argument("which", choices=["jobs", "build"])
     verbs.add_parser("lease").add_argument("--minutes", type=int, required=True)
     for verb in ("image", "run", "pause", "resume", "demand", "spool-state", "spool-put", "clean"):
         verbs.add_parser(verb)
@@ -718,7 +813,11 @@ def main(argv=None):
             return lease(cfg, a.minutes)
         if a.verb == "spool-put":
             return spool_put(cfg, sys.stdin.read(100_001))
-        return {"image": image, "run": run, "pause": pause, "resume": resume, "demand": demand, "spool-state": spool_state, "clean": clean}[a.verb](cfg)
+        if a.verb == "halt":
+            return halt(cfg, a.which)
+        if a.verb == "run":
+            return run(cfg, a.config)
+        return {"image": image, "pause": pause, "resume": resume, "demand": demand, "spool-state": spool_state, "clean": clean}[a.verb](cfg)
     except (Refused, OSError) as e:
         create.say(f"refused: {e}")
         return 1

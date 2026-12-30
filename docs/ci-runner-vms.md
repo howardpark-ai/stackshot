@@ -32,12 +32,13 @@ deletes it when read, and deletes one unused after an hour.
   `GET orgs/{org}/actions/runners`.
 - **Age:** nothing is minted on a proof older than 30 hours (`max_proof_age_hours`).
 - **The ssh account** `mint.py` uses runs the host's commands as root through `sudo -n`: guard its key as you would root's, and allow it
-  no more than that command.
+  no more than the two command lines it runs, written out in full (`... --config /etc/ci-vm/config.toml spool-state` and the same with
+  `spool-put`). No wildcard: a second `--config` would win over the first, and `setup --apply` writes units as root.
 
 Copy `tools/ci_vm/mint.example.toml`, edit it, and run it from a timer, for example:
 
 ```
-*/2 * * * * /usr/bin/python3 /opt/stackshot/tools/ci_vm/mint.py --config /etc/ci-vm/mint.toml
+* * * * * /usr/bin/python3 /opt/stackshot/tools/ci_vm/mint.py --config /etc/ci-vm/mint.toml
 ```
 
 ## The reviewed pair
@@ -56,13 +57,24 @@ It needs KVM, IPv4 forwarding (`net.ipv4.ip_forward = 1`), Python 3.11 or later,
 
 1. `$ci_vm setup` prints the plan and changes nothing; `$ci_vm setup --apply` loads the firewall, defines the networks, installs the
    units and enables the daily image timer.
-2. `$ci_vm image` builds the image and runs the four proofs on it; only an image that passes is used.
+2. `$ci_vm image` builds the image and runs the five proofs on it; only an image that passes is used.
 3. `systemctl enable --now ci-vm.service` starts the controller (setup does not).
 4. Add the host to the mint config.
 
 `slots` is how many jobs run at once. A guest starts only while the host keeps `reserve_cpus` and `reserve_memory_mib` free and the build
 guest's room besides. On a host that also carries a person's work sessions, set the reserves to what those need. `pause` and `resume`
 stop and restart jobs; `proof` reruns the proofs; `clean` removes every slot's guest and every waiting config.
+
+## Guests stand ready, and what is measured
+
+Every slot the host has room for holds a booted guest whose runner waits for a job; a job's VM is not booted when the job arrives. The one
+gap is after a job, or after a guest idle for `idle_minutes` is replaced: the slot is filled again at the next pass of `mint.py` (every
+minute in the line above) plus one boot. A job is one
+VM, however many tests it runs. Which jobs come here is decided by the workflows' labels; short checks stay on hosted runners.
+
+The controller prints `measure:` lines to its journal, to within its 5 s pass: from the start of a boot to the runner listening for a job;
+from the end of a job's guest to the next one in that slot listening; and the host memory the idle guest holds then.
+Read the first ones of a new host with `journalctl -u ci-vm.service | grep measure:`.
 
 ## A Windows host
 
@@ -83,17 +95,27 @@ to sleep. **Unproven:** that the task, with nobody signed in, can start WSL.
 
 ## The proofs
 
-All four must pass on every host before its first real run, and run again on every new image. `setup --apply` deletes the old record.
+All five must pass on every host before its first real run, and run again on every new image. `setup --apply` deletes the old record.
 
 | proof | what it shows |
 |---|---|
-| `net` | from inside a guest, every address of the host, `proof.lan`, `proof.tailnet` and each other `proof` entry are closed, as is IPv6; a public address and DNS are open. Each entry must first answer the host, and none may be the host's own |
+| `net` | from inside a guest, every address of the host, `proof.lan`, `proof.tailnet` and each other `proof` entry are closed, as are IPv6 and a second guest that is listening; a public address and DNS are open. Each entry must first answer the host, and none may be the host's own |
 | `keys` | no sign-in file, private key, `authorized_keys`, sshd or tailscale in the image |
-| `clean` | what one guest writes, the next does not see, and the base image is unchanged |
+| `clean` | the files, the running process and the changed tool (`git`) one guest leaves, the next does not see, and the base image is unchanged |
 | `pair` | the image holds the checkout's two job scripts and the config's repository list, and the runner has no `.env` |
+| `fork` | the image's job hook, run as `runner`: a listed repository's push passes; a fork's pull request and an unlisted repository are held |
 
 The controller also compares the live firewall table with the rules file, rule by rule. When they differ, every guest is destroyed, the
 build and proof guests included.
+
+Stopping `ci-vm-firewall.service`, which stopping `nftables.service` does too, takes every guest bridge down; starting it brings them up
+once the rules are loaded. When the controller ends, however it ends, its unit destroys the job guests, and the image unit does the same
+for the build and proof guests. **A limit:** a `nft flush ruleset` run by another tool stops no unit. The bridges stay up until the
+controller's next pass (5 s, longer while it is busy) destroys the guests, and with no controller running nothing does; do not flush the
+ruleset on a runner host by hand.
+
+The controller reads the repository list again on every pass. A list that differs from the one proven (or other job scripts in the
+checkout) voids the proof: idle guests are destroyed, none starts and nothing is minted until a new image is built and proven.
 
 ## Switching jobs on, and back
 
@@ -114,6 +136,6 @@ jobs use. Delete the variables to return to hosted runners. To remove a host: ta
 ## What only a real host can show
 
 Guest boot and cloud-init; the image build and its apt packages; libvirt's open-mode networks and the live firewall; the listing comparison
-with the real nft; all four proofs; a runner registering and taking a job with the hook; the forced power-off; how GitHub treats the
+with the real nft; all five proofs; the measured times and memory; a runner registering and taking a job with the hook; the forced power-off; how GitHub treats the
 just-in-time config and the runner group; nested virtualization under WSL2; the S4U task starting WSL; presence and keep-awake; and the
 Windows installer and its permissions.

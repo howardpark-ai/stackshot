@@ -16,6 +16,7 @@ MAX_SLOTS = LAST_INDEX - FIRST_SLOT + 1
 TABLE = "ci_vm"
 BRIDGE = "civm"
 RUNNER_UP, JOB_STARTED, IMAGE_OK, PROBE = "CI_VM_RUNNER_UP", "CI_VM_JOB_STARTED", "CI_VM_IMAGE_OK", "CI_VM_PROBE"
+LISTENING = "CI_VM_LISTENING"
 SPOOL_MAX_AGE = 3600
 PAIR = ("job_started.sh", "run_one_job.sh")      # the two reviewed guest files, in the order they are hashed
 LAN = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))

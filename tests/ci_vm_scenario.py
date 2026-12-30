@@ -1,6 +1,6 @@
 """The CI runner VMs (tools/ci_vm): configs, slot decisions, room, the file texts, the job hook and the guest's job script, the spool,
 the controller and minting. No VM, libvirt, network or root: what would reach one is replaced."""
-import base64, contextlib, io, ipaddress, json, os, stat, subprocess, sys, time
+import base64, contextlib, io, ipaddress, json, os, shlex, shutil, stat, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -9,7 +9,8 @@ import _scratch
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "ci_vm"
 sys.path.insert(0, str(TOOL))
-import ci_vm, logic, mint          # noqa: E402
+sys.path.insert(1, str(TOOL / "guest"))
+import ci_vm, logic, mint, probe          # noqa: E402
 
 checks, failures = [], []
 
@@ -197,13 +198,18 @@ stubs.mkdir()
 job.mkdir()
 (job / "jitconfig").write_text("abc")
 for name, body in (("install", 'mkdir -p "${@: -1}"'), ("poweroff", f"echo poweroff >> '{log}'"), ("systemctl", f"echo \"systemctl $*\" >> '{log}'"),
-                   ("runuser", f"timeout -k 0.5 6 bash -e '{hook}' '{repository_list}' '{marks}'\necho released >> '{log}'")):
+                   ("runuser", f"echo '2026-01-01 00:00:00Z: Listening for Jobs'\ntimeout -k 0.5 6 bash -e '{hook}' '{repository_list}' '{marks}'\necho released >> '{log}'")):
     (stubs / name).write_text(f"#!/usr/bin/bash\n{body}\n")
     (stubs / name).chmod(0o755)
 try:
     subprocess.run(["bash", str(TOOL / "guest" / "run_one_job.sh"), "60", str(marks), str(job), str(serial)], env={"PATH": f"{stubs}:{os.environ['PATH']}"},
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
     order = log.read_text().splitlines()
+    for _ in range(100):          # the script does not wait for the reader of the runner's words
+        if "CI_VM_LISTENING" in serial.read_text():
+            break
+        time.sleep(0.1)
+    check("the runner listening is marked", "CI_VM_LISTENING" in serial.read_text())
     check("refused job is powered off while held", order[:3] == ["systemctl poweroff --force --force", "released", "poweroff"], order)
     check("job script marks", {"CI_VM_RUNNER_UP", "CI_VM_JOB_STARTED"} <= set(serial.read_text().split()) and not (job / "jitconfig").exists())
 finally:
@@ -294,6 +300,147 @@ try:
 finally:
     ci_vm.running, ci_vm.overlay, ci_vm.boot, ci_vm.host_room = real
     os.umask(old_umask)
+
+# ---- the units: a stopped firewall takes the bridges down; an ended controller or build takes its guests with it
+rendered = ci_vm.units(cfg, TOOL / "config.example.toml")
+net, stubs_ip, ip_log = tmp / "net", tmp / "ip", tmp / "ip.log"
+for name in ("civm0", "civm2", "eth0"):
+    (net / name).mkdir(parents=True)
+stubs_ip.write_text(f"#!/bin/sh\necho \"$*\" >> '{ip_log}'\n")
+stubs_ip.chmod(0o755)
+
+
+def bridges(verb):
+    ip_log.write_text("")
+    for line in rendered["ci-vm-firewall.service"].splitlines():
+        if line.startswith(f"{verb}=/bin/sh -c "):
+            script = shlex.split(line.split("=", 1)[1])[2].replace("$$", "$")
+            subprocess.run(["/bin/sh", "-c", script.replace("/sys/class/net", str(net)).replace("/usr/sbin/ip", str(stubs_ip))], check=True, timeout=30)
+    return sorted(ip_log.read_text().splitlines())
+
+
+check("a stopped firewall takes every guest bridge down, and no other", bridges("ExecStop") == ["link set dev civm0 down", "link set dev civm2 down"])
+check("a started one brings them up", bridges("ExecStart") == ["link set dev civm0 up", "link set dev civm2 up"])
+check("stopping nftables stops the unit", "PartOf=nftables.service" in rendered["ci-vm-firewall.service"])
+for unit, which in (("ci-vm.service", "jobs"), ("ci-vm-image.service", "build")):
+    check(f"{unit} halts its guests when it ends", any(x.startswith("ExecStopPost=") and x.endswith(f" halt {which}") for x in rendered[unit].splitlines()))
+real = ci_vm.running, ci_vm.destroy
+try:
+    up = {f"ci-vm-{n}" for n in (0, 1, 2, 5)} | {"another"}
+    ci_vm.running, ci_vm.destroy = lambda: set(up), lambda n: up.discard(logic.name(n))
+    ci_vm.halt(cfg, "jobs")
+    check("halt jobs ends the job guests, an older slot count's too", up == {"ci-vm-0", "ci-vm-1", "another"}, up)
+    ci_vm.halt(cfg, "build")
+    check("halt build ends the build and proof guests", up == {"another"}, up)
+finally:
+    ci_vm.running, ci_vm.destroy = real
+
+# ---- the list as it is now, and the measurements
+base = ci_vm.current_base(cfg)
+ci_vm.write_proof(cfg, base)
+other = text.replace('["example-account/example"]', '["example-account/other"]')
+check("a changed list voids the proof at once", ci_vm.proven(cfg) and ci_vm.proven(logic.parse_config(other)) is None)
+config_file = tmp / "live.toml"
+config_file.write_text(other)
+controller = ci_vm.Controller(cfg)
+check("the controller reads the list again", controller.reload(config_file) and ci_vm.proven(controller.cfg) is None)
+with contextlib.redirect_stderr(io.StringIO()):
+    config_file.write_text("[")
+    check("a config it cannot read says so", controller.reload(config_file) is False)
+real_digest = ci_vm.repo_digest
+try:
+    ci_vm.repo_digest = lambda: "0" * 12
+    check("other job scripts in the checkout void the proof", ci_vm.proven(cfg) is None)
+finally:
+    ci_vm.repo_digest = real_digest
+real_ask = ci_vm.create.ask
+try:
+    ci_vm.create.ask = lambda argv: "actual 8388608\nrss 2097152\n"
+    controller.ended[2] = 80.0
+    with contextlib.redirect_stderr(io.StringIO()) as printed:
+        booting = logic.record(100.0, "r", "b")
+        silent = controller.measure(2, booting, logic.RUNNER_UP, 130.0)
+        ready = controller.measure(2, booting, logic.LISTENING, 140.0)
+        controller.measure(2, ready, logic.LISTENING, 150.0)
+    said = printed.getvalue()
+    check("measured and printed once", silent == booting and said.count("measure:") == 2 and all(w in said for w in ("ready 40 s after the boot", "ready 60 s after the last", "2048 MiB")), said)
+finally:
+    ci_vm.create.ask = real_ask
+
+# ---- the net proof's second guest
+booted_probe, checks_up = {}, set()
+
+
+def probe_boot(cfg, n, size, user_data):
+    files = json.loads(user_data.split("\n", 1)[1])["write_files"]
+    booted_probe[n] = json.loads(files[1]["content"])
+    if n == logic.BUILD:
+        checks_up.add(logic.name(n))
+
+
+def probe_console(cfg, n, reaches=False):
+    nonce = booted_probe[n]["nonce"]
+    if n == logic.BUILD:
+        return f"CI_VM_PROBE {nonce} listening yes\n"
+    lines = [f"CI_VM_PROBE {nonce} {t[0]} {'open' if t[0] == 'internet' or reaches and t[0] == 'peer' else 'closed'}" for t in booted_probe[n]["connect"]]
+    return "\n".join([*lines, f"CI_VM_PROBE {nonce} resolve open", f"CI_VM_PROBE {nonce} end ok"])
+
+
+names = ("running", "destroy", "overlay", "boot", "host_room", "rules_loaded", "console", "own_addresses", "connects")
+real = {n: getattr(ci_vm, n) for n in names}
+try:
+    for n, stand_in in zip(names, (lambda: set(checks_up), lambda n: checks_up.discard(logic.name(n)), fake_overlay, probe_boot, lambda *a: None,
+                                   lambda cfg: True, probe_console, lambda: ["127.0.0.1", "192.0.2.2"], lambda *a: True), strict=True):
+        setattr(ci_vm, n, stand_in)
+    check("net proof passes when no guest reaches another", ci_vm.proof_net(cfg, base) == [])
+    peer = next(t for t in booted_probe[logic.PROOF]["connect"] if t[0] == "peer")
+    check("it tries the listening guest", peer[1:] == [logic.guest(cfg, logic.BUILD), ci_vm.PEER_PORT] and booted_probe[logic.BUILD]["mode"] == "listen")
+    ci_vm.console = lambda cfg, n: probe_console(cfg, n, reaches=True)
+    check("net proof fails when it does", any(f.startswith("peer:") for f in ci_vm.proof_net(cfg, base)))
+finally:
+    for n, value in real.items():
+        setattr(ci_vm, n, value)
+
+# ---- what the probe leaves, looks for and runs
+reported = []
+
+
+def heard(name, value):
+    reported.append((name, str(value)))
+
+
+def report(mode, params):
+    reported.clear()
+    mode(params, heard)
+    return dict(reported)
+
+
+tool = tmp / "tool"
+tool.write_bytes(b"a tool")
+probe.MARKS, probe.TOOL, probe.PROCESS = (str(tmp / "left" / "mark"),), str(tool), f"ci-vm-test-{os.getpid()}"
+try:
+    first = report(probe.leave, {})
+    check("the first guest leaves a file, a process and a changed tool", first == {"failed": "0", "process": "running", "tool": "changed"}, first)
+finally:
+    for child in probe.STARTED:          # this test's own child, by its handle
+        child.kill()
+        child.wait()
+shutil.rmtree(tmp / "left")
+tool.write_bytes(b"a tool")
+later = report(probe.look, {})
+check("a fresh guest sees none of them", later == {"seen": "0", "process": "none", "tool": "unchanged"}, later)
+if with_jq:
+    stub = tmp / "asrunner"
+    stub.mkdir()
+    (stub / "runuser").write_text('#!/bin/sh\nshift 3\nexec "$@"\n')
+    (stub / "runuser").chmod(0o755)
+    path = os.environ["PATH"]
+    try:
+        os.environ["PATH"] = f"{stub}:{path}"
+        said = report(probe.hook, {"repository": "example-account/example", "hook": str(hook), "list": str(repository_list), "limit": 5})
+    finally:
+        os.environ["PATH"] = path
+    check("the fork proof's three cases", said == {"own": "passed", "fork": "held", "unlisted": "held"}, said)
 
 # ---- minting
 host = logic.MintHost("first", ("ssh", "first-host"), ("self-hosted", "heavy"))
