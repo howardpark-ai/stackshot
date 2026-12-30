@@ -221,6 +221,64 @@ check("1b …the stored `written` never went back (not seen by the poller, nor b
 FILE.unlink(missing_ok=True)
 SVC.post("box-far", good({"home-stew": ag("idle", "shell")}))
 
+# ================================================================ 1c. one snapshot for each sending machine
+# two machines with a puller record and a letter each, and sessions reported on them
+CL_STATE = STATE / "clients/state.json"; VIEW_B = T / "fleet/b"
+FIX_A = (T / "fleet/a/sessions.json").read_text()
+def place(where):
+    """The heartbeats' rows: `where` is {name: letter} for running sessions, or {name: (letter, gone_iso)}."""
+    rows = {"a": {}, "b": {}}
+    for n, at in where.items():
+        letter, gone = at if isinstance(at, tuple) else (at, "")
+        rows[letter][U[n]] = {"name": n, "machine": letter, **({"gone": gone} if gone else {})}
+    VIEW_B.mkdir(exist_ok=True)
+    for letter, r in rows.items():
+        (T / "fleet" / letter / "machine.json").write_text(json.dumps({"letter": letter, "fleet": f"m{letter}", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
+        (T / "fleet" / letter / "sessions.json").write_text(json.dumps(r))
+def read_of(name): return AS.state_of(name, time.time())
+NOPANE = lambda: ag("unknown", "", read=False, why=AS.NO_PANE)
+had_state = CL_STATE.read_bytes() if CL_STATE.exists() else None
+try:
+    CL_STATE.parent.mkdir(parents=True, exist_ok=True)
+    CL_STATE.write_text(json.dumps({"machines": {"box-a": {"letter": "a"}, "box-b": {"letter": "b"}}, "sessions": {}}))
+    FILE.unlink(missing_ok=True)
+    place({"home-peer": "a", "home-peer2": "b"})
+    SVC.post("box-a", good({"home-peer": ag("busy", "turn"), "home-peer2": NOPANE()}))
+    got = read_of("home-peer2")
+    check("1c a silent machine reads unknown: the other's `no live pane` of its agent is not read", got.state == AS.UNKNOWN and got.why == AS.MACHINE_NONE and AS.NO_PANE not in got.why, got)
+    SVC.post("box-b", good({"home-peer": NOPANE(), "home-peer2": ag("idle", "idle")}))
+    check("1c two machines push in turn: neither overwrites the other", set(SVC.by_machine(SVC.load())) == {"box-a", "box-b"} and (read_of("home-peer").state, read_of("home-peer2").state) == (AS.BUSY, AS.IDLE), (read_of("home-peer"), read_of("home-peer2")))
+    SVC.post("box-a", good({"home-peer": ag("idle", "idle"), "home-peer2": NOPANE()}))
+    check("1c …and again the other way round", (read_of("home-peer").state, read_of("home-peer2").state) == (AS.IDLE, AS.IDLE), (read_of("home-peer"), read_of("home-peer2")))
+    st_, out_ = SVC.post("box-b", good({"home-peer2": ag("busy", "turn")}, written=time.time() - 60))
+    check("1c a push is older only than its own machine's snapshot", out_.get("ignored") == "older" and read_of("home-peer2").state == AS.IDLE, (st_, out_))
+    st_, out_ = SVC.post("box-b", {**good({"home-peer": ag("busy", "turn")}), "machine": "box-a"})
+    check("1c the sender is the token's machine, never a field of the body", read_of("home-peer").state == AS.IDLE and SVC.load()["machine"] == "box-b", SVC.load())
+    SVC.post("box-b", good({"home-peer": ag("busy", "turn"), "home-peer2": NOPANE()}))
+    place({"home-peer": "b", "home-peer2": "b"})
+    check("1c a session moved between machines is read from the new one", read_of("home-peer").state == AS.BUSY, read_of("home-peer"))
+    place({"home-peer2": "b", "home-peer": ("a", "2026-01-01T00:00:00Z")})
+    check("1c an agent with no running row is read from the machine whose row went last", read_of("home-peer").state == AS.IDLE, read_of("home-peer"))
+    place({})
+    check("1c an agent nothing places, with two senders, is unknown", read_of("home-peer").why == AS.MACHINE_UNPLACED, read_of("home-peer"))
+    place({"home-peer": "a", "home-peer2": "b"})
+    old = SVC.load(); old["others"]["box-a"]["written"] = time.time() - AS.MAX_AGE_S - 60
+    FILE.write_text(json.dumps(old))
+    got = read_of("home-peer")
+    check("1c one stale machine: its agents are unknown, not a fault of the whole feed, and the other's are read", got.state == AS.UNKNOWN and got.why.startswith(AS.MACHINE_QUIET) and not AS.feed_fault(got.why) and AS.feed_why(time.time()) == "", got)
+    old["others"]["box-a"]["received"] = time.time() - SVC.FORGET_S - 60
+    FILE.write_text(json.dumps(old))
+    SVC.post("box-b", good({"home-peer2": ag("idle", "idle")}))
+    check("1c a machine not heard from for a day is dropped at the next push of another", set(SVC.by_machine(SVC.load())) == {"box-b"} and read_of("home-peer").state == AS.UNKNOWN, SVC.load())
+finally:
+    if had_state is None: CL_STATE.unlink(missing_ok=True)
+    else: CL_STATE.write_bytes(had_state)
+    (VIEW_B / "sessions.json").unlink(missing_ok=True); (VIEW_B / "machine.json").unlink(missing_ok=True)
+    if VIEW_B.is_dir(): VIEW_B.rmdir()
+    (T / "fleet/a/sessions.json").write_text(FIX_A)
+    FILE.unlink(missing_ok=True)
+SVC.post("box-far", good({"home-stew": ag("idle", "shell")}))
+
 # ================================================================ 2. over HTTP
 from starlette.testclient import TestClient
 tok = open(client.mint("box-far")).read().strip()
