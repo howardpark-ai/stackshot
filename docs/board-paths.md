@@ -44,6 +44,7 @@ A code file that calls the board list (`listing`, `readable_in`, `board_units`, 
 | `board-server` | a board's server | main-only | `units/stackshot.service.in` | This is the main board's server; `board-create` writes another board's own server unit. |
 | `config-reload` | reload after a config change | main-only | `units/stackshot-reload.path.in`, `units/stackshot-reload.service.in` | It watches the main board's config file only. |
 | `deploy-unit` | the deploy step run by a fixed unit | main-only | `units/stackshot-deploy.service.in`, `tools/deploy_unit.py` | One checkout serves every board, so one unit deploys it; nothing installs it yet. |
+| `deploy-timer` | a commit of main deployed by the server host itself | main-only | `units/stackshot-deploy-timer.service.in`, `units/stackshot-deploy-timer.timer.in`, `tools/deploy_timer.py` | One checkout serves every board, so one timer deploys it; only root installs it. |
 | `portal-sync` | the portal re-sync after a restart | main-only | `units/stackshot-portal-sync.service.in`, `units/stackshot.service.d-portal-sync.conf.in` | It asks the portal to re-read the main instance's tool list. |
 | `pages-mirror` | the pages mirror | main-only | `units/stackshot-pages-mirror.service.in`, `units/stackshot-pages-mirror.timer.in` | It copies the pages folder named by the main config's `[pages]`. |
 | `standby-push` | the push to a standby | main-only | `units/stackshot-standby-push.service.in`, `units/stackshot-standby-push.timer.in` | It sends the main board's state; another board has no standby copy. |

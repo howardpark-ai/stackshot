@@ -112,7 +112,11 @@ FROM="${DEPLOY_ROLLED_BACK_FROM:-}"                                   # set by t
 G="git"
 MAIN_REF=refs/remotes/origin/main   # the full name: the fetch brings tags, and a tag named origin/main would win over the short name
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"     # a transient unit (release.sh) has no ~/.local/bin on its PATH
-python3 stackshot/core/config.py check || exit 1; . "$HERE/units/scope.sh"      # server_ctl (systemctl --user), xdg_repair
+if ! python3 stackshot/core/config.py check; then   # the deploy.sh that starts a rollback is the one of the commit being left: its config.py must not stop the way back (the older commit's deploy.sh checks again)
+    [ -n "$ROLLBACK" ] && [ -z "$FROM" ] || exit 1
+    echo "WARNING: config.py of the commit being left fails its check; the rollback goes on" >&2
+fi
+. "$HERE/units/scope.sh"      # server_ctl (systemctl --user), xdg_repair
 preflight() {   # refusals that need nothing from origin
     if [ -n "$($G status --porcelain --untracked-files=no)" ]; then echo "deploy refused: the production checkout has local changes ($HERE); work happens on a branch in a worktree, not here" >&2; exit 1; fi
     if [ -n "$FROM" ] && [ -z "$ROLLBACK" ]; then echo "deploy refused: DEPLOY_ROLLED_BACK_FROM is only for the second step of a rollback (DEPLOY_ROLLBACK=1)" >&2; exit 1; fi

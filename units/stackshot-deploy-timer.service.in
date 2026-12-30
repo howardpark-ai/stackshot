@@ -1,0 +1,18 @@
+# stackshot-deploy-timer.service — one tick of the self-deploying server (tools/deploy_timer.py, docs/deploy-timer.md): when a commit of main is green and allowed, deploy it, check the server,
+# and go back when the check fails. Started by stackshot-deploy-timer.timer.
+# A SYSTEM unit, run by root from the root-owned copy of the program: only tools/deploy_timer_install.sh, run by root, puts it in place (./install.sh does not know it). Whatever runs the
+# checkout's code runs as the server account. It does nothing unless /etc/stackshot-deploy/settings.toml says enabled.
+[Unit]
+Description=stackshot — deploy an allowed commit of main and check the server
+After=network-online.target
+Wants=network-online.target
+# model lane: none — no model is called: the unit runs deploy.sh
+X-Model-Lane=none
+X-Model-Note=no model call: reads GitHub's runs, runs deploy.sh and the live check
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+UMask=0022
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/stackshot-deploy/deploy_timer.py

@@ -1,0 +1,14 @@
+# /etc/stackshot-deploy/settings.toml — the deploy timer's settings (docs/deploy-timer.md). Owned by root; the server account at most reads it.
+enabled = false
+server_user = "@SERVER_USER@"       # the account the server's units run as; not root; one with sudo or a root group is warned about
+checkout = "@CHECKOUT@"             # the checkout the server runs from, that account's
+config = "@CONFIG@"                 # that account's STACKSHOT_CONFIG
+repo_url = "https://github.com/howardpark-ai/stackshot.git"
+token_file = "/etc/stackshot-deploy/token"     # a GitHub token that only reads; mode 0600
+board_url = ""                      # the public address, checked after a deploy
+alarm_to = []                       # the two recipients of an alarm (project keys or session names)
+# alarm_cmd = ""                    # a way to tell that needs no board server; run as the server account
+# auth_base = ""
+# ui_open = false
+# db_paths = []                     # more globs that count as a database change
+# drill_allowed = false             # a throwaway instance only
