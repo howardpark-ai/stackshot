@@ -7,7 +7,7 @@ and an UNCLEAR stick to their patch id until the board owner's own sign-in allow
 file; the caps, and the one message for a hit cap and for verdicts that do not arrive.
 
     tests/run-suite review_verdicts       -> exit 0 / 1"""
-import contextlib, hashlib, io, json, os, pathlib, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import contextlib, io, json, os, pathlib, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
