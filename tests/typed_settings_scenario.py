@@ -300,7 +300,8 @@ COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios 
              *(("registry_database", k) for k in ("host", "password_file", "port", "dbname", "user", "connect_timeout_seconds", "cache_seconds")),   # the whole table is commented: a table there is the registry
              ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"),   # optional, commented there
              ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch"),
-             ("vm_github", "token_machines"), ("vm_github", "group"), ("vm_github", "delivery")}   # optional: with any of them left out, no VM is given a token
+             ("vm_github", "token_machines"), ("vm_github", "group"), ("vm_github", "delivery"),   # optional: with any of them left out, no VM is given a token
+             *(("review_verdicts", k) for k in ("key", "repos", "alert_to"))}   # optional: off until written
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
         check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))

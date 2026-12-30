@@ -603,6 +603,23 @@ write = ["owner/name"]
 - **Refused.** 503 for a config that cannot be used (the groups, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
 - **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the delivery key stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also take the name out of `[vm_github] token_machines` (and `machine`).
 
+## Review verdicts
+
+A reviewer account of its own records the second review's verdict on the server, for a release to read from there. Set up by `[review_verdicts]`, from the board's own config file alone:
+
+```toml
+[review_verdicts]
+key = "review-verdict"          # the reviewer's client name, ending -verdict (mint it on the server: stackshot client mint review-verdict)
+repos = ["owner/name"]          # where only these verdicts count; empty (the default): pull request comments count, as before
+alert_to = "a-session"          # told of a hit cap or of verdicts that are not arriving
+```
+
+- **Write.** `POST /client/review-verdict`, bearer the reviewer's key: exactly `{repo, pr, head, base, patch_id, result, reasons, run}`; `result` is `PASS`, `FAIL` or `UNCLEAR`, `run` 1 or 2, `head`, `base` and `patch_id` 40 hex digits, `reasons` at most 5 lines and 600 characters. No other key, token, pass or sign-in writes, and the reviewer's key calls nothing else. No token over the API mints a name ending `-verdict`. The route is 404 while no key is set.
+- **Read.** `POST /client/review-verdicts`, bearer a delivery key `[vm_github] delivery` names: `{repo, pr, head}` or `{repo, patch_id}` → `{"on", "verdict", "verdicts": [{"base", "result", "run", "at"}]}`. `reasons` is never answered. A release calls `python3 -m stackshot.core.review_verdicts check <repo> --patch-id <id>` or `commit <repo> <commit>` (exit 0 passes; with the switch off it passes without looking at a commit or diff; over ssh when `[release] deploy_ssh` names the server). The change to release.sh and `tools/review_gate.py` that makes these calls is separate and not yet in.
+- **What stands.** A verdict is judged by its patch id: a FAIL beats every PASS, then UNCLEAR does, whatever the head or pull request. The record is one append-only file in the state folder.
+- **A rerun.** The board's owner, signed in on the board, opens `/review-verdicts/allow?repo=<owner/name>&patch_id=<id>` and presses the button. Only verdicts written after it count.
+- **Caps.** a `PASS` is turned away once one repo, pull request and head has 4 verdicts since the last allow, or 100 were written in 24 hours; a `FAIL` or `UNCLEAR` is stored past both. A hit cap, and a verdict a release asked for that is still missing an hour later, are each told to `alert_to` at most once in 24 hours.
+
 ## A hook's catch of a turn that signed off with no question
 
 A front agent's hook can tell that a turn which a trigger started (a notice, a message, a script's line) ended with a no-ask phrase ("nothing needed from you", "no action"), where the turn should have said something or asked. The hook posts each such **catch**; the server keeps one line per catch and the audit reports the counts per source and day.
