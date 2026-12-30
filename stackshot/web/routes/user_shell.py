@@ -191,7 +191,7 @@ def _page(body: str, status: int = 200) -> Response:
 def _to_app_host(request: Request) -> Response | None:
     """The 302 for the sala app's tap on a session's Shell link of the board's browser host, where the app holds no session, to the same address on the app host; else None. The app host
     keeps its own gate, so this opens nothing. The target host is the configured one, never the request's; a request on an app host is left alone, so there is no loop."""
-    if request.method != "GET" or "arg" not in request.query_params:
+    if request.method != "GET" or "arg" not in request.query_params or request.scope.get("board_own_address"):      # `/<name>/shell` arrives here rewritten to `/shell` (web/app.py BoardAddress)
         return None
     from stackshot.web.routes.answer_frame import app_token as _app_token      # at call time: answer_frame imports board_pages, which imports the route modules
     if not _app_token(request.headers.get("user-agent", "")).lower().startswith("salaapp/"):

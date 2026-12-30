@@ -289,6 +289,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     for label, url, headers in (("a bare /shell", "/shell", app_ua), ("another User-Agent", "/shell?arg=s1", {"user-agent": "Mozilla/5.0"}), ("the app host itself", "https://app.example.invalid/shell?arg=s1", app_ua)):
         r, _ = req("GET", url, headers=headers)
         check(f"{label} is not sent to the app host", not r.headers.get("location", "").startswith("https://app.example.invalid"), (r.status_code, r.headers))
+    named = {"type": "http", "method": "GET", "path": "/shell", "query_string": b"arg=s1", "board_own_address": True, "headers": [(b"host", b"board.example.invalid"), (b"user-agent", app_ua["user-agent"].encode())]}
+    r = asyncio.run(_shell.shell(Request(named)))
+    check("`/<name>/shell` of a board's own address is not sent to the app host", not r.headers.get("location", "").startswith("https://app.example.invalid"), (r.status_code, r.headers))
     del _cfg.CFG["sala_app"]
     r, _ = req("GET", "/shell?arg=s1", headers=app_ua)
     check("with no app host configured nothing is redirected", "app.example.invalid" not in r.headers.get("location", ""), (r.status_code, r.headers))
