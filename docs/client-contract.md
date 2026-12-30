@@ -453,11 +453,11 @@ boards = ["main", "example-board"]
  "sessions": {"<session name>": {"mode": "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions" | "dontAsk" | "unknown",
                                  "activity": "working" | "idle" | "asleep" | "unknown",
                                  "since": <epoch s> | null,
-                                 "window": "none" | "permission" | "question" | "other" | "unknown"}}}
+                                 "window": "none" | "permission" | "question" | "startup" | "other" | "unknown"}}}
 ```
 
 - **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
-- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". A report older than ten minutes reads "no report since <time>". It starts no turn, sends no notice and moves no item.
+- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". `window` "startup" is a session held at a window before its first turn. A report older than ten minutes reads "no report since <time>". In a fresh report every session has a row, also one no puller reports (a row of the listing only: it makes no agent, entry or permission), and no row reads "not running" beside it. A session on a reporting VM that its newest report leaves out reads "no report". So does a board agent whose VM the server records (an ownership record, a key issued beside the VM's token, `[session_state.vms]`) while that VM's newest report, if any, leaves it out: it has a listing row even with no puller row. In that view a name with a running session has no second row for one that is gone. It starts no turn, sends no notice and moves no item.
 
 ## The machine list the fleet manager posts
 
