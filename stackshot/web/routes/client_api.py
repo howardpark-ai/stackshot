@@ -84,7 +84,9 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import review_verdicts as _review
 from stackshot.service import vm_github as _vm_github
+from stackshot.web.routes import review_allow as _review_allow
 from stackshot.service import vm_reads as _vm_reads
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
@@ -1079,6 +1081,36 @@ async def client_vm_github(request: Request):
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+_VERDICT_BODY_MAX = 4096
+
+
+async def _review_call(request: Request, fn: Any):
+    """A verdict route: a client token alone (a pass, a session's key and a sign-in are nobody's here), and a small JSON body."""
+    from starlette.concurrency import run_in_threadpool
+    nocache = {"Cache-Control": "no-store"}
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > _VERDICT_BODY_MAX:
+            return JSONResponse({"error": f"the body is at most {_VERDICT_BODY_MAX} bytes"}, status_code=413, headers=nocache)
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        body = None
+    status, out = await run_in_threadpool(fn, _client_machine(request.headers.get("authorization", ""), request), body)
+    return JSONResponse(out, status_code=status, headers=nocache)
+
+
+async def client_review_verdict(request: Request):
+    """`POST /client/review-verdict`: the reviewer records one verdict (service/review_verdicts.py)."""
+    return await _review_call(request, _review.write)
+
+
+async def client_review_verdicts(request: Request):
+    """`POST /client/review-verdicts`: a delivery key reads the verdicts (service/review_verdicts.py)."""
+    return await _review_call(request, _review.read)
+
+
 async def client_vm_release_autonomy(request: Request):
     """`POST /client/vm-release-autonomy`: whether `release` is `auto`, to a VM's delivery key (service/vm_github.py). As `client_vm_github`: a client token alone, and nothing but its Authorization header is read."""
     from starlette.concurrency import run_in_threadpool
@@ -1137,6 +1169,9 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
     mcp.custom_route("/client/vm-github-tokens", methods=["POST"])(client_vm_github)     # before the {what} route, which would take it
     mcp.custom_route("/client/vm-release-autonomy", methods=["POST"])(client_vm_release_autonomy)
+    mcp.custom_route("/client/review-verdict", methods=["POST"])(client_review_verdict)
+    mcp.custom_route("/client/review-verdicts", methods=["POST"])(client_review_verdicts)
+    _review_allow.register(mcp)
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
     mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item)

@@ -53,7 +53,7 @@ check("every tool is listed in member_reach.TOOLS, or closed to members here", n
 check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions", "slack_post"}, sorted(_reach.TOOLS - tools))
 paths = {r.path for r in mcp._additional_http_routes}
 # routes closed to such a member on purpose. /client/vm-github-tokens: the GitHub App is the instance's, not one board's, so a token that names such a member is refused even when [vm_github] token_machines names it
-CLOSED_ROUTES = {"/audit/now", "/client/vm-github-tokens", "/client/vm-release-autonomy"}
+CLOSED_ROUTES = {"/audit/now", "/client/vm-github-tokens", "/client/vm-release-autonomy", "/client/review-verdict", "/client/review-verdicts"}
 check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.ROUTES - CLOSED_ROUTES, " ".join(sorted(paths - _reach.ROUTES - CLOSED_ROUTES)))
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
 CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session

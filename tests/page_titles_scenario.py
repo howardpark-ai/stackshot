@@ -107,7 +107,8 @@ PARAMS = {"key": ["a1", "projects/alpha"], "name": ["chat", "a1"], "row": ["chat
 CATCH_ALL = ["items/a1", "projects/alpha", f"{BOARD}/items/a1", f"{BOARD}/items/a1/brief", f"projects/alpha?board={BOARD}", f"{BOARD}/", BOARD, f"{BOARD}/projects/alpha", "nothing-here", "favicon.svg", "board.md", "healthz"]
 QUERIES = {"/": ["", f"?board={BOARD}", f"?board={BOARD},orchard", f"?board={BOARD}&canvas=1", "?board=nosuch"], "/closed": ["", f"?board={BOARD}"], "/search": ["", f"?board={BOARD}", f"?board={BOARD}&q=<b>"],
            "/projects": ["", f"?board={BOARD}"], "/open": ["", f"?board={BOARD}"], "/canvas": [f"?board={BOARD}"], "/drive": ["", "?id=abc"], "/index.html": ["", f"?board={BOARD}"],
-           "/consent": ["", "?txn_id=none"], "/authorize": ["", "?client_id=none&redirect_uri=https://x.example.invalid/cb&response_type=code&code_challenge=abc&code_challenge_method=S256&state=s"], "/auth/callback": ["", "?code=x&state=none"]}
+           "/review-verdicts/allow": ["", "?repo=example-owner/stackshot&patch_id=" + "a" * 40],      # the owner's button is drawn only for a change the address names
+           "/consent": ["", "?txn_id=none"],"/authorize": ["", "?client_id=none&redirect_uri=https://x.example.invalid/cb&response_type=code&code_challenge=abc&code_challenge_method=S256&state=s"], "/auth/callback": ["", "?code=x&state=none"]}
 _RELAY = "passed on to the sessions manager's listener: its pages are its own, and none is configured here"
 # a GET route that answers no page of this site, and why. A route that is not here and answers no page fails the walk.
 NO_PAGE = {
