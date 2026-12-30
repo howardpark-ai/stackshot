@@ -27,6 +27,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core.lines import append_record
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import proc as _proc
@@ -126,7 +127,7 @@ def started_counts(now: float | None = None) -> dict[str, int]:
                     if p.name.startswith(".") or not p.stem.isdigit() or file_is_test(p):
                         continue
                     try:
-                        it = json.loads(p.read_text(encoding="utf-8"))
+                        it = _filecache.read_json_copy(p)
                         meta = it.get("metadata") if isinstance(it, dict) else None
                         mover = str(meta.get("mover") or "").strip() if isinstance(meta, dict) else ""
                         if not mover or not is_open(it):

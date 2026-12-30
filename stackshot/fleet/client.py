@@ -2296,7 +2296,7 @@ def _post_file(what: str, noun: str, argv: list[str], usage: str, limit: int, ti
 
 
 def agent_state(argv: list[str], timeout: float = 60.0) -> int:
-    """`post agent-state --file <path>`: the fleet's session manager pushes which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the last snapshot
+    """`post agent-state --file <path>`: the fleet's session manager pushes which registered agents are busy and which idle, this machine's agents in one JSON file that REPLACES its last snapshot
     (`POST /client/agent-state`). The file's bytes go to the server as they are, never parsed here. Prints the server's answer ({"ok": true, "agents": N}) and exits 0; 1 and one line on stderr
     for a file that is missing, unreadable, not a regular file (a folder, a pipe, a device) or over the limit (nothing is sent), a refusal (the server's reason), a server that is not reached ([0]) or a
     misuse (usage). A path or a server text in that line has control characters collapsed and this machine's token taken out."""

@@ -1,7 +1,7 @@
 """agent_state.py: `POST /client/agent-state`, the fleet's session manager telling the server which registered agents are busy and which are idle.
 
 The hourly audit and the busy-hold guard need to know whether an agent is at work: a pane in a turn, or a subagent running. Most agents run on another machine than the server, so the server cannot read
-that from a registry or a transcript of its own box. The machine that runs the panes knows it, and tells: about every five minutes it pushes the whole fleet in one body, which REPLACES the previous snapshot.
+that from a registry or a transcript of its own box. Each machine that runs panes knows it, and tells: about every five minutes it pushes its agents in one body, which REPLACES that machine's previous snapshot.
 
     {"schema": 1, "written": <epoch s>,
      "agents": {"<registered agent name>": {"state": "busy" | "idle" | "unknown", "since": <epoch s>, "why": "<one line>", "pane": "turn" | "idle" | "shell" | "sleeping", "read": true | false,
@@ -11,15 +11,15 @@ The sender decides the state (busy: the pane is in a turn or any subagent is run
 stores what it was told and reads nothing of the agents' box. Answers 200 `{"ok": true, "agents": N}`, 400 with one line for a wrong schema, a body that is no object, a malformed agent entry or a body over `MAX_BYTES`
 (the previous snapshot stays), 503 on a read-only standby copy or when the file cannot be written. The authorization is the machine token of every `/client` write, checked by the route before this module is called.
 
-ONE snapshot, the whole fleet. The server keeps a single snapshot and each push replaces ALL of it, so every sender for a fleet pushes the whole fleet; an agent a push leaves out is gone from the snapshot and reads unknown
-(fail closed, audit/agent_state.py). A push whose `written` is OLDER than the stored snapshot's is ignored (200 `{"ok": true, "ignored": "older"}`, the newer one kept: a slow or retried push cannot put the fleet back in
+ONE snapshot for each sending machine. The sender is the machine of the caller's token, never a field of the body (`validate` keeps none). A push replaces that machine's snapshot and no other's; an agent's
+state is read from the snapshot of the machine it runs on (audit/agent_state.py). A push whose `written` is OLDER than the same machine's stored snapshot's is ignored (200 `{"ok": true, "ignored": "older"}`, the newer one kept: a slow or retried push cannot put that machine back in
 time); an equal `written` is accepted. A stored `written` more than `AHEAD_S` ahead of the server's clock makes no push "older"; one 0 to `AHEAD_S` ahead does, until the true time reaches it (at most about `AHEAD_S` after the fast sender stops). A `written` of zero or less is refused with 400. A number that is
-not finite or is past `NUMBER_MAX` (a huge integer too) and a string holding a lone surrogate are refused with 400, as any malformed body.
+not finite or is past `NUMBER_MAX` (a huge integer too) and a string holding a lone surrogate are refused with 400, as any malformed body. A machine not heard from for `FORGET_S` is dropped by the next push of another.
 
-The snapshot is ONE file, `<paths.state>/agent-state.json` (mode 0600: it holds the first part of each subagent's brief), written whole to a temporary file and renamed over the old one, so a reader sees the old snapshot or
+The snapshots are ONE file, `<paths.state>/agent-state.json` (mode 0600: it holds the first part of each subagent's brief), written whole to a temporary file and renamed over the old one, so a reader sees the old snapshot or
 the new one, never half of one. A temporary file a crashed write left behind (`.agent-state.json.<pid>.<thread>.tmp`, older than an hour) is removed by the next write; nothing else in the folder is touched. It lives in the state
 folder beside the other server-written files, outside the store and the fleet folders whose file times the board's views and republish stand on, so a push every few minutes republishes nothing. The file carries what
-was pushed (clipped and normalised) and `received`, the server's own clock at the push. Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py. `load_shared` reads the file `[agent_state] shared_path` names (another board's on the same box; empty = off) for the audit's reader when this board has none of its own; `post` never reads or writes it.
+was pushed (clipped and normalised), `received` (the server's own clock at the push) and `machine`: at the top the last accepted push, and under `others`, when there are more senders, each other machine's by its name (`by_machine`). Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py. `load_shared` reads the file `[agent_state] shared_path` names (another board's on the same box; empty = off) for the audit's reader when this board has none of its own; `post` never reads or writes it.
 
 A BOARD WITH ITS OWN MACHINE (`[agents_box.boards.<board_name>]`) can name that machine's token with `client = "<machine name>"` in its entry. On that board only that token's push is stored, a member's token
 included; a push of any other token is answered 200 `{"ok": true, "ignored": ...}` and not stored (the instance owner's push to every board it keeps does not replace the board machine's snapshot), a member's
@@ -53,6 +53,7 @@ SUBAGENTS_MAX = 200         # subagents kept per agent
 NUMBER_MAX = 1e12           # a time is epoch seconds: a number past this, or not finite, is no time (as service/caller_pass.py NUMBER_MAX); converting a huge integer raises OverflowError
 AHEAD_S = 300.0             # a stored snapshot dated further than this ahead of the server's clock does not make an older push "older" (the reader's own skew allowance, audit/agent_state.py SKEW_S)
 STALE_TMP_S = 3600.0        # a leftover temporary file older than this is removed by the next write
+FORGET_S = 86400.0          # a machine's snapshot older than this is dropped by the next push of another: a retired sender does not stay one for ever
 _TMP = re.compile(r"^\.agent-state\.json\.\d+\.\d+\.tmp$")      # the name `_write` gives its temporary file, and no other
 _LOCK = threading.Lock()    # reading the stored `written` and replacing the file are one step
 
@@ -207,16 +208,30 @@ def _write(snap: dict[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def _newer_stored(written: float) -> bool:
-    """Does the stored snapshot carry a `written` later than `written` (and not further ahead of the server's clock than `AHEAD_S`)? Then a push of `written` is older than what is kept."""
-    cur = load()
+def by_machine(snap: Any) -> dict[str, dict[str, Any]]:
+    """Each sending machine's snapshot of a stored one, by the machine's name ("" for one that names none): the one at the top (the last accepted push) and those under `others`. {} for no snapshot."""
+    if not isinstance(snap, dict):
+        return {}
+    others = snap.get("others")
+    out = {str(m): s for m, s in others.items() if isinstance(s, dict)} if isinstance(others, dict) else {}
+    out[str(snap.get("machine") or "")] = {k: v for k, v in snap.items() if k != "others"}
+    return out
+
+
+def _newer(cur: dict[str, Any] | None, written: float) -> bool:
+    """Does the machine's stored snapshot `cur` carry a `written` later than `written` (and not further ahead of the server's clock than `AHEAD_S`)? Then a push of `written` is older than what is kept."""
     w = _nums.finite_or_none(cur.get("written"), NUMBER_MAX) if cur else None
     return w is not None and w > written and w <= time.time() + AHEAD_S
 
 
+def _kept(s: dict[str, Any], now: float) -> bool:
+    t = _nums.finite_or_none(s.get("received", s.get("written")), NUMBER_MAX)
+    return t is not None and now - t <= FORGET_S
+
+
 def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
-    """`POST /client/agent-state` -> (status, JSON): 200 `{ok, agents}` when the snapshot replaced the last one, 200 `{ok, ignored: "older"}` when its `written` is older than the stored snapshot's (the newer stays; an equal one is accepted),
-    400 `{error}` for a body it refuses (the last snapshot stays), 503 on a standby copy or a file that cannot be written."""
+    """`POST /client/agent-state` -> (status, JSON): 200 `{ok, agents}` when the snapshot replaced the machine's last one, 200 `{ok, ignored: "older"}` when its `written` is older than that machine's stored snapshot's (the newer stays; an equal one is accepted),
+    400 `{error}` for a body it refuses (the stored snapshots stay), 503 on a standby copy or a file that cannot be written."""
     if _ro.is_read_only():
         return 503, {"error": _ro.REFUSAL}
     client = board_client()
@@ -228,8 +243,13 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
         return 400, {"error": why}
     snap["machine"] = machine      # who said it: its word on a pane covers that machine alone (fleet_events.awake)
     with _LOCK:
-        if _newer_stored(snap["written"]):
+        held = by_machine(load())
+        if _newer(held.get(machine), snap["written"]):
             return 200, {"ok": True, "ignored": "older"}
+        now = time.time()
+        others = {m: s for m, s in held.items() if m and m != machine and not client and _kept(s, now)}      # a board with its own machine holds that one's alone
+        if others:
+            snap["others"] = others
         try:
             _write(snap)
         except OSError as e:
