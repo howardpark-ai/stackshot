@@ -23,6 +23,7 @@ os.environ.update(STACKSHOT_AUTH="google", STACKSHOT_GOOGLE_CLIENT_ID="client.ex
 import httpx2 as httpx
 from fastmcp import FastMCP
 from stackshot.core import config as _cfg, access_log as _access, frontdoor_identity as ident, frontdoor_signin_config as _sc
+from stackshot.projects import project_registry as _registry
 from stackshot.service import agent_key_store as ks
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import door_verify as dv
@@ -38,6 +39,7 @@ SECRET = "v" * 48
 (T / "members.json").write_text(json.dumps({"pat@example.org": ["main"]}))
 _cfg.CFG["behind_frontdoor"] = {"verify_secret_file": str(T / "secrets/verify")}
 _cfg.CFG["agent_keys"] = {"mode": "enforce"}
+_cfg.CFG["board_create"] = {"boards_dir": str(T / "boards")}      # no board of this machine
 
 NAMES = ("main", "second", "third")
 current = ["main"]
@@ -110,6 +112,16 @@ async def main():
             n = len(lines()); st, who, why = await ask(KEYS[b])
             check(f"a stopped key of {b} is refused, with a line that names the agent", st == 401 and not who and set(why) == {"key-unknown"} and f"{b}-front" in [x["actor"] for x in lines()[n:]], (st, why, lines()[n:]))
             doc["keys"][f"{b}-front"].pop("stopped"); store.write_text(json.dumps(doc), encoding="utf-8")
+
+        # revoked while the process holds a built roster: the key store is read at each request, so nothing held lets the key through
+        current[0] = "main"; key = ks.issue("leaving-bot", mark=ks.ORDINARY)
+        st, who, _ = await ask(key)
+        check("a key just issued signs in", st == 200 and bool(who), (st, who))
+        _registry.roster_held()
+        check("...and the roster is held", _registry._HELD is not None)
+        current[0] = "main"; ks.revoke("leaving-bot")
+        st, who, why = await ask(key)
+        check("a revoked key is refused at the very next request, the roster still held", st == 401 and not who and set(why) == {"key-unknown"} and _registry._HELD is not None, (st, who, why))
 
         boards.down = {"second"}
         st, _, why = await ask(KEYS["third"])
