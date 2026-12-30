@@ -1,0 +1,12 @@
+[Unit]
+Description=Build and prove the image of the CI runner guests
+After=network-online.target libvirtd.service virtqemud.service ci-vm-firewall.service
+Wants=network-online.target ci-vm-firewall.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2h
+ExecStart=/usr/bin/python3 @CHECKOUT@/tools/ci_vm/ci_vm.py --config @CONFIG@ image
+Environment=PYTHONUNBUFFERED=1
+NoNewPrivileges=yes
+PrivateTmp=yes

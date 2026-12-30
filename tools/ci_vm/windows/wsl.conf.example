@@ -1,0 +1,10 @@
+# /etc/wsl.conf inside the runner distro: it sees no Windows drive and starts no Windows program.
+[boot]
+systemd=true
+
+[automount]
+enabled=false
+
+[interop]
+enabled=false
+appendWindowsPath=false

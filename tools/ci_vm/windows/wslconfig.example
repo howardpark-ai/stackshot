@@ -1,0 +1,6 @@
+# %UserProfile%\.wslconfig. It applies to every WSL2 distro of this Windows account.
+[wsl2]
+nestedVirtualization=true
+memory=24GB
+processors=8
+networkingMode=NAT

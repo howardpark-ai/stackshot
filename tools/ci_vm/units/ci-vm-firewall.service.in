@@ -1,0 +1,15 @@
+[Unit]
+Description=Firewall rules of the CI runner guests
+Before=libvirtd.service virtqemud.service virtnetworkd.service
+After=nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f @RULES@
+ExecReload=/usr/sbin/nft -f @RULES@
+
+[Install]
+WantedBy=multi-user.target

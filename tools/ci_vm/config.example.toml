@@ -1,0 +1,44 @@
+# A CI runner host (tools/ci_vm/ci_vm.py --config). A key that is not shown here is refused. docs/ci-runner-vms.md is the page.
+
+# state_dir = "/var/lib/ci-vm"
+repositories = ["example-account/example"]
+
+[host]
+slots = 2
+kind = "heavy"
+reserve_cpus = 2
+reserve_memory_mib = 8192
+# lease = false             # true: run jobs only while a lease says so (Windows)
+# give_way_minutes = 0      # how long a running job may finish once the host is paused
+
+# [size.light]
+# cpus = 2
+# memory_mib = 4096
+# disk_gib = 30
+# wall_minutes = 60
+# [size.heavy]
+# cpus = 4
+# memory_mib = 8192
+# disk_gib = 40
+# wall_minutes = 200
+
+# [limits]
+# boot_minutes = 15
+# idle_minutes = 360
+
+# [network]
+# subnet = "10.232.0.0/16"
+# dns = ["1.1.1.1", "9.9.9.9"]
+# refuse = []               # more IPv4 networks no guest may reach
+
+[image]
+url = "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-amd64.img"
+sums_url = "https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS"
+# cpus = 2
+# memory_mib = 4096
+
+# Addresses of other machines that answer this host and that no guest may reach: a LAN one and a tailnet one.
+[proof]
+lan = "192.168.1.10:22"
+tailnet = "100.64.0.10:22"
+# windows = "192.0.2.1:445"      # under WSL2: the Windows host
