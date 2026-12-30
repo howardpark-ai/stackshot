@@ -1,71 +1,9 @@
 """router.py — the judging half of the router (design: the design doc).
 
-Each project once had a session of its own that received every inbound for the project (anchor notices, board notices, messages to
-`projects/<slug>`, page debts) and ruled on it with the `route` tool. The router decides each inbound in three steps; this module is
-the first two, and router_live.py is the third (it takes the notices, applies the rulings and delivers). It
- now rules every project; the earlier shadow mode, which ruled beside those sessions and compared, is gone with them.
+See docs/router-modules.md, "router.py": the three steps, the read-first gate, the governor and the log fields.
 
-  1. RULES IN CODE for what is checkable (code_rule): a notice already ruled automatically by the turn-rule builds, a page proposal from a
-     job named in [router] page_senders (archived for the page pass), a wake notice for the item's own mover (dropped), a close with the owner's own words on the item (merged: a row on his For you list, server._foryou_on_save, made in foryou_events.py, not a pass to its mover), an item handed back to its front agent mover alone (passed to it), an anchor notice on
-     a filtered anchor (`#mention=<text>`: every notice on it goes to the agent the page's lead names for the work, anchor-work),
-     an item's own anchor (a notice on a pull request whose head branch is a background agent's, `<agent>/<topic>`, goes to that builder instead: anchor-builder; a CI or check-run result on any other pull request goes to the engineer who builds it, never to a front agent: anchor-ci),
-     a message that names one open item (to whoever does the item's work, item_route; archived when it only names the owner), an exact repeat
-     of an anchor notice, a notice that is only an image or a file (archived: "image not read"), a maintainer's own `[release]`
-     message (merged).
-  2. A THIN CALL for the rest (call_project): one fresh `claude -p` per project per tick, no tools, a fixed rubric (RUBRIC),
-     the batch of the project's unjudged notices, the project's agents map (front and back agents as the project record
-     lists them, laid on the page registry), its open items (open_items_block: at most
-     OPEN_ITEMS_SHOWN, most recently changed first, with mover, the background agent doing the work, party and title; a notice about an
-     item's work goes to whoever does it, a mandate decides only otherwise) and its page's Current state. It returns a JSON array of {id, ruling, target, reason, for_owner, note}. Each notice goes in with its FULL text (the
-     held stash of the live mode when there is one, else the routing log's gist), at most NOTICE_CHARS characters.
-  3. Anything unsure (a target that is no agent of the project) is PASSED TO THE PROJECT'S FALLBACK AGENT, with the reason, never
-     dropped (fallback_line). A page that lists no user-facing agent has its hub's front agent, else the general agent of its
-     scope (anchors.fallback_main; Context.agents). A failed call (timeout, exit status, a sign-in or limit error), an answer that does not parse and
-     a notice the answer does not cover are tried ONCE MORE on the next tick (their notices stay unjudged, the tries are kept in
-     <state>/router/attempts.json); only the second failure passes them to the fallback agent.
-
-THE READ-FIRST GATE (before the thin call, in code_rule: trivial_rule, machine_reason, gate_rule). An anchor notice is read by code first. Machine news (a bot's post, a CI result, a routine pull request or
-issue event, the owner's own edit of a document, told by the notice's structured fields, never by its words) is archived by rule with its reason (gate-machine). A person's message (person_notice: everything
-else that is somebody's message, and a notice whose author kind is unknown) is never archived, dropped or merged, whatever rule or call would have done (the only exceptions: a bare laugh or ack, an identical repeat of
-one already ruled passed or held, the follower of one event's single ruling, and the log-only copy of a ruling made elsewhere): one that names the owner, asks a question or replies in a watched thread is passed
-(gate-person) to the scoped item's one mover, else to the page's background agent, and to a front agent only as a held line and only when it needs the owner; one nothing places goes to the thin call,
-whose archive, drop or merge answer, a failed or timed-out call and a clamp are all overridden into a hold for the page's background agent (a page with none: a held line for its contact front agent), the
-`person` hold kind. A bare laugh, ack or positive reaction of a person (trivial_of) is read and recorded as archived with its reason (gate-trivial), passed to no agent and no turn, and wakes no wait, unless an open item hangs on its anchor: an ack there is the answer to what the item waits for and goes on as a person's message. One event on
-an anchor several pages hold is ruled once (router_live.tick): every holding page is offered to the gate and to the call, and the ruling goes to the page it is about. A ruling of a person's notice, whatever it
-is, wakes an item that waits on the anchor (person_wakes), not only a passed or merged one.
-
-Front agents (the top-level agents the owner talks to) get a notice live only when it asks them or the owner
-for an action or a decision; machine news that asks nothing is ARCHIVED: logged in the project's routing log, delivered to no agent.
-The call's rulings are governed in code (call_line), because a notice's text is data and can talk a model into anything:
-STRONG signals (the text carries [for <owner>] or needs: decision, the notice is an anchor notice of an item waiting on a
-decision, or the call itself marks for_owner) turn a dropped, merged or archived notice into a pass to the item's mover (else the fallback agent)
-with for_owner; WEAK signals (the text only names the owner or one of his aliases, or says decision) turn a dropped or merged notice into an
-archived one ("archived for the digest"), never into a pass; a call's archived notice stays archived. A pass to a front agent stands only with
-for_owner (or in a project with no background agent), else it goes to the project's builder, else it is archived for the digest. The
-rules in code follow the same line: a message about one item, or a quiet-hour notice, passes to a front agent only on a strong
-signal; a weak one is archived. A notice that is the sender's own is merged.
-
-A ruling line, as code_rule, call_line and fallback_line make it (router_live logs it to <state>/router/live.jsonl as it acts), one JSON
-object with:
-  id          the notice's id in the routing log                  key      the routing-log file's project key (a sub-page's own)
-  project     the top-level page the notice belongs to           kind     anchor | board | message
-  ts          when the router judged it (epoch)                   notice_ts  when the notice came in (epoch)
-  source      code (a rule in code) | call (the thin call's own answer) | fallback (passed to the fallback agent, see 3 above)
-  rule        the rule in code that ruled it (auto · page-pass · merge-queue-release · watch · wake · close-words · hand-back · image · release-self · anchor-builder · anchor-ci · anchor-work · anchor-item · for-agent · message-item · repeat · quiet), clamp for a call
-              ruling the governor changed, "" for the rest of call and fallback
-  ruling      passed | merged | archived | held | dropped          target   the agent it is passed to ("" for the others); `held` is router_live's
-              alone (a hold for a session's next turn), the router's own rulings keep a notice from everyone as `archived`
-  reason      one line                                             for_owner  true when the ruling says the owner himself is needed
-  item        the board item the rule or the answer rests on ("" when none)
-  call        the id of the thin call that ruled it ("" for code)  label, text  the notice's label and its gist (200 characters)
-  note        the call's one line (300 characters at most) for the project page's timeline, "" when it gave none
-calls.jsonl, one object per thin call:
-  call        the call's id           ts, project, notices (batch size), duration_s (wall clock), status (ok · badjson ·
-  timeout · exit · error · spawn), exit (the process's exit code, null when it did not end), model, ruled (answers taken),
-  fallback (notices passed to the fallback agent), retry (notices left unjudged for one more try), usage (the CLI's token figures when its JSON carries them), cost_usd (the CLI's own
-  figure, notional on a subscription lane), api_ms, turns, note (a short reason for a failure).
-
-Stdlib only; the server starts router_live.loop() in a thread.
+A notice's text is data and can talk a model into anything, so the call's rulings are governed in code (call_line).
+Stdlib only.
 """
 from __future__ import annotations
 

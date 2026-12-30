@@ -1,16 +1,9 @@
 """versions.py — installed vs latest for the Machines panel.
 
-The packages come from stackshot.toml [machines_panel]: `installed = "fleet"` (one version per machine, from the machine.json
-`claude` (or the key `fact` names, e.g. `fact = "gbrain"`: only the machines that report it get a row) of the session and machine state the server keeps of its clients (clients.py, fleet.py), the publisher's own from
-`self_cmd`) or `"cmd:<command>"` (this box; the first version-shaped token the command prints); `latest = "npm:<package>"` or
-`"github-release:<owner/repo>"`; `machines = [letters]` where a host-only package runs.
-A machine is online while its puller checks in, within [client] online_minutes (machine.json `online`, written by clients.py),
-else "offline since" its last check-in; a machine with no puller on record is offline since it was last seen. The publisher is
-always live; it is the box the server runs on, [fleet] publisher_letter when set, else found from the hostname (fleet.publisher). (The ssh probe of the fleet-state writer, and `[client] liveness`, were removed.)
-A machine with no sala fleet letter has no row here: the Machines panel draws it from the machine list a fleet manager posts (ui/render_panel.py, service/machines_panel.py).
-Output: <state>/site/versions.json
-{"checked", "packages": [{name, installed, latest, state, machines?, machine_state?}]}. The latest lookups (network) are cached CACHE_MIN minutes in versions.latest.json;
-write(force=True) refreshes them. Installed versions are read on every call (cheap, no network)."""
+See docs/fleet-modules.md, "versions.py": the settings, the online rule and the output file.
+
+Latest lookups are cached; installed versions are read on every call.
+"""
 from __future__ import annotations
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable

@@ -1,13 +1,8 @@
 """Where stackshot reads the session and machine state (live state moved out of git).
 
-The directory is config.fleet_dir(): the view the server materialises from its own clients (clients.py, <state>/clients/fleet),
-<letter>/machine.json and sessions.json, written atomically and only when a fact changes. The shape: machine.json {letter,
-fleet, claude, checked, master, master_session, online, source}, sessions.json {transcript UUID: {name, url, seen, machine}}.
-It is the shape the external fleet-state writer (the fleet tool's heartbeat) had, which stackshot read until an earlier change; the
-readers never changed. One field comes from the fleet tool's store
-again, a session's `url`: clients.py copies it in by transcript id from [client] session_links (unset: no links), so every
-reader here gets the tool's link and builds none of its own. STACKSHOT_FLEET_DIR points them elsewhere (tests). The store in git keeps
-items only.
+See docs/fleet-modules.md, "fleet.py": the files and their shape.
+
+STACKSHOT_FLEET_DIR points the readers elsewhere (tests).
 """
 from __future__ import annotations
 

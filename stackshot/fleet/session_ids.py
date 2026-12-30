@@ -1,29 +1,13 @@
 """session_ids.py — the one-shot migration to permanent session ids.
 
+See docs/fleet-modules.md, "session_ids.py": what is rewritten, who writes and how a rollback works.
+
   stackshot session-ids migrate --dry-run     read-only: say what would change and what would stay, change nothing
   stackshot session-ids migrate --request     ask the server to apply it at its next start (writes the request file, nothing else)
   stackshot session-ids rollback <undo file>  ask the server to put an applied migration back at its next start (same request file)
 
-What it rewrites, where the fleet tool's registry (sessions_registry.py) resolves the stored value to ONE session: on the OPEN items in the store,
-the fields of the FIELDS table below (metadata.owner, mover, then, the session entries of needs, observers, handoff from and to, steps by, and the name that opens a line of next) → the permanent id. decision and external stay as words; a needs
-entry that becomes a second spelling of a session already listed is dropped (the first stays). A closed item is the record of its time and is
-never touched. owner_name, the clocks and every other field stay as they are (a next line is re-keyed in next_by, its writer pair kept). roles.json is not part of it: the server's own roles sync writes
-its `ids` map. The inbox hold lists (held-*.txt, release-*.txt) are the fleet tool's files and are not touched either: stackshot reads them in either
-form (inbox.py, push.py) and never writes a permanent id into them.
-
-Who writes: never this CLI. The apply runs INSIDE the server, at its start and before it serves a request (`migrations._session_ids_pass` in service/migrations.py), when
-`<state>/session-ids-migrate.request` exists. The server consumes the file (also when the registry cannot be read at that start: nothing is done,
-and the request is made again once it reads), applies before it starts any writer thread or serves a request, so nothing else writes an item
-meanwhile (not every writer takes the item lock, so the lock is not what makes it safe), saves each item through its usual save, and writes
-`<state>/session-ids-undo-<UTC time>.json` (gid, field, old, new) BEFORE the first item is touched. A failure is logged and the start goes on.
-A rollback is a request too (its file names the undo file): the server puts each field back to its old value where the field still holds the
-new one (an item changed since is left, and said so). Doing both through the server keeps one writer of the store and no cross-process race.
-
-A value the registry cannot resolve (a cloud session, a name two sessions carry, a person, an id it does not list) is kept as it is, and the
-summary says why. Running it again changes nothing.
-
-Stdlib only; it reads the same configuration as the server and is refused outside the production checkout without $STACKSHOT_CONFIG,
-as the server is, so a stray run never touches the live store."""
+This CLI never writes the store: the server applies the request at its start. Stdlib only.
+"""
 from __future__ import annotations
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable

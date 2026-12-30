@@ -1,24 +1,10 @@
 """inbox_holds.py — holds on a session's inbox, kept through the client API as well as through the files.
 
-A fleet tool that relaunches a pane holds that pane's inbox first, so a line the puller hands out in that moment is not accepted by a process that is going away
-(inbox.take skips a held key). A tool on the server's own box writes `held-<source>.txt` in the state's anchor-hub folder (one file for each of the two sources, `hub` and `msg`);
-inbox.py and push.py read it. A tool on ANOTHER box cannot, so the same hold is a call to the server:
+See docs/fleet-modules.md, "inbox_holds.py": the calls, the files, expiry and release.
 
-    POST /client/inbox-hold     {"keys": ["<uuid>", "<name>"], "kinds": ["msg", "hub"], "minutes": 10}
-    POST /client/inbox-release  {"keys": [...], "kinds": [...]}
-    GET  /client/inbox-holds    [?key=<key>]        what is held, one row for each (kind, key, file family)
-    GET  /client/inbox-waiting  ?key=<name>[,<uuid>] does a line wait for that session, by kind
-
-The calls write their OWN file, `held-api-<source>.txt`, under their own lock, and never read-modify-write a file another tool writes: the server's readers (inbox.py, push.py) count a key
-as held when it is in the API's file or in `held-<source>.txt` or in a reboot's resume's `held-resume-<source>.txt`. Each hold made through the call carries a time, kept in <state>/anchor-hub/holds-api.json,
-and expires: after `minutes` (1 to 1440, else [client] inbox_hold_minutes, 10; that setting 0 = never) the key is taken out of the API's file by sweep() (the server's minute tick), so a relaunch that
-died and never released leaves nothing held for good. Holding again is a refresh. A key in the other tool's file or the resume's is listed with `origin` file or resume; it is never expired
-or touched here, and a release that names it says so (`held_elsewhere`):
-that tool lifts its own holds.
-The one exception is the resume's file, and only by age: a key that has stayed in `held-resume-<source>.txt` longer than [client] resume_hold_max_hours (default 6; 0 = never) is taken out of it
-by sweep_resume() (the same minute tick), so a hold of a resume cannot outlast its purpose when no later resume verifies the key. The age is the time the key was first seen in the file, kept in
-holds-resume.json beside it (written by the sweep, and by the resume when it re-holds a key, which restarts that key's age). Only the hold is lifted: the queued lines stay in the inbox.
-Stdlib only, as inbox.py."""
+The calls write their own file, held-api-<source>.txt, and never rewrite a file another tool writes.
+Stdlib only, as inbox.py.
+"""
 from __future__ import annotations
 
 import json

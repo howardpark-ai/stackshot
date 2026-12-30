@@ -32,3 +32,5 @@ The module notes of the agents' box and some maintenance tools are in [Script no
 The module notes of the hand-off, stall and wait modules are in [Wait modules](wait-modules.md).
 
 The module notes of the longer modules under `stackshot/core/` are in [Core modules](core-modules.md).
+
+The module notes of the modules under `stackshot/router/` and `stackshot/fleet/` are in [Router modules](router-modules.md) and [Fleet modules](fleet-modules.md).
