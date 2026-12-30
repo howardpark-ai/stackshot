@@ -461,8 +461,6 @@ class ItemMixin:
         if name and not _members.is_member(name): return ("", "")      # a session that created it is no row a member reads (actor_names)
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
-    @one_read()
-    @_timing.timed("draw", cpu=True)
     def _log_row(self, x, gid) -> str:
         """One entry of the History or the Comments."""
         e = esc
@@ -477,11 +475,14 @@ class ItemMixin:
         """What stands in the History fold until its fetch answers: 'Loading…', or on a failure a line and 'Try again' (static/item-history.js)."""
         return (f'<div id="hist-later" data-src="{esc(src)}"><p class="empty hl">{esc(_t("item.history_loading"))}</p>'
                 f'<p class="empty hf" hidden>{esc(_t("item.history_failed"))} <button type="button" class="b">{esc(_t("item.history_retry"))}</button></p></div>' + _HISTORY_JS)
+    @one_read()
     def history_html(self, gid) -> str:
         """The History fold's inside alone, for the page's fetch; its `data-count` is the heading's count. KeyError for an unknown id."""
         with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):
             count, rows = self._history(self.item(gid))
         return f'<div class="hbody" data-count="{count}">{rows}</div>'
+    @one_read()
+    @_timing.timed("draw", cpu=True)
     def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "", history: str = "") -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
         with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):

@@ -49,6 +49,18 @@ def check(name, cond, got=None):
     if not cond: fails.append(name)
 
 
+from stackshot.web.ui import render as _ui_render
+
+
+def layers(fn):
+    n = 0
+    while hasattr(fn, "__wrapped__"): fn, n = fn.__wrapped__, n + 1
+    return n
+
+
+wrapped = {n: layers(getattr(_ui_render.Board, n)) for n in ("item_html", "history_html", "_log_row")}
+check("a draw of the page and of its History is one read (and the page's is timed); a row of the list is neither", wrapped == {"item_html": 2, "history_html": 1, "_log_row": 0}, wrapped)
+
 walks = []
 _was = _ihist.commits
 _ihist.commits = lambda *a: (walks.append(a), _was(*a))[1]
