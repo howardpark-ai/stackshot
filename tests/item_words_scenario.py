@@ -183,7 +183,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     def draw(i, **kw):
         """(the item page, the panel's article) of one item."""
-        return stable(get(f"/items/a{i}", **kw)), stable(article(get(f"/items/a{i}/brief", fetch=True, **kw)))
+        return stable(_env.history_in(get(f"/items/a{i}", **kw), get(f"/items/a{i}?part=history", **kw))), stable(article(get(f"/items/a{i}/brief", fetch=True, **kw)))
 
     def tools():
         restore_mode()      # the tools as a local session calls them

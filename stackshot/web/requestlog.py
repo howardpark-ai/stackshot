@@ -33,6 +33,7 @@ from fastmcp.server.middleware import Middleware as _MW
 from stackshot import paths as _paths, version as _version
 from stackshot.core import config as _cfg, members as _members, readonly as _ro
 from stackshot.core import requestlog as _log
+from stackshot.core import timing as _timing
 from stackshot.core import proc as _proc
 from stackshot.core.text import one_line
 
@@ -273,6 +274,7 @@ class RequestLogMiddleware:
         t0 = self.clock()
         holder: dict[str, Any] = {}
         scope[KEY] = holder
+        scope[_timing.ARRIVED] = t0      # where a write's timing starts (core/timing.py)
         seen: dict[str, Any] = {"status": 0, "bytes": 0, "end": None, "length": None, "location": ""}
 
         async def send_logged(message: Any) -> None:

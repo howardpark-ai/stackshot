@@ -259,7 +259,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("a file named like an image whose bytes are not one is still a download, never rendered", fk.status_code == 200 and fk.headers["content-type"].startswith("application/octet-stream") and fk.headers["content-disposition"].startswith("attachment") and fk.headers["x-content-type-options"] == "nosniff", (fk.status_code, dict(fk.headers)))
     imm = fetch(f"/client/items/a2/files/{ri['id']}/pic.png", auth=CLIENT_TOKEN, cookie=None)
     check("the machine route sends the same image inline, the same file as a download", imm.status_code == 200 and imm.headers["content-type"] == "image/png" and fetch(f"/client/items/a2/files/{rf['id']}/fake.png", auth=CLIENT_TOKEN, cookie=None).headers["content-disposition"].startswith("attachment"))
-    hist = fetch("/items/a2")
+    hist = fetch("/items/a2?part=history")
     check("the item page's History shows the image as a thumbnail and the file as a download link", hist.status_code == 200 and f'src="/items/a2/files/{ri["id"]}/pic.png"' in hist.text and f'href="/items/a2/files/{rf["id"]}/fake.png" download' in hist.text, hist.status_code)
 
     # ---- 4b. the fixes of the review round

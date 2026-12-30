@@ -16,6 +16,7 @@ from fastmcp.server.dependencies import get_http_headers, get_http_request
 from fastmcp.server.middleware import Middleware as _MW
 from mcp.shared.exceptions import MCPError
 
+from stackshot.core import timing as _timing
 from stackshot.core import call_log as _calls
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import instance as _inst
@@ -117,6 +118,21 @@ def _written_item(tool: str, args: dict[str, Any], result: Any) -> str:
         return _norm_id(raw, bare=True) if raw.strip() else ""
     except Exception:  # noqa: BLE001 — an id that does not read is no item
         return ""
+
+
+class _WriteTiming(_MW):
+    """one `write timing:` line for each update, create and complete call (core/timing.py `write`): the total runs from the request's arrival, and `sign_in` is what passed before this, the outermost layer that times."""
+    async def on_call_tool(self, context, call_next):  # type: ignore[override]
+        name = getattr(context.message, "name", "")
+        if name not in ("update", "create", "complete"):
+            return await call_next(context)
+        try:
+            arrived = get_http_request().scope.get(_timing.ARRIVED)
+        except RuntimeError:          # a call with no HTTP request (a test's in-memory client)
+            arrived = None
+        with _timing.write(name, arrived):
+            _timing.sign_in_done()
+            return await call_next(context)
 
 
 class _RefusalLog(_MW):

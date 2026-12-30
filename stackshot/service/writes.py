@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
+from stackshot.core import timing as _timing
 from stackshot.anchors import anchors as _anc
 from fastmcp.exceptions import ToolError
 
@@ -381,6 +382,7 @@ def settled(gid: str, item: dict[str, Any], before: dict[str, Any], writer: str 
     return after
 
 
+@_timing.parted("save")
 def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", author: tuple[str, str] | None = None, mirror: bool = True, background: bool = False, activity: str = "", activity_at: float | None = None,
          ctx: WriteContext = PLAIN, *, written: str = "", sender: str = "") -> None:
     """Write the item's file. `writer` is the session whose write this is (a name or id; '' = the server's own act: a wake,

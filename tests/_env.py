@@ -83,6 +83,12 @@ def clock(read, *areas):
     return lambda: [setattr(*held) for held in was] and None
 
 
+def history_in(page, history):
+    """An item's page as the reader sees it once its History has been fetched: `history` (the answer of `?part=history`) where the page says 'Loading…'."""
+    import re
+    return re.sub(r'<div id="hist-later".*?</div>', lambda m: history, page, count=1, flags=re.S)
+
+
 def no_publish():
     from stackshot.web import publish
     publish.PUBLISHER = lambda: None

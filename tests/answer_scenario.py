@@ -25,7 +25,7 @@ with no reference an answer is taken as before. Every response, the pages and th
 other origins, is tests/answer_routes_scenario.py.
 
     tests/run-suite answer        → exit 0 / 1"""
-import json, logging, os, pathlib, re, subprocess, sys, tempfile, time
+import contextlib, io, json, logging, os, pathlib, re, subprocess, sys, tempfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
@@ -190,6 +190,7 @@ from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.model import model as _model
 from stackshot.core import config as _cfg
+from stackshot.core import timing as _timing
 from stackshot.service import store as _service_store
 from stackshot.model import states as _states
 from stackshot.model import owner_steps as _hs
@@ -437,9 +438,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the page after: the sent notice, no option buttons any more (decision is in), the comment box still there",
           '<p class="isent ok" role="status">Sent: your answer is on the item, it has left your queue, and the agent on it has been told.</p>' in pg.text
           and 'name="choice"' not in pg.text and '<button type="submit" class="b main sendbtn" name="act" value="comment" aria-label="Send"><svg' in pg.text, re.findall(r'<p class="isent.*?</p>', pg.text))
+    pg_full = _env.history_in(pg.text, page("/items/a1?part=history").text)
     check("…and no stale options, ask or recommended badge anywhere on the page; his answer shows in History",
-          'class="iopts"' not in pg.text and 'class="iask"' not in pg.text and 'badge rec' not in pg.text and "Oliver (board): <b>Ship</b>" in pg.text,
-          re.findall(r'<li class="ev ev-answer">.*?</li>', pg.text))
+          'class="iopts"' not in pg_full and 'class="iask"' not in pg_full and 'badge rec' not in pg_full and "Oliver (board): <b>Ship</b>" in pg_full,
+          re.findall(r'<li class="ev ev-answer">.*?</li>', pg_full))
     comments = lambda t: t[t.index('id="comments"'):t.index("</details>", t.index('id="comments"'))]
     check("…and an answer to an ask is no comment: the Comments fold stays empty", "no comments" in comments(pg.text), comments(pg.text))
     told.clear()
@@ -1431,6 +1433,15 @@ try:
         check("a Landed clear (the shared check of routes/ui_api.py) passes from the listed origin with the app cookie, and is refused for a foreign Origin or no cookie", rl.status_code != 403 and rl_bad.status_code == 403 and rl_nock.status_code == 403, (rl.status_code, rl_bad.status_code, rl_nock.status_code))
         rf = app_post("/for-you/seen", {"id": "all"}, APP_ORIGIN); rf_bad = app_post("/for-you/seen", {"id": "all"}, "https://evil.example.net")
         check("the For you seen mark passes from the listed origin with the app cookie and is refused for a foreign Origin", rf.status_code != 403 and rf_bad.status_code == 403, (rf.status_code, rf_bad.status_code))
+        # one line says where an answer's time went: parts and milliseconds, no word of the item or the answer
+        item("a", 902, needs=["decision", "home-agent"], ask=ASK, options=OPTS)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            app_post("/items/a902/answer", {"token": tok("a902"), "choice": "Ship"}, APP_ORIGIN)
+        lines = [x for x in said.getvalue().splitlines() if x.startswith("write timing: ")]
+        shape = r"write timing: op=answer outcome=ok total=\d+ms " + " ".join(rf"{k}=\d+ms" for k in _timing.PARTS)
+        print("measured, no threshold: " + " | ".join(lines), flush=True)
+        check("an answer prints one write timing line with every part and nothing of the item", len(lines) == 1 and re.fullmatch(shape, lines[0]) is not None, lines)
         _cfg.CFG["sala_app"] = {}
         r6 = app_post("/items/a403/answer", {"token": tok("a403"), "choice": "Ship"}, APP_ORIGIN)
         check("with no origins listed (the default) the app's Origin is refused even with a valid cookie", r6.status_code == 403 and not answered(403), r6.status_code)

@@ -19,6 +19,7 @@ from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import timing as _timing
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
@@ -179,6 +180,7 @@ def _shared_line(gid: str, rec: dict[str, Any], stays: str, done: bool, moved: b
     return f"{head} did their step on {_gh.shown(gid)}: {step}. {where}" + (f", with their note: “{note}”" if note else "")
 
 
+@_timing.parted("tell")
 def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: str = "", handed: str = "", also: str = "", said: str = "") -> list[str]:
     """Push the answer to the item's mover (holder, never the creator) and to every session named in its needs, one line each, through the owner-notice
     path (tell_woken). A front-agent mover's line carries the mark a front agent takes. A front agent that is named in needs but neither moves the item nor takes it after the answer (the project's builder does) gets the line held for its
@@ -269,6 +271,7 @@ def _answer_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: s
     return told
 
 
+@_timing.parted("tell")
 def _mail_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: str, stays: str = "") -> list[str]:
     """The notice after the server ticked his send step on a mail he sent (`_answer` with via "mail"): a plain line to each session that now has the item, in its own words (the server did it, from a mail: it is not his
     answer and not his note), and only to a background agent. A front agent is told nothing: the board shows the step ticked, and a front turn is for what he must do. A session whose role cannot be read counts as front. `stays`: the member the

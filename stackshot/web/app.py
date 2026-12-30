@@ -45,7 +45,7 @@ from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
 from stackshot.web.tools import slack_post as _tool_slack_post
 from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
-from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
+from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs, _WriteTiming
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
 from stackshot.web.routes import memo_files as _routes_memo_files
@@ -662,6 +662,7 @@ def build(
         auth=_oauth._auth(),
     )
     mcp.add_middleware(_requestlog.RequestRoute())      # first, so outermost: it names the request's route for the request log (web/requestlog.py), and changes nothing
+    mcp.add_middleware(_WriteTiming())      # the `write timing:` line of an update, create and complete
     mcp.add_middleware(_Fingerprint(mcp))
     mcp.add_middleware(_LinkIds())
     # The refusal log, the members-only gate, the standby copy's read-only refusal and the retired-input refusal come after _LinkIds, in this order.
