@@ -26,6 +26,7 @@ from fastmcp.exceptions import ToolError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from stackshot.core import timing as _timing
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
@@ -1023,7 +1024,11 @@ async def _client_api_read(request: Request, machine: str, what: str):
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
     from starlette.concurrency import run_in_threadpool
     # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
-    status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
+    if what == "items":      # timed, so a slow one says where it waited (core/timing.py)
+        _timing.page("client_items")
+        status, ctype, body = await _timing.in_thread(_timing.timed("client", cpu=True)(_client_read), what, dict(request.query_params))
+    else:
+        status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
     if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
         status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})

@@ -175,7 +175,7 @@ def _load() -> _Reg:
         except OSError:
             sig_l.append((str(p), None, None, None))       # listed but not statable: still handed to _build, which falls back to the last good read
     sig = tuple(sig_l)
-    with _timing.phase("sessionfile"), _LOCK:
+    with _timing.phase("sessionfile"), _timing.locked(_LOCK, "sessions"):
         _CACHE["at"] = now
         if _CACHE["dir"] == str(d) and _CACHE["sig"] == sig and now < _CACHE["reg"].stale_until:
             return _CACHE["reg"]

@@ -118,6 +118,8 @@ A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing`
 
 Phases are wall time, summed over repeats, and they nest (`load`, `draw`, `lists` and `cards` are inside `home` or `rows`), so they do not add up to `total`. A phase that did not run is left out. The time a request spends before the server takes it (the tunnel, the splitter's proxy, a busy event loop) is not in `total`: compare `total` with the client's time to first byte.
 
+A slow `GET /client/items` prints both lines too (`page=client_items`, its read the phase `client`). A slow one also prints a second line, `slow draw: page=board_home wall=5000ms cpu=640ms proc_cpu=4900ms threads=12 gc=0ms load=2179/310ms ... lock.home=0/0ms vcsw=40 icsw=12`. Each `name=<wall>/<CPU of the request's thread>ms` is one of the phases above or a step this line alone has: `read.fleet`, `read.items`, `read.projects`, `read.anchors`, `read.machines` (the reads inside `load`), `lock.<name>` (the wait for a lock), `sub.<program>` (a subprocess). `proc_cpu` is the CPU time of the whole process over the request: near `wall` with a small `cpu`, other threads had the interpreter. `inblock` (blocks read from disk), `majflt`, `vcsw` (the thread blocked) and `icsw` (it was preempted) are the request's threads' own counts.
+
 ## The summary
 
 ```

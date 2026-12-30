@@ -145,37 +145,40 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         # sessions (heartbeat, the fleet tool): the LIVE store outside git (fleet.py), {id: {name, url, seen, machine}}
         # keyed by the pane's transcript UUID; a LEGACY {name: url} shape is still accepted. urls[L] keeps name → url, SESS
         # collects session objects by id and by name. Items stay in board-data/<letter>/ in git.
-        for L in _fleet.letters():
-            urls[L] = {}
-            for k, v in _fleet.read(L, "sessions").items():
-                if isinstance(v, dict):
-                    v = {"id": k, "kind": "pane", "machine": v.get("machine") or L, **v}
-                    SESS[k] = v
-                    if v.get("name"): urls[L][v["name"]] = v.get("url") or ""
-                else:
-                    urls[L][k] = v; SESS.setdefault("name:" + k, {"id": "", "kind": "pane", "machine": L, "name": k, "url": v})
-        # by name: the running session first, then the one gone most recently. A gone row keeps a session's identity (name,
-        # link, machine) so its items still name their owner; it never takes a name from a live one.
-        for v in sorted([x for x in SESS.values() if x.get("id") and x.get("name")], key=lambda x: (0 if _fleet.running(x) else 1, _fleet.gone_for(x))):
-            SESS.setdefault("name:" + v["name"], v)
-        letters = sorted(x for x in os.listdir(data_dir) if len(x) == 1 and os.path.isdir(os.path.join(data_dir, x))) if os.path.isdir(data_dir) else []
-        for L in letters:
-            d = os.path.join(data_dir, L)
-            urls.setdefault(L, {})
-            merged = load_dir(d, skip_status="completed" if open_only else "")
-            for t in merged.values():
-                if t.get("status") == "deleted": continue
-                rows.append(_row(L, t, ZONE))
-        open_ids = {r["gid"] for r in rows if r.get("status") != "completed"}
-        for t in rows:
-            t["_after"] = [g for g in after_of(t) if g in open_ids and g != t["gid"]] if t.get("status") != "completed" else []   # the open items it waits on
-        for t in rows:
-            t["_fresh"], t["_age"] = freshness(t, now)   # "fresh" | "stale" | "held", seconds since last confirmed; for the queue's ⚠ (drawn by the board side)
+        with _timing.step("read.fleet"):
+            for L in _fleet.letters():
+                urls[L] = {}
+                for k, v in _fleet.read(L, "sessions").items():
+                    if isinstance(v, dict):
+                        v = {"id": k, "kind": "pane", "machine": v.get("machine") or L, **v}
+                        SESS[k] = v
+                        if v.get("name"): urls[L][v["name"]] = v.get("url") or ""
+                    else:
+                        urls[L][k] = v; SESS.setdefault("name:" + k, {"id": "", "kind": "pane", "machine": L, "name": k, "url": v})
+            # by name: the running session first, then the one gone most recently. A gone row keeps a session's identity (name,
+            # link, machine) so its items still name their owner; it never takes a name from a live one.
+            for v in sorted([x for x in SESS.values() if x.get("id") and x.get("name")], key=lambda x: (0 if _fleet.running(x) else 1, _fleet.gone_for(x))):
+                SESS.setdefault("name:" + v["name"], v)
+        with _timing.step("read.items"):
+            letters = sorted(x for x in os.listdir(data_dir) if len(x) == 1 and os.path.isdir(os.path.join(data_dir, x))) if os.path.isdir(data_dir) else []
+            for L in letters:
+                d = os.path.join(data_dir, L)
+                urls.setdefault(L, {})
+                merged = load_dir(d, skip_status="completed" if open_only else "")
+                for t in merged.values():
+                    if t.get("status") == "deleted": continue
+                    rows.append(_row(L, t, ZONE))
+            open_ids = {r["gid"] for r in rows if r.get("status") != "completed"}
+            for t in rows:
+                t["_after"] = [g for g in after_of(t) if g in open_ids and g != t["gid"]] if t.get("status") != "completed" else []   # the open items it waits on
+            for t in rows:
+                t["_fresh"], t["_age"] = freshness(t, now)   # "fresh" | "stale" | "held", seconds since last confirmed; for the queue's ⚠ (drawn by the board side)
 
-        _PROJ = {}
-        try: _PROJ = json.load(open(os.path.join(data_dir, "projects.json"), encoding="utf-8")).get("pages", {})
-        except Exception: _PROJ = {}
-        _PROJ = _prj.with_pending(_prj.with_record(_PROJ))               # A form-made agent showed under Unregistered: one whose page line is still owed is the project's agent here too (the page wins; a retired project gains none)
+        with _timing.step("read.projects"):
+            _PROJ = {}
+            try: _PROJ = json.load(open(os.path.join(data_dir, "projects.json"), encoding="utf-8")).get("pages", {})
+            except Exception: _PROJ = {}
+            _PROJ = _prj.with_pending(_prj.with_record(_PROJ))               # A form-made agent showed under Unregistered: one whose page line is still owed is the project's agent here too (the page wins; a retired project gains none)
         live    = [r for r in rows if r.get("status") != "completed" and not is_parked(r)]   # active open items; parked ones (on hold, or after an open item) are kept apart (below)
         held    = sorted([r for r in rows if is_parked(r)], key=lambda r: (wake_key(r), sort_key(r)))
         needs   = sorted([r for r in live if needs_kind(r)], key=sort_key)
@@ -197,17 +200,18 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         for k in _PROJ: self.group.setdefault(self.row_of(k), []).append(k)
         SCOPES = list(_cfg.get("scopes", "order") or ["personal"])   # the board's project groups, derived from the page's org, tags and key (never a new field)
         _SC_DEFAULT = str(_cfg.get("scopes", "default") or SCOPES[0]); _SC_ORG = _cfg.get("scopes", "by_org") or {}; _SC_TAG = _cfg.get("scopes", "by_tag") or {}; _SC_PRE = _cfg.get("scopes", "by_prefix") or {}
-        _ANCH_STATUS, _ANCH_SINCE, _st = {}, None, {}
-        try:
-            _st = json.load(open(ANCH_STATUS_FILE))
-            _ANCH_STATUS = _st.get("anchors", {})
-            _ANCH_SINCE = datetime.datetime.strptime(_st.get("history_since") or _st["started"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=now.tzinfo)
-        except Exception: pass
-        try: _ANCHORS = json.load(open(os.path.join(data_dir, "anchors.json"), encoding="utf-8"))
-        except Exception: _ANCHORS = {}
-        try: _vdoc = json.load(open(VERSIONS_FILE, encoding="utf-8"))       # written by versions.py; absent = no versions shown
-        except Exception: _vdoc = {}
-        versions = _vdoc.get("packages", []) if isinstance(_vdoc, dict) else []
+        with _timing.step("read.anchors"):
+            _ANCH_STATUS, _ANCH_SINCE, _st = {}, None, {}
+            try:
+                _st = json.load(open(ANCH_STATUS_FILE))
+                _ANCH_STATUS = _st.get("anchors", {})
+                _ANCH_SINCE = datetime.datetime.strptime(_st.get("history_since") or _st["started"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=now.tzinfo)
+            except Exception: pass
+            try: _ANCHORS = json.load(open(os.path.join(data_dir, "anchors.json"), encoding="utf-8"))
+            except Exception: _ANCHORS = {}
+            try: _vdoc = json.load(open(VERSIONS_FILE, encoding="utf-8"))       # written by versions.py; absent = no versions shown
+            except Exception: _vdoc = {}
+            versions = _vdoc.get("packages", []) if isinstance(_vdoc, dict) else []
         self.data_dir = data_dir
         self.now, self.title, self.pub, self.fleet, self.pkg_order, self.owner, self.scopes = now, TITLE, PUB, FLEET, PKG_ORDER, OWNER, SCOPES
         self.rows, self.sess, self.proj, self.anchors, self.versions = rows, SESS, _PROJ, _ANCHORS, versions
@@ -221,9 +225,10 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
         open_w = [r for r in rows if r.get("status") != "completed"]
         self.undelivered = [r for r in open_w if isinstance(r["metadata"].get("undelivered"), list) and r["metadata"]["undelivered"]]   # a notice that could not be delivered, on the item
         self.basis_waits = sorted([r for r in open_w if _wt.basis_of(r["metadata"])], key=lambda r: (wake_key(r), sort_key(r)))   # waits that stand on a real-world date (wait_basis): listed once a week in the head
-        self.provision = provision_lag(now)            # [(hostname, online)] of the boxes whose stackshot puller is behind
-        self.mfacts = {L: _fleet.read(L, "machine") for L in _fleet.drawn_letters()}   # each drawn machine's view (a retired box gives no alert card): its last setup run, update attempts and checkout commit (machine_alerts)
-        self.server_commit = server_commit()           # the commit the boxes follow: a box's checkout is judged against it (machine_alerts)
+        with _timing.step("read.machines"):
+            self.provision = provision_lag(now)            # [(hostname, online)] of the boxes whose stackshot puller is behind
+            self.mfacts = {L: _fleet.read(L, "machine") for L in _fleet.drawn_letters()}   # each drawn machine's view (a retired box gives no alert card): its last setup run, update attempts and checkout commit (machine_alerts)
+            self.server_commit = server_commit()           # the commit the boxes follow: a box's checkout is judged against it (machine_alerts)
         self._sc = (_SC_DEFAULT, _SC_ORG, _SC_TAG, _SC_PRE)
 
     def _owner_name(self): return _OWNER      # the module name, read on each call: the mixins' methods reach it here (a test sets render._OWNER)

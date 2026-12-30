@@ -52,6 +52,7 @@ import copy, datetime, errno, fcntl, json, os, re, secrets, shutil, sys, tempfil
 from pathlib import Path
 
 from stackshot.core import config as _cfg
+from stackshot.core import timing as _timing
 from stackshot.core import datewords as _datewords
 from stackshot.core import front_pick as _fp      # which front agent is THE front agent
 from stackshot.core import filecache as _fc      # what is worked out from files is dropped when this module writes one
@@ -147,7 +148,9 @@ class _Locked:
     def __enter__(self):
         if getattr(_HELD, "n", 0): _HELD.n += 1; return self
         lk = _cfg.state("project-record.lock"); lk.parent.mkdir(parents=True, exist_ok=True)
-        self.f = open(lk, "w"); fcntl.flock(self.f, fcntl.LOCK_EX); _HELD.n = 1; _HELD.f = self.f; return self
+        self.f = open(lk, "w")
+        with _timing.step("lock.project-record"): fcntl.flock(self.f, fcntl.LOCK_EX)
+        _HELD.n = 1; _HELD.f = self.f; return self
     def __exit__(self, *a):
         _HELD.n -= 1
         if _HELD.n == 0: fcntl.flock(_HELD.f, fcntl.LOCK_UN); _HELD.f.close()
