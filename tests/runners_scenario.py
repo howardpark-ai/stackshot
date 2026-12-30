@@ -1198,6 +1198,48 @@ world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": RunnersE
 snap = R.snapshot(); R.reset(); R._CACHE["snap"] = snap; cl = card_lines(runners_section(board_html()))
 check("the side panel reads 'unknown' for the org's runners it could not read, not 'no runners'", all(v == ["unknown"] for v in cl.values()) and len(cl) == 3, cl)
 
+# 10e2. one listed repo the token cannot read (403 or 404), first in the list so the others are read after it: all of it, only its runs, or only its runs' jobs.
+# Every other repo keeps its runners, jobs and side panel lines, and the one error line names the unreadable repo.
+def deny(pattern, code):
+    def get(path, timeout=8):
+        if re.match(pattern, path): raise RunnersError(f"GitHub answered {code} for {path.split('?')[0]}", code)
+        return world_get(path, timeout)
+    R._get = get
+def others(snap):
+    return {n: (x["repo"], x["box"], x["state"], x["kind"], *((x["job"] or {}).get(k) for k in ("pr", "branch", "phase"))) for n, x in by(snap).items() if x["repo"] != "newt"}
+def other_lines(snap): return {c["box"]: [ln for ln in c["lines"] if ln["repo"] != "newt"] for c in R.counts(snap)}
+TWO = {r: RUNNERS[r] for r in ("salamander", "stackshot")}
+THREE = {**TWO, "newt": [rn("box-a-newt", "box-a"), rn("box-b-newt", "box-b", busy=True)]}
+REPOS_SAVE = R._cfg.CFG["runners"]["repos"]
+try:
+    world(repo=TWO); base = R.snapshot()
+    check("two readable repos: no error, and each one's busy runner has its job", base["errors"] == {} and by(base)["box-a-salamander-2"]["job"]["pr"] == 17
+          and by(base)["box-a-stackshot-2"]["job"]["branch"] == "nightly-fix", (base["errors"], others(base)))
+    R._cfg.CFG["runners"]["repos"] = ["newt", *REPOS_SAVE]
+    RUNS["newt"] = [{"id": 31, "head_branch": "newt-branch", "html_url": "https://github.com/example-owner/newt/actions/runs/31", "pull_requests": [], "run_started_at": iso(T0 - 20)}]
+    for what, pattern, key in (("nothing of it", r"/repos/example-owner/newt(/|$)", "newt"),
+                               ("its runs", r"/repos/example-owner/newt/actions/runs\?", "jobs:newt"),
+                               ("its runs' jobs", r"/repos/example-owner/newt/actions/runs/\d+/jobs", "jobs:newt")):
+        for code in (403, 404):
+            world(repo=THREE); deny(pattern, code); snap = R.snapshot(); html = R2.table_html(snap, T0)
+            said = re.findall(r'<p class="rerr".*?</p>', html)
+            check(f"one repo, {what} answered {code}: every other repo's runners and jobs are as without it", others(snap) == others(base)
+                  and all(f">{n}</b>" in html for n in others(base)) and "salamander · PR 17" in html, (others(snap), others(base)))
+            check(f"…{what} answered {code}: the side panel's lines of the other repos are unchanged", other_lines(snap) == other_lines(base), (other_lines(snap), other_lines(base)))
+            check(f"…{what} answered {code}: the one error line names that repo and no other", list(snap["errors"]) == [key] and len(said) == 1 and "newt: " in said[0]
+                  and "salamander" not in said[0] and "stackshot" not in said[0], (snap["errors"], said))
+    JOBS_22 = JOBS[22]
+    JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "box-b-2", "started_at": iso(T0 - 70)}]
+    try:
+        world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET}); deny(r"/repos/example-owner/newt(/|$)", 404); snap = R.snapshot()
+        check("an unreadable repo beside an organization's shared runners: they are all there, the busy one with its job", len(snap["runners"]) == len(FLEET)
+              and (by(snap)["box-b-2"]["job"] or {}).get("pr") == 7 and list(snap["errors"]) == ["newt"], (snap["errors"], by(snap).get("box-b-2")))
+    finally:
+        JOBS[22] = JOBS_22
+finally:
+    R._cfg.CFG["runners"]["repos"] = REPOS_SAVE
+    RUNS.pop("newt", None)
+
 # 10f. a machine label nobody configured: a row of its own, no config key needed; the label rules
 def box(name, *labels): return R._box_of({"name": name, "labels": [{"name": x} for x in labels]})
 GH = ("self-hosted", "Linux", "X64")
