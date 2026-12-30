@@ -389,14 +389,14 @@ def sessions(reg: str, only: list[str] | None = None) -> list[dict]:
             continue
         if sid not in best or float(r.get("updatedAt") or 0) > float(best[sid].get("updatedAt") or 0):
             best[sid] = r
-    return [r for r in _named_by_fleet_tool(best) if not only or r.get("name") in only or str(r.get("sessionId")).lower() in only]
+    return [r for sid, r in _named_by_fleet_tool(best).items() if not only or r.get("name") in only or sid in only]
 
 
 _BRANCH_TITLE = re.compile(r"Branched session(?: \(Branch(?: \d+)?\))?")
 
 
-def _named_by_fleet_tool(live: dict[str, dict]) -> list[dict]:
-    """The records of `live` (transcript uuid → registry record), where one that runs under the CLI's branch title ("Branched session (Branch 2)",
+def _named_by_fleet_tool(live: dict[str, dict]) -> dict[str, dict]:
+    """`live` (transcript uuid → registry record), where a record that runs under the CLI's branch title ("Branched session (Branch 2)",
     what a copied conversation starts as) takes the session name the fleet tool holds for that very conversation (puller 18): else the running
     session is taken for gone under its own name. The name comes from the fleet tool's pane map alone (<its state dir>/pane-map.tsv, rows
     `<session> TAB <uuid> ...`; SALA_SIDECAR names another file), matched by transcript uuid: never from the pane a process sits in or the title
@@ -413,13 +413,13 @@ def _named_by_fleet_tool(live: dict[str, dict]) -> list[dict]:
         except OSError:      # no fleet tool on this machine
             pass
     taken = {str(r.get("name") or "") for r in live.values()}
-    out = []
+    out = {}
     for sid, r in live.items():
         names = held.get(sid, [])
         if _BRANCH_TITLE.fullmatch(str(r.get("name") or "")) and len(names) == 1 and names[0] not in taken:
             taken.add(names[0])
             r = {**r, "name": names[0], "nameSource": "user"}
-        out.append(r)
+        out[sid] = r
     return out
 
 
