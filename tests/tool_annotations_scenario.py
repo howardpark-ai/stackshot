@@ -17,7 +17,7 @@ import tool_text as tt
 
 READ_ONLY = {"autonomy", "brief", "get", "get_file", "rules", "sessions", "start"}
 DESTRUCTIVE = {"anchors", "bump_versions", "canvas", "complete", "confirm", "invite", "message", "route", "update"}
-OPEN_WORLD = {"bump_versions"}      # asks npm and GitHub releases for the latest versions
+OPEN_WORLD = {"bump_versions", "slack_post"}      # asks npm and GitHub releases for the latest versions; posts to Slack
 fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)

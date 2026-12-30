@@ -1,4 +1,4 @@
-# Code that decides who reads a member's data: brain access, database sign-in, the member registry, the web access checks and the server account, with the workflows and the tests that prove the guards.
+# Code that decides who reads a member's data: brain access, database sign-in, the member registry, the web access checks, access to a member's VM and the server account, with the workflows and the tests that prove the guards.
 # A pull request that changes one of these is not released (tools/review_gate.py, run by release.sh) until a verifier's PASS for its diff is recorded on it.
 # This is the one list. One entry a line: a file, a folder ending in "/", or a glob ("*" also matches "/"). The list in origin/main is the one that counts.
 
@@ -21,6 +21,10 @@ stackshot/web/u[!i]*.py
 stackshot/web/ui[!/]*.py
 stackshot/web/ui/render_panel.py
 stackshot/web/ui/render_chrome.py
+
+# access to a member's VM: what creates it, issues its sign-ins and serves it
+vm/
+stackshot/service/vm_*.py
 
 # database sign-in and the member registry
 stackshot/registry/

@@ -245,7 +245,7 @@ Covers, from the findings log and the run records the audits already write (audi
         r = c.get("/audits")
         h = r.text; w = text_of(h)
         check("GET /audits: 200 as HTML, not cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers))
-        check("the page: the title, an h1 'Audits' and the three paces", "<title>Audits ·" in h and h.count("<h1>Audits</h1>") == 1
+        check("the page: the title, an h1 'Audits' and the three paces", "<title>Audits - stackshot</title>" in h and h.count("<h1>Audits</h1>") == 1
               and all(x in w for x in ("Every minute", "Every 10 minutes", "05:00")), w[:400])
         check("the groups: eight folds in the catalog's order, each with its number of audits", re.findall(r'<details class="audg"><summary><span class="agn"><b>([^<]+)</b>', h) == NAMES
               and re.findall(r'<span class="anum">(\d+) audits</span>', h) == [str(len(g["audits"])) for g in ov.GROUPS] and "60 audits in 8 groups." in w, re.findall(r'<span class="anum">(\d+) audits', h))

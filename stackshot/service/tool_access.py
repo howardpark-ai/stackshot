@@ -28,6 +28,7 @@ TOOL_CLASS: dict[str, str] = {
     "route": WRITE,
     "bump_versions": WRITE,
     "invite": WRITE,
+    "slack_post": WRITE,
     "canvas": BY_ARGS,
     "anchors": BY_ARGS,
 }
@@ -63,6 +64,7 @@ ARGS: dict[str, dict[str, str]] = {
     "anchors": {CONTENT: "add items project remove"},
     "bump_versions": {CONTENT: "host"},
     "invite": {TARGET: "address", CONTENT: "remove"},
+    "slack_post": {TARGET: "channel", CONTENT: "text thread_ts"},
 }
 
 

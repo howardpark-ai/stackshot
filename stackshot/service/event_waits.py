@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import sys
 import time
-from typing import Any, Callable
+from typing import Any
 
 from fastmcp.exceptions import ToolError
 
@@ -348,7 +348,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                 hits = [(k, scoped) for k, (_n, scoped) in _ma.counts(store, gid, str(meta.get("project") or "")).items() if k in news and (gid, k) not in skip]
                 if not hits:
                     continue
-                who, alive = _hooks().item_mover_model(it)
+                who, alive = _item_read._item_mover_model(it)
                 sid = _hooks().session_id(_telling.holder(it))
                 if _members.is_member(who) or not sid:
                     continue                  # the owner moves it now (alive) or takes it when its wait ends (waiting): an agent-facing notice never stands in for his queue

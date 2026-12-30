@@ -749,7 +749,7 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
     from stackshot.core import config as _config
-    from stackshot.service import answer as answer_svc, update as update_svc, telling, handoff as handoff_svc
+    from stackshot.service import answer as answer_svc, update as update_svc, telling
     from stackshot.waits import held
     from stackshot.router import routing
     from stackshot.service import contacts as contacts_svc, github_events as ghev
@@ -758,7 +758,8 @@ Fixture data, no live store, no network, no tmux: the push is a fake script that
     _env.no_owing_note()
     pushes = _env.push_log(T)
     drain = _env.follow_notices()
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     def cli_row(who):
         """The CLI's own registry row of a pane on this box: an interactive pane with its sessionId."""
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": "idle", "startedAt": int((now0 - 3600) * 1000),
@@ -1536,7 +1537,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         _cfg.CFG["ui"]["locale_dir"] = str(LOC); i18n._WARNED.clear(); i18n._LOADED.clear()
         check("the test locale loaded", i18n.available() == ["en", "ko"], i18n.available())
         rk, pk = frame("a1", "?lang=ko&theme=dark")
-        check("lang picks the page's language: its html tag, its words, its script's words and notices", pk.root == {"lang": "ko", "data-theme": "dark"} and "XX-send" in rk.text and "<title>XX-title</title>" in rk.text and "XX-sending" in rk.text and json.loads(pk.at["data-msgs"])["decision"] == ["ok", "XX-sent"], (pk.root, pk.at.get("data-msgs")[:200]))
+        check("lang picks the page's language: its html tag, its words, its script's words and notices", pk.root == {"lang": "ko", "data-theme": "dark"} and "XX-send" in rk.text and "<title>XX-title - stackshot</title>" in rk.text and "XX-sending" in rk.text and json.loads(pk.at["data-msgs"])["decision"] == ["ok", "XX-sent"], (pk.root, pk.at.get("data-msgs")[:200]))
         uiprefs.set_lang(EMAIL, "en")      # a member with no choice reads the board's default (ko here); this one chose English
         check("an unknown language is the board's", frame("a1", "?lang=xx")[1].root.get("lang") == "en" and frame("a1", '?lang=ko"<x>')[1].root.get("lang") == "en")
         uiprefs.set_lang(EMAIL, "ko")

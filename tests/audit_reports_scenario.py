@@ -180,6 +180,13 @@ def part_next_report():
     check("N6: an open item with no open step, and a held one with the parked-item words",
           rule(7) == ["N6"] and rule(8) == ["N6"] and rule(15) == ["N2"] and any(f["id"] == "board#8" and "wake" in f["detail"] for f in rep["findings"]) and any(f["id"] == "board#7" and "no open step" in f["detail"] for f in rep["findings"]), rep["findings"])
     check("N7: a step that reads as a report", "N7" in rule(9) and "N7" in rule(4), by)
+    def n7(line):
+        return [r for r, _ in NR.check_item({"status": "open", "metadata": {"owner": OWNER, "project": "projects/alpha", "needs": ["home-agent"], "next": line}}) if r == "N7"]
+    for line in ("home-agent: deliver 1a2b3c4d to the release branch", "home-agent: fix the two faults in 1a2b3c4d and 5e6f7a8b", "home-agent: confirm the [site] texts written since 15:00 read right",
+                 "home-agent: fix 3 tests", "home-agent: get PR 12 live"):
+        check(f"N7: an action the write takes is no finding: {line!r}", not n7(line), n7(line))
+    for line in ("home-agent: merged at 1a2b3c4d", "home-agent: 12 tests passed", "home-agent: the export is merged", "home-agent: watch the deploy, at work since 23:28"):
+        check(f"N7: what the write refuses is a finding: {line!r}", n7(line) == ["N7"], n7(line))
     check("a closed item is left as it is", "board#11" not in by, by)
     check("the counts: 19 open, 1 closed, 11 items break a rule", rep["open"] == 19 and rep["closed"] == 1 and rep["items"] == 11, (rep["open"], rep["closed"], rep["items"]))
     check("a finding carries id, project, mover, category and rule", all(set(f) >= {"id", "project", "mover", "category", "rule", "detail"} and f["category"] == "next rules" and f["project"] == "projects/alpha" for f in rep["findings"]), rep["findings"][:2])

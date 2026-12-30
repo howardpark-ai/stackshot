@@ -22,11 +22,13 @@ from stackshot.core import instance as _inst
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import retired_inputs as _retired
+from stackshot.core.text import one_line
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import member_scope as _scope
 from stackshot.service import member_sources as _member_sources
+from stackshot.service import slack_post as _slack_post
 from stackshot.model.ids import _item_url, item_head, _norm_id
 from stackshot.service.store import _path
 from stackshot.web import member_reach as _reach
@@ -41,7 +43,7 @@ def _refusal_line(tool: str, args: Any, err: BaseException) -> str:
     """the log line for a tool call the server refused: the tool, the item id and the sender as the call named them, and the reason (the ToolError's
     text, whitespace folded, clipped to REFUSAL_LOG_MAX). Only those four: never the call's other arguments, so a description, a draft or a said line stays out of the log."""
     a = args if isinstance(args, dict) else {}
-    one = lambda v, n: re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+    one = lambda v, n: one_line(v)[:n]
     item, sender = one(a.get("item_id"), 40), one(a.get("sender"), 80)
     reason = re.sub(r"\s+", " ", str(err)).strip()
     if len(reason) > REFUSAL_LOG_MAX:
@@ -134,7 +136,7 @@ class _RefusalLog(_MW):
             if token is not None:
                 _calls.end(token)             # a refused write stored nothing: no correction stands
             try:
-                args = getattr(msg, "arguments", None)
+                args = {} if name == _slack_post.TOOL else getattr(msg, "arguments", None)      # its arguments are a message to someone: nothing of them is logged
                 print(_refusal_line(name, args, e), file=sys.stderr, flush=True)
                 a = args if isinstance(args, dict) else {}
                 item_ = a.get("item_id")
@@ -170,7 +172,7 @@ class _RefusalLog(_MW):
             try:
                 a = getattr(msg, "arguments", None)
                 a = a if isinstance(a, dict) else {}
-                gid, who = _written_item(name, a, result), re.sub(r"\s+", " ", str(a.get("sender") or "")).strip()[:80]
+                gid, who = _written_item(name, a, result), one_line(a.get("sender"))[:80]
                 made = {k for k, _ in fixes}
                 back = dict.fromkeys(k for k in _calls.bounces(gid, who, a, since=began) if k not in made)          # a fix this writer left open on this item, made before this call began, that this write undoes or redoes: each kind once, even where the store holds two of it
                 fixes = fixes + [(_calls.BOUNCE + k, "") for k in back if _calls.BOUNCE + k not in made]      # …and not again when the call already counted it itself
@@ -193,7 +195,7 @@ class _RefusalLog(_MW):
 # on a warm standby copy (STACKSHOT_READ_ONLY=1) every tool that changes anything is refused here, before the tool runs, with the one
 # sentence readonly.REFUSAL; get, brief, sessions and rules (and `anchors` that only lists) keep working. The store layer refuses a write too
 # (writes.save, _next_id, anchors.save, projects._write): this is the explicit refusal, that is the backstop.
-_RO_WRITE_TOOLS = ("create", "update", "complete", "confirm", "message", "route", "bump_versions", "invite")
+_RO_WRITE_TOOLS = ("create", "update", "complete", "confirm", "message", "route", "bump_versions", "invite", "slack_post")
 
 
 def _ro_tool_changes(name: str, args: Any) -> bool:
@@ -351,7 +353,7 @@ class _MemberSources(_MW):
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
-        if _ro_tool_changes(name, args) or name == "canvas":
+        if (_ro_tool_changes(name, args) or name == "canvas") and name != _slack_post.TOOL:      # slack_post reads nothing with the server's sign-ins, and a message may name any link
             who = _oauth._who()
             sender = str(args.get("sender") or "").strip() if isinstance(args, dict) else ""
             # `message` says this itself (service/messaging.py); a signed-in member's `sender` is their label by now (_AgentKeys), an agent key's is as it wrote it
@@ -398,6 +400,8 @@ class _ArgShape(_MW):
         args = getattr(msg, "arguments", None)
         name = str(getattr(msg, "name", "") or "")
         listed = False
+        if name == _slack_post.TOOL:
+            _slack_post.check_shape(_oauth._agent(), args)
         if isinstance(args, dict) and args:
             if isinstance(args.get("next"), (list, tuple)):
                 if not args["next"] or any(not isinstance(i, str) for i in args["next"]):

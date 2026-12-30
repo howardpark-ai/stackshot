@@ -178,7 +178,7 @@ def _report_note(next_: str) -> str:
     """The note when next reads like a report: a commit hash, a test count, a past-tense report ("merged", "done at", "live since",
     "deployed", "released" at a line's start or after "PR #N"; a status word mid-line such as "PR #12 is live" or "was merged", unless a condition word comes first), a stamp of when work began ("since 09:30", "at work since"),
     or, with the refusal off, a line over 200 characters; "" otherwise. One note per write, naming the line (the first two it found). A step is an action, never a status;
-    the write goes through. (A new step with a quoted commit id, a test count or a past-tense report is refused before it, field_gates.next_hash_faults
+    the write goes through. (A new step with a quoted commit id, a test count, a past-tense report or an "at work since" stamp is refused before it, field_gates.next_hash_faults
     and next_report_faults; the note reads what those leave.) (A line over [metadata.next] line_max is refused, _gate_next.)"""
     seen: dict[str, str] = {}
     lines: list[str] = []
@@ -300,7 +300,7 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["at"], r["gid"]))
 
 
-def _holds_report(locale: str = "en") -> str:
+def _holds_report(locale: str = "") -> str:
     """The unexplained holds as the client prints them: one line each, for the item's mover to release one by one. `locale` ko: each line's title in the Korean the translator stored (service/client_words.py), else as stored."""
     rows = _holds_unexplained()
     words = _client_words.Words(locale)

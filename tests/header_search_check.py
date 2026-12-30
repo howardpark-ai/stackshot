@@ -77,7 +77,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _env.no_publish()
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 _ui.PREFIX = "/" + NAME
 with _writes.ITEM_LOCK:

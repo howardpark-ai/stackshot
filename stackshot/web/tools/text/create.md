@@ -63,7 +63,7 @@ With no options listed the Recommend is a yes or a no. The ask line never says I
 move, a later update that changes its draft, options or ask comes off his move in the same call unless it writes a fresh ask.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Next, Risk (only when there is a real one); at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required, with happened, when this create puts a decision to him (needs=decision, with or without an ask): without them the create is refused. A decision's brief also needs a Searched: line (see brief), naming each closed decision that asked the same question. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Next, Risk (only when there is a real one); at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required, with happened, when this create puts a decision to him (needs=decision, with or without an ask): without them the create is refused. It also needs a Searched: line (see brief): what you searched in his earlier answers and orders and why none of it settles this; a decision's line also names each closed decision that asked the same question. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
 
 ## param test
 True marks the new item as a test item, one a proof or a live check makes: the home page, its counts, Your move, the brief, board.md, the For you list, the Landed record, Slack posts, the search and the audit and stall passes all leave it out, and nothing nags a mover about it; its timers and waits do not fire. Set only here at create (no update changes it); default false. `get` by its id still reads it and `client.py get test-items` lists it. Never set it on work a person is to see.
@@ -79,7 +79,7 @@ external need none. A date after by, due or before is a deadline, not a wait. A 
 
 ## description create
 Create a board item: something {{OWNER}} would ask "is X done?" about (a deliverable a session owns, a decision or
-input he must give, a blocker on someone outside, a handoff between sessions), never a working step. The Korean copy of item text leaves anything between `{keep}` and `{/keep}` as written (the markers are not shown).{{OFF_MAP_NOTE}}. A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a decision a `Searched:` line in its brief, or it is refused.
+input he must give, a blocker on someone outside, a handoff between sessions), never a working step. The Korean copy of item text leaves anything between `{keep}` and `{/keep}` as written (the markers are not shown).{{OFF_MAP_NOTE}}. A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a `Searched:` line in its brief (what you searched in his earlier answers and orders, why none settles it), or it is refused.
 Right calls (sender = you, the creator, required; project = an existing gbrain page, projects/<slug> or infra/<slug>):
 own work: create(project="projects/widgets", subject="Make the export finish in under a minute",
 sender="my-x", mover="my-x", description="- Goal: the export finishes in under a minute\n- Problem: the nightly run

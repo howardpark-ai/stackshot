@@ -31,11 +31,16 @@ stale_notice_hours = 6                              # a queued stall, wake, wait
                                                     # moved, would otherwise get a batch of old lines). Whatever its age, such a notice is also dropped when the item it names has closed, been parked
                                                     # again or has another mover by then, and of several about the same items only the newest is delivered. 0 turns the expiry off (the state checks stay)
 self_update = true                                  # true: a client box's puller keeps its stackshot checkout current while the box is idle (no live session,
-                                                    # no claude process): the whole checkout fast-forwarded to the server's commit, then the puller reloaded;
+                                                    # no claude process; self_update_live below names boxes that do not wait): the whole checkout fast-forwarded to the server's commit, then the puller reloaded;
                                                     # a target commit tried once, then after 1 h, 4 h and daily, every attempt reported with its poll
                                                     # (facts.updates, on the machine's card). The puller never touches the Claude CLI (the machine's own provisioning does).
                                                     # In the server's config it speaks for every box, and the server never says yes to its own box (deploy.sh
                                                     # keeps that checkout); in a client box's own config, false is that box's veto. Live
+self_update_live = []                               # machine token names (the name the box's token was minted for, e.g. ["build-box"]) whose puller fast-forwards
+                                                    # its checkout without waiting for idle, for a box whose sessions never stop and so never takes the server's code.
+                                                    # Only the fast-forward: a repo move and the recovery off a rewritten history (reset --keep) still wait for an
+                                                    # idle box, and self_update = false (the server's or the box's own) still wins. [] = every box waits for idle.
+                                                    # Server's config. Live
 repo_url = ""                                       # the repository address the server tells every box's puller to follow (puller 10, in each poll's answer as `repo`). ""
                                                     # = this server checkout's origin as https with no user or password (git@github.com:o/r.git -> https://github.com/o/r.git).
                                                     # Set it when that is not an address the boxes can fetch from (an ssh alias). A clean, idle box whose origin is another

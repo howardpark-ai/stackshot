@@ -12,11 +12,12 @@ import html
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, Response
 
+from stackshot.web import page_title as _pt
 from stackshot.core import drive_open as _drive
 from stackshot.core import theme as _theme
 from stackshot.web import i18n as _i18n
 from stackshot.web.auth.signin import _ui_guard
-from stackshot.web.ui import asset, under
+from stackshot.web.ui import asset
 
 SCRIPT = asset("drive.js")
 HASH = "'sha256-" + base64.b64encode(hashlib.sha256(SCRIPT.encode("utf-8")).digest()).decode("ascii") + "'"
@@ -43,7 +44,7 @@ def page(fid: str, user: str) -> str:
     local = f'<a class="go" id="local" data-scheme="{e(scheme)}" data-id="{e(fid)}" hidden>{e(t("drive.local"))}</a>' if scheme else ""
     web = f'<a class="go" id="drive" href="{e(url)}">{e(t("drive.web"))}</a>' if url else ""
     return (f'<!doctype html><html lang="{e(_i18n.current())}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            f'<title>{title}</title><link rel="icon" href="{e(under("/favicon.svg"))}" type="image/svg+xml"><style>{_theme.CSS}{_STYLE}</style></head><body><h1>{title}</h1>'
+            f'{_pt.head(t("drive.title"))}<style>{_theme.CSS}{_STYLE}</style></head><body><h1>{title}</h1>'
             f'{local}{web}<code id="path" hidden></code><p id="none" hidden>{e(t("drive.none"))}</p><script>{SCRIPT}</script></body></html>')
 
 

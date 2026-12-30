@@ -32,8 +32,8 @@
 
 # What restarts, by the files the fast-forward changed (the list itself is units/restart-map.toml):
 #   stackshot.service        any module the server imports (every *.py but the hub's, the clients' and the one-off scripts; the paths are the package's, stackshot/<area>/<module>.py),
-#                            its unit, icons/* (their URLs carry a version read at the start, render.py ICON_V), fonts/*
-#                            (the code font's, render.py font_href), shared/* (the shared color tool, read at import by ui/colortool.py), or
+#                            its unit, icons/* (their URLs carry a version read at the start, web/asset_urls.py ICON_V), fonts/*
+#                            (the code font's, web/asset_urls.py font_href), shared/* (the shared color tool, read at import by ui/colortool.py), or
 #                            stackshot/web/tools/text/*.md (the tools' text files, read at import by web/tools/textfile.py), or
 #                            stackshot/web/i18n_catalog.json (the pages' copy, read at import by web/i18n_catalog.py), or
 #                            stackshot/core/theme.css (the pages' colors, read at import by core/theme.py), or

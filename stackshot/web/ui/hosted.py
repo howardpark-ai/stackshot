@@ -1,6 +1,6 @@
 """ui/hosted.py — the GitHub-hosted row of the CI runners page's machines table, from the snapshot's `hosted` (hosted.py): one row per account, with a click-only "?", "N of limit" for
 the account's concurrent hosted jobs and each repo's minutes this month under the name; the running hosted jobs (the job's own name with its shard, the pull request, how long it
-has run) and the queued ones (how long each has waited) in the cell. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
+has run) in the cell, and the queued ones as a count with the longest wait. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
 from. Escapes everything it draws."""
 from __future__ import annotations
 
@@ -51,18 +51,29 @@ def _at(t: float, now: float) -> str:
     return f"{d.strftime(fmt)} {_cfg.tz_abbr()}"
 
 
-def _job(j: dict[str, Any], row: dict[str, Any], repo: str, now: float, queued: bool) -> str:
+def _job(j: dict[str, Any], row: dict[str, Any], repo: str, now: float) -> str:
     """One job in a runner's two-line form: the job's own name (it carries the shard: "web-shard 7 of 8") and its state word, then the repo and what the ref is (linked to the pull
     request, else the run) and the time."""
     full = j.get("full") or (f"{row['owner']}/{repo}" if row.get("owner") else repo)
     name = " · ".join(p for p in (repo, _ref_name(j)) if p)
     href = f"https://github.com/{full}/pull/{int(j['pr'])}" if j.get("pr") else j.get("url") or (f"https://github.com/{full}/tree/{urllib.parse.quote(j['branch'], safe='/')}" if j.get("branch") else "")
     what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(name)}</a>' if href else _e(name)
-    since = j.get("created") if queued else j.get("started")
-    tail = f'<span class="rtail"> · {_with_since("runners.hosted.waiting", since, now) if queued else _since(since, now)}</span>' if since else ""
-    word = _i18n.t("runners.hosted.queued" if queued else "runners.hosted.running")
-    return (f'<li class="rn rhj {"queued" if queued else "running"}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(j.get("job") or repo)}</b> '
+    since = j.get("started")
+    tail = f'<span class="rtail"> · {_since(since, now)}</span>' if since else ""
+    word = _i18n.t("runners.hosted.running")
+    return (f'<li class="rn rhj running"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(j.get("job") or repo)}</b> '
             f'<span class="rst">{_e(word)}</span> <span class="rjob"><span class="rwhat">{what}</span>{tail}</span></li>')
+
+
+def _waiting(jobs: list[dict[str, Any]], now: float) -> str:
+    """The queued jobs as one line: how many, and the longest wait when a time was read. "" with none."""
+    if not jobs:
+        return ""
+    line = _e(_i18n.t("runners.hosted.waiting_n", n=len(jobs)))
+    began = [j["created"] for j in jobs if j.get("created")]
+    if began:
+        line += " · " + _with_since("runners.slots.longest_wait", min(began), now)
+    return f'<p class="sub rhnote rhwait" role="status">{line}</p>'
 
 
 def _limit(row: dict[str, Any]) -> str:
@@ -104,7 +115,7 @@ def _plan_minutes(plan: str) -> int:
 
 
 def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool) -> str:
-    """One account's row of the machines' table: the name with its "?", running of the limit and each repo's minutes; then every repo's running jobs, its queued ones, and per repo
+    """One account's row of the machines' table: the name with its "?", running of the limit and each repo's minutes; then every repo's running jobs, the count of the queued ones, and per repo
     the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at)."""
     read = {repo: r for repo, r in rows.items() if r.get("jobs") is not None}
     first = next(iter(read.values()), next(iter(rows.values())))
@@ -112,10 +123,9 @@ def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool
     key = "runners-hosted" + ("-" + "".join(c if c.isalnum() else "-" for c in owner) if many else "")
     lines = [_e(_limit(first))] if read else []
     lines += [_e(f"{repo}: {_minutes(r, now)}") for repo, r in read.items()]
-    lis = []
-    for kind, field, queued in (("running", "started", False), ("queued", "created", True)):
-        jobs = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"][kind]), key=lambda x: x[0].get(field) or 1e18)
-        lis += [_job(j, r, repo, now, queued) for j, repo, r in jobs]
+    jobs = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"]["running"]), key=lambda x: x[0].get("started") or 1e18)
+    lis = [_job(j, r, repo, now) for j, repo, r in jobs]
+    waiting = _waiting([j for r in read.values() for j in r["jobs"]["queued"]], now)
     notes = []
     for repo, r in rows.items():
         jobs = r.get("jobs")
@@ -128,7 +138,7 @@ def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool
             notes.append((repo, _i18n.t("runners.hosted.late", at=_at(jobs["at"], now))))
         if jobs.get("skipped"):
             notes.append((repo, _i18n.t("runners.hosted.skipped", n=jobs["skipped"])))
-    cell = (f'<ul class="rl">{"".join(lis)}</ul>' if lis else "") + "".join(f'<p class="sub rhnote" role="status">{_e(f"{repo}: {note}")}</p>' for repo, note in notes)
+    cell = (f'<ul class="rl">{"".join(lis)}</ul>' if lis else "") + waiting + "".join(f'<p class="sub rhnote" role="status">{_e(f"{repo}: {note}")}</p>' for repo, note in notes)
     state = "".join(f"<div>{line}</div>" for line in lines)
     return (f'<tr class="rhrow"><th scope="row"><div class="mname">{_e(name)} {_xp.explain(key, _about(first), name, click_only=True)}</div>'
             f'<div class="mstate">{state}</div></th><td>{cell}</td></tr>')
@@ -147,5 +157,5 @@ def hosted_rows(snap: dict[str, Any], now: float | None = None) -> str:
 
 
 CSS = """
-.rhj a{color:var(--acc)}.rn.queued .rdot{background:var(--warn)}.rn.queued .rst{color:var(--warn)}.rhj .rst{text-transform:lowercase}.rhnote{margin:2px 0;overflow-wrap:anywhere}
+.rhj a{color:var(--acc)}.rhj .rst{text-transform:lowercase}.rhnote{margin:2px 0;overflow-wrap:anywhere}
 """

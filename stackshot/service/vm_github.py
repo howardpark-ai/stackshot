@@ -1,6 +1,6 @@
 """vm_github.py: one VM's GitHub installation tokens, minted by the server so the GitHub App's private key never leaves this machine.
 
-  `POST /client/vm-github-tokens`  `Authorization: Bearer <the machine token [vm_github] machine names>`; the body and the query are never read
+  `POST /client/vm-github-tokens`  `Authorization: Bearer <a machine token [vm_github] machine names>`; the body and the query are never read
   → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
   404 while [vm_github] is not set; 401 for no machine token (a pass, a session's key, a sign-in and no header alike); 403 for another machine's token; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
 
@@ -36,12 +36,12 @@ class Failed(Exception):
     """A mint that cannot be done. The text is written by this module alone, so it is safe to log and to answer."""
 
 
-def machine() -> str:
-    """The one machine whose token is served, "" while the route is off."""
+def machines() -> tuple[str, ...]:
+    """The machines whose tokens are served, none while the route is off."""
     v = _cfg.get("vm_github", default=None)
     if not isinstance(v, dict) or not v.get(_cfg.VM_GITHUB_APP_DIR.key) or not (v.get(_cfg.VM_GITHUB_WRITE.key) or v.get(_cfg.VM_GITHUB_READ.key)):
-        return ""
-    return _cfg.VM_GITHUB_MACHINE.read(v.get(_cfg.VM_GITHUB_MACHINE.key), _cfg.VM_GITHUB_MACHINE.default)
+        return ()
+    return _cfg.VM_GITHUB_MACHINE.of(v)
 
 
 def _grants() -> dict[str, tuple[dict[str, str], list[str]]]:
@@ -157,14 +157,14 @@ def mint() -> dict[str, dict[str, Any]]:
 
 def answer(who: str) -> tuple[int, dict[str, Any]]:
     """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line. While the route is off no line is written here, so a stranger cannot fill the log; the request log still has the request."""
-    allowed = machine()
+    allowed = machines()
     if not allowed:
         return 404, {"error": "no such write"}
     status, out, said = 500, {"error": "the tokens could not be minted"}, "failed"
     try:
         if not who:
             status, out, said = 401, {"error": "unauthorized: a machine token is required"}, "refused: not a machine token"
-        elif who != allowed:
+        elif who not in allowed:
             status, out, said = 403, {"error": "this machine's token may not fetch these"}, "refused: not the configured machine"
         else:
             tokens = mint()

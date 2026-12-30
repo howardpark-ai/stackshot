@@ -10,6 +10,7 @@ from __future__ import annotations
 import html
 from typing import Any
 
+from stackshot.web import page_title as _pt
 from stackshot.model import canvas_field as _cfield
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
@@ -49,7 +50,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
     t, lang = _i18n.t, _i18n.current()
     number = rec["number"]
     name = t("canvas.name", n=number)
-    original = "?lang=en" if rec["item"] and lang == _translate.LANG and not _iw.translated(rec["item"]) else ""
+    original = "" if not rec["item"] or _iw.translated(rec["item"]) or lang not in _translate.LANGS else "?lang=en" if lang == _translate.LANG else "?lang=original"
     title = name + (f" · {rec['title']}" if rec["title"] else "")
     if in_shell:
         from stackshot.web.routes import my_boards_links as _mbl      # at the call, as `link` does
@@ -72,7 +73,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
     fresh = "" if version or not rec.get("current") else (f'<div class="cv-new" id="cv-new" role="status" hidden data-rev="{_esc(rec["current"]["sha256"])}" data-url="{_esc(address(number) + "/revision")}">'
                                 f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-            f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
+            f'{_pt.head(title, _pt.board_name())}<style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw" + original)}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
@@ -106,7 +107,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, str]:
         return "", ""
     recs = [r for r in every if r["number"] != old]
     _t = _i18n.t
-    original = "&lang=en" if _i18n.current() == _translate.LANG and not _iw.translated(gid) else ""      # the item's switch to its original covers its canvases
+    original = "" if _iw.translated(gid) or _i18n.current() not in _translate.LANGS else "&lang=en" if _i18n.current() == _translate.LANG else "&lang=original"      # the item's switch to its original covers its canvases
 
     def one(rec: dict[str, Any], older: bool) -> str:
         n = rec["number"]

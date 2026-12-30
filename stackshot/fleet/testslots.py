@@ -1,6 +1,7 @@
 """testslots.py — the record the test runner keeps of the test hosts' slots, read on the machine that wrote it ([runners] test_slots_dir). Stdlib only: the puller sends the reading with its
 poll (facts.test_slots) and the server shows it (web/slots.py). In that folder:
-  <name>.json     one per run, the name starting with its time: session, label ("<repository>: <tool>"), host, state ("waiting" or "running"), queued_at, started_at (epoch seconds
+  <name>.json     one per run, the name starting with its time: session, label ("<repository>: <tool>"), host, state ("waiting" or "running"), machine (the full
+                  hostname of the machine whose slot it takes, counted there instead of on host), queued_at, started_at (epoch seconds
                   or ISO 8601), pid (the runner's process on this machine)
   *total*         the number of slots of a host, in the folder or beside it: {h: {"slots": n}} or {h: n}, {"host": h, "total": n}, or a bare number (the host is in the file's name)
 A field may be missing and an extra one is ignored; a record whose pid is gone is left over from a run that died and is not counted.
@@ -162,7 +163,7 @@ def read(path: str, now: float) -> dict[str, Any]:
                 continue
         elif now - written > NO_PID_MAX_S:
             continue
-        host = _host(d.get("host"))
+        host = _host(d.get("machine")) or _host(d.get("host"))      # "machine": where a run's slot is, when "host" is a name two machines share (a test VM)
         started, queued = _time(d.get("started_at"), now), _time(d.get("queued_at"), now)
         state = d.get("state")
         if state not in (None, "", "running", "waiting", "queued"):

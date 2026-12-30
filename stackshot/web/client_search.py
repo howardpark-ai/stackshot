@@ -10,7 +10,7 @@
   subject   the subject, without its filing prefix
   line      the line of the item's text that holds the most of the words, cut around the match; the subject when only the subject holds one
 
-`locale=ko` gives `subject` and `line` in the Korean the translator stored (service/client_words.py), each in English where none is stored; what matches, how many, and the order are those of the English text (the index holds no Korean). The line is the
+`locale=ko` (or `en`) gives `subject` and `line` in that language as the translator stored it (service/client_words.py), each as written where none is stored; what matches, how many, and the order are those of the text as stored (the index holds no translation). The line is the
 Korean of the line that matched: a field whose Korean has not the same lines as the original gives the original line.
 
 Order: the item that holds more of the words; among equals, more of them in the subject; then the one changed last. A word is a plain case-insensitive substring, so a Korean stem finds the word with its particle.
