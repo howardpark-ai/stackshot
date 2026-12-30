@@ -923,12 +923,16 @@ finally:
 
 # lines are removed by the machine they are for
 theirs, mine = _inbox.put(PRIVATE, FOR_THEM, "hub"), _inbox.put("sam-laptop", "a line for sam", "hub")
+_inbox._note_taken("sambox", [theirs, mine])
 status, out = code("sambox", "ack", delivered=[theirs, mine])
 check("member's machine: an ack removes its own lines alone", status == 200 and out == {"removed": 1} and bool(_inbox.peek([theirs])) and not _inbox.peek([mine]), (status, out))
 status, out = code("sambox", "ack", failed=[theirs])
 check("member's machine: a failed ack of another's line is nothing", status == 200 and out == {"removed": 0}, (status, out))
 status, out = code("plainbox", "ack", delivered=[theirs])
-check("a token with no member acks any line as before", status == 200 and out == {"removed": 1}, (status, out))
+check("a token with no member: a line not handed to it stays", status == 200 and out == {"removed": 0} and bool(_inbox.peek([theirs])), (status, out))
+_inbox._note_taken("plainbox", [theirs])
+status, out = code("plainbox", "ack", delivered=[theirs])
+check("a token with no member acks a line handed to it", status == 200 and out == {"removed": 1}, (status, out))
 
 # a member's agent key writes under its own name
 item(1, mover=BUILDER)
