@@ -26,10 +26,12 @@ Two orders, two records (`metadata.handoff` and the stall pass's entry), and an 
                      item stays with its mover and is not put to the owner
 ```
 
-What brings an item to the ladder is still two audits, and they stay apart: the hand-off audit (an untaken hand-off past `handoff_minutes`, a turn that ended with no write, a gone pane, two failed
-pushes) enters it with `via` = "handoff", and the stall pass (a pane with no turn running for `[stall] minutes`) with `via` = "stall". An untaken hand-off to a session is the hand-off audit's
+What brings an item to the ladder is still two audits, and they stay apart: the hand-off audit (an untaken hand-off past `handoff_minutes`, a turn that ended with no write, a gone pane) enters it with `via` = "handoff", and the stall pass (a pane with no turn running for `[stall] minutes`) with `via` = "stall". An untaken hand-off to a session is the hand-off audit's
 alone: the stall pass does not start it, so one item never climbs two ladders at once; and the hand-off audit leaves an item already on the ladder. The sender rung is gone: an untaken hand-off no
 longer goes back to the session that handed it over.
+
+A failed delivery alone moves nothing. A second failed push of a hand-off notice sends the item on only when the mover's pane is gone; while the pane is there the item stays, and the take clock runs
+from that failure as it does for a line that waits. A retired session is never picked to take an item.
 
 The dates pass is a third way in, and the pane stops being one: the dates pass (a wake passed with no write since) sends its
 message to the mover, and that message is the ask: `enter_quiet` writes the item's entry with `via` = "silence", on the look, its clock started when the message went. The entry is for that silence alone (`act`, the item's activity clock then):

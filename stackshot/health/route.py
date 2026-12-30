@@ -8,7 +8,7 @@ the mover itself, retired or gone, or already tried for the item, is skipped.
   parse_answer(text, listed)                                the model's answer, checked: None unless it is one JSON object naming wake, reroute or wait and, for the first two, a listed session
   ask_text(...)                                            the message the model is asked with
 
-The decision. A retired mover (`usable` false) reads as a gone pane. A mover whose pane is working (busy, or running on another machine) has taken the item: wait. An awake mover that is idle (or shell: its turn over with a background task running, claude alive at the prompt), with the stall found by trigger A, is woken once. Anything else (a sleeping
+The decision. A retired mover (`usable` false) reads as a gone pane. A mover whose pane is working (busy, or running on another machine) has taken the item: wait. So does a mover whose pane is being relaunched. An awake mover that is idle (or shell: its turn over with a background task running, claude alive at the prompt), with the stall found by trigger A, is woken once. Anything else (a sleeping
 or gone pane, or a wake that was not answered) sends the item to the first rung whose pane is awake and not tried before. When no rung is awake nobody is told: the item stays where it is with its mover (`NOBODY` is the reason the caller records on the item)."""
 from __future__ import annotations
 
@@ -46,6 +46,8 @@ def choose(mover: str, trigger: str, pane: str, cands: list[tuple[str, str]], pa
         pane = "gone"      # a retired mover is a gone pane, whatever its last heartbeat still reads
     if pane in WORKING:
         return {"action": "wait", "to": mover, "rung": "", "why": f"{mover} is working on it"}
+    if pane == "relaunching":
+        return {"action": "wait", "to": mover, "rung": "", "why": f"{mover}'s pane is being relaunched"}
     if pane in IDLE and trigger == "A" and not any(same(mover, t) for t in tried):
         return {"action": "wake", "to": mover, "rung": "mover", "why": f"{mover} is awake and idle"}
     for rung, name in cands:

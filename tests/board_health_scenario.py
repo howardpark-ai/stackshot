@@ -82,6 +82,7 @@ WROTE = []                 # (gid, who, since) the writers
 def _pane(who): return PANE.get(who, "none")
 REAL_PANE = SEAMS.pane if SEAMS else None
 REAL_AWAKE = SEAMS.awake if SEAMS else None
+REAL_USABLE = SEAMS.usable if SEAMS else None
 if SEAMS:
     SEAMS.pane = _pane
     SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "shell", "remote")
@@ -605,5 +606,41 @@ wipe(); put(1); seed(1); PANE.update({"builder-a": "gone", "ops": "idle"}); snap
 got = tick(0)
 check("14 a gone pane hands the item on, whatever an older snapshot still lists", got.get("rerouted") == ["g1"], (got, SENT))
 unsnap()
+
+# ================================================================ 15. a pane being relaunched is not gone
+SESSIONS = T / "fleet/a/sessions.json"
+ROWS = SESSIONS.read_text()
+def gone_since(name, minutes):
+    """The heartbeat as it stands when `name`'s puller stopped reporting it `minutes` ago (real time: presence is read against the clock)."""
+    rows = json.loads(ROWS)
+    rows[U[name]]["gone"] = __import__("datetime").datetime.fromtimestamp(time.time() - minutes * MIN, __import__("datetime").timezone.utc).isoformat()
+    SESSIONS.write_text(json.dumps(rows))
+from stackshot.fleet import sessions_registry as _SR
+real = (SEAMS.pane, SEAMS.awake, SEAMS.usable, handoff_svc.handoff_status, handoff_svc._sessions_index)
+handoff_svc._sessions_index = _SR._sessions_index      # an earlier section left a heartbeat of its own here
+SEAMS.pane, SEAMS.awake, SEAMS.usable = REAL_PANE, REAL_AWAKE, REAL_USABLE
+handoff_svc.handoff_status = lambda who, idx=None: ("", 0.0)      # no pane of another process on this box: the heartbeat alone speaks
+try:
+    wipe(); put(1); seed(1); gone_since("builder-a", 2)
+    got = tick(0)
+    check("15 a mover gone from the heartbeat for 2 minutes (a relaunch) keeps its item: nothing sent, nothing moved", got.get("A") == 1 and not got.get("rerouted") and not SENT and mt(1).get("mover") == "builder-a", (got, SENT, mt(1)))
+    check("15 ...and it reads as being relaunched, usable", REAL_PANE("builder-a") == "relaunching" and REAL_USABLE("builder-a"), (REAL_PANE("builder-a"), REAL_USABLE("builder-a")))
+    check("15 ...and a wake for it is left with it", fleetev.awake("builder-a")[0], fleetev.awake("builder-a"))
+    wipe(); put(1); seed(1); gone_since("builder-a", 30)
+    got = tick(0)
+    check("15 a mover gone for 30 minutes is past the grace: the item moves on", got.get("rerouted") == ["g1"], (got, SENT))
+finally:
+    SEAMS.pane, SEAMS.awake, SEAMS.usable, handoff_svc.handoff_status, handoff_svc._sessions_index = real
+    SESSIONS.write_text(ROWS)
+
+# ================================================================ 16. the raise leaves the mover's steps alone
+STEPS = "builder-a: write the part\nbuilder-a: check it on the box"
+wipe(); put(1, next=STEPS); seed(1); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "home-main": "idle"})
+tick(0); got = tick(60)
+from stackshot.model import steps as _steps
+view = [(s["text"], s["status"]) for s in _steps.view(mt(1), keeper=rd(1).get("owner") or "")]
+check("16 the stall is raised", got.get("raised") == ["g1"] and "decision" in (mt(1).get("needs") or []), (got, mt(1)))
+check("16 both of the mover's open steps are still open", [(t, st) for t, st in view if t.startswith("builder-a:")] == [("builder-a: write the part", "open"), ("builder-a: check it on the box", "open")], (view, mt(1).get("next")))
+check("16 ...and their lines are still in next", all(line in (mt(1).get("next") or "") for line in STEPS.split("\n")), mt(1).get("next"))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

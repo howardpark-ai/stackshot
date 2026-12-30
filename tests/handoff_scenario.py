@@ -247,10 +247,12 @@ check("2 queued: …neither moved the item", ho(14).get("to") == "home-peer" and
 item(11); clear_pushes(); failing("home-peer2")
 hand(11, "home-peer2"); drain()
 r = ho(11)
-check("2 failed: a push that fails is sent once more (two pushes to it), and a second failure sends the item to the project's background agent (the builder, not home-docs)",
-      len(pushes_to("home-peer2", "a11")) == 2 and r.get("to") == "team-back" and r.get("via") == "redirect" and r.get("redirected_from") == "home-peer2" and "home-peer2" in (r.get("tried") or []), (r, pushes()))
-check("2 failed: …the sender is told on the item (the failures and the move are its events) and by one push", any("failed" in e.get("text", "") for e in r.get("events", [])) and len(pushes_to("home-send", "a11")) == 1
-      and "needs" in mt(11) and mt(11)["needs"][0] == "team-back" and "home-peer2" not in mt(11)["needs"], (r.get("events"), mt(11), pushes()))
+check("2 failed: a push that fails is sent once more (two pushes to it), and a second failure leaves the item with its mover, whose pane runs",
+      len(pushes_to("home-peer2", "a11")) == 2 and r.get("to") == "home-peer2" and not pushes_to("team-back", "a11") and any("failed" in e.get("text", "") for e in r.get("events", [])), (r, pushes()))
+tick(float(r["failed_at"]) + 21 * MIN, 11); drain(); r = ho(11)
+check("2 failed: …not taken when its time is up (the inbox grace and the minutes), it goes to the project's background agent (the builder, not home-docs)",
+      r.get("to") == "team-back" and r.get("via") == "redirect" and r.get("redirected_from") == "home-peer2" and "home-peer2" in (r.get("tried") or []), (r, pushes()))
+check("2 failed: …the sender is told by one push, and the builder moves it", len(pushes_to("home-send", "a11")) == 1 and mt(11).get("mover") == "team-back" and "home-peer2" not in (mt(11).get("needs") or []), (r.get("events"), mt(11), pushes()))
 check("2 failed: …and the background agent is told, its delivery set on the new record", len(pushes_to("team-back", "a11")) == 1 and isinstance(ho(11).get("delivered_at"), float), (ho(11), pushes()))
 failing()
 
@@ -1417,12 +1419,14 @@ failing()
 it_ = {"subject": "x", "metadata": {"project": "projects/alpha"}}
 check("16 retry: …the later of the two decides: a resend after a reminder is worded as a resend", "reminder" in handoff_svc.handoff_text("a1", it_, {"reminded_at": 9, "resent_at": 5}, again=True)
       and "sent again" in handoff_svc.handoff_text("a1", it_, {"reminded_at": 5, "resent_at": 9}, again=True) and "reminder" not in handoff_svc.handoff_text("a1", it_, {"reminded_at": 5, "resent_at": 9}, again=True), None)
-# a reminder's push failing is sent once more and then the ladder goes on (the clock restarts only from a delivery); one that waits in the inbox starts it after the inbox grace
+# a reminder's push failing is sent once more and the item stays, its clock running from there; one that waits in the inbox starts it after the inbox grace
 item(1509, mover="team-back", handoff=rec("team-back", delivered_at=D16))
 failing("team-back")
 tick(D16 + 11 * MIN, 1509); drain()
-check("16 push: a reminder whose push fails twice sends the item down the ladder, with no second reminder", len(pushes_to("team-back", "a1509")) == 2 and ho(1509).get("to") != "team-back", (pushes_to("team-back", "a1509"), ho(1509)))
+check("16 push: a reminder whose push fails twice leaves the item with its mover, whose pane runs", len(pushes_to("team-back", "a1509")) == 2 and ho(1509).get("to") == "team-back", (pushes_to("team-back", "a1509"), ho(1509)))
 failing()
+tick(D16 + 40 * MIN, 1509); drain()
+check("16 push: …and when its time is up it goes down the ladder, with no second reminder", ho(1509).get("to") != "team-back" and len([p for p in pushes_to("team-back", "a1509") if "reminder:" in p[1]]) == 2, (pushes_to("team-back", "a1509"), ho(1509)))
 item(1510, mover="team-back", handoff=rec("team-back", delivered_at=D16))
 inbox("team-back")
 tick(D16 + 11 * MIN, 1510); drain()
@@ -1754,6 +1758,64 @@ ladder_cfg(True); cli_row("home-peer", "idle", H19)
 check("19 work: on the one ladder, with no work on the pull request the cold call or builder comes", after_ask(1906, False), (ho(1906), stall_svc.stall_load().get("a1906")))
 check("19 work: …and with fresh work on it neither does", not after_ask(1905, True), (ho(1905), stall_svc.stall_load().get("a1905"), COLD_MSGS))
 ladder_cfg(False)
+
+# ================================================================ 20. a failed delivery alone moves nothing
+ladder_cfg(False); set_cfg(cold_call=False); COLD_MSGS.clear(); inbox(); queued(); paused(); clear_pushes()
+item(2100); failing("home-peer2"); hand(2100, "home-peer2"); drain(); failing()
+r = ho(2100)
+check("20 two failed pushes to a mover whose pane runs: the item stays with it, nothing is handed on and nobody is asked to recover it",
+      r.get("attempts") == 2 and r.get("to") == "home-peer2" and mt(2100).get("mover") == "home-peer2" and not pushes_to("team-back", "a2100") and not recovery_pushes("a2100"), (r, mt(2100), pushes()))
+start_ = float(r.get("failed_at") or time.time())
+check("20 ...the History says why it stayed", any("could not be delivered" in x for x in slog(2100)), slog(2100))
+check("20 ...nothing is due at once, nor while the minutes run", tick(start_ + MIN, 2100) == [] and tick(start_ + 19 * MIN, 2100) == [] and ho(2100).get("to") == "home-peer2", ho(2100))
+done = tick(start_ + 21 * MIN, 2100); drain()
+check("20 ...the ordinary clock then runs, as for a line that waits: not taken, it goes on to the builder", done == ["a2100"] and ho(2100).get("to") == "team-back", (done, ho(2100)))
+item(2101, mover="home-dead", handoff=rec("home-dead", delivered_at=None))
+for _ in range(2): handoff_svc.handoff_pushed("a2101", U["home-dead"], "failed", "not live")
+drain()
+check("20 a mover whose pane is gone is still left for the builder by the second failed push", ho(2101).get("to") == "team-back", (ho(2101), mt(2101)))
+_real_fallback = handoff_svc.handoff_fallback
+def _raising_fallback(*a, **k): raise RuntimeError("the fallback could not move the item")
+handoff_svc.handoff_fallback = _raising_fallback
+try:
+    item(2103, mover="home-dead", handoff=rec("home-dead", delivered_at=None))
+    for _ in range(2): handoff_svc.handoff_pushed("a2103", U["home-dead"], "failed", "not live")
+    drain()      # the second failure's fallback can run in the drain (the retry's push is queued there): the stub must still be in place
+finally:
+    handoff_svc.handoff_fallback = _real_fallback
+check("20 two failed pushes to a gone mover whose fallback raises: the record keeps its failed attempts and a start time, so it comes due again", int(ho(2103).get("attempts") or 0) >= 2 and isinstance(ho(2103).get("failed_at"), float) and ho(2103).get("to") == "home-dead", (ho(2103), mt(2103)))
+ladder_cfg(True); item(2102); failing("home-peer2"); hand(2102, "home-peer2"); drain(); failing()
+check("20 on the one ladder too: two failed pushes bring no cold call and no builder", not COLD_MSGS and mt(2102).get("mover") == "home-peer2" and ho(2102).get("to") == "home-peer2", (COLD_MSGS, mt(2102), entry(2102)))
+clear_pushes(); f_ = float(ho(2102).get("failed_at") or time.time())
+done = hot(f_ + 21 * MIN, 2102)
+check("20 ...when its time is up the mover is asked again first", done == ["a2102"] and len(notices("home-peer2", 2102)) == 1 and not COLD_MSGS and mt(2102).get("mover") == "home-peer2", (done, pushes(), entry(2102)))
+for i_ in (2100, 2101, 2102, 2103): close_(i_)
+ladder_cfg(False)
+
+# ================================================================ 21. no work goes to a retired session
+from stackshot.fleet import sessions_registry as SR
+from stackshot.github import ghsync
+real_retired, SR.retired = SR.retired, lambda x: x in ("team-back", U["team-back"])      # its heartbeat row still reads as running
+try:
+    item(2200, mover="home-dead", handoff=rec("home-dead"))
+    tick(time.time(), 2200); drain()
+    check("21 the hand-off audit does not move a gone mover's item to a retired builder", ho(2200).get("to") != "team-back" and "team-back" not in (mt(2200).get("needs") or []) and mt(2200).get("mover") != "team-back", (ho(2200), mt(2200)))
+    close_(2200)
+    item(2203, mover="team-back", handoff=rec("team-back", delivered_at=None))
+    for _ in range(2): handoff_svc.handoff_pushed("a2203", U["team-back"], "failed", "not live")
+    drain()
+    check("21 a retired mover does not keep an item whose notice cannot be delivered", ho(2203).get("to") != "team-back", (ho(2203), mt(2203)))
+    close_(2203)
+    item(2201, mover="home-dead")
+    res = handoff_svc.orphan_handover()
+    rows = [m for m in [*(res.get("moved") or []), *(res.get("left") or [])] if m["id"] == ghsync.shown("a2201")]
+    check("21 the hand-over of a gone session's items does not pick a retired session", rows and rows[0].get("to") != "team-back", res)
+    close_(2201)
+    item(2202)
+    refused("21 a session's write that hands an item to a retired session is refused", lambda: hand(2202, "team-back"), "cannot be handed to")
+    close_(2202)
+finally:
+    SR.retired = real_retired
 
 check("15 every save of the run: no OPEN record named someone but the item's mover (a wrapper on writes.save, all sections)", INV_SAVES[0] > 100 and not INV_BAD, (INV_SAVES[0], INV_BAD[:4]))
 

@@ -362,7 +362,7 @@ def _hi_asleep() -> str:
 
 def _builder_dead(who: str, idx: "dict[str, Any] | None" = None) -> str:
     """The `dead` test of the builder picks (`hand_idle.pick_free`, `pick_least`, `pick_free_why`): "" when the name may have a pane and is awake, else why not. A builder that is asleep takes no work until it is woken, so it is no free builder."""
-    why = _handoff.handoff_pane(who, idx)
+    why = _handoff.handoff_taker_pane(who, idx)
     return why or (_hi_asleep() if _sleep_since(who, idx) else "")
 
 
