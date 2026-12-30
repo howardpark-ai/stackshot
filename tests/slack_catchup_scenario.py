@@ -42,13 +42,14 @@ class Limited(Exception):
     response = types.SimpleNamespace(status_code=429, headers={"Retry-After": "7"}, get=lambda k, d=None: "ratelimited" if k == "error" else d)
 
 class Web:
-    def __init__(self): self.top, self.threads, self.failures, self.per = [], {}, [], 1000
+    def __init__(self): self.top, self.threads, self.failures, self.per, self.by, self.broken = [], {}, [], 1000, {}, set()
     def page(self, messages, cursor):
         at = int(cursor or 0); more = at + self.per < len(messages)
         return {"messages": messages[at:at + self.per], "response_metadata": {"next_cursor": str(at + self.per) if more else ""}}
     def conversations_history(self, channel, oldest, limit, cursor=None):
         if self.failures: raise self.failures.pop(0)
-        return self.page([m for m in reversed(self.top) if float(m["ts"]) > float(oldest)], cursor)
+        if channel in self.broken: raise OSError("this channel fails")
+        return self.page([m for m in reversed(self.by.get(channel, self.top)) if float(m["ts"]) > float(oldest)], cursor)
     def conversations_replies(self, channel, ts, limit, cursor=None):
         return self.page([m for m in self.top if m["ts"] == ts] + self.threads[ts], cursor)
     def chat_getPermalink(self, channel, message_ts): return {"permalink": f"https://x.slack.com/archives/{channel}/p{message_ts.replace('.', '')}"}
@@ -213,6 +214,49 @@ event(r, {"message": changed, "previous_message": {"text": "as before"}}, subtyp
 with_file = {**changed, "files": [{"id": "F1", "name": "a.txt"}]}
 event(r, {"message": with_file, "previous_message": {"text": "new words"}}, subtype="message_changed", ts=f"{NOW - 20:.6f}")
 check("a file added under the same edited.ts is told", [k for k, _, _ in out] == ["slack-edit", "slack-edit"], out)
+
+# an unchanged event while a catch-up or the recovery is owed records nothing: the edit missed before it is still told
+web = Web(); clock.t = NOW
+r, out = receiver(web, {"hw": {}, "synced": NOW - 100, "recovered": True})
+missed = msg(NOW - 500, "edited in the break", edited={"ts": f"{NOW - 40:.6f}"}); web.top = [missed]
+def unfurl(r, m): event(r, {"message": m, "previous_message": {"text": m["text"]}}, subtype="message_changed", ts=f"{NOW - 5:.6f}")
+hello(r); unfurl(r, missed); r.resume()
+check("an unfurl before the catch-up does not silence the missed edit", [k for k, _, _ in out] == ["slack-edit"], out)
+r, out = receiver(web, {"hw": {}}); unfurl(r, missed)
+check("…nor is one recorded while the recovery is owed", r.said == {}, r.said)
+
+# the recovery: a failing channel holds no other back, and only it stays owed
+web = Web(); clock.t = NOW; slack.journal = lambda: journal
+web.by = {CID: [msg(G + 190, "one")], "C2": [msg(G + 195, "two")]}; web.broken = {"C2"}
+r, out = receiver(web, {"hw": {}}); r.hub.bindings["slack:C2"] = {"ops"}
+try: r.recover()
+except OSError: pass
+check("recovery: the readable channel goes out while another fails", [ts for _, ts, _ in out] == [f"{G + 190:.6f}"] and not r.recovered, (out, r.recovered))
+web.broken = set(); r.recover()
+check("…the failed one follows, nothing twice", [ts for _, ts, _ in out] == [f"{G + 190:.6f}", f"{G + 195:.6f}"] and r.recovered, (out, r.recovered))
+
+# two channels over the page limit: a finished one is not started again while the other pages
+web = Web(); web.per = 1; clock.t = NOW; slack.PAGES = 2
+web.by = {CID: [msg(NOW - 50 + i, "a") for i in range(3)], "C2": [msg(NOW - 40 + i, "b") for i in range(5)]}
+r, out = receiver(web, {"hw": {}, "synced": NOW - 100, "recovered": True}); r.hub.bindings["slack:C2"] = {"ops"}
+hello(r); r.resume(); r.resume(); r.resume()
+check("two long channels: `synced` moves when the longer one is read", len(out) == 8 and not r.due and r.synced == NOW, (len(out), r.due, r.synced, r.rest))
+
+# a channel unbound while it pages is dropped
+web = Web(); web.per = 1; web.top = [msg(NOW - 50 + i, "m") for i in range(5)]
+r, out = receiver(web, {"hw": {}, "synced": NOW - 100, "recovered": True}); hello(r); r.resume()
+r.hub.bindings = {}; r.resume()
+check("unbound while paging: the catch-up ends", r.rest == {} and not r.due and r.synced == NOW, (r.rest, r.due, r.synced))
+web.top = [msg(G + 180 + i, "m") for i in range(5)]
+r, out = receiver(web, {"hw": {}}); r.recover()
+paging = list(r.recover_rest); r.hub.bindings = {}; r.recover()
+check("…and so does the recovery", paging == [CID] and r.recover_rest == {} and r.recovered, (paging, r.recover_rest, r.recovered))
+slack.PAGES = pages
+
+# the content hash is kept for watched channels alone
+r, out = receiver(Web(), {"hw": {}, "synced": NOW - 100, "recovered": True})
+event(r, msg(NOW, "elsewhere"), channel="C9")
+check("an unwatched channel leaves no record", len(out) == 1 and r.said == {} and r.sent == {}, (out, r.said, r.sent))
 
 print(("ok" if not fails else "FAILED") + f": slack catch-up scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)

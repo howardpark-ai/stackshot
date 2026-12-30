@@ -187,8 +187,9 @@ class SlackReceiver:
         self.recovered = saved.get("recovered") is True or (not saved and not bad)     # a hub with no saved state has no past
         if bad and not self.recovered: log.warning("slack: the saved state could not be read; the one-time recovery runs")
         self.due, self.breaks, self.session = False, 0, ""      # a catch-up is owed · connections seen · the session that said hello
-        self.owed, self.failed = 0, set()                       # failed reports: how many · the messages still owed
+        self.owed = 0                                           # failed reports
         self.rest: dict[str, list] = {}                         # channel → reads the owed catch-up has not finished
+        self.done: set[str] = set()                             # channels its current round has read to the end
         self.round = (0, 0, 0.0)                                # breaks, owed and time when its current round began
         self.back: dict[str, tuple] = {}                        # "resume"/"recover" → (failures, next try, why)
         self.plan, self.tally = None, []                        # the recovery's (gaps, told) and counts per gap, kept across its passes
@@ -216,16 +217,14 @@ class SlackReceiver:
             with self.guard: self.sent.pop(key, None)     # not reported: the next catch-up tries it again
             raise
     def note(self, cid, ts, mark: str):
-        """`mark` is the content() now known of the message."""
-        with self.guard:
-            self.said[f"{cid}:{ts}"] = [mark, time.time()]
-            self.failed.discard(f"{cid}:{ts}")
-    def owe(self, cid, ts, at: float):
+        """`mark` is the content() now known of the message. Kept for watched channels alone."""
+        if cid not in self.watched(): return
+        with self.guard: self.said[f"{cid}:{ts}"] = [mark, time.time()]
+    def owe(self, at: float):
         """A report of an event of time `at` failed: a catch-up from before it is owed."""
         with self.guard:
             self.synced = at if self.synced is None else min(self.synced, at)
             self.due = True; self.owed += 1
-            self.failed.add(f"{cid}:{ts}")
     def tried(self, name: str, why: str | None):
         """A try of `name` ended; after a failure the next one waits, twice as long each time."""
         if why is None: self.back.pop(name, None); return
@@ -255,9 +254,9 @@ class SlackReceiver:
             with self.guard:
                 if not self.due: return None
                 began = time.time()
-                if not self.rest: self.round = (self.breaks, self.owed, began)
+                if not self.rest: self.round, self.done = (self.breaks, self.owed, began), set()
                 since = max(self.synced - MARGIN, began - LOOKBACK)
-            n = self.catch_up(since, self.rest)
+            n = self.catch_up(since, self.rest, self.done)
             with self.guard:
                 breaks, owed, began = self.round
                 if not self.rest and self.owed == owed:      # everything up to the round's start was read
@@ -274,7 +273,7 @@ class SlackReceiver:
     def recover(self):
         """Once: what the gaps since RECOVER_SINCE lost, at most RECOVER_CAP messages per channel. The ids reported before this
         code are not saved, so only a message posted or edited inside a gap is taken, and one a routing log already links to is
-        left. Nothing is reported before every channel was read, which can take several passes."""
+        left. A channel is reported once it was read to the end, which can take several passes; a failing one holds no other back."""
         if self.recovered: return
         if self.plan is None:
             seen, gaps = gaps_from_journal(journal())
@@ -299,18 +298,23 @@ class SlackReceiver:
                 for c in sorted(kept.values(), key=lambda c: c["t"])[:max(len(kept) - RECOVER_CAP, 0)]: out[c["key"]] = kept.pop(c["key"])
                 if left: self.recover_rest[cid] = left
                 else: self.recover_rest.pop(cid, None); self.read_done.add(cid)
-            self.channels(gather, self.recover_rest)
-            if self.recover_rest: return
-            for cid, kept in self.found.items():
-                out = self.left_out.get(cid, {})
+            failed = None
+            try: self.channels(gather, self.recover_rest)
+            except Exception as e: failed = e
+            for cid in [c for c in self.found if c in self.read_done]:
+                kept, out = self.found[cid], self.left_out.get(cid, {})
                 lead = f"{len(out)} earlier missed message(s) here left out" if out else ""
-                for i, c in enumerate(sorted(kept.values(), key=lambda c: c["t"])):
-                    if self.send(cid, c, "" if i else lead): self.tally[c["at"]] += 1
-            for cid, out in self.left_out.items():
+                try:
+                    for i, c in enumerate(sorted(kept.values(), key=lambda c: c["t"])):
+                        if self.send(cid, c, "" if i else lead): self.tally[c["at"]] += 1
+                except Exception as e: failed = e; continue
                 for c in out.values():
                     self.claim(cid, c["key"])
                     if c["also"]: self.claim(cid, c["also"])
                 if out: log.info("slack: recovery left out %d older message(s) of channel %s", len(out), cid)
+                del self.found[cid]; self.left_out.pop(cid, None)
+            if failed: raise failed
+            if self.recover_rest: return
         for (start, end), n in zip(gaps, self.tally, strict=True):
             log.info("slack: recovered the gap %s to %s: %d message(s)", now_iso_at(start), now_iso_at(end), n)
         log.info("slack: one-time recovery done, %d gap(s)", len(gaps))
@@ -377,7 +381,8 @@ class SlackReceiver:
                 added = [f for f in nf if f not in of]
                 ts = new.get("ts") or ev.get("ts")
                 if not added and nt == ot:
-                    if f"{cid}:{ts}" not in self.failed: self.note(cid, ts, content(new))     # so a catch-up is silent about it too
+                    # so a catch-up is silent about it too; not while one is owed, or an edit missed before this would be silenced
+                    if not self.due and self.recovered: self.note(cid, ts, content(new))
                     return
                 edit = (new.get("edited") or {}).get("ts") or ev.get("ts")
                 key = f"{cid}:{ts}:{edit}:{content(new)}"     # the content too: a file added later keeps the earlier edit's ts
@@ -388,7 +393,7 @@ class SlackReceiver:
                     self.report(cid, key, {"title": self.chan(cid), "who": self.user(new["user"]) if new.get("user") else (new.get("username") or "bot"),
                                            "text": f"({delta}) " + clip(nt, 300, ts), "url": url, "ts": ts,
                                            "full": nt + (f"\n[files added: {', '.join(added)}]" if added else ""), "meta": ids(new, ts), "bot": is_bot(new)}, "slack-edit")
-                except Exception: self.owe(cid, ts, number(edit) or time.time()); raise
+                except Exception: self.owe(number(edit) or time.time()); raise
                 self.note(cid, ts, content(new))
                 return
             if sub not in (None, "file_share", "thread_broadcast"): return
@@ -403,7 +408,7 @@ class SlackReceiver:
                 self.report(cid, f"{cid}:{ts}", {"title": self.chan(cid), "who": self.user(ev["user"]) if ev.get("user") else (ev.get("username") or "bot"),
                                                  "text": txt, "url": url, "ts": ts,
                                                  "full": (ev.get("text") or "") + (f"\n[files: {', '.join(files)}]" if files else ""), "meta": ids(ev), "bot": is_bot(ev)}, "slack")
-            except Exception: self.owe(cid, ts, number(ts) or time.time()); raise
+            except Exception: self.owe(number(ts) or time.time()); raise
             self.note(cid, ts, content(ev))
     def call(self, method, **kw):
         """One Web API call, waiting out a rate-limit answer for as long as its Retry-After says."""
@@ -479,19 +484,22 @@ class SlackReceiver:
         return True
     def channels(self, step, rest: dict):
         """step(cid) on every watched channel. A channel Slack refuses is left out; any other failure is raised after the other
-        channels were read."""
-        failed = None
-        for cid in self.watched():
+        channels were read. `rest` loses the channels no longer watched."""
+        failed, watched = None, self.watched()
+        for cid in [c for c in rest if c not in watched]: rest.pop(cid)
+        for cid in watched:
             try: step(cid)
             except Exception as e:
                 if slack_error(e) in NO_ACCESS or slack_error(e) == "invalid_cursor": rest.pop(cid, None)
                 if slack_error(e) in NO_ACCESS: log.warning("slack catch-up: channel %s is not read: %s", cid, slack_error(e))
                 else: failed = e
         if failed: raise failed
-    def sweep(self, windows_of, counts: list, deep: bool, rest: dict):
+    def sweep(self, windows_of, counts: list, deep: bool, rest: dict, done: set | None = None):
         """Every watched channel over windows_of(channel), adding what each window gave to `counts`; `rest` holds the reads not
-        finished, per channel."""
+        finished, per channel, and `done` the channels read to the end, which are passed over."""
+        done = set() if done is None else done
         def step(cid):
+            if cid in done: return
             windows = windows_of(cid)
             messages, left = self.read(cid, windows, deep, rest.get(cid))
             for m in messages:
@@ -500,19 +508,19 @@ class SlackReceiver:
                 ts = float(m["ts"])      # moved only past what was reported or is no news
                 if any(start < ts <= end for start, end in windows): self.hw[cid] = max(self.hw.get(cid, 0.0), ts)
             if left: rest[cid] = left
-            else: rest.pop(cid, None)
+            else: rest.pop(cid, None); done.add(cid)
         self.channels(step, rest)
-    def catch_up(self, since: float | None = None, rest: dict | None = None):
+    def catch_up(self, since: float | None = None, rest: dict | None = None, done: set | None = None):
         """What the socket did not deliver in the watched channels; returns how many it caught. With no `since` (every HEALTH s):
         new top-level messages after the newest seen. With one (after a reconnect, and a reboot's resume from its pause time):
-        everything posted or edited after it, thread replies included. `rest` is the owed catch-up's; without it, a read too
+        everything posted or edited after it, thread replies included. `rest` and `done` are the owed catch-up's; without them, a read too
         long for one pass is owed from `since`."""
         counts = [0]
         if since is None: self.sweep(lambda cid: [(self.hw.get(cid, self.t_start), float("inf"))], counts, False, {})
         else:
             own = rest is None
             rest = {} if own else rest
-            self.sweep(lambda cid: [(since, float("inf"))], counts, True, rest)
+            self.sweep(lambda cid: [(since, float("inf"))], counts, True, rest, done)
             if own and rest:
                 with self.guard: self.synced = since if self.synced is None else min(self.synced, since); self.due = True; self.owed += 1
         return counts[0]
