@@ -1,0 +1,18 @@
+# No rules, no network: whatever stops this unit (stopping nftables.service does, and flushes every rule) takes every guest bridge down.
+[Unit]
+Description=Firewall rules of the CI runner guests
+Before=libvirtd.service virtqemud.service virtnetworkd.service
+After=nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f @RULES@
+ExecStart=/bin/sh -c 'for d in /sys/class/net/civm*; do [ ! -e "$$d" ] || /usr/sbin/ip link set dev "$${d##*/}" up; done'
+ExecReload=/usr/sbin/nft -f @RULES@
+ExecStop=/bin/sh -c 'r=0; for d in /sys/class/net/civm*; do [ ! -e "$$d" ] || /usr/sbin/ip link set dev "$${d##*/}" down || r=1; done; exit $$r'
+
+[Install]
+WantedBy=multi-user.target

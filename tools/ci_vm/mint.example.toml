@@ -1,0 +1,14 @@
+# Where runner configs are made (tools/ci_vm/mint.py --config). docs/ci-runner-vms.md is the page.
+
+org = "example-organization"
+runner_group_id = 2
+# max_proof_age_hours = 30
+
+[hosts.first]
+command = ["ssh", "first-host", "sudo", "-n", "/usr/bin/python3", "/opt/stackshot/tools/ci_vm/ci_vm.py", "--config", "/etc/ci-vm/config.toml"]
+labels = ["self-hosted", "heavy"]
+
+# A Windows host, through WSL2:
+# [hosts.windows]
+# command = ["ssh", "windows-host", "wsl.exe", "-d", "ci-vm", "-u", "root", "--exec", "/usr/bin/python3", "/opt/stackshot/tools/ci_vm/ci_vm.py", "--config", "/etc/ci-vm/config.toml"]
+# labels = ["self-hosted", "light"]

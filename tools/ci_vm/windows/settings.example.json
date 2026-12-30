@@ -1,0 +1,9 @@
+{
+  "distro": "ci-vm",
+  "checkout": "/opt/stackshot",
+  "config": "/etc/ci-vm/config.toml",
+  "account": "COMPUTER\\account",
+  "presentMinutes": 5,
+  "demandMinutes": 5,
+  "standbyMinutes": 0
+}
