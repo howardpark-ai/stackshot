@@ -57,6 +57,7 @@ from stackshot.fleet import fleet as _fleet
 from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.waits import waiting as _wt
@@ -950,7 +951,9 @@ class Ctx:
     def session_state(self, who: str) -> str:
         """live | retired | gone | cloud | unknown | blind for a session reference. `live`: the session registry holds it and has not retired it, or a fleet heartbeat row
         carries its id or name and is present (running, or gone less than the grace). `cloud`: a cse_ id, which no registry holds and which is accepted. `blind`: there is no
-        registry and no heartbeat at all, so nothing can be judged and nothing is refused."""
+        registry and no heartbeat at all, so nothing can be judged and nothing is refused. A session of an agents VM goes by that VM instead (fleet/vm_sessions.py)."""
+        if vm := _vm.of(who, self.now):
+            return "retired" if vm.state == "gone" else "live"
         try:
             sid = _sr.resolve(who)
             row = _sr.row(sid) if sid else None

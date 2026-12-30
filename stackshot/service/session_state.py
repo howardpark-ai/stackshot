@@ -9,7 +9,8 @@ never anything in the request. A push replaces that VM's last report and no othe
 Off unless the instance config's `[session_state] boards` lists the board's name (`main` for the main board): a VM key is otherwise refused here as on every `/client` route, and nothing is shown.
 The table routes nothing: it is no part of `[agents_box]`, which says where a board's agents run.
 
-The report is for reading alone: it starts no turn, sends no notice and moves no item, and no stall, hand-on or alarm reads it (only the route and the `sessions` tool import this module). It is one file,
+Storing a report starts no turn, sends no notice and moves no item. The file it leaves is also what says whether a session of that VM is there (fleet/vm_sessions.py): the wakes, messages and mover checks read it
+there, and show nothing of the report's words. It is one file,
 `<paths.state>/session-state.json` (mode 0600), written whole and renamed over the last one, so no database holds it."""
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.core import nums as _nums
 from stackshot.core import readonly as _ro
-from stackshot.fleet import clients as _clients, liveness as _lv, owners as _owners, sessions_registry as _sr
+from stackshot.fleet import clients as _clients, liveness as _lv, owners as _owners, sessions_registry as _sr, vm_sessions as _vm
 from stackshot.registry import agents as _registry_agents
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import member_scope as _scope
@@ -38,10 +39,10 @@ MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk
 ACTIVITIES = ("working", "idle", "asleep", "unknown")       # "unknown": a status the sender does not recognise
 WINDOWS = ("none", "permission", "question", "startup", "other", "unknown")      # "startup": held at a window before its first turn; "unknown": a screen the sender could not read or did not recognise, never "none"
 
-FILE = "session-state.json"   # in <paths.state>
+FILE = _vm.REPORT_FILE        # in <paths.state>
 MAX_BYTES = 64_000
 SESSIONS_MAX = 200
-STALE_S = 600.0             # a report older than this is shown as no report, never as what it last said
+STALE_S = _vm.STALE_S       # a report older than this is shown as no report, never as what it last said
 AHEAD_S = 300.0             # a stored report dated further than this ahead of the server's clock does not make another "older"
 TIME_MAX = 1e11             # a time is epoch seconds, small enough to be drawn as a date
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")

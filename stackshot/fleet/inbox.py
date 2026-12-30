@@ -44,8 +44,8 @@ def label(sender: str, text: str) -> str:
     return f"from: {sender}\n{text}" if sender else text
 
 
-def _locked():
-    return _flock.held(DIR / "lock")
+def _locked(root: Path | None = None):
+    return _flock.held((root or DIR) / "lock")
 
 
 def _leases() -> dict[str, float]:
@@ -163,9 +163,11 @@ def stale_kind(text: Any) -> str:
         return ""
 
 
-def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: str = "", kind: str = "") -> str:
+def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: str = "", kind: str = "",
+        root: Path | None = None, vm: str = "", cross: bool = False) -> str:
     """One line for a session → its id. `to` = a transcript uuid, a pane name or a permanent session id, as the caller addressed it; `sender` goes out
-    as the line's `from:`; `kind` (clean_kind) is stored with the line when given, so the digest can tell a notice that asks its recipient to act from one that does not. The permanent id the reference resolves to is stored on the line (`pid`) and is what a poll matches by."""
+    as the line's `from:`; `kind` (clean_kind) is stored with the line when given, so the digest can tell a notice that asks its recipient to act from one that does not. The permanent id the reference resolves to is stored on the line (`pid`) and is what a poll matches by.
+    A line for a VM session (fleet/vm_sessions.py): `vm` is the one machine that may be handed it, `root` the inbox of the board that machine asks, and `cross` says that board is not this one."""
     src = "msg" if src == "msg" else "hub"
     ref = str(to).strip()
     pid = _live_pid(ref)                  # from what the caller wrote, before it is turned into an address: a permanent id, a transcript id or a name all end here
@@ -176,12 +178,18 @@ def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: 
         uuid, name = _by_name(idx).get(to, ""), to      # to a pane mid-relaunch records its id; a retired namesake never takes it
     if pid:
         name = _sr.display_name(pid) or name            # the name is for people: the session's name now
+    if vm:
+        uuid, name = "", to if not UUID.match(to) else name      # the transcript this board last saw may be an old machine's: the VM's is matched by name
+    if cross:
+        pid = ""
     iid = f"{int((time.time() if now is None else now) * 1000):013d}-{secrets.token_hex(3)}"
     it = {"id": iid, "ts": time.time() if now is None else now, "src": src, "to": to, "uuid": uuid, "name": name, "pid": pid, "text": text, "from": sender}
     if clean_kind(kind):
         it["kind"] = clean_kind(kind)
-    with _locked():
-        d = DIR / src; d.mkdir(parents=True, exist_ok=True)
+    if vm:
+        it.update(vm=vm, **({"cross": True} if cross else {}))
+    with _locked(root):
+        d = (root or DIR) / src; d.mkdir(parents=True, exist_ok=True)
         tmp = d / f".{iid}.tmp"
         json.dump(it, open(tmp, "w", encoding="utf-8"), ensure_ascii=False); os.replace(tmp, d / f"{iid}.json")
     return iid
@@ -208,8 +216,8 @@ def peek(ids: list[str]) -> list[dict[str, Any]]:
     return out
 
 
-def exists(iid: str) -> bool:
-    return bool(_well_formed([iid])) and any((DIR / s / f"{iid}.json").exists() for s in SOURCES)
+def exists(iid: str, root: Path | None = None) -> bool:
+    return bool(_well_formed([iid])) and any(((root or DIR) / s / f"{iid}.json").exists() for s in SOURCES)
 
 
 def lines_of(p: Path) -> list[str]:
@@ -400,7 +408,7 @@ def take(live: dict[str, str], known: set[str] | None = None, only_src: str | No
         leases = {k: v for k, v in _leases().items() if v > now}
         flags = {s: blocked(s) for s in SOURCES}
         for it in _items(only_src):
-            if it["id"] in leases:
+            if it["id"] in leases or (taker and it.get("vm") and it["vm"] != taker):
                 continue
             if _stale.expired(it, now):             # an automatic notice that waited past the cutoff goes whether or not a session can take it now (a retired session's lines would otherwise wait for ever)
                 _drop(it, leases, "older than the cutoff")
@@ -418,7 +426,8 @@ def take(live: dict[str, str], known: set[str] | None = None, only_src: str | No
             if u:
                 out.setdefault((u, it["src"]), []).append(it)
         for (u, src), its in list(out.items()):
-            keep, dropped = _stale.screen(its, {u, live.get(u, ""), *(k for it in its for k in _keys(it))}, now)     # a notice whose item has closed, moved or been parked again since is not handed out
+            keep, dropped = _stale.screen([it for it in its if not it.get("cross")], {u, live.get(u, ""), *(k for it in its for k in _keys(it))}, now)     # a notice whose item has closed, moved or been parked again since is not handed out
+            keep = [it for it in its if it.get("cross") or it in keep]      # another board's items cannot be read here
             for it, why in dropped:
                 _drop(it, leases, why)
             if keep:

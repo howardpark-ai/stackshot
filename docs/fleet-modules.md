@@ -224,7 +224,7 @@ the line here, and the machine's puller (puller.py) asks for what is waiting for
 the CLI's own inbox, and confirms. One file per item, `<state>/inbox/<source>/<id>.json`:
 
 ```text
-    {id, ts, src: hub|msg, to: <as addressed: a transcript uuid or a pane name>, uuid, name, pid, text[, from][, kind]}
+    {id, ts, src: hub|msg, to: <as addressed: a transcript uuid or a pane name>, uuid, name, pid, text[, from][, kind][, vm][, cross]}
 ```
 
 `pid` is the PERMANENT session id the line is for (`sessions_registry.py`), resolved when the line is put (code finds a
@@ -233,6 +233,8 @@ the line to whichever live transcript carries that id (`_carriers`), so a relaun
 `name` keeps the session's name for display. A line with no `pid` (a name the registry does not know, a registry that was down, a line stored before an earlier change)
 is matched as before: by the id and the name it carried when it was put (`uuid`, `name`). `uuid` and `name` are what `to` meant when the line was put,
 so a line addressed to a pane that was since retired and spawned again under the same name finds the new pane instead of stranding under the old id.
+
+A line with `vm` (a session on a board's agents VM, `fleet/vm_sessions.py`) is handed to that machine alone, whatever another machine's rows say; with `cross` it came from another board of the host, whose items this board cannot read, so the stale-notice screen passes it.
 
 A line handed to a puller is leased, not removed: it goes when the puller confirms it (ack), and is offered again when
 the lease runs out. The pause flags and held lists of the reboot hooks apply here too: a paused source hands nothing out,

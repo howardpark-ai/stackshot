@@ -74,6 +74,9 @@ def gone_why(name: str, age: float = 0.0, now: float | None = None, view: tuple[
             return ""
         from stackshot.fleet import liveness as _lv
         from stackshot.fleet import sessions_registry as _sr
+        from stackshot.fleet import vm_sessions as _vm
+        if _vm.stands(n):
+            return ""
         v = view or _view()
         if v is None or getattr(v[0], "unreadable", None) or not len(v[0]):
             return ""

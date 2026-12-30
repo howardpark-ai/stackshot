@@ -44,6 +44,7 @@ from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, l
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates, model as _model, nextlines as _nl, steps as _steps
@@ -1958,6 +1959,18 @@ def door_target(owner: str, gid: str = "", tag: str = "") -> str:
 NOTICE_STAND_IN: "Callable[..., Any] | None" = None      # a test's sender for tell_woken (tests/_env.notices); None in a running server
 
 
+def _vm_taker(to: str, gid: str, tag: str) -> str:
+    """Who has a wake for the VM session `to` today, were it not there: push.py lists the line with it, and it gets a copy when the VM does not take the line (fleet/vm_sessions.py). "" for any other line."""
+    try:
+        if tag not in _wake_route.WAKE_TAGS or _vm.of(to) is None:
+            return ""
+        from stackshot.service import fleet_events as _fe      # noqa: PLC0415 — it imports this module
+        return _fe.wake_taker(_hold_project(to, gid), to, skip=lambda w: "the session itself" if w == to or _sr.same(w, to) else "")[0]
+    except Exception as e:  # noqa: BLE001  — without a name the copy goes the way a message would
+        print(f"{tag}: {gid} the taker of {to} not read ({e.__class__.__name__}: {e})", file=sys.stderr, flush=True)
+        return ""
+
+
 def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict[str, Any] | None" = None) -> "threading.Thread | None":
     """The wake pass's one line to the item's mover, through push.py in the background (as the keeper relay sends). A
     failure is a stderr line and, since the owner's one rule, a record on the item (record_undelivered), never an exception: the
@@ -1989,7 +2002,7 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
         pass
     def push(to: str, text: str) -> tuple[str, str]:
         r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, text], text=True, timeout=110,
-                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open", "ANCHOR_PUSH_TAKER": _vm_taker(to, gid, tag)})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
         return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:
