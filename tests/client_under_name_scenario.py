@@ -24,7 +24,7 @@ TOKEN, TOKEN_W, TOKEN_ELSEWHERE, TOKEN_WRONG = ("t" * 20 + c * 20 for c in "abcd
 toml = _instance.apply(_instance.base_toml())
 toml = _instance.set_person(toml, "member-a")
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}/bd"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{MEMBER}"]'),
-                 (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^machine = ""', rf'\g<1>machine = "{VM}"'),
+                 (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^machine = ""', rf'\g<1>machine = ["{VM}", "token-vm"]\ntoken_machines = ["token-vm"]'),
                  (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^app_dir = ""', rf'\g<1>app_dir = "{tmp}/no-app"'), (r'(?ms)^(\[vm_github\][^\n]*\n.*?)^write = \[\]', r'\g<1>write = ["example-org/example-repo"]')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += '\n[web]\npath_prefix = "bd"\nclient_api_under_name = true\n'

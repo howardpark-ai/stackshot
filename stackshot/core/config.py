@@ -1320,10 +1320,12 @@ def _vm_machines(v: Any, _: Any) -> tuple[str, ...]:      # one machine token's 
 
 
 VM_GITHUB_MACHINE: Setting[Any] = Setting("vm_github", "machine", (), _vm_machines)      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
-VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
+VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py; write and read, and app_dir outside a group, give nobody a token
 VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
 VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
 VM_GITHUB_SESSIONS: Setting[Any] = Setting("vm_github", "sessions", [], _as_is)      # judged by service/member_scope.py
+VM_GITHUB_TOKEN_MACHINES: Setting[Any] = Setting("vm_github", "token_machines", (), _vm_machines)      # of `machine`, those given a token; these two judged by service/vm_github.py
+VM_GITHUB_GROUP: Setting[Any] = Setting("vm_github", "group", {}, _as_is)
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
@@ -1440,7 +1442,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
                                       HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
                                       HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
-                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS,
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS, VM_GITHUB_TOKEN_MACHINES, VM_GITHUB_GROUP,
                                       CROSSING_REPORT_ENABLED, CROSSING_REPORT_TO, CROSSING_REPORT_SENDER,
                                       REFUSAL_REPORT_ENABLED, REFUSAL_REPORT_TO, REFUSAL_REPORT_TOP, REFUSAL_REPORT_SENDER,
                                       RULEBOOK_ENABLED, RULEBOOK_FILES, RULEBOOK_KEEPER, RULEBOOK_TERMS, RULEBOOK_SERVER, RULEBOOK_SALA, RULEBOOK_HELP_VERBS, RULEBOOK_SENDER, RULEBOOK_SALA_LIB, RULEBOOK_SALA_KEEPER,

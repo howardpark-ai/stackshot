@@ -200,6 +200,23 @@ with TestClient(app, raise_server_exceptions=False) as web:
         setting(True)
         check(f"control, setting off: the VM's token is not held to the allow-list: {method} {what}", not got, answer)
 
+    # ---------------------------------------------------------------- the one route more: the GitHub tokens, for a machine [vm_github] token_machines names
+    held_table = _cfg.CFG["vm_github"]
+    _cfg.CFG["vm_github"] = {**held_table, "machine": [VM, OTHER], "token_machines": [VM]}
+
+    def github(machine, prefix, method="POST"):
+        r = web.request(method, prefix + "/client/vm-github-tokens", headers={"Authorization": "Bearer " + TOKENS[machine]}, follow_redirects=False)
+        return r.status_code, r.text
+
+    for door, prefix in DOORS:
+        status, text = github(VM, prefix)
+        check(f"GitHub tokens {door}: a token machine reaches the route", status == 503 and "vm_github.group" in text, (status, text))      # no group table here, so nothing is minted
+        status, text = github(OTHER, prefix)
+        check(f"GitHub tokens {door}: a VM that token_machines leaves out is refused", status == 403 and _reach.VM_TOKEN_CLOSED in text, (status, text))
+        status, text = github(VM, prefix, "GET")
+        check(f"GitHub tokens {door}: no other method", status in (403, 405), (status, text))
+    _cfg.CFG["vm_github"] = held_table
+
     # ---------------------------------------------------------------- another machine's own session and the line that waits for it
     status, out = post(OTHER, "register", {"uuid": uid(301), "name": AWAY}, prefix="")
     check("control: another machine registers a session of its own at the root", status == 200, (status, out))

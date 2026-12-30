@@ -46,7 +46,8 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
 })
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
-# Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the machines [vm_github] names (service/vm_github.py),
+# /client/vm-github-tokens is not among these: web/app.py lets it through for a machine [vm_github] token_machines names, and for no other.
+# Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to those machines (service/vm_github.py),
 # and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({

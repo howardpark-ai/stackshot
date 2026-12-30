@@ -1,13 +1,15 @@
 """vm_github.py: one VM's GitHub installation tokens, minted by the server so the GitHub App's private key never leaves this machine.
 
-  `POST /client/vm-github-tokens`  `Authorization: Bearer <a machine token [vm_github] machine names>`; the body and the query are never read
+  `POST /client/vm-github-tokens`  `Authorization: Bearer <a machine token [vm_github] token_machines names>`; the body and the query are never read
   → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
-  404 while [vm_github] is not set; 401 for no machine token (a pass, a session's key, a sign-in and no header alike); 403 for another machine's token; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
+  404 while the route is off; 401 for no machine token (a pass, a session's key, a sign-in and no header alike); 403 for a machine token_machines does not name and for one that is given no repository; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
 
-[vm_github] machine, app_dir, write, read (stackshot.example.toml). `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem
-there unless `key` names it). One token per owner, since an installation belongs to one account and a token has one permission set for all of its repositories.
+[vm_github] machine, token_machines, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token: none while that key is not written. Tokens come from the
+[vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` is `{ contents = "write" }` and nothing else (`metadata = "read"` may be written beside it), and `read` is left out or empty. A wider or
+misspelt value refuses every machine; nothing is widened or passed over. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
+`key` names it). One token per owner, since an installation belongs to one account.
 
-Each token is asked of GitHub with the repositories and the permissions written here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
+Each token is asked of GitHub with the repositories and the permissions said here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
 error text holds a token, the key or a text GitHub sent."""
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ import base64
 import datetime as dt
 import http.client
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -23,48 +26,94 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from stackshot.core import config as _cfg
 
-WRITE = {"actions": "read", "checks": "read", "contents": "write", "issues": "write", "metadata": "read", "pull_requests": "write"}
-READ = {k: "read" for k in WRITE}
-_REPO = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*)/((?!\.{1,2}$)[A-Za-z0-9._-]+)")
+PERMISSIONS = {"contents": "write", "metadata": "read"}     # all a token is ever asked for
+_GROUP_KEYS = frozenset({"machines", "app_dir", "permissions", "write", "read"})
+REPO = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*)/((?!\.{1,2}$)[A-Za-z0-9._-]+)")
 
 
 class Failed(Exception):
     """A mint that cannot be done. The text is written by this module alone, so it is safe to log and to answer."""
 
 
-def machines() -> tuple[str, ...]:
-    """The machines whose tokens are served, none while the route is off."""
+class Grant(NamedTuple):
+    """What one token is asked for: its permissions, its repositories (names, all of one account) and the App folder it is minted from."""
+    permissions: dict[str, str]
+    names: list[str]
+    app: Path
+
+
+def table() -> dict[str, Any]:
+    """[vm_github] as written, {} when it is no table."""
     v = _cfg.get("vm_github", default=None)
-    if not isinstance(v, dict) or not v.get(_cfg.VM_GITHUB_APP_DIR.key) or not (v.get(_cfg.VM_GITHUB_WRITE.key) or v.get(_cfg.VM_GITHUB_READ.key)):
+    return v if isinstance(v, dict) else {}
+
+
+def token_machines(t: dict[str, Any]) -> tuple[str, ...]:
+    """The machines of the table `t` that are given a token. Failed when one of them is not among the VMs `machine` names."""
+    listed = _cfg.VM_GITHUB_TOKEN_MACHINES.of(t)
+    if set(listed) - set(_cfg.VM_GITHUB_MACHINE.of(t)):
+        raise Failed("[vm_github] token_machines names a machine that [vm_github] machine does not")
+    return listed
+
+
+def machines() -> tuple[str, ...]:
+    """The machines whose tokens are served, none while the route is off: no token_machines, or nothing that says an App."""
+    t = table()
+    if not (t.get(_cfg.VM_GITHUB_GROUP.key) or t.get(_cfg.VM_GITHUB_APP_DIR.key)):
         return ()
-    return _cfg.VM_GITHUB_MACHINE.of(v)
+    return _cfg.VM_GITHUB_TOKEN_MACHINES.of(t)
 
 
-def _grants() -> dict[str, tuple[dict[str, str], list[str]]]:
-    """{owner: (permissions, [repository names])} of [vm_github] write and read."""
-    out: dict[str, tuple[dict[str, str], list[str]]] = {}
-    for setting, perms in ((_cfg.VM_GITHUB_WRITE, WRITE), (_cfg.VM_GITHUB_READ, READ)):
-        key, repos = setting.key, setting.value()
-        if not isinstance(repos, list):
-            raise Failed(f"[vm_github] {key} is a list of owner/name")
+def _groups(groups: Any, listed: tuple[str, ...]) -> dict[str, dict[str, Grant]]:
+    """{machine: {owner: the grant}} of the [vm_github.group.<name>] tables. Every group is judged, so one that cannot be read refuses every machine."""
+    if not isinstance(groups, dict):
+        raise Failed("[vm_github] group holds one table a group: [vm_github.group.<name>]")
+    out: dict[str, dict[str, Grant]] = {}
+    for name, g in groups.items():
+        what = f"[vm_github] group {name[:40]!r}"
+        if not isinstance(g, dict) or set(g) - _GROUP_KEYS:
+            raise Failed(f"{what} holds machines, app_dir, permissions, write and read, nothing else")
+        mine, folder, repos = g.get("machines"), g.get("app_dir"), g.get("write")
+        if not isinstance(mine, list) or not mine or any(m not in listed for m in mine):
+            raise Failed(f"{what} needs machines, each one a machine [vm_github] gives a token")
+        if not isinstance(folder, str) or not folder.strip():
+            raise Failed(f"{what} needs app_dir")
+        if g.get("permissions") not in ({"contents": "write"}, PERMISSIONS):
+            raise Failed(f'{what} permissions is {{ contents = "write" }}, nothing wider or else')
+        if g.get("read", []) != []:
+            raise Failed(f"{what} read is left out or empty: a token is given for write repositories alone")
+        if not isinstance(repos, list) or not repos:
+            raise Failed(f"{what} write is a list of owner/name")
+        grants: dict[str, Grant] = {}
         for repo in repos:
-            m = _REPO.fullmatch(repo) if isinstance(repo, str) else None
+            m = REPO.fullmatch(repo) if isinstance(repo, str) else None
             if not m:
-                raise Failed(f"[vm_github] {key} is a list of owner/name")
-            have, names = out.setdefault(m[1].lower(), (perms, []))
-            if have is not perms:
-                raise Failed(f"[vm_github] {m[1]} is in both write and read: one token has one permission set for all repositories of one account")
-            names.append(m[2])
+                raise Failed(f"{what} write is a list of owner/name")
+            grants.setdefault(m[1].lower(), Grant(PERMISSIONS, [], Path(os.path.expanduser(folder)))).names.append(m[2])
+        for machine in mine:
+            have = out.setdefault(machine, {})
+            if set(have) & set(grants):
+                raise Failed("[vm_github] a machine is given repositories of one account by two groups")
+            have.update(grants)
     return out
 
 
-def _app() -> tuple[str, dict[str, int], Path]:
-    """(the JWT issuer, {owner: installation id}, the key file) of [vm_github] app_dir."""
-    d = _cfg.path("vm_github", "app_dir")
+def source(who: str) -> dict[str, Grant]:
+    """{owner: the grant} of the token machine `who`, {} when it is given nothing."""
+    t = table()
+    listed = token_machines(t)
+    groups = t.get(_cfg.VM_GITHUB_GROUP.key)
+    if not groups:
+        raise Failed("[vm_github] needs a [vm_github.group.<name>] table: app_dir, write and read outside one give nobody a token")
+    return _groups(groups, listed).get(who, {})
+
+
+def _app(d: Path) -> tuple[str, dict[str, int], Path]:
+    """(the JWT issuer, {owner: installation id}, the key file) of the App folder `d`."""
     try:
         raw = json.loads((d / "app.json").read_text(encoding="utf-8"))
         iss = str(raw.get("client_id") or raw.get("app_id") or "")
@@ -129,17 +178,18 @@ def _checked(owner: str, perms: dict[str, str], names: list[str], got: dict[str,
     return {"token": token, "expires_at": int(expires), "repositories": have, "permissions": perms}
 
 
-def mint() -> dict[str, dict[str, Any]]:
-    """{owner: the entry} for every owner of the config, all or none: when one cannot be had, those already minted are revoked."""
-    grants = _grants()
-    iss, installs, key = _app()
-    missing = sorted(set(grants) - set(installs))
+def mint(grants: dict[str, Grant]) -> dict[str, dict[str, Any]]:
+    """{owner: the entry} for every owner of `grants`, each from the App of its grant, all or none: when one cannot be had, those already minted are revoked."""
+    apps = {owner: _app(g.app) for owner, g in grants.items()}
+    missing = sorted(owner for owner, (_iss, installs, _key) in apps.items() if owner not in installs)
     if missing:
         raise Failed(f"app.json lists no installation for {', '.join(missing)}")
     out: dict[str, dict[str, Any]] = {}
     made: list[str] = []
     try:
-        for owner, (perms, names) in sorted(grants.items()):
+        for owner in sorted(grants):
+            perms, names, _folder = grants[owner]
+            iss, installs, key = apps[owner]
             jwt = _jwt(iss, key)
             account = _api("GET", f"/app/installations/{installs[owner]}", jwt).get("account")
             if not isinstance(account, dict) or str(account.get("login", "")).lower() != owner:
@@ -156,19 +206,25 @@ def mint() -> dict[str, dict[str, Any]]:
 
 
 def answer(who: str) -> tuple[int, dict[str, Any]]:
-    """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line. While the route is off no line is written here, so a stranger cannot fill the log; the request log still has the request."""
+    """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line. While the route is off a call with no machine token writes no line here, so a stranger cannot fill the log; the request log still has the request."""
     allowed = machines()
     if not allowed:
+        if who:
+            print(f"vm-github: machine={who} refused: the route is off", file=sys.stderr, flush=True)
         return 404, {"error": "no such write"}
     status, out, said = 500, {"error": "the tokens could not be minted"}, "failed"
     try:
         if not who:
             status, out, said = 401, {"error": "unauthorized: a machine token is required"}, "refused: not a machine token"
         elif who not in allowed:
-            status, out, said = 403, {"error": "this machine's token may not fetch these"}, "refused: not the configured machine"
+            status, out, said = 403, {"error": "this machine's token may not fetch these"}, "refused: not a token machine"
         else:
-            tokens = mint()
-            status, out, said = 200, {"tokens": tokens}, "minted for " + ", ".join(r for t in tokens.values() for r in t["repositories"])
+            grants = source(who)
+            if not grants:
+                status, out, said = 403, {"error": "this machine is given no repository"}, "refused: given no repository"
+            else:
+                tokens = mint(grants)
+                status, out, said = 200, {"tokens": tokens}, "minted for " + ", ".join(r for t in tokens.values() for r in t["repositories"])
     except Failed as e:
         status, out, said = 503 if str(e).startswith(("[vm_github]", "app.json")) else 502, {"error": str(e)}, f"failed: {e}"
     except Exception as e:  # noqa: BLE001  — its text could quote an input, so only its type is said

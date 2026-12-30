@@ -18,7 +18,7 @@ from stackshot.core import behind_door as _door, frontdoor_identity as _ident, t
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, vm_github as _vm_github
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -294,6 +294,8 @@ def _vm_token_refusal(request, route: str):
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method
     if (method, what) in _reach.VM_TOKEN_ROUTES:
+        return None
+    if (method, what) == ("POST", "/client/vm-github-tokens") and machine in _vm_github.machines():      # one route more, for a machine [vm_github] token_machines names alone
         return None
     said = what if route != "/client/{what}" or what in _reach.CLIENT_READS | _reach.CLIENT_WRITES else "{other}"      # a guessed name is the caller's words
     _reach.log_client_refusal(_scope.MACHINE + machine, method.lower(), said)

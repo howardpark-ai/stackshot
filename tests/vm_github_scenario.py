@@ -1,8 +1,9 @@
 """Scenario test for the GitHub tokens of one VM (service/vm_github.py, `POST /client/vm-github-tokens`, `client.py vm-github-tokens`) — a real server on a loopback port, a fake GitHub on another, a throwaway
 RSA key made with the openssl CLI; no network, no real login, no real key.
 
-Covers: only the machine token [vm_github] names is served (another machine's, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
-header at all are refused, with no call to GitHub); the route is off (404) until it is configured; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
+Covers: only a machine token [vm_github] token_machines names is served (another machine's, a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
+header at all are refused, with no call to GitHub); the route is off (404) until it is configured; `[web] client_api_under_name` leaves it open to a token machine alone; a token asks contents:write and metadata:read on the
+group's `write` repositories and nothing else, and a wider or misspelt group is refused; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
 permissions, one per owner, and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
 
@@ -130,19 +131,31 @@ def lines():
 
 
 # ---- off unless configured
-for name, tok in (("the VM", VM), ("nobody", None)):
-    st, _b, _h = call(tok)
+for name, tok, want in (("the VM", VM, ["vm-github: machine=builder-vm refused: the route is off"]), ("nobody", None, [])):
+    st, _b, _h = call(tok); said = lines()
     check(f"unconfigured: {name} gets 404", st == 404, st)
+    check(f"unconfigured: {name}'s lines", said == want, said)
 check("unconfigured: GitHub is not asked", ASKED == [], ASKED)
-said = lines()
-check("unconfigured: no line of its own", said == [], said)
 
-CONF = {"machine": "builder-vm", "app_dir": str(APP), "write": ["acme-org/site", "acme-org/app"], "read": ["acme/notes", "acme/tools"]}
-_cfg.CFG["vm_github"] = dict(CONF)
-for missing in ("machine", "app_dir"):
-    _cfg.CFG["vm_github"] = {**CONF, missing: ""}
+GROUP = {"machines": ["builder-vm"], "app_dir": str(APP), "permissions": {"contents": "write"}, "write": ["acme-org/site", "acme-org/app", "acme/notes", "acme/tools"]}
+CONF = {"machine": "builder-vm", "token_machines": ["builder-vm"], "group": {"build": GROUP}}
+
+
+def grouped(**keys):
+    """CONF with keys of its one group replaced or added."""
+    return {**CONF, "group": {"build": {**GROUP, **keys}}}
+
+
+def given(*names):
+    """CONF where each of `names` is a VM that is given the group."""
+    return {**grouped(machines=list(names)), "machine": list(names), "token_machines": list(names)}
+
+
+for label, off in (("no token_machines", {"machine": "builder-vm", "group": CONF["group"]}), ("an empty token_machines", {**CONF, "token_machines": []}),
+                   ("no group and no app", {"machine": "builder-vm", "token_machines": ["builder-vm"]})):
+    _cfg.CFG["vm_github"] = off
     st, _b, _h = call(VM)
-    check(f"off with no {missing}", st == 404 and ASKED == [], (st, ASKED))
+    check(f"off with {label}", st == 404 and ASKED == [], (st, ASKED))
 _cfg.CFG["vm_github"] = dict(CONF); lines()
 
 # ---- who is refused
@@ -156,7 +169,7 @@ for name, tok, want, who, hdr in (("no header", None, 401, "none", None), ("anot
     if name == "another member's VM":      # refused either as nobody (the member has no such board) or as another machine
         check(f"refused: {name}", st in (401, 403) and len(said) == 1 and "refused" in said[0], (st, said))
     else:
-        check(f"refused: {name}", st == want and said == [f"vm-github: machine={who} " + ("refused: not the configured machine" if want == 403 else "refused: not a machine token")], (st, said))
+        check(f"refused: {name}", st == want and said == [f"vm-github: machine={who} " + ("refused: not a token machine" if want == 403 else "refused: not a machine token")], (st, said))
     check(f"refused: {name} gets no token", "ghs_" not in text, text)
 check("no refusal asked GitHub", ASKED == [], ASKED)
 
@@ -167,10 +180,9 @@ doc = json.loads(text)
 check("the VM is served", st == 200 and sorted(doc["tokens"]) == ["acme", "acme-org"], (st, text))
 check("no-store", hdr.get("cache-control") == "no-store", hdr)
 posts = {p: b for m, p, b in ASKED if m == "POST"}
-W = {"actions": "read", "checks": "read", "contents": "write", "issues": "write", "metadata": "read", "pull_requests": "write"}
-check("asked of GitHub: exactly the write repositories and permissions", posts.get("/app/installations/11/access_tokens") == {"repositories": ["site", "app"], "permissions": W}, posts)
-check("asked of GitHub: exactly the read repositories, all read", posts.get("/app/installations/22/access_tokens") == {"repositories": ["notes", "tools"], "permissions": {k: "read" for k in W}}, posts)
-check("no administration or workflows anywhere", not any({"administration", "workflows"} & set(b["permissions"]) for b in posts.values()), posts)
+W = {"contents": "write", "metadata": "read"}
+check("asked of GitHub: exactly one owner's repositories, contents and metadata", posts.get("/app/installations/11/access_tokens") == {"repositories": ["site", "app"], "permissions": W}, posts)
+check("asked of GitHub: exactly the other's", posts.get("/app/installations/22/access_tokens") == {"repositories": ["notes", "tools"], "permissions": W}, posts)
 entry = doc["tokens"]["acme-org"]
 check("the entry", entry == {"token": MINTED[0 if MINTED[0].endswith("_acme-org") else 1], "expires_at": 4070908800, "repositories": ["acme-org/app", "acme-org/site"], "permissions": W}, entry)
 said = lines()
@@ -229,16 +241,35 @@ finally:
 check("standby: 503, GitHub not asked", st == 503 and text == _ro.REFUSAL and len(ASKED) == before, (st, text, ASKED[before:]))
 lines()
 
-# ---- a list of machines: each is served, and no other, a part of a name included
-_cfg.CFG["vm_github"] = {**CONF, "machine": ["builder-vm", "other-box"]}
+# ---- a list of machines: each listed one is served, and no other, a part of a name included
+_cfg.CFG["vm_github"] = given("builder-vm", "other-box")
 for name, tok in (("first", VM), ("second", OTHER)):
     st, text, _h = call(tok); said = lines()
     check(f"a list: the {name} machine is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
 for label, listed in (("a list without it", ["builder-vm", "second-vm"]), ("a longer name", ["builder-vm", "other-box-2"])):
-    _cfg.CFG["vm_github"] = {**CONF, "machine": listed}; before = len(ASKED)
+    _cfg.CFG["vm_github"] = given(*listed); before = len(ASKED)
     st, text, _h = call(OTHER)
     check(f"{label}: 403, GitHub not asked", st == 403 and len(ASKED) == before, (st, text))
 lines()
+
+# ---- a VM of `machine` that token_machines leaves out gets none; a listed one in no group gets none
+two = ["builder-vm", "other-box"]
+for label, conf, why in (("a VM of machine alone", {**CONF, "machine": two}, "refused: not a token machine"), ("a token machine in no group", {**CONF, "machine": two, "token_machines": two}, "refused: given no repository")):
+    _cfg.CFG["vm_github"] = conf; before = len(ASKED)
+    st, text, _h = call(OTHER); said = lines()
+    check(f"{label}: 403, GitHub not asked, one line", st == 403 and "ghs_" not in text and len(ASKED) == before and said == [f"vm-github: machine=other-box {why}"], (st, text, said))
+
+# ---- under [web] client_api_under_name the VM's token is held to its routes: this one is open to a token machine alone
+web_was = _cfg.CFG.get("web")
+_cfg.CFG["web"] = {**(web_was or {}), "client_api_under_name": True}
+_cfg.CFG["vm_github"] = {**CONF, "machine": two}
+st, text, _h = call(VM); said = lines()
+check("held: a token machine is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
+before = len(ASKED)
+st, text, _h = call(OTHER)
+refusal = LOG.getvalue(); lines()
+check("held: a VM of machine alone is refused at the gate, with a line", st == 403 and "board token" in text and len(ASKED) == before and "member refused: post /client/" in refusal, (st, text, refusal))
+_cfg.CFG["web"] = web_was if web_was is not None else {}
 _cfg.CFG["vm_github"] = dict(CONF)
 
 # ---- a token that names a member who is no admin is refused, though [vm_github] names it
@@ -252,7 +283,7 @@ check("a held member's token: 403, GitHub not asked", st == 403 and "ghs_" not i
 lines()
 
 # ---- a table in an included base does not count
-(T / "base.toml").write_text(f'[vm_github]\nmachine = "builder-vm"\napp_dir = "{APP}"\nwrite = ["acme-org/app"]\n')
+(T / "base.toml").write_text(f'[vm_github]\nmachine = "builder-vm"\ntoken_machines = ["builder-vm"]\napp_dir = "{APP}"\nwrite = ["acme-org/app"]\n')
 (T / "board.toml").write_text('include = "base.toml"\n')
 loaded = _cfg.load(T / "board.toml")
 kept, _cfg.CFG = _cfg.CFG, loaded
@@ -266,8 +297,12 @@ own = _cfg.load(T / "board.toml")["vm_github"]
 check("the board's own table counts, with nothing of the base's", own == {"machine": "own-vm", "app_dir": str(APP), "read": ["acme/notes"]}, own)
 
 # ---- a config or a key that cannot be used
-for label, conf in (("one owner in both lists", {**CONF, "read": ["acme-org/other"]}), ("a repo that is no owner/name", {**CONF, "write": ["stackshot"]}),
-                    ("no app.json", {**CONF, "app_dir": str(T / "nowhere")}), ("an owner with no installation", {**CONF, "read": ["third/x"]})):
+for label, conf in (("a repository in read", grouped(read=["third/x"])), ("a wider permission", grouped(permissions={"contents": "write", "pull_requests": "write"})),
+                    ("a wider metadata", grouped(permissions={"contents": "write", "metadata": "write"})), ("a misspelt level", grouped(permissions={"contents": "wrote"})),
+                    ("a misspelt permission", grouped(permissions={"content": "write"})), ("no permissions", grouped(permissions=None)), ("a misspelt group key", grouped(permisions={})),
+                    ("a repo that is no owner/name", grouped(write=["stackshot"])), ("no app.json", grouped(app_dir=str(T / "nowhere"))), ("an owner with no installation", grouped(write=["third/x"])),
+                    ("a token machine that machine does not name", {**CONF, "machine": "other-box"}),
+                    ("the lists outside a group", {"machine": "builder-vm", "token_machines": ["builder-vm"], "app_dir": str(APP), "write": ["acme-org/app"]})):
     _cfg.CFG["vm_github"] = conf; before = len(MINTED)
     st, text, _h = call(VM); said = lines()
     check(f"{label}: 503, nothing minted", st == 503 and len(MINTED) == before and len(said) == 1, (st, text, said))
