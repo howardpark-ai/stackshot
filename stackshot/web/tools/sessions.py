@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import cloud as _cloud, config as _cfg
 from stackshot.fleet import clients as _clients, fleet as _fleet, liveness as _lv, sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
-from stackshot.service import member_scope as _scope, telling as _telling
+from stackshot.service import member_scope as _scope, session_state as _state, telling as _telling
 from stackshot.web.auth import admin as _admin, oauth as _oauth
 from stackshot.web.tools.text import ZONE, _lead, load_text, _READS
 
@@ -28,25 +29,39 @@ def _machine_states() -> dict[str, str]:
         return {}
 
 
+def _report(said: dict | None, now: float | None) -> str:
+    """The end of a session's row from its VM's report (service/session_state.py), "" with none. An old report says only that there is no newer one."""
+    if said is None:
+        return ""
+    def when(at: float) -> str:
+        return f"{dt.datetime.fromtimestamp(at, ZONE):%m-%d %H:%M %Z}"
+    if (now or time.time()) - said["at"] > _state.STALE_S:
+        return f" · no report since {when(said['at'])}"
+    since = "since unknown" if said["since"] is None else f"since {when(said['since'])}"
+    return f" · VM reports {said['activity']} ({since}), mode {said['mode']}, window {said['window']}"
+
+
 def stackshot_sessions(name: str = "") -> str:
     who = _oauth._who()
     held = _scope.restricted(who)
     if held:
         _admin.log_refusal(who, "sessions")
-    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if held else None, links=not _scope.held_member(who))
+    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if held else None, links=not _scope.held_member(who),
+                             reports=_state.reported() if _state.read_by(who) else None)
 
 
 _ROLE_LABEL = {"front": "front agent", "back": "background agent"}
 
 
-def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None, links: bool = True) -> str:
+def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None, links: bool = True, reports: dict | None = None) -> str:
     """The sessions tool's answer. A session the view holds as gone is listed while it is still expected back (gone for less
     than the grace, "not running now") or while an open board item names it as mover ("not running", kept for its items); a
     session the fleet tool marks asleep (no process, its pane stays, a message wakes it) is listed as "sleeping" for as long as it is;
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
     personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
-    listed, on any board: no operator, no cloud mover (no roster says whose it is), no "Machines:" block and no machine on a session's row. `links` False (a member who is no admin): each name with no link. `now` is for tests."""
+    listed, on any board: no operator, no cloud mover (no roster says whose it is), no "Machines:" block and no machine on a session's row. `links` False (a member who is no admin): each name with no link. `reports`
+    (the board's owner alone, service/session_state.py): a session on a VM that reported it ends its row with that report. `now` is for tests."""
     states = _machine_states() if only is None else {}
     names = _fleet_names()
     shared = only is not None or _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
@@ -114,7 +129,8 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
             continue
         box = f" · {names.get(v.get('machine', ''), v.get('machine', ''))}" if only is None else ""
         link = f" — {v.get('url') or '(no link now)'}" if links else ""      # a member opens no session: the name alone
-        rows.append((v["name"].lower(), f"- {v['name']}{link}{box}{role(v['name'], sid)}{tag}"))
+        said = _report((reports or {}).get((v.get("machine"), v["name"].casefold())), now)
+        rows.append((v["name"].lower(), f"- {v['name']}{link}{box}{role(v['name'], sid)}{tag}{said}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
     out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")

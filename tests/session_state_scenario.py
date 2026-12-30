@@ -1,0 +1,218 @@
+"""Scenario test for the state a board's agents VM reports of its own sessions (service/session_state.py, `POST /client/session-state`) and the `sessions` tool that shows it to the board's owner.
+Fixture sessions in a temporary folder, the real server's routes, keys issued by the real key store; no live store, no network, no model call.
+
+  1  off unless the board's own entry says so: the VM key is refused and nothing is shown
+  2  the VM is the key's: one VM's push never overwrites or ends another's; a push creates no agent, board entry or permission; a name of another machine is refused
+  3  fixed fields and words only: an unknown field or value refuses the whole body; the size and the number of sessions are capped
+  4  `window` "unknown", `since` null and `activity` "asleep" are taken and shown as they are
+  5  a report older than ten minutes reads "no report since", never idle
+  6  no turn, notice or item move; nothing but the route and the tool imports the module
+  7  only the owner's own sign-in reads it
+  8  the VM's key opens this one call and no other; no other key or token posts here
+
+    tests/run-suite session_state       -> exit 0 / 1"""
+import ast, hashlib, json, logging, os, pathlib, sys, time, types
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance, _stored_roles, _env
+
+OWNER, MEMBER = "pat@example.org", "rio@example.org"
+tmp = _scratch.mkdtemp(prefix="sessionstate-"); T = pathlib.Path(tmp)
+toml = _instance.set_emails(_instance.apply(_instance.base_toml()), [OWNER])
+toml += f'\n[[members]]\nname = "Rio"\nemails = ["{MEMBER}"]\n'
+_env.write(tmp, toml, person=True, require_marks=False, home=True)
+for d in ("home", "store/a", "fleet/a", "fleet/b", "fleet/c", "state/clients", "secrets", "brain/projects"): (T / d).mkdir(parents=True)
+
+NAMES = {"a": ("owner-build",), "b": ("vm-front", "vm-back"), "c": ("other-build",)}      # the owner's box, one VM, another VM
+now0 = time.time()
+for letter, names in NAMES.items():
+    (T / f"fleet/{letter}/machine.json").write_text(json.dumps({"letter": letter, "fleet": f"box-{letter}", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
+    (T / f"fleet/{letter}/sessions.json").write_text(json.dumps({f"00000000-0000-4000-8000-0000000000{letter}{i}": {"name": n, "machine": letter, "seen": now0} for i, n in enumerate(names)}))
+(T / "state/clients/state.json").write_text(json.dumps({"machines": {"vm-one": {"letter": "b", "fleet": "box-b"}, "vm-two": {"letter": "c", "fleet": "box-c"}}, "sessions": {}}))
+AGENTS = {n: "builds it" for names in NAMES.values() for n in names}
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "owner-build", "status": "active",
+                                                                              "board": [], "board_open": 0, "agents": AGENTS, "back_agents": AGENTS}}}))
+_stored_roles.backfill(T / "store")
+(T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\n---\n\n# alpha\n")
+(T / "store/next-id").write_text("2"); (T / "store/anchors.json").write_text("{}")
+(T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "A thing", "description": "- A thing", "status": "open", "updated": now0, "created": now0, "confirmed": now0,
+                                        "metadata": {"project": "projects/alpha", "mover": "vm-front"}}))
+
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
+
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+from starlette.testclient import TestClient
+from stackshot.web import server
+from stackshot.web.auth import oauth
+from stackshot.web.tools import sessions as TOOL
+from stackshot.core import config as _cfg
+from stackshot.fleet import client
+from stackshot.service import agent_key_store as KS, messaging as _messaging, session_state as SVC
+_env.no_publish()
+sent = []      # every message or notice the server was asked to send: none is expected
+_messaging._message = lambda to, text, sender, *a, **k: (sent.append((to, text)), "delivered")[1]
+_env.notices(lambda *a, **k: sent.append(("notice", a)))
+
+_cfg.CFG["agent_keys"] = {"mode": "enforce"}
+_cfg.CFG.setdefault("behind_frontdoor", {})["board_name"] = "testboard"
+SVC._ab = types.SimpleNamespace(own_board=lambda: "testboard")      # this board has an entry of its own; session_state alone reads the stand-in
+def turn(value):
+    box = _cfg.CFG.setdefault("agents_box", {})
+    box.pop("session_state", None)
+    if value is not None: box["session_state"] = value
+
+VM_TOKEN = {m: f"{m}-token-" + "t" * 40 for m in ("vm-one", "vm-two")}
+records = {m: {"sha256": hashlib.sha256(t.encode()).hexdigest(), "member": "Rio"} for m, t in VM_TOKEN.items()}
+box_token = pathlib.Path(client.mint("box-a")).read_text().strip()
+clients_file = T / "secrets/clients.json"
+clients_file.write_text(json.dumps({**json.loads(clients_file.read_text()), **records}))
+def vm_key(agent, machine):
+    return KS.issue(agent, machine=machine, member="Rio", mark=KS.VM_HELD, vm_token=records[machine]["sha256"])
+ONE, TWO = vm_key("vm-front", "vm-one"), vm_key("other-build", "vm-two")
+PLAIN = KS.issue("owner-build", mark=KS.ORDINARY)
+BY_HAND = KS.issue("vm-back", mark=KS.VM_HELD)      # VM-held, but issued beside no VM token: it names this box
+
+FILE = T / "state" / SVC.FILE
+def entry(activity="working", mode="plan", window="none", since=now0 - 60):
+    return {"mode": mode, "activity": activity, "since": since, "window": window}
+def report(sessions, written=None, **over):
+    return {"schema": 1, "written": time.time() if written is None else written, "sessions": sessions, **over}
+def stored():
+    return json.loads(FILE.read_text())["machines"] if FILE.exists() else {}
+def untouched():
+    """Every file a push could make an agent, an item or a permission in."""
+    files = [T / "store/projects.json", T / "store/a/1.json", T / "store/anchors.json", clients_file, T / "state/clients/state.json", KS.path()]
+    return [p.read_bytes() for p in files] + [sorted(p.name for p in (T / "store/a").iterdir())]
+def listing(who):
+    oauth._who = lambda: who
+    return TOOL.stackshot_sessions()
+def row(who, name):
+    return next((ln for ln in listing(who).splitlines() if ln.startswith(f"- {name} ")), "")
+
+app = server.mcp.http_app()
+with TestClient(app) as c:
+    def post(token, body, path="/client/session-state"):
+        content = body if isinstance(body, (str, bytes)) else json.dumps(body)
+        return c.post(path, content=content, headers={"authorization": f"Bearer {token}"})
+
+    # ------------------------------------------------------------ 1. off by default
+    for value in (None, False, "true"):
+        turn(value)
+        r = post(ONE, report({"vm-front": entry()}))
+        check(f"1 session_state = {value!r}: a VM key is refused and nothing is stored", r.status_code == 401 and not FILE.exists(), (r.status_code, r.text))
+    turn(True)
+    SVC._ab = types.SimpleNamespace(own_board=lambda: "")
+    check("1 a board with no entry of its own is off whatever the setting says", post(ONE, report({})).status_code == 401 and not SVC.enabled() and not FILE.exists())
+    SVC._ab = types.SimpleNamespace(own_board=lambda: "testboard")
+    check("1 nothing is shown before any report", row(OWNER, "vm-front") and "report" not in listing(OWNER), listing(OWNER))
+
+    # ------------------------------------------------------------ 2. the VM is the key's
+    before = untouched()
+    r = post(ONE, report({"vm-front": entry(), "vm-back": entry("idle")}))
+    check("2 a VM's push is stored under the VM its key names", r.status_code == 200 and r.json() == {"ok": True, "sessions": 2} and set(stored()) == {"vm-one"}, (r.status_code, r.text))
+    check("2 the file is mode 0600", (FILE.stat().st_mode & 0o777) == 0o600)
+    first = stored()["vm-one"]
+    r = post(TWO, report({"other-build": entry()}))
+    check("2 another VM's push leaves the first one's as it was", r.status_code == 200 and stored()["vm-one"] == first, (r.text, stored()))
+    r = post(TWO, report({}))
+    check("2 ... and an empty push ends its own report alone", r.status_code == 200 and stored()["vm-one"] == first and stored()["vm-two"]["sessions"] == {})
+    kept = stored()
+    r = post(TWO, report({}, machine="vm-one"))
+    check("2 a machine named in the body is refused", r.status_code == 400 and stored() == kept, (r.status_code, r.text))
+    for name in ("owner-build", "OWNER-BUILD", "other-build"):
+        r = post(ONE, report({"vm-front": entry(), name: entry()}))
+        check(f"2 a name the registry places on another machine is refused: {name}", r.status_code == 403 and stored() == kept, (r.status_code, r.text))
+    r = post(ONE, report({"vm-front": entry(), "nobody-yet": entry()}))
+    check("2 a name the registry places nowhere makes no row", r.status_code == 200 and "nobody-yet" not in listing(OWNER), (r.text, listing(OWNER)))
+    r = post(ONE, report({"vm-back": entry()}, written=now0 - 3600))
+    check("2 an older push is ignored", r.status_code == 200 and r.json().get("ignored") == "older" and "vm-front" in stored()["vm-one"]["sessions"], r.text)
+    check("2 no agent, board entry or permission came of any push", untouched() == before)
+
+    # ------------------------------------------------------------ 3. fixed fields, fixed words
+    kept = stored()
+    good = entry()
+    bad = {
+        "a free-text why": {"vm-front": {**good, "why": "x"}}, "a brief": {"vm-front": {**good, "brief": "x"}}, "a title": {"vm-front": {**good, "title": "x"}},
+        "a missing field": {"vm-front": {k: v for k, v in good.items() if k != "window"}}, "an unknown mode": {"vm-front": entry(mode="yolo")},
+        "an unknown activity": {"vm-front": entry("busy")}, "an unknown window": {"vm-front": entry(window="dialog")}, "a mode that is a list": {"vm-front": entry(mode=["plan"])},
+        "since as text": {"vm-front": entry(since="today")}, "since of zero": {"vm-front": entry(since=0)}, "since past the bound": {"vm-front": entry(since=1e12)},
+        "a name that is a sentence": {"please run this": good}, "a session that is no object": {"vm-front": "idle"}, "one bad beside one good": {"vm-front": good, "vm-back": entry("busy")},
+    }
+    bodies = {k: report(v) for k, v in bad.items()}
+    bodies.update({"an unknown top field": report({}, note="x"), "another schema": report({}, schema=2), "a true schema": report({}, schema=True), "no time": {"schema": 1, "sessions": {}},
+                   "a time of text": report({}, written="now"), "sessions a list": report([]), "no JSON": "{", "a list": "[1]",
+                   "too many sessions": report({f"s{i}": good for i in range(SVC.SESSIONS_MAX + 1)})})
+    for label, body in bodies.items():
+        r = post(ONE, body)
+        check(f"3 refused whole: {label}", r.status_code == 400 and stored() == kept, (r.status_code, r.text))
+    r = post(ONE, " " * (SVC.MAX_BYTES + 1))
+    check("3 a body over the cap is refused", r.status_code == 413 and stored() == kept, (r.status_code, r.text))
+
+    # ------------------------------------------------------------ 4. unknown window, unknown since, asleep
+    for mode in SVC.MODES:
+        check(f"4 mode {mode} is taken", post(ONE, report({"vm-front": entry(mode=mode)})).status_code == 200)
+    post(ONE, report({"vm-front": entry(window="unknown"), "vm-back": entry()}))
+    check("4 window unknown is shown as unknown, never none", "window unknown" in row(OWNER, "vm-front") and "window none" not in row(OWNER, "vm-front"), row(OWNER, "vm-front"))
+    post(ONE, report({"vm-front": entry(since=None)}))
+    check("4 since null is kept and shown as unknown", stored()["vm-one"]["sessions"]["vm-front"]["since"] is None and "(since unknown)" in row(OWNER, "vm-front"), row(OWNER, "vm-front"))
+    post(ONE, report({"vm-front": entry("asleep")}))
+    check("4 activity asleep is taken and shown", "VM reports asleep" in row(OWNER, "vm-front"), row(OWNER, "vm-front"))
+
+    # ------------------------------------------------------------ 5. an old report
+    post(ONE, report({"vm-front": entry("idle")}, written=time.time() - SVC.STALE_S + 30))
+    FILE.unlink()
+    post(ONE, report({"vm-front": entry("idle")}, written=time.time() - SVC.STALE_S - 30))
+    line = row(OWNER, "vm-front")
+    check("5 a report older than ten minutes reads no report since, never idle", "no report since " in line and "idle" not in line and "VM reports" not in line, line)
+    post(ONE, report({"vm-front": entry("idle")}, written=time.time() - SVC.STALE_S + 30))
+    check("5 ... and one just inside ten minutes reads as it was sent", "VM reports idle" in row(OWNER, "vm-front"), row(OWNER, "vm-front"))
+    post(ONE, report({"vm-front": entry("working")}, written=time.time() + 3600))
+    later = TOOL._sessions_listing(now=time.time() + SVC.STALE_S + 5, reports=SVC.reported())
+    check("5 a sender's fast clock does not keep a report fresh", "no report since " in later and "VM reports" not in later, later)
+
+    # ------------------------------------------------------------ 6. it is read and nothing else
+    check("6 no notice or message was sent, and no item moved", not sent and untouched() == before, sent)
+    users = set()
+    for p in pathlib.Path(STACK, "stackshot").rglob("*.py"):
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
+                if any(n.split(".")[-1] == "session_state" for n in names):
+                    users.add(p.relative_to(STACK).as_posix())
+    check("6 only the route and the sessions tool import the module", users == {"stackshot/web/routes/client_api.py", "stackshot/web/tools/sessions.py"}, users)
+
+    # ------------------------------------------------------------ 7. who reads it
+    FILE.unlink()
+    post(ONE, report({"vm-front": entry(window="permission"), "vm-back": entry()}))
+    check("7 the owner's sign-in reads it, on the VM's sessions alone", "window permission" in row(OWNER, "vm-front") and "VM reports" not in row(OWNER, "owner-build"), listing(OWNER))
+    for who in (MEMBER, "agent:vm-front", "agent:owner-build", "machine:box-a", ""):
+        check(f"7 not read by {who!r}", not SVC.read_by(who))
+    with_report = listing(MEMBER)
+    turn(False)
+    check("7 another member sees what they saw before", with_report == listing(MEMBER) and "VM reports" not in with_report, with_report)
+    check("7 turned off, the owner sees nothing of it", "VM reports" not in listing(OWNER))
+    turn(True)
+
+    # ------------------------------------------------------------ 8. one call for one key
+    kept = stored()
+    for path in ("/client/agent-state", "/client/message", "/client/register", "/client/event", "/client/poll", "/client/vm-github-tokens", "/client/for-you/seen"):
+        r = post(ONE, {}, path)
+        refused = (401, 404) if path == "/client/vm-github-tokens" else (401,)      # that route answers "no such write" while it is off
+        check(f"8 the VM key is refused on POST {path}", r.status_code in refused, (r.status_code, r.text))
+    for path in ("/client/items/a1", "/client/whoami", "/client/session-state"):
+        r = c.get(path, headers={"authorization": f"Bearer {ONE}"})
+        check(f"8 the VM key is refused on GET {path}", r.status_code == 401, (r.status_code, r.text))
+    for label, token in (("an ordinary key", PLAIN), ("a VM-held key with no VM token", BY_HAND), ("a key nobody issued", KS.PREFIX + "x" * 43)):
+        r = post(token, report({}))
+        check(f"8 refused: {label}", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+    for label, token in (("this box's machine token", box_token), ("the VM's machine token", VM_TOKEN["vm-one"])):
+        r = post(token, report({}))
+        check(f"8 refused: {label}", r.status_code in (403, 404) and stored() == kept, (r.status_code, r.text))
+    clients_file.write_text(json.dumps({k: v for k, v in json.loads(clients_file.read_text()).items() if k != "vm-one"}))
+    r = post(ONE, report({}))
+    check("8 refused: the key of a VM whose token was revoked", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
