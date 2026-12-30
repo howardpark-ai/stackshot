@@ -61,14 +61,20 @@ async def item_brief(request: Request) -> Response:
 
 async def drawn(request: Request, gid: str, bare: bool = False, counts_later: bool = False) -> Response:
     """The item's full view (or with `bare` its article), drawn off the event loop. The caller has passed the sign-in."""
-    box = _answer_box(request, _signin._ui_email(request), gid)
-    try:
-        framed = request.headers.get("sec-fetch-dest") == "iframe"      # a shell's frame: only this origin may frame a page (web/frame_guard.py)
-        with item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
-            page = await _timing.in_thread(_draw, gid, box, bare, _my_boards.admin_chips(request, mark=False), counts_later, framed)
-    except KeyError:
-        return PlainTextResponse("no such item", status_code=404)
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    with _timing.write("item_panel" if bare else "item_full", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS) as timed:
+        box = _answer_box(request, _signin._ui_email(request), gid)
+        _timing.sign_in_done()
+        try:
+            with _timing.part("chips"):
+                marks = _my_boards.admin_chips(request, mark=False)
+            framed = request.headers.get("sec-fetch-dest") == "iframe"      # a shell's frame: only this origin may frame a page (web/frame_guard.py)
+            with item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
+                page = await _timing.in_thread(_draw, gid, box, bare, marks, counts_later, framed)
+        except KeyError:
+            if timed is not None:
+                timed.refused = True
+            return PlainTextResponse("no such item", status_code=404)
+        return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
 def register(mcp, *, contact_label) -> None:

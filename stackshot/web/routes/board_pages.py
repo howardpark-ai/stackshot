@@ -126,27 +126,33 @@ async def _item_page(request: Request, gid: str):
     if _my_boards.enabled() and not _my_boards.render_read(request):      # in the shell an item's address shows its full view
         from stackshot.web.routes import brief      # at the call: that module reads this one
         return await brief.drawn(request, gid, counts_later=True)
-    email = _signin._ui_email(request)
-    rmod = _ui_mods()[0]
-    box = _answer_box(request, email, gid)
-    chips = _my_boards.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+    with _timing.write("item_page", request.scope.get(_timing.ARRIVED), _timing.ITEM_PARTS) as timed:
+        email = _signin._ui_email(request)
+        _timing.sign_in_done()
+        rmod = _ui_mods()[0]
+        box = _answer_box(request, email, gid)
+        with _timing.part("chips"):
+            chips = _my_boards.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
-    def draw() -> str:
-        board = rmod.Board(str(_store.STORE))
-        board.admit_test_item(gid)
-        kw: dict[str, Any] = {"chips": chips}
-        if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
-            try:
-                kw["contact"] = _contact_label(_load(gid))
-            except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
-                pass
-        return board.item_html(gid, answer=box, **kw)
-    try:
-        with _item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
-            page = await _timing.in_thread(draw)
-        return HTMLResponse(page, headers={"Cache-Control": "no-store"})
-    except KeyError:
-        return PlainTextResponse("no such item", status_code=404)
+        def draw() -> str:
+            board = rmod.Board(str(_store.STORE))
+            board.admit_test_item(gid)
+            kw: dict[str, Any] = {"chips": chips}
+            if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
+                try:
+                    with _timing.part("contact"):
+                        kw["contact"] = _contact_label(_load(gid))
+                except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
+                    pass
+            return board.item_html(gid, answer=box, **kw)
+        try:
+            with _item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
+                page = await _timing.in_thread(draw)
+            return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+        except KeyError:
+            if timed is not None:
+                timed.refused = True
+            return PlainTextResponse("no such item", status_code=404)
 
 
 async def _details_page(request: Request, key: str):
