@@ -837,9 +837,15 @@ async def client_write(request: Request):
         live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
         deadline = time.time() + wait
+        seen, full_at = None, 0.0      # the stamp the last take stood on, and when the next one is due whatever the stamp says
         try:
             while True:
-                deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
+                deliveries = []
+                if live:      # a take is costly (the session index): only when something it reads has moved, on the interval, and at the poll's end
+                    stamp = await run_in_threadpool(lambda: (_inbox.stamp(), _owners.stamp()))      # before the take, so a write during it is seen next turn
+                    if stamp != seen or time.time() >= min(full_at, deadline):
+                        deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked))
+                        seen, full_at = stamp, time.time() + _inbox.FULL_TAKE
                 if deliveries or time.time() >= deadline or _stopping.stopping():      # the server was told to stop: the poll ends now with what it has, the puller polls again once the server is back
                     break
                 await _stopping.pause(1.0)
