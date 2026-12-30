@@ -88,6 +88,7 @@ def part_client():
     from stackshot.web import server
     from stackshot.web.tools import notes as _notes_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import messaging as _messaging
     from stackshot.model import holders as _holders
     from stackshot.service import item_read as _item_read

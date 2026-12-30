@@ -56,6 +56,7 @@ sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.waits import waiting as W; from stackshot.model import states
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import client_reads as client_reads_svc
+client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 from stackshot.service import update as _update_svc
 from stackshot.model import model as _model
 from stackshot.web import publish as _web_publish

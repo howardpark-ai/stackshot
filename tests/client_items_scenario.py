@@ -9,6 +9,8 @@ registry, anchors, the config object), a clock past the view's age rebuilds, a f
 Also: a registry write inside the registry's own one-second look is read as the per-read path reads it, then at the next look; a store reached through a symlinked item file and a symlinked letter folder is stamped by its target; a write
 that lands during a scan is seen at the next read; readers of one view build each row once; a session that is a mover only by an alias; and the answers that move with the clock alone (a wait basis, a hold's wake, a dated wait,
 the day's end, a session leaving the fleet's grace, a registry file that stops being stood in for, a mover's second item quiet for an hour) are the per-read path's a few seconds past the moment they change; the first four also half a minute and hours past it.
+No ask is held by a slow look: past `VIEW_WAIT_S` the kept view answers (with this process's later item writes read over it, each session its own rows, each caller only what it may see), past `VIEW_MAX_AGE_S` or with none
+kept the ask is told it cannot be read (503), never an empty list. The other checks raise the two waits, so that each read is of the board as it is.
 The clock the reads go through stands still until the suite moves it, and the mtime of a file that counts as just written is set against that clock: no answer depends on how fast the run is.
 
 Part `involved` - Scenario test for `involved?key=<session>` of the client API: the open items a session is the contact of or an observer on, which `items?key=` (the items a session moves) does not list for it — fixture data, no live store, no network.
@@ -224,7 +226,12 @@ def old_items(key):
     from stackshot.service.store import _legacy_needs
     _ns = {**vars(cr), "_item_files": _item_files, "_ip": _ip, "_legacy_needs": _legacy_needs}      # what the per-read path read with
     exec(compile(OLD_SRC, "<the per-read path>", "exec"), _ns); old_items = _ns["old_items"]
+    wait_s, cold_s = cr.VIEW_WAIT_S, cr.VIEW_COLD_WAIT_S
+    cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # the checks up to 7c are of what a view holds: each read waits for the look made after it arrived, however slow the run is
     def reset(): cr._VIEW["v"] = None
+    def looks_done():      # the thread that looks has nothing left to do
+        t = cr._LOOKER["v"]
+        if t is not None: t.join(60)
     def get_all(keys): return {k: cr._client_items(k) for k in keys}
     def old_all(keys): return {k: old_items(k) for k in keys}
     NEWBIE = "newbie-1"; NEWBIE_ID = "77770000-0000-4000-8000-000000000001"            # a session the heartbeat will know and the registry never does
@@ -419,9 +426,9 @@ def old_items(key):
 
     # ---- 5c. a fleet file or a registry file written a moment ago is never kept either
     settle(); _sr.reset(); t_ = just_written(reg_f); cr._client_items("alpha-main")      # one read, inside the window
-    check("a view built while a session registry file is a moment old is not kept", newest() == t_ and cr._VIEW["v"] is None, (newest(), t_, cr._VIEW["v"]))
+    check("a view built while a session registry file is a moment old is not taken to hold", newest() == t_ and not cr._VIEW["v"].settled, (newest(), t_, cr._VIEW["v"].settled))
     settle(); t_ = just_written(T / "fleet/a/machine.json"); cr._client_items("alpha-main")
-    check("…nor while a fleet file is", newest() == t_ and cr._VIEW["v"] is None, (newest(), t_, cr._VIEW["v"]))
+    check("…nor while a fleet file is", newest() == t_ and not cr._VIEW["v"].settled, (newest(), t_, cr._VIEW["v"].settled))
     settle(); fl = T / "fleet/a/sessions.json"
     write_sessions(newbie=True); just_written(fl); st_a = fl.stat(); reset()
     fresh_fl = newest() == st_a.st_mtime_ns
@@ -455,22 +462,24 @@ def old_items(key):
         os.unlink(T / "store/a/950.json"); os.unlink(T / "store/b"); shutil.rmtree(T / "real"); shutil.rmtree(T / "realb")
     settle()
 
-    # ---- 5e. readers of one view at once build each row once
-    settle(); v_ = cr._VIEW["v"]; v_.rows.clear(); v_.bodies.clear()      # a kept view with no row built yet
-    built = []; _real_row = cr._item_row
-    def slow_row(*a, **k):
-        built.append(a[0]); time.sleep(0.003); return _real_row(*a, **k)
+    # ---- 5e. a view has every row when it is kept: its readers build none
+    reset(); built = []; _real_row = cr._item_row
+    def counted_row(*a, **k):
+        built.append(a[0]); return _real_row(*a, **k)
     res2 = {}; errs2 = []
     def reader2(k):
         try: res2[k] = cr._client_items(k)
         except Exception as e: errs2.append(repr(e))
-    cr._item_row = slow_row
+    age_all(); _sr.reset()
+    cr._item_row = counted_row
     try:
+        cr._client_items("alpha-main")      # the one read that makes the view
+        n_first = len(built)
         ths2 = [threading.Thread(target=reader2, args=(k,)) for k in NAMES for _ in range(2)]
         for t in ths2: t.start()
         for t in ths2: t.join()
     finally: cr._item_row = _real_row
-    check("48 readers of one kept view at once (two per key): each item's row is built once, not once per reader that reaches it, and each answer is the per-read path's", not errs2 and built and len(built) == len(set(built)) and res2 == old_all(NAMES), (len(built), len(set(built)), errs2[:2]))
+    check("the look builds each item's row once, and 48 readers of the view it kept build none, each answered as the per-read path answers", not errs2 and n_first and len(built) == n_first == len(set(built)) and res2 == old_all(NAMES), (n_first, len(built), len(set(built)), errs2[:2]))
 
     # ---- 5f. a write that lands during a scan is seen at the next read
     settle(); reset()
@@ -596,7 +605,7 @@ def old_items(key):
         settle(); d = jload(i_front); d["subject"] += " fresh"; item_path(i_front).write_text(json.dumps(d, ensure_ascii=False))
         os.utime(item_path(i_front), ns=(time.time_ns() + 60_000_000_000,) * 2)          # as just written however slow the run is: the view built from it is not kept
         looks.update(stamps=0, scans=0); got = together(asks); n_look = dict(looks)
-        check(f"24 asks at once on a board written a moment ago (no view of it is kept): one scan and one stat of the store for all, never one each ({n_look})", n_look == {"stamps": 1, "scans": 1}, n_look)
+        check(f"24 asks at once on a board written a moment ago (no view of it holds): one scan and one stat of the store for all, never one each ({n_look})", n_look == {"stamps": 1, "scans": 1}, n_look)
         check("…each answered as the per-read path answers it", got == [old_items(k) for k in NAMES])
         age(item_path(i_front)); settle(); cr._VIEW["v"] = None
         looks.update(stamps=0, scans=0); gate.clear(); inside.clear(); first = []
@@ -638,10 +647,59 @@ def old_items(key):
                 check("asked together, sharing one scan, each caller gets byte for byte what it gets alone", together(calls) == want and looks["scans"] == 1, looks["scans"])
                 cr._VIEW["v"] = None
                 check("…the board-held caller's scan serving the other too", [get(HV, k) for k in keys_] + [get(H, k) for k in keys_] == want[6:] + want[:6])
+            looks_done(); gate.clear(); age(item_path(909)); cr.VIEW_WAIT_S = wait_s      # the view no longer holds and the look for the next one is stuck
+            check("answered from the kept view while a look is stuck, each caller still gets only what it may see", [get(h, k) for h in (H, HV) for k in keys_] == want and not gate.is_set())
+            gate.set(); looks_done(); cr.VIEW_WAIT_S = 60.0
         finally:
             _cfg.CFG = _cfg_was; drop_ = item_path(909); drop_.unlink(missing_ok=True)
     finally:
         gate.set(); cr._board_stamp, cr._items_pass = _stamp_real, _pass_real; cr._VIEW["v"] = None
+
+    # ---- 7c. a slow look holds no ask: past the wait, the kept view answers, with this process's writes read over it
+    gate, inside = threading.Event(), threading.Event(); _pass_real = cr._items_pass
+    def stuck_pass(*a):
+        got = _pass_real(*a); inside.set(); gate.wait(60); return got
+    def rename(i, text):
+        d = jload(i); d["metadata"]["next"] = text; _store._write_item(item_path(i), d); age(item_path(i))
+    def timed(k):
+        began = time.monotonic(); got = cr._client_items(k)
+        return got, time.monotonic() - began
+    def move(i, to):
+        d = jload(i); d["metadata"]["mover"] = to; _store._write_item(item_path(i), d); age(item_path(i))
+    try:
+        for i, pn in ((904, "alpha"), (905, "beta"), (906, "gamma"), (907, "delta")): move(i, f"{pn}-front")      # the checks above moved them about
+        settle(); kept = get_all(KEYS); looks_done()
+        kept_view = cr._VIEW["v"]
+        cr.VIEW_WAIT_S, cr.VIEW_COLD_WAIT_S = wait_s, cold_s
+        d = jload(i_front); d["metadata"]["next"] = "written by another process"; item_path(i_front).write_text(json.dumps(d, ensure_ascii=False)); age(item_path(i_front))
+        cr._items_pass = stuck_pass
+        first, t_first = timed("alpha-main")
+        check("an ask that starts a slow look is answered from the kept view without waiting for it", inside.wait(20) and first == kept["alpha-main"] and t_first < 10, (t_first, first == kept["alpha-main"]))
+        second, t_second = timed("alpha-main")
+        check("…and a second ask while it runs is answered the same way, the look still the only one", second == kept["alpha-main"] and t_second < 10 and not gate.is_set() and cr._VIEW["v"] is kept_view, t_second)
+        check("…each session is answered its own rows from the one kept view", all(timed(k)[0] == kept[k] for k in NAMES[:6]) and len({kept[k][2] for k in NAMES[:6]}) > 1)
+        rename(905, "written by this process during the look")
+        over, _t = timed("beta-front")
+        check("an item this process wrote after the kept view was read is answered as it is now", over == old_items("beta-front") and "written by this process during the look" in over[2], over[2][:200])
+        move(906, "gamma-other")
+        lost, gained = timed("gamma-front")[0], timed("gamma-other")[0]
+        check("…one handed to another session leaves the first's list and is in the second's", "a906" not in gids({"k": lost}, "k") and "a906" in gids({"k": gained}, "k") and lost == old_items("gamma-front") and gained == old_items("gamma-other"), (gids({"k": lost}, "k")[-3:], gids({"k": gained}, "k")[-3:]))
+        d = jload(907); d["status"] = "completed"; _store._write_item(item_path(907), d); age(item_path(907))
+        closed = timed("delta-front")[0]
+        check("…and a closed one is in no list", "a907" not in gids({"k": closed}, "k") and closed == old_items("delta-front"), gids({"k": closed}, "k")[-3:])
+        kept_view.at -= cr.VIEW_MAX_AGE_S + 1
+        check("a kept view past its greatest age is not answered from: with the look still stuck the ask is told it cannot be read, after the cold wait at most", cr._client_items("alpha-main")[0] == 503)
+        kept_view.at += cr.VIEW_MAX_AGE_S + 1
+        gate.set(); looks_done()
+        cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0
+        check("once the look is done the next read is the per-read path's, the other process's write with it", get_all(KEYS) == old_all(KEYS) and "written by another process" in cr._client_items("alpha-front")[2])
+        looks_done(); gate.clear(); cr._VIEW["v"] = None; cr._items_pass = stuck_pass
+        cr.VIEW_WAIT_S, cr.VIEW_COLD_WAIT_S = 0.05, 0.1
+        none_, t_none = timed("alpha-main")
+        check("with nothing kept and a slow look, the ask waits only the cold wait and is told it cannot be read, never answered an empty list", none_[0] == 503 and t_none < 10, (none_[:2], t_none))
+        gate.set(); looks_done()
+    finally:
+        gate.set(); looks_done(); cr._items_pass = _pass_real; cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0; cr._VIEW["v"] = None
 
     # ---- 8. a store folder that cannot be listed is a failure of the read, never an empty board
     def answer(fn):
@@ -701,6 +759,7 @@ def part_involved():
     from stackshot.service import audit_ticks as _audit_ticks
     from stackshot.service import caller_pass as _cp
     from stackshot.service import client_reads as cr
+    cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # each read of items here is of the board as it is: it waits for the look made after it arrived
     from stackshot.service import item_read as _item_read
     from stackshot.web import home as _home
     from stackshot.web import render as _rmod
@@ -1027,6 +1086,7 @@ def part_your_move():
     from stackshot.projects import projects as _prj
     from stackshot.service import caller_pass as _cp
     from stackshot.service import client_reads as cr
+    cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # each read of items here is of the board as it is: it waits for the look made after it arrived
     from stackshot.web import render as _rmod
     from stackshot.web import server
     from stackshot.web.routes import client_api as _rt_client
