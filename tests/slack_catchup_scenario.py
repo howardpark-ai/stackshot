@@ -3,7 +3,10 @@ network, no thread of the receiver is run.
 
 Covers: after a new connection, a missed message, a missed reply in an older thread and a missed edit are each reported once,
 and one that arrived live is not reported again, a restart included; a rate-limit answer is waited out; a failed catch-up stays
-owed; the gaps read from the journal; the one-time recovery, one count per gap and no message text in its log.
+owed; the gaps read from the journal, a restart with no stop line included; the one-time recovery, one count per gap, capped per
+channel, and no message text in its log; a failed live report stays owed; a read cut at the page limit goes on and `synced`
+waits; an unreadable or wrong-typed saved state; the retry backoff; an edit that changes nothing stays silent, one that adds a
+file is told.
 
     tests/run-suite slack_catchup     → exit 0 / 1"""
 import sys, os, re, types, logging, threading
@@ -39,12 +42,15 @@ class Limited(Exception):
     response = types.SimpleNamespace(status_code=429, headers={"Retry-After": "7"}, get=lambda k, d=None: "ratelimited" if k == "error" else d)
 
 class Web:
-    def __init__(self): self.top, self.threads, self.failures = [], {}, []
+    def __init__(self): self.top, self.threads, self.failures, self.per = [], {}, [], 1000
+    def page(self, messages, cursor):
+        at = int(cursor or 0); more = at + self.per < len(messages)
+        return {"messages": messages[at:at + self.per], "response_metadata": {"next_cursor": str(at + self.per) if more else ""}}
     def conversations_history(self, channel, oldest, limit, cursor=None):
         if self.failures: raise self.failures.pop(0)
-        return {"messages": [m for m in reversed(self.top) if float(m["ts"]) > float(oldest)]}
+        return self.page([m for m in reversed(self.top) if float(m["ts"]) > float(oldest)], cursor)
     def conversations_replies(self, channel, ts, limit, cursor=None):
-        return {"messages": [m for m in self.top if m["ts"] == ts] + self.threads[ts]}
+        return self.page([m for m in self.top if m["ts"] == ts] + self.threads[ts], cursor)
     def chat_getPermalink(self, channel, message_ts): return {"permalink": f"https://x.slack.com/archives/{channel}/p{message_ts.replace('.', '')}"}
 
 class Stop:
@@ -101,8 +107,8 @@ check("a failed catch-up stays owed and `synced` does not move", why and r.due a
 check("…and the next try reports it", r.resume() is None and out[-1][1] == f"{NOW + 70:.6f}" and not r.due, out[-1])
 
 # the journal
-def j(at, text): return f"{at:.6f} host uv[1]: 2027-01-15 12:00:00,000 INFO {text}"
-def new(at, sid): return j(at, f"A new session has been established (session id: {sid})")
+def j(at, text, pid=1): return f"{at:.6f} host uv[{pid}]: 2027-01-15 12:00:00,000 INFO {text}"
+def new(at, sid, pid=1): return j(at, f"A new session has been established (session id: {sid})", pid)
 G = NOW - 100_000
 journal = "\n".join([
     new(G, "a"),
@@ -129,6 +135,84 @@ r.recover()
 check("recovery: once, and saved as done", len(out) == 3 and r.position()["recovered"] is True, out)
 r, out = receiver(web, None); r.recover()
 check("recovery: a hub with no saved state has no past to recover", out == [] and r.recovered, out)
+
+# a restart with no stop line: another process id is a gap, from systemd's line of the end, else from the last line
+crash = "\n".join([new(G, "a"), j(G + 50, "delivered"), f"{G + 300:.6f} host systemd[9]: anchor-hub.service: Main process exited, code=killed",
+                   new(G + 320, "b", 2), j(G + 400, "delivered", 2), new(G + 450, "c", 3)])
+seen, gaps = slack.gaps_from_journal(crash)
+check("journal: a crash and a kill with no line at all are gaps", gaps == [(G + 300, G + 320), (G + 400, G + 450)], gaps)
+
+# the recovery reaches 60 s before a gap, and is capped per channel
+web = Web(); clock.t = NOW; lines.clear()
+slack.journal = lambda: journal
+web.top = [msg(G + 130, "in the margin")]
+r, out = receiver(web, {"hw": {}}); r.recover()
+check("recovery: the 60 s before a gap are read too", [ts for _, ts, _ in out] == [f"{G + 130:.6f}"], out)
+web.top = [msg(G + 180 + i * 0.5, f"missed {i}") for i in range(25)]
+r, out = receiver(web, {"hw": {}}); r.recover()
+check("recovery: the newest RECOVER_CAP of a channel, and the first says how many were left out",
+      len(out) == slack.RECOVER_CAP and out[0][1] == f"{G + 182.5:.6f}" and "5 earlier missed" in out[0][2] and "left out" not in out[1][2], (len(out), out[:2]))
+n = len(out); r.catch_up(G)
+check("recovery: what was left out is not reported later", len(out) == n, out[n:])
+
+# a live report that fails leaves a catch-up owed, though a later message moved the newest seen
+web = Web(); clock.t = NOW
+r, out = receiver(web, {"hw": {}, "synced": NOW - 10, "recovered": True})
+deliver = r.hub.event
+def down(*a, **k): raise OSError("delivery down")
+lost = msg(NOW - 500, "lost live"); web.top.append(lost); r.hub.event = down
+try: event(r, lost)
+except OSError: pass
+r.hub.event = deliver
+event(r, {"message": lost, "previous_message": {"text": "lost live"}}, subtype="message_changed", ts=f"{NOW - 499:.6f}")
+check("a failed live report: owed from before it", r.due and r.synced == NOW - 500, (r.due, r.synced))
+r.resume()
+check("…and the catch-up reports it", [ts for _, ts, _ in out] == [lost["ts"]] and not r.due, (out, r.due))
+
+# more than PAGES pages: the next pass goes on, `synced` waits
+web = Web(); web.per = 1; clock.t = NOW; pages = slack.PAGES; slack.PAGES = 2
+web.top = [msg(NOW - 50 + i, f"m{i}") for i in range(5)]
+r, out = receiver(web, {"hw": {}, "synced": NOW - 100, "recovered": True}); lines.clear(); hello(r); r.resume()
+check("a cut read: owed, `synced` not moved, and the warning names the end",
+      len(out) == 2 and r.due and r.synced == NOW - 100 and any("older messages are not read yet" in line for line in lines), (len(out), r.due, r.synced, lines))
+clock.t = NOW + 60; r.resume(); r.resume()
+check("…the next passes read the rest, once each, and `synced` moves to the round's start",
+      sorted(ts for _, ts, _ in out) == [m["ts"] for m in web.top] and not r.due and r.synced == NOW, (out, r.due, r.synced))
+slack.PAGES = pages
+
+# a saved state that cannot be read, or holds the wrong types
+os.makedirs(os.path.dirname(core.CURSORS), exist_ok=True)
+with open(core.CURSORS, "w") as f: f.write("{nope")
+lines.clear(); hub = core.Hub()
+check("an unreadable cursors.json is told and marked", hub.saved == {} and hub.saved_bad and any("could not be read" in line for line in lines), (hub.saved, lines))
+os.unlink(core.CURSORS)
+r = slack.SlackReceiver(hub); r.restore({})
+check("…and the recovery still runs", r.recovered is False)
+r, out = receiver(Web(), {"hw": {CID: "x", "C2": 5}, "sent": [1], "said": {"a": 3}, "synced": "soon", "recovered": "yes"})
+check("wrong-typed values are left out, not fatal", r.hw == {"C2": 5.0} and r.sent == {} and r.said == {} and r.synced is None and r.recovered is False, r.position())
+
+# a catch-up that keeps failing waits longer each time
+web = Web(); clock.t = NOW
+r, out = receiver(web, {"hw": {}, "synced": NOW - 10, "recovered": True})
+r.hub.status["slack"] = {}; r.hub.health = lambda *a: None; r.times = core.PollSchedule(health_at=NOW + 10**6)
+web.failures = [OSError("down")] * 10; hello(r); tries = []
+for i in range(16):
+    clock.t = NOW + i * slack.WATCH; left = len(web.failures); r.watch_pass()
+    if len(web.failures) < left: tries.append(i)
+check("a failing catch-up is tried after 1, 2, 4 and 8 passes", tries == [0, 1, 3, 7, 15], tries)
+
+# an edit that changes neither text nor files is silent in a catch-up too; a file added after an edit is told
+web = Web(); clock.t = NOW
+r, out = receiver(web, {"hw": {}, "synced": NOW - 100, "recovered": True})
+same = msg(NOW - 50, "as before", edited={"ts": f"{NOW - 40:.6f}"}); web.top = [same]
+event(r, {"message": same, "previous_message": {"text": "as before"}}, subtype="message_changed", ts=f"{NOW - 40:.6f}")
+r.catch_up(NOW - 45)
+check("an unchanged edit: silent live and caught up", out == [], out)
+changed = {**same, "text": "new words"}
+event(r, {"message": changed, "previous_message": {"text": "as before"}}, subtype="message_changed", ts=f"{NOW - 30:.6f}")
+with_file = {**changed, "files": [{"id": "F1", "name": "a.txt"}]}
+event(r, {"message": with_file, "previous_message": {"text": "new words"}}, subtype="message_changed", ts=f"{NOW - 20:.6f}")
+check("a file added under the same edited.ts is told", [k for k, _, _ in out] == ["slack-edit", "slack-edit"], out)
 
 print(("ok" if not fails else "FAILED") + f": slack catch-up scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)

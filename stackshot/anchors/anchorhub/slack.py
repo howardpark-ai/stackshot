@@ -2,8 +2,11 @@
 
 Catch-ups. Every HEALTH s: new top-level messages after the newest seen. After every new connection (Slack's "hello", a restart's
 first one included): everything since the hub was last in step (`synced`), thread replies and edits included. `sent` holds the
-ids already reported, so a message is reported once whichever path saw it first. Once, on the first start of this code over a
-saved state: the gaps since RECOVER_SINCE that the hub's own journal shows, one count logged per gap.
+ids already reported, so a message is reported once whichever path saw it first; `said` holds a hash of each message's last
+reported text and files, so an edit that changes neither is silent in a catch-up as it is live. A read cut at PAGES pages goes on
+where it stopped at the next pass, and `synced` waits for it; a failed one is tried again, further apart each time. Once, on the
+first start of this code over a saved state: the gaps since RECOVER_SINCE that the hub's own journal shows, at most RECOVER_CAP
+messages per channel, one count logged per gap.
 Not caught: a message or thread older than LOOKBACK; an edit of a reply in a thread with no reply for THREAD_IDLE before the gap.
 
 The hub's own user (`me`, the owner) is not news: its posts and edits are dropped, except in the channels listed in
@@ -17,7 +20,7 @@ Every message also carries its whole text (full, newlines kept) and its ids (met
 a direct anchor ([anchor_hub] direct, core.direct()) delivers in full. On a direct anchor every bot's message is dropped, edits
 and catch-up included (the session's replies come back through a webhook as a bot post, and letting
 one through would loop the chat)."""
-import os, re, subprocess, threading, time
+import hashlib, json, math, os, re, subprocess, threading, time
 from .core import Hub, HEALTH, PollSchedule, _cfg, _routing, direct, log, main_routes, now_iso, now_iso_at, read_env, guarded_loop
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -29,7 +32,9 @@ MARGIN = 60             # s: a catch-up starts this long before `synced`, for a 
 LOOKBACK = 7 * 86400    # s: how far back a catch-up reads for thread parents and edited messages; also the longest break it covers
 THREAD_IDLE = 86400     # s: a thread's replies are read when its newest reply is no older than this before the break
 KEEP = LOOKBACK + 86400     # s: how long a reported id is remembered
-PAGE, PAGES = 200, 10   # messages a call asks for (Slack's advice); pages read of one channel or thread
+PAGE, PAGES = 200, 10   # messages a call asks for (Slack's advice); pages one pass reads of a channel or thread
+RETRY_MAX = 3600        # s: the longest wait between two tries of a catch-up or recovery that keeps failing
+RECOVER_CAP = 20        # messages the one-time recovery reports of one channel; the newest are kept
 RETRIES = 3             # waits on a rate-limit answer before the call is given up (the catch-up is run again later)
 # conversations.history and .replies are Tier 3 (50+ a minute) for an internal app; an app distributed outside the Marketplace gets
 # 1 a minute and 15 messages a call. Either way Slack answers 429 with Retry-After, which call() waits out.
@@ -39,7 +44,9 @@ NO_ACCESS = ("channel_not_found", "not_in_channel", "thread_not_found", "missing
 SESSION = "A new session has been established (session id: "
 BREAKS = ("The connection seems to be stale", "Unable to send a ping message", "The session seems to be already closed",
           "Received CLOSE event", "stopping: ")     # slack_sdk's lines for a lost connection, and the hub's own clean stop
-JOURNAL_LINE = re.compile(r"^(\d+(?:\.\d+)?) \S+ [^:\n]*: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (?:INFO|WARNING|ERROR) (.*)$", re.M)
+JOURNAL_LINE = re.compile(r"^(\d+(?:\.\d+)?) \S+ ([^:\n\[]*)\[(\d+)\]: (.*)$", re.M)     # time, identifier, process id, message
+LOGGED = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} (?:INFO|WARNING|ERROR) (.*)")     # the hub's own log format
+DIED = re.compile(r"Main process exited|killed by the OOM killer|Failed with result|^Stopp(?:ing|ed) ")     # systemd's lines for an end
 TOLD_URL = re.compile(r"(?:/archives/|slack:)(\w+)/p([\d.]+)")
 
 def self_channels() -> set[str]:
@@ -68,19 +75,44 @@ def ids(m, ts=None) -> dict:
     ts = m.get("ts") or ts; th = m.get("thread_ts")
     return {"ts": ts, **({"thread_ts": th} if th and th != ts else {})}
 
+def content(m) -> str:
+    """A hash of what an edit can change that is news: the text and which files."""
+    files = [str(f.get("id") or f.get("name")) for f in m.get("files") or []]
+    return hashlib.sha256(json.dumps([m.get("text") or "", files]).encode()).hexdigest()[:16]
+
+def number(v) -> float | None:
+    """A saved value as a finite number, None when it is not one."""
+    try: n = float(v)
+    except (TypeError, ValueError, OverflowError): return None
+    return n if math.isfinite(n) else None
+
 def gaps_from_journal(text: str) -> tuple[bool, list[tuple[float, float]]]:
     """(a session line was found, [(lost from, connected again)]) from `journalctl -o short-unix` of the hub. A connection
-    closed with its successor already up (Slack's planned refresh: under 1 s, no error) is no gap."""
+    closed with its successor already up (Slack's planned refresh: under 1 s, no error) is no gap. A session of another process
+    id is a restart, so a gap whatever ended the one before (crash, kill): from systemd's line of that end, else its last line."""
     seen, gaps, current, broke, error_at = False, [], None, None, float("-inf")
+    pid, last, died = None, 0.0, None
     for found in JOURNAL_LINE.finditer(text):
-        t, msg = float(found[1]), found[2]
+        t, ident, proc, rest = float(found[1]), found[2], found[3], found[4]
+        if ident == "systemd":
+            if died is None and DIED.search(rest): died = t
+            continue
+        logged = LOGGED.match(rest)
+        if not logged: continue
+        msg = logged[1]
         if msg.startswith(SESSION):
-            seen, current = True, msg[len(SESSION):].rstrip(")")
+            if pid is not None and proc != pid and (not broke or broke[2]):
+                lost = last if died is None else died
+                broke = (min(lost, broke[0]) if broke else lost, lost, False)
+            seen, current, pid, last, died = True, msg[len(SESSION):].rstrip(")"), proc, t, None
             if broke:
                 start, at, closed_only = broke
                 if not closed_only or t - at >= 1 or at - error_at < 5: gaps.append((start, t))
                 broke = None
-        elif msg.startswith("on_error invoked"): error_at = t
+            continue
+        if pid is not None and proc != pid: continue      # a new process that has no session yet, or a child of the hub
+        last = t
+        if msg.startswith("on_error invoked"): error_at = t
         elif not broke:
             closed_only = msg == f"The connection has been closed (session id: {current})"
             if closed_only or msg.startswith(BREAKS):
@@ -131,20 +163,43 @@ class SlackReceiver:
         self.hub.catchups["slack"] = lambda since: self.catch_up(since)
         threading.Thread(target=self.watch, daemon=True).start()
     def restore(self, saved: dict):
-        """The read position as position() saved it."""
+        """The read position as position() saved it. A value of the wrong type is left out, counted in one warning."""
+        bad = getattr(self.hub, "saved_bad", False)     # cursors.json was there and could not be read
+        if not isinstance(saved, dict): saved, bad = {}, True
         self.t_start = time.time()
-        self.hw: dict[str, float] = {k: float(v) for k, v in (saved.get("hw") or {}).items()}   # channel → newest message ts the socket delivered
-        self.sent: dict[str, float] = {k: float(v) for k, v in (saved.get("sent") or {}).items()}   # reported id → when
-        self.synced: float | None = saved.get("synced")     # nothing before this is owed; None until the first connection
-        self.recovered = bool(saved.get("recovered")) or not saved     # the one-time recovery: a hub with no saved state has no past
-        self.tally: list[int] = []      # the recovery's counts per gap, kept across its retries
+        dropped = 0
+        def table(name, take) -> dict:
+            nonlocal dropped
+            raw = saved.get(name)
+            if raw is None: return {}
+            if not isinstance(raw, dict): dropped += 1; return {}
+            out = {str(k): v for k, x in raw.items() if (v := take(x)) is not None}
+            dropped += len(raw) - len(out)
+            return out
+        def said(x):
+            return [x[0], n] if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str) and (n := number(x[1])) is not None else None
+        self.hw: dict[str, float] = table("hw", number)       # channel → newest message ts seen
+        self.sent: dict[str, float] = table("sent", number)   # reported id → when
+        self.said: dict[str, list] = table("said", said)      # channel:ts → [content() of what was last reported, when]
+        self.synced: float | None = number(saved.get("synced"))     # nothing before this is owed; None until the first connection
+        if saved.get("synced") is not None and self.synced is None: dropped += 1
+        if dropped: log.warning("slack: %d saved value(s) of the wrong type are left out", dropped)
+        self.recovered = saved.get("recovered") is True or (not saved and not bad)     # a hub with no saved state has no past
+        if bad and not self.recovered: log.warning("slack: the saved state could not be read; the one-time recovery runs")
         self.due, self.breaks, self.session = False, 0, ""      # a catch-up is owed · connections seen · the session that said hello
+        self.owed, self.failed = 0, set()                       # failed reports: how many · the messages still owed
+        self.rest: dict[str, list] = {}                         # channel → reads the owed catch-up has not finished
+        self.round = (0, 0, 0.0)                                # breaks, owed and time when its current round began
+        self.back: dict[str, tuple] = {}                        # "resume"/"recover" → (failures, next try, why)
+        self.plan, self.tally = None, []                        # the recovery's (gaps, told) and counts per gap, kept across its passes
+        self.found, self.left_out, self.read_done, self.recover_rest = {}, {}, set(), {}
         self.guard, self.resuming = threading.Lock(), threading.Lock()
     def position(self) -> dict:
         with self.guard:
             floor = time.time() - KEEP
             self.sent = {k: v for k, v in self.sent.items() if v > floor}
-            return {"hw": dict(self.hw), "sent": dict(self.sent), "synced": self.synced, "recovered": self.recovered}
+            self.said = {k: v for k, v in self.said.items() if v[1] > floor}
+            return {"hw": dict(self.hw), "sent": dict(self.sent), "said": dict(self.said), "synced": self.synced, "recovered": self.recovered}
     def watched(self) -> list[str]:
         with self.hub.lock: chans = [k[6:] for k in self.hub.bindings if k.startswith("slack:")]
         return chans + [k[6:] for k in direct() if k.startswith("slack:") and k[6:] not in chans]   # a direct anchor bound to no project too
@@ -160,6 +215,26 @@ class SlackReceiver:
         except Exception:
             with self.guard: self.sent.pop(key, None)     # not reported: the next catch-up tries it again
             raise
+    def note(self, cid, ts, mark: str):
+        """`mark` is the content() now known of the message."""
+        with self.guard:
+            self.said[f"{cid}:{ts}"] = [mark, time.time()]
+            self.failed.discard(f"{cid}:{ts}")
+    def owe(self, cid, ts, at: float):
+        """A report of an event of time `at` failed: a catch-up from before it is owed."""
+        with self.guard:
+            self.synced = at if self.synced is None else min(self.synced, at)
+            self.due = True; self.owed += 1
+            self.failed.add(f"{cid}:{ts}")
+    def tried(self, name: str, why: str | None):
+        """A try of `name` ended; after a failure the next one waits, twice as long each time."""
+        if why is None: self.back.pop(name, None); return
+        n = self.back.get(name, (0,))[0] + 1
+        self.back[name] = (n, time.time() + min(WATCH * 2 ** min(n - 1, 16), RETRY_MAX), why)
+    def waiting(self, name: str) -> str | None:
+        """Why `name` last failed, while its next try is not due yet."""
+        n, at, why = self.back.get(name, (0, 0.0, None))
+        return why if time.time() < at else None
     def link(self, cid, ts) -> str:
         try: return self.web.chat_getPermalink(channel=cid, message_ts=ts)["permalink"]
         except Exception: return f"slack:{cid}/p{ts}"
@@ -171,42 +246,76 @@ class SlackReceiver:
             self.session = getattr(client, "session_id", lambda: None)()
             if self.synced is None: self.synced = time.time(); return     # the first connection ever: nothing to compare with
             self.due = True
+            self.back.pop("resume", None)      # a new connection is tried at once
         threading.Thread(target=self.resume, daemon=True).start()
     def resume(self) -> str | None:
-        """The catch-up owed since the last break; → why it failed, None when it did not. A failed one stays owed."""
+        """The catch-up owed since the last break; → why it failed, None when it did not. A failed or unfinished one stays owed."""
         if not self.resuming.acquire(blocking=False): return None
         try:
             with self.guard:
                 if not self.due: return None
-                seen, began = self.breaks, time.time()
+                began = time.time()
+                if not self.rest: self.round = (self.breaks, self.owed, began)
                 since = max(self.synced - MARGIN, began - LOOKBACK)
-            n = self.catch_up(since)
+            n = self.catch_up(since, self.rest)
             with self.guard:
-                if self.breaks == seen: self.due, self.synced = False, began     # a break during the read leaves it owed
+                breaks, owed, began = self.round
+                if not self.rest and self.owed == owed:      # everything up to the round's start was read
+                    self.synced, self.due = began, self.breaks != breaks     # a break during the read leaves it owed
             if n: self.hub.push.setdefault("slack", {})["push_miss"] = now_iso(); log.warning("slack: the catch-up after a reconnect found %d message(s)", n)
+            self.tried("resume", None)
             return None
         except Exception as e:
             log.warning("slack catch-up after a reconnect: %s", str(e)[:160])
-            return f"catch-up failed: {str(e)[:80]}"
+            why = f"catch-up failed: {str(e)[:80]}"
+            self.tried("resume", why)
+            return why
         finally: self.resuming.release()
     def recover(self):
-        """Once: what the gaps since RECOVER_SINCE lost. The ids reported before this code are not saved, so only a message posted
-        or edited inside a gap is taken, and one a routing log already links to is left."""
+        """Once: what the gaps since RECOVER_SINCE lost, at most RECOVER_CAP messages per channel. The ids reported before this
+        code are not saved, so only a message posted or edited inside a gap is taken, and one a routing log already links to is
+        left. Nothing is reported before every channel was read, which can take several passes."""
         if self.recovered: return
-        seen, gaps = gaps_from_journal(journal())
-        if not seen: raise RuntimeError("the journal holds no session line")
-        gaps = [g for g in gaps if g[0] < self.t_start]
-        if len(self.tally) != len(gaps): self.tally = [0] * len(gaps)
+        if self.plan is None:
+            seen, gaps = gaps_from_journal(journal())
+            if not seen: raise RuntimeError("the journal holds no session line")
+            gaps = [(start - MARGIN, end) for start, end in gaps if start < self.t_start]
+            told = set()
+            if gaps:
+                first = min(start for start, _ in gaps)
+                projects = {r["project"] for cid in self.watched() for r in main_routes(f"slack:{cid}")}
+                told = {(found[1], found[2].replace(".", "")) for p in projects for n in _routing.read(p, first - MARGIN)
+                        if (found := TOLD_URL.search(str(n.get("url") or "")))}
+            self.plan, self.tally = (gaps, told), [0] * len(gaps)
+        gaps, told = self.plan
         if gaps:
-            first = min(start for start, _ in gaps)
-            projects = {r["project"] for cid in self.watched() for r in main_routes(f"slack:{cid}")}
-            told = {(found[1], found[2].replace(".", "")) for p in projects for n in _routing.read(p, first - MARGIN)
-                    if (found := TOLD_URL.search(str(n.get("url") or "")))}
-            self.sweep(lambda cid: gaps, self.tally, deep=True, told=told)
+            def gather(cid):
+                if cid in self.read_done: return
+                messages, left = self.read(cid, gaps, True, self.recover_rest.get(cid))
+                kept, out = self.found.setdefault(cid, {}), self.left_out.setdefault(cid, {})
+                for m in messages:
+                    c = self.pick(cid, m, gaps, told)
+                    if c and c["key"] not in out: kept[c["key"]] = c
+                for c in sorted(kept.values(), key=lambda c: c["t"])[:max(len(kept) - RECOVER_CAP, 0)]: out[c["key"]] = kept.pop(c["key"])
+                if left: self.recover_rest[cid] = left
+                else: self.recover_rest.pop(cid, None); self.read_done.add(cid)
+            self.channels(gather, self.recover_rest)
+            if self.recover_rest: return
+            for cid, kept in self.found.items():
+                out = self.left_out.get(cid, {})
+                lead = f"{len(out)} earlier missed message(s) here left out" if out else ""
+                for i, c in enumerate(sorted(kept.values(), key=lambda c: c["t"])):
+                    if self.send(cid, c, "" if i else lead): self.tally[c["at"]] += 1
+            for cid, out in self.left_out.items():
+                for c in out.values():
+                    self.claim(cid, c["key"])
+                    if c["also"]: self.claim(cid, c["also"])
+                if out: log.info("slack: recovery left out %d older message(s) of channel %s", len(out), cid)
         for (start, end), n in zip(gaps, self.tally, strict=True):
             log.info("slack: recovered the gap %s to %s: %d message(s)", now_iso_at(start), now_iso_at(end), n)
         log.info("slack: one-time recovery done, %d gap(s)", len(gaps))
         self.recovered = True
+        self.found, self.left_out, self.read_done = {}, {}, set()
         self.hub.persist()
     def chan(self, cid):
         if cid in self.gone: self.gone.discard(cid); self.names.pop(cid, None)     # asked again by the hub's retry
@@ -266,15 +375,21 @@ class SlackReceiver:
                 nf = [f.get("name") or f.get("id") for f in new.get("files") or []]
                 of = [f.get("name") or f.get("id") for f in old.get("files") or []]
                 added = [f for f in nf if f not in of]
-                if not added and nt == ot: return
                 ts = new.get("ts") or ev.get("ts")
-                key = f"{cid}:{ts}:{(new.get('edited') or {}).get('ts') or ev.get('ts')}"
+                if not added and nt == ot:
+                    if f"{cid}:{ts}" not in self.failed: self.note(cid, ts, content(new))     # so a catch-up is silent about it too
+                    return
+                edit = (new.get("edited") or {}).get("ts") or ev.get("ts")
+                key = f"{cid}:{ts}:{edit}:{content(new)}"     # the content too: a file added later keeps the earlier edit's ts
                 if not self.claim(cid, key): return
                 url = self.link(cid, ts)
                 delta = f"ts {ts}; {len(ot):,}→{len(nt):,} chars; files {len(of)}→{len(nf)}" + (f", added {', '.join(added)}" if added else "")
-                self.report(cid, key, {"title": self.chan(cid), "who": self.user(new["user"]) if new.get("user") else (new.get("username") or "bot"),
-                                       "text": f"({delta}) " + clip(nt, 300, ts), "url": url, "ts": ts,
-                                       "full": nt + (f"\n[files added: {', '.join(added)}]" if added else ""), "meta": ids(new, ts), "bot": is_bot(new)}, "slack-edit")
+                try:
+                    self.report(cid, key, {"title": self.chan(cid), "who": self.user(new["user"]) if new.get("user") else (new.get("username") or "bot"),
+                                           "text": f"({delta}) " + clip(nt, 300, ts), "url": url, "ts": ts,
+                                           "full": nt + (f"\n[files added: {', '.join(added)}]" if added else ""), "meta": ids(new, ts), "bot": is_bot(new)}, "slack-edit")
+                except Exception: self.owe(cid, ts, number(edit) or time.time()); raise
+                self.note(cid, ts, content(new))
                 return
             if sub not in (None, "file_share", "thread_broadcast"): return
             if bot_on_direct(cid, ev): return
@@ -284,9 +399,12 @@ class SlackReceiver:
             url = self.link(cid, ts)
             files = [f.get("name") or f.get("id") for f in ev.get("files") or []]
             txt = clip(ev.get("text") or "", 140, ts) + (f" [files: {', '.join(files)}]" if files else "")
-            self.report(cid, f"{cid}:{ts}", {"title": self.chan(cid), "who": self.user(ev["user"]) if ev.get("user") else (ev.get("username") or "bot"),
-                                             "text": txt, "url": url, "ts": ts,
-                                             "full": (ev.get("text") or "") + (f"\n[files: {', '.join(files)}]" if files else ""), "meta": ids(ev), "bot": is_bot(ev)}, "slack")
+            try:
+                self.report(cid, f"{cid}:{ts}", {"title": self.chan(cid), "who": self.user(ev["user"]) if ev.get("user") else (ev.get("username") or "bot"),
+                                                 "text": txt, "url": url, "ts": ts,
+                                                 "full": (ev.get("text") or "") + (f"\n[files: {', '.join(files)}]" if files else ""), "meta": ids(ev), "bot": is_bot(ev)}, "slack")
+            except Exception: self.owe(cid, ts, number(ts) or time.time()); raise
+            self.note(cid, ts, content(ev))
     def call(self, method, **kw):
         """One Web API call, waiting out a rate-limit answer for as long as its Retry-After says."""
         for attempt in range(RETRIES + 1):
@@ -295,74 +413,108 @@ class SlackReceiver:
                 r = getattr(e, "response", None)
                 if attempt == RETRIES or not (getattr(r, "status_code", 0) == 429 or slack_error(e) == "ratelimited"): raise
                 if self.hub.stopping.wait(int((getattr(r, "headers", None) or {}).get("Retry-After") or 30)): raise
-    def pages(self, method, **kw):
+    def pages(self, method, **kw) -> tuple[list, str | None]:
+        """Up to PAGES pages → (their messages, the cursor to go on from, None when that was all)."""
+        out = []
         for _ in range(PAGES):
             r = self.call(method, **kw)
-            yield from r["messages"]
+            out += r["messages"]
             kw["cursor"] = (r.get("response_metadata") or {}).get("next_cursor")
-            if not kw["cursor"]: return
-        log.warning("slack catch-up: channel %s holds more than %d pages; the oldest are not read", kw["channel"], PAGES)
-    def read(self, cid, windows, deep: bool) -> list:
-        """The channel's messages a catch-up over `windows` looks at, oldest first. deep: parents and edited messages up to
-        LOOKBACK before them, and the replies of the threads that moved."""
+            if not kw["cursor"]: return out, None
+        return out, kw["cursor"]
+    def read(self, cid, windows, deep: bool, jobs: list | None = None) -> tuple[list, list]:
+        """(the channel's messages a catch-up over `windows` looks at, oldest first; the reads not finished, to pass back as
+        `jobs`). deep: parents and edited messages up to LOOKBACK before them, and the replies of the threads that moved."""
         first = min(start for start, _ in windows)
         if not deep:
             ms = self.call(self.web.conversations_history, channel=cid, oldest=f"{first:.6f}", limit=100)["messages"]
-            return sorted(ms, key=lambda m: float(m["ts"]))
-        found = {}
-        for m in list(self.pages(self.web.conversations_history, channel=cid, oldest=f"{first - LOOKBACK:.6f}", limit=PAGE)):
-            found[m["ts"]] = m
-            if m.get("reply_count") and float(m.get("latest_reply") or 0) > first - THREAD_IDLE:
-                try:
-                    for reply in self.pages(self.web.conversations_replies, channel=cid, ts=m["ts"], limit=PAGE): found[reply["ts"]] = reply
+            return sorted(ms, key=lambda m: float(m["ts"])), []
+        jobs = list(jobs or [(None, {"oldest": f"{first - LOOKBACK:.6f}"})])     # (a thread's ts, None for the history; the call's arguments)
+        found, left = {}, []
+        for thread, kw in jobs:      # grows while it is walked: a parent adds its thread
+            if thread is None:
+                messages, cursor = self.pages(self.web.conversations_history, channel=cid, limit=PAGE, **kw)
+                for m in messages:
+                    found[m["ts"]] = m
+                    if m.get("reply_count") and float(m.get("latest_reply") or 0) > first - THREAD_IDLE: jobs.append((m["ts"], {}))
+                if cursor: log.warning("slack catch-up: channel %s holds more than %d pages; the older messages are not read yet", cid, PAGES)
+            else:
+                try: messages, cursor = self.pages(self.web.conversations_replies, channel=cid, ts=thread, limit=PAGE, **kw)
                 except Exception as e:
                     if slack_error(e) not in NO_ACCESS: raise
-                    log.warning("slack catch-up: a thread of channel %s is not read: %s", cid, slack_error(e))
-        return sorted(found.values(), key=lambda m: float(m["ts"]))
-    def offer(self, cid, m, windows, told) -> int | None:
-        """Report `m` if it was posted, or else edited, inside a window and was not reported before; → that window's index."""
+                    log.warning("slack catch-up: a thread of channel %s is not read: %s", cid, slack_error(e)); continue
+                for m in messages: found[m["ts"]] = m
+                if cursor: log.warning("slack catch-up: a thread of channel %s holds more than %d pages; the newer replies are not read yet", cid, PAGES)
+            if cursor: left.append((thread, {**kw, "cursor": cursor}))
+        return sorted(found.values(), key=lambda m: float(m["ts"])), left
+    def pick(self, cid, m, windows, told) -> dict | None:
+        """What to report of `m` if it was posted, or else edited, inside a window and was not reported before."""
         ts, edit = float(m["ts"]), (m.get("edited") or {}).get("ts")
         def inside(t): return next((i for i, (start, end) in enumerate(windows) if start < t <= end), None)
         posted, edited = inside(ts), inside(float(edit)) if edit else None
-        if posted is not None: self.hw[cid] = max(self.hw.get(cid, 0.0), ts)
         if posted is None and edited is None: return None
         if m.get("subtype") not in SHOWN or bot_on_direct(cid, m): return None
         if m.get("user") == self.me and not self_ok(cid, m): return None
-        key = f"{cid}:{m['ts']}"
-        if posted is not None and (cid, m["ts"].replace(".", "")) not in told and self.claim(cid, key):
-            if edit: self.claim(cid, f"{key}:{edit}")     # reported with its edited text
-            at, kind, note, n = posted, "slack", "", 140
-        elif edited is not None:
-            key = f"{key}:{edit}"
-            if not self.claim(cid, key): return None
-            at, kind, note, n = edited, "slack-edit", f"(ts {m['ts']}; edited) ", 300
-        else: return None
+        key, mark = f"{cid}:{m['ts']}", content(m)
+        full = f"{key}:{edit}:{mark}" if edit else None
+        if posted is not None and (cid, m["ts"].replace(".", "")) not in told and key not in self.sent:
+            return {"m": m, "key": key, "also": full, "at": posted, "t": ts, "kind": "slack", "note": "", "n": 140}
+        if edited is None or full in self.sent or self.said.get(key, [None])[0] == mark: return None     # unchanged: silent, as live
+        return {"m": m, "key": full, "also": None, "at": edited, "t": float(edit), "kind": "slack-edit", "note": f"(ts {m['ts']}; edited) ", "n": 300}
+    def send(self, cid, c: dict, lead: str = "") -> bool:
+        """Report what pick() chose; → False when it was reported meanwhile. `lead`: a line the notice opens with."""
+        m, key, note, n = c["m"], c["key"], c["note"], c["n"]
+        if not self.claim(cid, key): return False
+        if c["also"]: self.claim(cid, c["also"])      # reported with its edited text
         txt = (m.get("text") or "").replace("\n", " ")
-        self.report(cid, key, {"title": self.chan(cid), "who": self.user(m["user"]) if m.get("user") else (m.get("username") or "bot"),
-                               "text": "(caught up) " + note + txt[:n] + ("…" if len(txt) > n else ""), "url": self.link(cid, m["ts"]), "ts": m["ts"],
-                               "full": m.get("text") or "", "meta": {**ids(m), "caught_up": True}, "bot": is_bot(m)}, kind)
-        return at
-    def sweep(self, windows_of, counts: list, deep: bool, told=frozenset()):
-        """Every watched channel over windows_of(channel), adding what each window gave to `counts`. A channel Slack refuses is
-        left out; any other failure is raised after the other channels were read."""
+        try:
+            self.report(cid, key, {"title": self.chan(cid), "who": self.user(m["user"]) if m.get("user") else (m.get("username") or "bot"),
+                                   "text": "(caught up) " + (f"({lead}) " if lead else "") + note + txt[:n] + ("…" if len(txt) > n else ""),
+                                   "url": self.link(cid, m["ts"]), "ts": m["ts"], "full": (f"({lead})\n" if lead else "") + (m.get("text") or ""),
+                                   "meta": {**ids(m), "caught_up": True}, "bot": is_bot(m)}, c["kind"])
+        except Exception:
+            with self.guard: self.sent.pop(c["also"], None)
+            raise
+        self.note(cid, m["ts"], content(m))
+        return True
+    def channels(self, step, rest: dict):
+        """step(cid) on every watched channel. A channel Slack refuses is left out; any other failure is raised after the other
+        channels were read."""
         failed = None
         for cid in self.watched():
-            windows = windows_of(cid)
-            try:
-                for m in self.read(cid, windows, deep):
-                    at = self.offer(cid, m, windows, told)
-                    if at is not None: counts[at] += 1
+            try: step(cid)
             except Exception as e:
+                if slack_error(e) in NO_ACCESS or slack_error(e) == "invalid_cursor": rest.pop(cid, None)
                 if slack_error(e) in NO_ACCESS: log.warning("slack catch-up: channel %s is not read: %s", cid, slack_error(e))
                 else: failed = e
         if failed: raise failed
-    def catch_up(self, since: float | None = None):
+    def sweep(self, windows_of, counts: list, deep: bool, rest: dict):
+        """Every watched channel over windows_of(channel), adding what each window gave to `counts`; `rest` holds the reads not
+        finished, per channel."""
+        def step(cid):
+            windows = windows_of(cid)
+            messages, left = self.read(cid, windows, deep, rest.get(cid))
+            for m in messages:
+                c = self.pick(cid, m, windows, frozenset())
+                if c and self.send(cid, c): counts[c["at"]] += 1
+                ts = float(m["ts"])      # moved only past what was reported or is no news
+                if any(start < ts <= end for start, end in windows): self.hw[cid] = max(self.hw.get(cid, 0.0), ts)
+            if left: rest[cid] = left
+            else: rest.pop(cid, None)
+        self.channels(step, rest)
+    def catch_up(self, since: float | None = None, rest: dict | None = None):
         """What the socket did not deliver in the watched channels; returns how many it caught. With no `since` (every HEALTH s):
         new top-level messages after the newest seen. With one (after a reconnect, and a reboot's resume from its pause time):
-        everything posted or edited after it, thread replies included."""
+        everything posted or edited after it, thread replies included. `rest` is the owed catch-up's; without it, a read too
+        long for one pass is owed from `since`."""
         counts = [0]
-        if since is None: self.sweep(lambda cid: [(self.hw.get(cid, self.t_start), float("inf"))], counts, deep=False)
-        else: self.sweep(lambda cid: [(since, float("inf"))], counts, deep=True)
+        if since is None: self.sweep(lambda cid: [(self.hw.get(cid, self.t_start), float("inf"))], counts, False, {})
+        else:
+            own = rest is None
+            rest = {} if own else rest
+            self.sweep(lambda cid: [(since, float("inf"))], counts, True, rest)
+            if own and rest:
+                with self.guard: self.synced = since if self.synced is None else min(self.synced, since); self.due = True; self.owed += 1
         return counts[0]
     def watch_pass(self):
         try: ok = bool(self.client.is_connected())
@@ -372,9 +524,14 @@ class SlackReceiver:
         if ok:
             with self.guard:     # in step while the session that said hello is up and nothing is owed
                 if not self.due and self.session == getattr(self.client, "session_id", lambda: None)(): self.synced = time.time()
-            if self.due: err = self.resume()
-            try: self.recover()
-            except Exception as e: err = err or f"recovery failed: {str(e)[:80]}"; log.warning("slack recovery: %s", str(e)[:160])
+            if self.due: err = self.waiting("resume") or self.resume()
+            why = self.waiting("recover")
+            if why is None:
+                try: self.recover(); self.tried("recover", None)
+                except Exception as e:
+                    why = f"recovery failed: {str(e)[:80]}"; log.warning("slack recovery: %s", str(e)[:160])
+                    self.tried("recover", why)
+            err = err or why
         if self.times.health_due(time.time(), HEALTH):
             try:
                 n = self.catch_up()
