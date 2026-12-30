@@ -1,20 +1,9 @@
 """renamed_agents.py — a session sala renamed keeps its old name as an alias, and nothing in stackshot may treat that old name as an agent.
 
-sala lists a renamed session under its new name with the old one in `aliases`. Two things in stackshot read an alias as a live session: the roles file's `live` flag
-(anchors.sala_live counts names and aliases, because a roles key is often an alias of a live session), and the project record's pending agents (an agent registered through the
-New session form, its page line still owed). A pending agent registered under the old name therefore stayed in its project's record, owing a page line for a name that
-names nobody, and the Projects page drew it as a running agent. Three small pieces close that:
+See docs/fleet-modules.md, "renamed_agents.py": the two readers of an alias and the three pieces.
 
-  renames_of(rows)   {old name: new name} from the rows of `sala sessions --json`: an alias that is no session's current name and belongs to one session only (names compare case-folded).
-  sweep(renames)     settles the pending entry of every old name in the project record, in whichever project holds it (the session may have moved to another project in the same step):
-                     dropped when the new name is registered somewhere (a page lists it, or a project's pending map holds it), renamed to the new name in place when it is registered
-                     nowhere (so the page line it owes is not lost), skipped for 10 minutes after its `at` (a new session may be registered before sala lists it; the next sweep takes it).
-                     Every entry it touches is logged to the server log, with the fields it held. Run on every roles build (projects/project_registry.py, _roles_sync), where sala is read once anyway.
-  the roles file     carries `renamed_to` on such a name (anchors.session_roles), and the Projects page leaves a name with `renamed_to` out (ui/render_lookup.py agent_live).
-
-The old name stops drawing. The new name draws only when a page lists it or a project's pending map holds it: an old name that is dropped has the new name registered already, and one
-that is renamed becomes the pending entry of the new name. A name sala also lists as a current session is never an old name here: a name reused by a new session is that session's.
-Stdlib only; projects.py is its one import."""
+Stdlib only; projects.py is its one import.
+"""
 from __future__ import annotations
 
 import sys

@@ -1,94 +1,9 @@
 """router_live.py — the router that rules stackshot's notices (design: the design doc).
 
-The router rules every project.
-There is no list of projects and no switch: every page of the registry is the router's, and the way back is a revert of the code.
+See docs/router-modules.md, "router_live.py": hold, act, stand-in, digest, note and the retry cap.
 
-  [router] live_tick_seconds  how often the live tick looks (default 60)
-  [router] general_<scope>  the general -main agent of each scope (a scope of [project_scopes] order) that a page with no agent of its own falls to (see STAND-IN); none by default
-  [[router.watch]] / [[router.quiet]]  the standing rulings (an anchor to an agent; a project whose agent is archived for the digest); none by default
-Both are read at each use, so a reload applies them. The keys [router] live and live_projects of the earlier form are ignored if present.
-
-HOLD. A notice for a project is not delivered to the session the page names (a name that no running session carries). The place that would have delivered it (anchor-hub's
-send, the server's message to a project, the board relay, the wake pass) calls holds(project, recipient); when it says yes the
-notice is recorded in the routing log as usual but with `"live": true` and no recipient (routing.record(live=True)), the text
-the session would have read is kept in <state>/router/held/<id>.json (stash), and nothing is pushed.
-
-ACT. tick() (a thread of the server, loop()) takes the unruled live-held notices of each live project and judges them with
-router.py's own code: its rules in code (code_rule, among them the read-first gate: machine news archived by rule, a person's message passed where router.person_place says, a trivial
-one read and recorded), then one thin call per project (call_project). One event on an anchor several pages hold is ruled once (_twin_plan: the page it is about is ruled, the others follow, rule one-ruling).
-A notice whose call failed or was left out stays held, undelivered, for one more try at the next tick (router.py's attempts file); the second failure is a pass to the -main agent (fallback_line).
-A person's message (router.person_notice) is never archived, dropped or merged, and is not tried twice: whatever the call or a rule would have done, it is held for the page's background agent
-(router.person_hold_line, hold kind `person`) at once; a pass of one to a front agent is a held line for that agent's next turn (the front_fyi path, kind `person`: person_front in _act), never a turn, and is
-delivered as before, marked, only when the held store cannot file it or the rule is a standing watch. Then it acts on each:
-  passed   delivered to the target the way a pass is delivered (push.py, the pane inbox), then ruled with
-           routing.rule(id, "passed", to=target, by="stackshot (router)"). The text opens with "[for <owner>]" only when the target
-           is a front agent and the pass carries a real need of the person (_must_see: for a message a session wrote, only a named open item of his (one whose needs include a decision or whose step is his, or one he asked the agent to tell him about), written as a plain word; for any other notice the ruling's for_owner, his words, a hand-back, the mark or
-           needs: decision in the text, a named item whose needs include a decision, an audit finding, the fallback pass): the mark means he must see it, and is never added to get a pass
-           through. Any other pass to a front agent (_front_route) is an answer to the agent's own question (delivered unmarked while the person is in
-           that conversation, else written onto the item it names or held), or goes to the project's background agent, unmarked, or, in a project with none, is held
-           through the front gate for the agent's next turn. A gate that cannot file it leaves the pass delivered, marked. A delivery to a background agent is unmarked.
-           A message a session wrote, passed to a front agent that `[front] result_turn_agents` lists, is a turn when that session was handed work by the agent (_front_result_turn, hook front_result: messaging.router_result, the message
-           tool's own test: the agent wrote to it within `[front] result_turn_hours`, or the message names an open item it moves that the agent itself handed it (the item's hand-off record); at most `[front] result_turn_cap_per_hour` an hour per sender):
-           delivered at once, unmarked unless it also needs him, as a line of kind exempt, past _front_route and _front_turn_gate. No agent is listed by default.
-           A pass that would start the front agent's turn does so in two cases only (_front_turn_gate, service/front_turn.py): it needs him and he is talking with that agent now (telling.present_fronts), or he asked
-           it, in his own words, to tell him about the notice's subject (the agent is in the `tell_him` of an open item the notice names). Otherwise it never reaches the front agent, not even held: it goes, unmarked, to the
-           background agent that moves or works a named item, else it is ruled archived (a row of the digest). A pass to a background agent is not gated, nor is a configured watch (his standing ask); a hand-back, a fallback pass to -main and an
-           audit batch finding to a front mover are gated like the rest (the finding never needs him: only his ask warrants it). A wake for a front mover of an item that waits on his decision needs him (case 1).
-           Before all of that, a message from a sender `[front] to_background_senders` lists is passed to the project's background agent, not to a front agent, whatever rule passed it there (_front_reroute, hook front_reroute): its
-           marks and quoted words go with it as written; a project with none keeps the paths above. It is off by default, and picks a background agent that can read the line (Context.reroute_background: not retired, its pane not gone). A notice it moved leaves the History line on the items it
-           names (hook front_trace); one the agent could not be given in three tries is held for the front agent's next turn, and when nothing can be held for that agent it takes the paths above as with the switch off,
-           its tries counted anew (the `switches_off` key of its lines): the switch archives no notice that is delivered with it off.
-           A batch finding of the audit (router.py's rule `audit-owners`) carries a `split`: one message per owner, each with the lines of its own
-           items, marked as a pass to that agent is marked (_act_split); `to` in the routing log lists every owner, one still holding lines from before an earlier change named
-           "(held)". A finding is a task for its mover: a BACKGROUND owner is woken with its lines at once, whole, like any pass (they had been held for its
-           next turn as "asked nothing of you", then as one line cut to 260 characters, which left the findings out).
-  dropped / merged / archived   routing.rule only; nothing is delivered (an archived notice is the page pass's).
-A notice that cannot be judged twice (or an exception) is passed to the -main agent, never dropped; with no -main agent anywhere (the
-page, its hub and the scope's general agent list none) it is archived, with the reason. A delivery that fails is retried at the next ticks, three times, then
-goes to the -main agent. Every action is a line in <state>/router/live.jsonl.
-
-STAND-IN. stand_in(project) is where delivery goes for a project with no mark: the project's builder, a background agent whose
-mandate says build, maintain, merge or engineer, else its -main agent. A page with no user-facing agent of its own falls to (1) its hub
-page's agents (`hub:` line: agent_root), else (2) the general -main agent of its scope (anchors.general_main): the scope's
-[router] general_<scope> (an agent name, or a page key whose -main agent is used), else the default scope's. Router.Context.agents gives such a page that one agent, nobody else of the general page.
-A page's `display-name:` line is only its name now: it decides nothing.
-
-DIGEST. The router archives what no agent should be interrupted for (the page pass, a page's quiet hours, machine news, a bare laugh or ack, an image it could not read; never a
-person's message the call is unsure of: that is held for the page's background agent), so an archived notice reaches nobody at once. An archived notice owes nothing, and what is for the owner lives in
-stackshot's For you list, not in a front agent's turn. digest_tick() (the same thread as the live tick) therefore does not deliver a
-digest of archived notices: once a day per live project, from [router] digest_hour on (default 9, the instance timezone; a server down at
-that hour does it when it is back the same day), it writes one entry listing every notice ruled `archived` since the last digest, each as id,
-label, sender, gist and reason, to live.jsonl as kind "digest_logged" (with its text), and the notices count as digested (none is listed
-twice). Nothing is pushed to any agent. The page-pass holds (the code rule `page-pass`: the page sheets of the jobs [router] page_senders
-names) are their own group, logged the same way under the head "archived for the page pass". A notice the router could not rule (CAP below)
-is stackshot's own problem, so a digest with one is delivered: to the project's builder, unmarked, listing every row of the group; a
-project with no builder takes it to its lead, unmarked, and one with no lead either to its -main agent with "[for <owner>]" on line 1, since someone must see it. The quiet-hour holds of
-the instance's [[router.quiet]] rows (router.quiet_map) go in the same pass to that agent, unmarked when it is a background
-agent. Each group has its own day mark and tries. <state>/router/digest.json records the day each group was done, the notices already
-digested (so none is sent twice) and the time of each project's last delivered digest. The routing log keeps the archived ruling as it is (a record
-written before the rename says `held`: routing.ruling_of reads it as archived, the digest too), and
-each digest delivered is a line of live.jsonl (kind "digest", project, count, target, outcome). A push that fails is tried again at the
-next ticks (three times a day); its notices then wait for the next day's digest.
-
-NOTE. A ruling line from the call may carry `note` (one line, at most 300 characters): what the router learned that belongs on the
-project's page. After the ruling is written, the note goes to the page's timeline with the gbrain CLI as page_debt.GbrainIO runs it
-(`gbrain call add_timeline_entry '{"slug", "date", "summary", "source": "stackshot (router)", ...}'`; the date is today in the instance
-timezone), once per notice (live.jsonl `noted`). A failure is logged on the line (`note_error`) and never blocks the ruling. A page in a brain marked
-`shared` takes no note: it is skipped, with no `note_error` and no `noted`, and the ruling is as it was. [router] notes (default true) is the switch.
-
-HOLD FOR A BACKGROUND AGENT. A pass to a BACKGROUND agent of a notice that asks nothing of it is not
-delivered as a turn: _hold_kind is the one decision (held.decide), and the notice is held for the agent's next turn (held.py: stored server-side,
-handed over by the UserPromptSubmit hook), ruled `held` in the routing log with the reason "held: asks nothing (kind)". The kinds the router sees:
-a notice recorded with `hold` (routing.record: a page-owed notice, a message its sender marked fyi) and a batch finding of the audit (rule
-audit-owners, kind audit). A notice that carries the owner's words ([for <owner>], needs: decision, a `words` or `handback` mark, for_owner on the
-ruling; a message a session wrote counts only by naming an open item of his, and his own message is his words), or goes to a front agent, is passed as before, except an fyi and a page-owed notice for a front agent: they go through the front gate and are held for its next turn
-(_front_fyi, _front_page_owed; the router rules them `held` too), and a pass to a front agent with no need of the person (_front_route, above). [router] hold_notices = false turns the hold off.
-
-CAP. A ruling that cannot be written to the routing log (routing.rule raised) is tried again at the next ticks, three times in all.
-After that the notice is logged with status "stuck", never judged again, and listed in the next digest as "could not be ruled".
-
-`stackshot router-live status` prints a line per project: the notices acted on in the last hour; the notices archived
-since the last digest and the time of that digest; the last error. Stdlib only; anchor-hub imports it for holds() and stash().
+A person's message is never archived, dropped or merged.
+`stackshot router-live status` prints a line per project. Stdlib only; anchor-hub imports it for holds() and stash().
 """
 from __future__ import annotations
 import os as _os, sys as _sys

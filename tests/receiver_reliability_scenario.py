@@ -167,7 +167,7 @@ class Web:
     def users_info(self, user): return {"user": {"real_name": user, "name": user}}
     def conversations_history(self, channel, limit=100, oldest=None): return {"messages": []}
 class Socket:
-    def __init__(self, app_token=None, web_client=None): self.socket_mode_request_listeners = []
+    def __init__(self, app_token=None, web_client=None): self.socket_mode_request_listeners = []; self.message_listeners = []
     def connect(self): pass
     def close(self): pass
     def is_connected(self): return True
@@ -175,7 +175,7 @@ sys.modules.update({"slack_sdk": types.SimpleNamespace(WebClient=Web), "slack_sd
                     "slack_sdk.socket_mode.request": types.SimpleNamespace(SocketModeRequest=object),
                     "slack_sdk.socket_mode.response": types.SimpleNamespace(SocketModeResponse=lambda envelope_id: envelope_id)})
 hs = core.Hub(); hs.status["receivers"] = {}; caught.clear()
-sl.threading = types.SimpleNamespace(Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
+sl.threading = types.SimpleNamespace(Lock=threading.Lock, Thread=lambda target, daemon=True: types.SimpleNamespace(start=lambda: caught.append(target)))
 sl.run(hs); calls = raise_once(hs); hs.stopping.wait = StopAfter(hs, 3); n_log = len(records)
 caught[0]()
 check("slack: a pass whose health report raises is logged and the watch goes on; the next pass reports Slack healthy", len(calls) >= 2 and hs.status["receivers"]["slack"]["ok"] is True, (len(calls), hs.status["receivers"]))
@@ -540,7 +540,7 @@ def left(run, name, saved):
 
 got = left(sl.run, "slack", {"hw": {"C1": 5.0}})
 check("slack: a start runs the watch thread, registers its resolver, catch-up and saver, and keeps the saved high-water marks",
-      got == (["watch"], {"resolvers": ["slack"], "catchups": ["slack"], "savers": ["slack"], "hooks": []}, {"hw": {"C1": 5.0}}), got)
+      got == (["watch"], {"resolvers": ["slack"], "catchups": ["slack"], "savers": ["slack"], "hooks": []}, {"hw": {"C1": 5.0}, "sent": {}, "said": {}, "synced": None, "recovered": False}), got)
 urllib.request.urlopen = _urlopen
 try:
     got = left(nr.run, "notion", {"pages": {PAGE: {"edited": "e1", "comments": ["c1"]}}, "dbs": {PAGE: {"base": 1.0, "sources": ["s1"], "rows": {"r1": {"edited": "e2", "comments": ["c2"]}}}}})

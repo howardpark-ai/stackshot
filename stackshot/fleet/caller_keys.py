@@ -1,26 +1,10 @@
 """caller_keys.py: the public keys a caller (the fleet tool) registers for itself, and the list the owner approves.
 
-A caller that holds an Ed25519 key of its own sends the public half to the server (`POST /keys/enroll`, no token). It is kept as a PENDING key and is trusted for nothing. The owner
-approves it (by his answer on the board item the server raises for it, or with `stackshot client keys approve <fingerprint>` on the server box); the key then stands in `keys.json`
-beside `clients.json`, and the caller may trade a signed claim for a short pass (`POST /keys/pass`, service/caller_pass.py). Revoking deletes the entry.
+See docs/fleet-modules.md, "caller_keys.py": approval, member keys, the three files and their fields.
 
-A key that a member's own machine holds is approved with `keys approve <fingerprint> --member <member>`: its entry records the member, and the server holds its passes to what a machine token of
-that member may do (service/member_scope.py). The board item records the member too on a board of several members, where it asks whose machine holds the key. A revoked key's member is kept by its fingerprint and written back on the entry when that key
-enrolls again, so approving it again, on the item too, keeps it that member's. A revoke does not wait on that: with a members file that cannot be read or written the key is revoked all the same,
-and the revoke says the member was not kept.
-
-Three files in the secrets directory, both written whole to a temporary file and swapped in with `os.replace` (0600), under one lock file (`keys.lock`, 0600, an exclusive `flock`) so the server and the
-command line never write over each other:
-  keys.json          {<fingerprint>: {"public_key", "label", "sender", "enrolled", "approved", "item", "item_id", "source", "member"?}}   the approved keys
-  keys-pending.json  {<fingerprint>: {"public_key", "label", "sender", "enrolled", "item", "item_id", "card", "source", "member"?}}    the keys waiting for the owner (at most MAX_PENDING, each kept PENDING_TTL); card = the seal of the item as filed (model/key_card.py)
-  keys-members.json  {<fingerprint>: {"member"}}                                                                                 the member of each revoked key that recorded one
-
-The fingerprint is the SHA-256 of the key's 32 raw bytes in hex (64 characters, stored whole); it is shown as its first 16 (`short`). `public_key` is those 32 bytes in base64url without padding (43
-characters). `sender` is the label family the key speaks as: a call's own label is that, or that and a `-` and more (`sala` covers `sala-web`). `item` is the board item raised for the key ("" when none), as
-shown to a person, and `item_id` the same item's id in the store, which is how the server finds it without a scan. `source` is a short keyed hash (HMAC-SHA-256 under a secret the server keeps in `keys-source.key`, 0600) of the address the key was enrolled from (never the address, and not
-a hash anyone can compute from an address), which counts the keys one address has waiting.
-
-This module reads and writes files and knows nothing of signatures (service/caller_pass.py verifies them, with the one library that can) or of the board. Standard library only: the command line of a client box runs it."""
+An enrolled key is pending and trusted for nothing until the owner approves it.
+Standard library only: the command line of a client box runs it.
+"""
 from __future__ import annotations
 
 import base64

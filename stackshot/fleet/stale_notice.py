@@ -1,21 +1,9 @@
 """stale_notice.py: the screen a queued notice passes before it is delivered.
 
-A notice about an item (a stall reminder, a wake, "a wait ended", a hand-off that was not taken) is true when it is sent and may not be any more when it is
-delivered: a session that was away, or a box that was moved, takes it hours or weeks later, and by then the item may be closed, parked again, or someone
-else's. Two queues hold such notices until their session can take them, and both call `screen` right before they hand lines out:
-the per-session push queue (`push.flush`, <hub state dir>/queue-msg/<session>.jsonl) and the server's inbox (`inbox.take`).
+See docs/fleet-modules.md, "stale_notice.py": when a line is dropped and when it is kept.
 
-A line the screen recognizes as one of those automatic notices (`classify`: it opens with the server's own `[stackshot]` mark and has one of the known shapes,
-so a message another session wrote is never touched) is dropped when
-  * it is older than `[client] stale_notice_hours` (default 6; 0 turns the expiry off);
-  * every item it names is closed;
-  * every item it names has been parked again since (a stall, wake or hand-off notice says the item is the recipient's to move now);
-  * every item it names has another session as its mover since (the recipient is neither the mover, nor its `then`, nor named in its needs);
-  * a newer line of the same kind names the same items: the older ones collapse into it.
-Whatever the screen cannot read (an item that is missing, a store that does not open, a recipient it cannot tell from the mover, an item the owner or no one moves, a time that is no number) is kept: a notice is delivered
-unless the screen can say it is no longer true. Lines of no known shape pass through unchanged.
-
-Standard library plus the package's own config; the item store and the registry are read lazily and a failure of either keeps the line."""
+A notice is delivered unless the screen can say it is no longer true.
+"""
 from __future__ import annotations
 
 import json

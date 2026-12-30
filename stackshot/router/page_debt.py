@@ -1,40 +1,11 @@
 """page_debt.py — the page-debt call, made once per audit run (router step 3b; design: the design doc).
 
-Today a session that changes a board item's state owes the item's project page an update, and one still unpaid after
-[page_rule] grace_minutes moves to the project's keeper, who writes the page (service/page_debt.py: `_pilot_fallback_tick`). The project sessions that used to take it were
-retired; the 30-minute move becomes ONE thin call per project per audit run (the pages stage of audit_run.py, twice a day): a fresh `claude -p` (router.py's runner: Sonnet, no
-tools, safe mode, the API variables unset, a timeout, usage recorded) that is given the moved debts' items and the page's Current
-state and proposes the smallest edit to the Current state, or says it cannot. This module holds the parts that need no server
-state: the settings, the prompt, the reading of the answer, the checked application of an edit to a page, and the page reads and
-writes. service/page_debt.py (page_debt_pass) joins them to the ledger, the board and the routing log.
+See docs/router-modules.md, "page_debt.py": the settings, the answer's JSON contract and the log.
 
-Settings, [router] in stackshot.toml (read at each use: a reload applies them):
-  page_debt          false (default) = nothing runs; true = the pass runs with each audit run, in the mode below
-  page_debt_call     false (default) = the pass makes no model call: every page's moved debts take the fallback below (live: the notice to the agent that keeps the page; shadow: logged as would_fall_back);
-                     true = the call is made for each page. Why off: in 14 days of audit runs 20 of 25 pages never reached the call (a Current state over MAX_SECTION, no Current state section, or a page that could
-                     not be read) and 2 of the 5 calls made came back "cannot"; no parse or format fault behind it, so the call has no small fix
-  page_debt_shadow   true (default) = it only logs: the call is made, its proposal is checked against the page and written to
-                     <state>/router/page_debt.jsonl, nothing is written to a page or the ledger, and today's 30-minute relay to the
-                     keeper stays as it is; false = LIVE: the proposal is applied to the page (revision-checked put) and the debts
-                     settled; whatever cannot be applied goes to the agent that keeps the page (its own `agent:`, when live),
-                     else the project's builder, else its -main agent (a page that lists none: its hub's, else the scope's general one); and the 30-minute relay is
-                     no longer sent (the debt waits, marked as moved, for the next audit run's call)
-                     (`page_debt_hour`, the start hour of the former daily loop, is read by nothing now: config.notes() says so when a file still has it)
-
-The JSON contract of the answer (parse_proposal):
-  {"edits": [{"old_text": "<copied from the Current state, occurs exactly once>", "new_text": "<its replacement>"}, ...], "reason": "<one sentence>"}
-  {"cannot": "<one sentence: why no edit can be proposed>"}
-An edit applies only when every old_text occurs exactly once in the page's Current state section (not in the timeline, not in a
-facts or takes fence, not across two edits), and a new_text adds no heading of the page, no timeline marker and no fence. Anything
-else is a failure of the call, and a failed call goes to the page's agent or the -main agent, never dropped. A put that times out is read back before anything is decided: a page that shows the edits counts as written.
-
-page_debt.jsonl, one JSON object per line: ts, project (the page key), mode (shadow | live), call (the thin call's id, "" when none was
-made), items (the board items the debts were for, as shown), status (the call's: ok · badjson · timeout · exit · error · spawn · none),
-proposal ({"edits": [...], "reason": ...} or {"cannot": ...}, null when none), applies (shadow: would the edits apply to the page as read;
-live: did the write go through), result (proposed · applied · fallback), why (the reason for a fallback or a refusal), to (the agent a
-fallback went to), usage, cost_usd, duration_s.
-
-Stdlib only."""
+An edit applies only when every old_text occurs exactly once in the page's Current state section.
+[router] page_debt_hour, the start hour of the former daily loop, is read by nothing now: config.notes() says so when a file still has it.
+Stdlib only.
+"""
 from __future__ import annotations
 
 import json

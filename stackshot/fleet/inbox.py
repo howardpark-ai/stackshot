@@ -1,19 +1,8 @@
 """inbox.py — the server-side inbox: where a notice or a message waits until the session's own machine fetches it (the design doc).
 
-The server box reaches into no other machine (since an earlier change this is the one path there; the ssh delivery is gone): push.py puts
-the line here, and the machine's puller (puller.py) asks for what is waiting for the sessions live on it, hands each line to
-the CLI's own inbox, and confirms. One file per item, <state>/inbox/<source>/<id>.json:
-    {id, ts, src: hub|msg, to: <as addressed: a transcript uuid or a pane name>, uuid, name, pid, text[, from][, kind]}
-`pid` is the PERMANENT session id the line is for (sessions_registry.py), resolved when the line is put (code finds a
-session by its permanent id, names are for people): from a name, an alias, a transcript id or the permanent id itself, of a live registry session. A poll offers
-the line to whichever live transcript carries that id (`_carriers`), so a relaunch with a new transcript, a rename or the CLI's placeholder name cannot strand it;
-`name` keeps the session's name for display. A line with no `pid` (a name the registry does not know, a registry that was down, a line stored before an earlier change)
-is matched as before: by the id and the name it carried when it was put (`uuid`, `name`). `uuid` and `name` are what `to` meant when the line was put,
-so a line addressed to a pane that was since retired and spawned again under the same name finds the new pane instead of stranding under the old id.
+See docs/fleet-modules.md, "inbox.py": the line's fields, how it is matched, the lease and the pause flags.
 
-A line handed to a puller is leased, not removed: it goes when the puller confirms it (ack), and is offered again when
-the lease runs out. The pause flags and held lists of the reboot hooks apply here too: a paused source hands nothing out,
-except to the keys a resume released. Cloud sessions are not served from here: the server box delivers to them itself.
+A line handed to a puller is leased, not removed, until the puller confirms it.
 Stdlib only: push.py, the server and the reboot hooks import it.
 """
 from __future__ import annotations

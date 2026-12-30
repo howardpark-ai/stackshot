@@ -1,35 +1,9 @@
 """sessions_registry.py — the permanent session id (the design doc).
 
-The fleet tool gives every Claude session one id that never changes (a UUID, the "permanent id"), whatever its name or transcript is, and publishes a
-registry of them beside the heartbeat files stackshot already reads (clients.py session_links):
+See docs/fleet-modules.md, "sessions_registry.py": the registry file, the lookups and how a bad read is served.
 
-  <session_links>/<letter>/session-registry.json
-      {"schema": 1, "machine": "a", "written": <ISO Z>, "sessions": {<permanent id>: {id, name, aliases: [...], project, project_key, role,
-       lane, model, effort, pane, cwd, state: "live" | "retired", created, retired_at, transcripts: [{id, machine, at, why}]}}}
-  Retired rows stay for good. A fresh start of a session adds a transcript to its row; a rename changes `name` (the old one may stay as an alias).
-
-Until now stackshot keyed sessions by pane name or by Claude transcript id (item owner, needs, keepers, inbox holds), and a fresh start left
-an owner pointing at a finished transcript. This module is the one lookup that turns any of those into the permanent id:
-
-  resolve(x)         a permanent id, a name, an alias or a transcript id → ONE permanent id, or None ("cannot tell"). Never a pick between rows:
-                     zero rows, or more than one, is None. For a name or alias, a string that rows both live and retired carry belongs to the
-                     live row when exactly one row is live; of several live rows the one whose CURRENT name it is, if only one, else None.
-  retired(x)         True when x is a name the registry holds only on retired rows (nobody reads what is sent to it); False on any doubt
-  display_name(x)    the current name of the session x resolves to, or None
-  delivery(x)        the address the delivery code understands: a permanent id → the session's current name when that name is this live session's alone,
-                     else its latest transcript id; anything else as it came
-  same(a, b)         True/False when both sides resolve (compared as permanent ids), None when either cannot be told (the caller uses its old rule)
-  expand(keys)       the keys plus the permanent id each resolves to (a set; for the keys of a line: it may be addressed by any of its names)
-  expand_flag(keys)  the keys of a flag file (a hold or a release list) plus the permanent id of each entry that names its session as it is now: its
-                     current name, its permanent id or a transcript id. An old name (an alias, a retired row's) stays just that name, so a hold on it
-                     never reaches the session that carries the id under another name
-
-A permanent id's last known name is kept in memory (`_NAMES`) across all of that, and `display_name` falls back to it.
-The file is read again only when it changes (inode, mtime, size). A file that stops reading (torn, mid-rewrite) is served from its last good
-read for up to STALE seconds (30 minutes, counted from the first failed read), then dropped; a file that is missing, or reads but is another schema, is not stood in for. With no
-registry every lookup is None, so nothing downstream changes from what it did before the registry existed. Never raises.
-The helpers at the end tell a session's name for a reference (`_session_label`), the name a project page lists it under (`_role_name`), the form an item stores it in (`_store_ref`) and whether two stored references name one session (`_same_sess`), and read the heartbeat index by transcript id or by permanent id (`_sessions_index`, `_Index`).
-Stdlib only; config.py, fleet.py and liveness.py (and clients.py for the directory) are its imports, the same as anchors.py."""
+Never a pick between rows: zero rows, or more than one, is None. Never raises. Stdlib only.
+"""
 from __future__ import annotations
 
 import datetime
