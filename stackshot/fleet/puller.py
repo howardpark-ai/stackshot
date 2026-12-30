@@ -105,7 +105,7 @@ _agentbox.LOCAL_ONLY = True
 # Provision on the Windows boxes restarts the puller task when this differs from the log's last `puller <v>: polling` line: bump it whenever running pullers must pick a change up.
 # From 8 on a running puller notices the change itself and reloads (see "Reloading"); a puller older than 8 still needs that one restart.
 # A change to _entry, _fresh, RELOAD or _RELOAD_FILES itself takes effect only after a real restart (the running loop is the old one).
-VERSION = "17"
+VERSION = "18"
 WINDOWS = os.name == "nt"
 RELOAD = "reload"          # main()'s answer when the checkout's VERSION is not the one loaded: _entry runs the file afresh
 RELOAD_MIN_GAP = 600.0     # a reload at most this often (s): a file that keeps differing cannot make a loop
@@ -376,7 +376,8 @@ def _router_call(r: dict) -> bool:
 
 def sessions(reg: str, only: list[str] | None = None) -> list[dict]:
     """The sessions live on this machine, from the CLI's registry: the newest record per transcript id whose process runs.
-    The router's own `claude -p` call is not a session and is skipped."""
+    The router's own `claude -p` call is not a session and is skipped. A record under the CLI's branch title is named by
+    the fleet tool's pane map (_named_by_fleet_tool)."""
     best: dict[str, dict] = {}
     for f in glob.glob(os.path.join(reg, "*.json")):
         try:
@@ -386,11 +387,40 @@ def sessions(reg: str, only: list[str] | None = None) -> list[dict]:
         sid = str(r.get("sessionId") or "").lower()
         if not sid or not r.get("messagingSocketPath") or not alive(r.get("pid")) or _router_call(r):
             continue
-        if only and r.get("name") not in only and sid not in only:
-            continue
         if sid not in best or float(r.get("updatedAt") or 0) > float(best[sid].get("updatedAt") or 0):
             best[sid] = r
-    return list(best.values())
+    return [r for sid, r in _named_by_fleet_tool(best).items() if not only or r.get("name") in only or sid in only]
+
+
+_BRANCH_TITLE = re.compile(r"Branched session(?: \(Branch(?: \d+)?\))?")
+
+
+def _named_by_fleet_tool(live: dict[str, dict]) -> dict[str, dict]:
+    """`live` (transcript uuid → registry record), where a record that runs under the CLI's branch title ("Branched session (Branch 2)",
+    what a copied conversation starts as) takes the session name the fleet tool holds for that very conversation (puller 18): else the running
+    session is taken for gone under its own name. The name comes from the fleet tool's pane map alone (<its state dir>/pane-map.tsv, rows
+    `<session> TAB <uuid> ...`; SALA_SIDECAR names another file), matched by transcript uuid: never from the pane a process sits in or the title
+    it writes. A uuid on no row, or on two, keeps its title, and so does one whose name another live record carries."""
+    path = os.environ.get("SALA_SIDECAR") or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "salamander", "pane-map.tsv")
+    held: dict[str, list[str]] = {}
+    if any(_BRANCH_TITLE.fullmatch(str(r.get("name") or "")) for r in live.values()):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    cols = line.rstrip("\r\n").split("\t")
+                    if len(cols) > 1 and cols[0]:
+                        held.setdefault(cols[1].lower(), []).append(cols[0])
+        except OSError:      # no fleet tool on this machine
+            pass
+    taken = {str(r.get("name") or "") for r in live.values()}
+    out = {}
+    for sid, r in live.items():
+        names = held.get(sid, [])
+        if _BRANCH_TITLE.fullmatch(str(r.get("name") or "")) and len(names) == 1 and names[0] not in taken:
+            taken.add(names[0])
+            r = {**r, "name": names[0], "nameSource": "user"}
+        out[sid] = r
+    return out
 
 
 def sleepers(only: list[str] | None = None) -> dict[str, str]:
