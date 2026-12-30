@@ -11,11 +11,15 @@ import contextvars
 import functools
 import gc
 import inspect
-import resource
 import sys
 import threading
 import time
 from typing import Any, Callable, Iterator
+
+try:
+    import resource      # POSIX only: the puller reaches this module on a Windows box (docs/windows.md)
+except ImportError:
+    resource = None
 
 SLOW_MS = 800.0
 TIMED_READS = ("home_rows", "client_items")      # the JSON reads that print the slow lines too: the longest part of the all-boards page, and the read a client's watch repeats
@@ -29,6 +33,7 @@ _page: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("stac
 
 _WALL, _CPU, _USE = "w:", "c:", "n:"      # keys of the held dict that only the `slow draw` line reads: a step's wall time, a step's thread CPU time, a count of what the thread did
 _USES = (("inblock", "ru_inblock"), ("majflt", "ru_majflt"), ("vcsw", "ru_nvcsw"), ("icsw", "ru_nivcsw"))      # blocks read from disk, major page faults, the times the thread blocked and was preempted
+_RUSAGE_THREAD = getattr(resource, "RUSAGE_THREAD", None)      # None where a thread's own usage cannot be read: the `slow draw` line then leaves the _USES counts out
 _gc_ms, _gc_from = 0.0, 0.0      # garbage collection stops every thread, so a request is charged what the process spent while it ran, not what its own threads set off
 
 
@@ -86,7 +91,7 @@ def phase(name: str, cpu: bool = False, longest: bool = False, threaded: bool = 
         yield
         return
     outer = threaded and not _open.get()      # counted once for each outermost phase of a thread
-    use0 = resource.getrusage(resource.RUSAGE_THREAD) if outer else None
+    use0 = resource.getrusage(_RUSAGE_THREAD) if outer and _RUSAGE_THREAD is not None else None
     token = _open.set(_open.get() | {name})
     t0, c0 = time.perf_counter(), time.thread_time()
     try:
@@ -98,7 +103,7 @@ def phase(name: str, cpu: bool = False, longest: bool = False, threaded: bool = 
         if threaded:
             add(_CPU + name, (time.thread_time() - c0) * 1000, longest)
         if use0 is not None:
-            use = resource.getrusage(resource.RUSAGE_THREAD)
+            use = resource.getrusage(_RUSAGE_THREAD)
             for key, field in _USES:
                 add(_USE + key, getattr(use, field) - getattr(use0, field))
         _open.reset(token)
@@ -221,7 +226,7 @@ def _drawn_line(held: dict[str, float], total: float, proc_cpu: float, name: str
     steps = {k[len(_WALL):] if k.startswith(_WALL) else k: v for k, v in held.items() if k.startswith(_WALL) or (":" not in k and k not in COUNTS and k not in ("cpu", "gc"))}
     parts = [f"slow draw: page={name} wall={total:.0f}ms cpu={held.get('cpu', 0.0):.0f}ms proc_cpu={proc_cpu:.0f}ms threads={threading.active_count()} gc={held.get('gc', 0.0):.0f}ms"]
     parts += [f"{k}={v:.0f}/{held[_CPU + k]:.0f}ms" if _CPU + k in held else f"{k}={v:.0f}ms" for k, v in steps.items()]
-    parts += [f"{key}={held.get(_USE + key, 0):.0f}" for key, _field in _USES]
+    parts += [f"{key}={held.get(_USE + key, 0):.0f}" for key, _field in _USES if _USE + key in held]
     return " ".join(parts)
 
 
