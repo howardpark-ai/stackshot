@@ -508,7 +508,7 @@ class ItemMixin:
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
         # ---- the History (what changed), and apart from it the Comments (what people said)
-        evs, more = self.item_log(r) if parts is None else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
+        evs, more = _timing.parted("history")(self.item_log)(r) if parts is None else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
         changes = [x for x in evs if not x["comment"]]
         said_ = self.comments_log(r) if parts is None else []
         li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
@@ -700,7 +700,7 @@ class ItemMixin:
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'{_pt.head(f"{rid(r)} · {title_shown}", _pt.board_name())}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
-                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>' + _frame_open('class="itempage" id="top"') + self.page_header(chips=chips) +
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{_timing.parted("css")(self._css)()}</style></head>' + _frame_open('class="itempage" id="top"') + _timing.parted("header")(self.page_header)(chips=chips) +
                 _back_to_panel(_gh.href_id(r["gid"])) + f'<div class="ihead"><h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title_shown), r["gid"])}</h1>{_words.control(r)}</div>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
@@ -710,7 +710,7 @@ class ItemMixin:
                 + fold("description", _t("item.background"), dsc, True)
                 + fold("history", _t("item.history", count=f'<span class="count">{len(changes)}{"+" if more else ""}</span>'), hist)
                 + fold("comments", _t("item.comments", count=f'<span class="count">{len(said_)}</span>'), comm)
-                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + _STICK_JS + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer' in form + cform else "") + '</body></html>')
+                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + _STICK_JS + '</main>' + _timing.parted("panel")(self.panel_tail)() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer' in form + cform else "") + '</body></html>')
     def wait_day(self, v) -> str:
         """A wait's end as a person reads it: "Sat Mar 28th" for a date, "Sat Mar 28th 09:00" for a date and a time (the board's zone); the text itself when it reads as neither."""
         t = str(v or "").strip().replace(" ", "T")

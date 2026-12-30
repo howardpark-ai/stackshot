@@ -28,6 +28,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import members as _members
+from stackshot.core import timing as _timing
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates
 from stackshot.model.answer_code import AnswerCode
@@ -140,6 +141,9 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
 
 def post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`POST /client/answer` → (status, JSON); one log line whatever the answer."""
-    status, out, shown, code = _answered(machine, body)
+    with _timing.write("answer") as timed:      # the app sends a machine's token, checked before this: the line's total starts here
+        status, out, shown, code = _answered(machine, body)
+        if timed is not None:
+            timed.refused = status >= 400
     line(machine, shown, status, code)
     return status, out

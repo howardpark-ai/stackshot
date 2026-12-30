@@ -2947,7 +2947,7 @@ ANNUSE_ALLOW = {
     ("stackshot/model/faults.py", "wraps"): (1, "functools.wraps once: `collected`, the decorator of update_unlocked and create_item, keeps the signature of the write it wraps visible; nothing evaluates an annotation, and the writes are called by name, never reached through a variable"),
     ("stackshot/service/shell_links.py", "wraps"): (1, "functools.wraps once: `on_write`, the wrapper of update_unlocked and the create write that rewrites their text arguments; nothing evaluates an annotation, and the writes are called by name"),
     ("stackshot/service/call_args.py", "wraps"): (1, "functools.wraps once: `CallArgs.flat`, which lets create_item and complete_item be called by their object or flat and keeps their signature visible; nothing evaluates an annotation, and the writes are called by name"),
-    ("stackshot/core/timing.py", "wraps"): (2, "functools.wraps twice: the two wrappers of `timed` (plain and async); nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
+    ("stackshot/core/timing.py", "wraps"): (4, "functools.wraps four times: the two wrappers of `timed` (plain and async), and those of `parted` and `written`; nothing evaluates an annotation, and a timed function passed as a value is already a read of its names"),
     ("tests/read_only_scenario.py", "getattr of __annotations__ or __wrapped__"): (3, "hasattr(endpoint, '__wrapped__') twice and getattr of it once: whether a route is wrapped, and by which wrapper call, nothing is evaluated"),
 }
 def ann_uses(files):

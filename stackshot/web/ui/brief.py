@@ -18,6 +18,7 @@ import html as _html
 import re
 from typing import Any
 
+from stackshot.core import timing as _timing
 from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
@@ -322,7 +323,7 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
     r = board.item(gid)
     font = str(_cfg.get("instance", "font_css") or "")
     # `counts_later` (the `/` shell's full view): the numbers need every item classified, so the item is sent first and the page asks for them
-    header, keep = board.page_header(chips=chips, counts=_unread_counts(board) if counts_later else None), ""
+    header, keep = _timing.parted("header")(board.page_header)(chips=chips, counts=_unread_counts(board) if counts_later else None), ""
     from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
     if _mbl.enabled():      # an item's page is no board's filter: its header goes to `/`, and the script puts the chip the person had on those links
         header = header.replace(f'href="{esc(_mbl.own_home())}#', 'href="/#').replace(f'href="{esc(_mbl.own_closed())}"', 'href="/closed"')
@@ -333,8 +334,8 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
             f'{_pt.head(f"{_r.rid(r)} · {title}", _pt.board_name())}'
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
-            + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
+            + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{_timing.parted("css")(board._css)()}</style></head>'
             + _r._frame_open('class="briefpage" id="top"') + header
-            + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div>{_STICK_JS}</main>' + board.panel_tail() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
+            + f'<div id="brief-page">{_back_to_panel(_gh.href_id(r["gid"]))}{drawn}</div>{_STICK_JS}</main>' + _timing.parted("panel")(board.panel_tail)() + _r._FAB_PAIR + _r._THEME_JS + _r._RELOAD_JS + _r._TOTOP_JS + _r._COPY_JS + _r._BFCACHE_JS
             + _r._CARDS_JS + f'<script>{_r._ABOX_JS}</script>' + _r._SENDKEY_JS + f'<script>{_live.WATCH_JS}</script><script>{_assets.JS}</script>{keep}'
             + (f'<script>{_COUNTS_JS}</script>' if counts_later else "") + '</body></html>')

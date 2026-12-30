@@ -9,6 +9,7 @@ import sys
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse
 
+from stackshot.core import timing as _timing
 from stackshot.core import members as _members
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
@@ -68,6 +69,7 @@ def _answer_back_scoped(v: str) -> tuple[tuple[str, str] | None, str]:
     return (back, m.group(2)) if back and (back[0] == "/" or back[0].startswith("/projects/")) else (None, "")
 
 
+@_timing.written("answer")
 async def item_answer(request: Request):
     """The owner's answer from an item's page. 403 unless signed in to the board, with the page's token, from the
     board's own origin; 404 for an address that names no item. Then 303 back to the item's page, ?sent=<what happened>
@@ -99,6 +101,7 @@ async def item_answer(request: Request):
     from stackshot.web.routes.memo_files import file_ids
     try:
         said = (f("choice"), f("text"), f("act"), f("ref"), tuple(form.get("files") or []))
+        _timing.sign_in_done()
         code = await _sendonce.once((gid, who, request.headers.get("x-send-once", ""), said), lambda: run_in_threadpool(_answer, gid, f("choice"), f("text"), f("act"), "board", None, who, f("ref"), file_ids(form.get("files") or [])))      # ref: the question the form showed; a form drawn before it carried one sends none
     except _memo.Refused as e:      # a bad list of files: nothing written, the files stay waiting; the sentence says why (the page's notice for it comes with the memo box)
         _sendlog.note(request, error="the attached files were refused")      # the sentence may name a file

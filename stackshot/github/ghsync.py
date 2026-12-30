@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import timing as _timing  # noqa: E402  — the `github` part of a create's timing line
 from stackshot.core import board_names as _bn  # noqa: E402  — the name grammar and the id words (id_names, id_word), which core/ reads too
 from stackshot.core import store as _cstore  # noqa: E402  — is_test
 from stackshot.model import title_label as _tl  # noqa: E402  — an issue title is the title as screens show it (no tag)
@@ -1584,6 +1585,7 @@ def comments_loop(stop: threading.Event | None = None) -> None:
 CREATE_WAIT = 5.0               # seconds a create answering a person waits for its issue's place under the pace and the hour's budget; past it the item takes a temporary id
 
 
+@_timing.parted("github")
 def allocate(item: dict[str, Any], names: dict[str, str] | None = None, store: Path | None = None, gh: GitHub | None = None, max_wait: float | None = None) -> int:
     """Create the issue a new item is numbered after (the body without a marker: the id is not known until the number is),
     record it in the map and → the number. Raises GitHubDown / GitHubError: the caller refuses the create, with why. `max_wait`: the most seconds the
