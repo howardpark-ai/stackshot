@@ -224,7 +224,7 @@ heads = re.findall(r"<th(?:\s[^>]*)?>(.*?)</th>", PRJ)
 def agent_rows(key):   # the <li> lines of one project's Agents cell, and the cell's plain text when it has no list
     tr = re.search(r'<tr><td class="proj"><a href="/projects/%s".*?</tr>' % key, PRJ, re.S)
     return (re.findall(r"<li[^>]*>.*?</li>", tr.group(0), re.S) if tr else []), (re.sub(r"<[^>]+>", "", tr.group(0)) if tr else "")
-check("Projects: the page is titled Projects and draws the project table", "<h1>Projects</h1>" in PRJ and "<title>Projects · " in PRJ and 'table class="pidx"' in PRJ)
+check("Projects: the page is titled Projects and draws the project table", "<h1>Projects</h1>" in PRJ and "<title>Projects - stackshot</title>" in PRJ and 'table class="pidx"' in PRJ)
 check("Projects: two columns, Project and Agents, and no other header", [h for h in heads if "<span" not in h] == ["Project", "Agents"] * PRJ.count("<thead>") and not re.search(r"<th[^>]*>(Open|Your move|On agent|Waiting|Watch)</th>", PRJ), heads)
 check("Projects: the table has two column widths and no id or watch columns", PRJ.count("<col ") == 2 * PRJ.count('<table class="pidx"') and not re.search(r'class="(ids|opn|anchors|ic|ia|iw)\b', PRJ), re.findall(r"<col [^>]*>", PRJ))
 TBL = re.search(r'<section id="by-project">.*?</section>', PRJ, re.S).group(0)      # the table, without the side panel and the page frame
@@ -368,7 +368,7 @@ check("Search: the title is #id then the title (no ' · ' between)", "a1 · " no
 # ---- 9. the item page: the subject as the title, the goal under it, one header line, Next with the open steps first
 def page(gid, **kw): return bd.item_html(gid, answer=None)
 p14, p1, p6, p10 = page("a14"), page("a1"), page("a6"), page("a10")
-check("item page: the title is `#id subject` (no '[work]', no ' · ' between), never the goal", re.search(r'<h1><span class="hid">a14</span> An item with steps behind it</h1>', p14) is not None and "<title>a14 · An item with steps behind it</title>" in p14, re.findall(r"<h1>.*?</h1>", p14))
+check("item page: the title is `#id subject` (no '[work]', no ' · ' between), never the goal", re.search(r'<h1><span class="hid">a14</span> An item with steps behind it</h1>', p14) is not None and "<title>a14 · An item with steps behind it - stackshot</title>" in p14, re.findall(r"<h1>.*?</h1>", p14))
 check("item page: the goal is the line under the title", '<p class="igoal">Ship the review</p>' in p14)
 check("item page: the header line is the state tag and since, never the mover, and the sidebar has no Mover row naming a session",
       re.search(r'<p class="istate"><span class="tag t-agent">On agent</span> · since <span class="tip[^>]*>[^<]+</span></p>', p14, flags=re.S) is not None

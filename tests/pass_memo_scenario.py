@@ -78,7 +78,8 @@ except ImportError:                                  # before the change: every 
     PM = FC = None
 _env.no_publish()
 _env.no_owing_note()
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 PASS_OVER = threading.Event(); PASS_OVER.set()
 def _cold_stub(msg):
     """A cold call answers only after the pass that made it is over, as a real one does. One call runs at a time and a further one waits for the next pass, so a stub that answers at once would let the speed of its

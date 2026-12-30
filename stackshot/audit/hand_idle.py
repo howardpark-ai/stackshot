@@ -176,6 +176,22 @@ def skips(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, st
     return out
 
 
+def held_back(items: dict[str, dict[str, Any]], now: float, due_ids: set[str], front: Callable[[Any, str], bool] | None = None, same: Callable[[Any, Any], bool] = _same_name,
+              anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, str]]:
+    """[(gid, why)] of every item that is idle past the hour and yet not in `due_ids`: handed on in the last day, or started by its mover (the gates ahead of those are `skips`'). Reads only."""
+    out: list[tuple[str, str]] = []
+    for gid in sorted(items, key=_ac._num):
+        if gid in due_ids or items[gid].get("status") != "open":
+            continue
+        try:
+            row = _idle_row(items, gid, now, front, "", same, anchored)
+            if row is not None:
+                out.append((gid, "handed on in the last 24 hours" if handed_recently(items[gid].get("metadata"), now) else f"started: {row['started']}"))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
 def _running_on(item: dict[str, Any], now: float) -> bool:
     """Is a build subagent running on this item by its own step statuses (`silence.subagent_running`)? Such an item is never taken from its mover."""
     return _silence.subagent_running(item, now)

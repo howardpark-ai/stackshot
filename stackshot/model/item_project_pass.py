@@ -5,7 +5,7 @@ and replaced whole with only the one key changed (stamp._stamp_write: no activit
 writer that takes no lock is never overwritten, and an undo that puts back only what the pass left. What differs: it writes closed items too, and a file keeps its access and modification times (a legacy
 closed item holds no clock of its own and the board dates it by the file's time, so a write that moved it would move the item in the Closed list).
 
-Every function takes `S`, the server module (the running server passes `stamp.PassHost`, which looks a name up on the server module and then on service/stamp.py: the stamp helpers live there): the lock, the file helpers and the refusal shape are the migration route's own (server.py), and this file holds only what the pass does with them."""
+Every function takes `S` (the running server passes service/stamp.py itself; a `stamp.PassHost` looks a name up on it and the passes beside it: the stamp helpers live there): the lock, the file helpers and the refusal shape are the migration route's own (server.py), and this file holds only what the pass does with them."""
 from __future__ import annotations
 
 import os

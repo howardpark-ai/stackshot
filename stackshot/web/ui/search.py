@@ -31,7 +31,7 @@ from stackshot.model import actor_names as _actors      # a session actor is no 
 from stackshot.web import i18n as _i18n
 from stackshot.web import search as _s
 from stackshot.web.search import (KINDS, LIMIT, MAX_Q, MIN_CHARS, REQUEST_ITEMS, TITLES, _corrupt, building, query, rebuild, standby_index, sync, terms)   # noqa: F401  — query and terms stay importable from here
-from stackshot.web.render import icon_href
+from stackshot.web import page_title as _pt
 from stackshot.web.ui import asset, under
 from stackshot.web.ui import brief_assets as _brief
 from stackshot.web.ui import kit as _ui
@@ -306,10 +306,9 @@ def results_html(board: Any, q: str, opts: Any = None, chips: str = "", held: st
     more = (f'<a class="se-more" id="se-more" href="{esc(_href(q, f, n=f.n + PAGE) + "#se-new")}">{esc(_i18n.t("search.more", n=min(PAGE, left)))}</a>' if left > 0 else "")
     results = f'<ul class="ir-rows se-hits">{"".join(lis)}</ul>' if lis else ""
     font_css = str(_cfg.get("instance", "font_css") or "")
-    title = _i18n.t("search.title", site=board.title) if short else _i18n.t("search.title_q", q=q, site=board.title)
+    title = _i18n.t("search.heading") if short else f'{q} · {_i18n.t("search.heading")}'
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{esc(title)}</title>'
-            f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(title, _pt.board_name())}' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
             + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + _brief.HEAD + f'<style>{board._css()}</style></head>{_frame_open()}{board.page_header(q=q, search_page=True, chips=chips)}'
             f'<h1>{esc(_i18n.t("search.heading"))}</h1>{_controls(q, f, board.now, n_kind, n_state)}<div class="se-summary" role="status">{note}</div>{results}{more}</main>'
             + board.panel_tail() + _brief.panel_html() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + row_scripts(f'<script>{_brief.JS}</script>') + '</body></html>')      # a hit's title opens the item in the side panel on this page (ui/brief_assets.py), as on the home and the Closed review

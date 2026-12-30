@@ -2,8 +2,7 @@
 
 The server links a background agent to the item it works on, in code and at the moments it already sees: a handover message names the agent on the open items the text names (`_name_on_handover`, also for a
 SendMessage a box's hook reports; `_handed_refs` reads which ids the text hands over), and a write by a background agent not yet named in the item's needs names it first (`_name_on_write`, which hands the caller the function that stores the naming, run just before
-the write's own save). `_auto_name` is the one save both use, `_never_named` the [pilot] never_named list, `_one_mover_clash` the test that a naming never leaves an item with a second mover, `_back_agent` the test
-that a session is a background agent, `_item_refs` the reader of the items a text names as plain words, and `_router_delivered` the router's push told to the hand-off record.
+the write's own save). `_auto_name` is the one save both use, `_never_named` the [pilot] never_named list, `_one_mover_clash` the test that a naming never leaves an item with a second mover, `_item_refs` the reader of the items a text names as plain words, and `_router_delivered` the router's push told to the hand-off record.
 
 A service module: it reads the store and the registry and writes an item only through `writes.save`, under the caller's lock. The debounced publish of the board is still the surface's, reached through
 service/save_hooks.py. A suite that replaces one of these sets it on this module.
@@ -32,6 +31,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service.agents import _back_agent
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.service.store import _path
 from stackshot.waits import held as _held
@@ -133,21 +133,6 @@ def _handed_refs(text: str) -> list[str]:
                     or (_OPENS.search(line, near, start) and _YOUR_STEP.match(line, end)):
                 out.extend(g for r in refs for g in _item_refs(r) if g not in out)
     return out
-
-
-def _back_agent(who: str, idx: dict[str, dict[str, Any]] | None = None) -> str:
-    """A session (its name, or a pane id whose name the fleet knows) that a hub page lists under `background:` → its name as the
-    roles know it (anchors.session_roles "back"); "" for a front agent, a keeper, a project page or a session no page names."""
-    who = str(who or "").strip()
-    if not who:
-        return ""
-    try:
-        roles = _anc.session_roles()
-    except Exception:
-        return ""
-    idx = _sr._sessions_index() if idx is None else idx
-    name = _sr._role_name(roles, who, str((idx.get(who) or {}).get("name") or ""))
-    return name if name and roles[name]["role"] == "back" else ""
 
 
 def _never_named(agent: str, nm: dict[str, str] | None = None) -> bool:

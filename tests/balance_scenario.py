@@ -152,7 +152,7 @@ def mover_of(i): return mt(i).get("mover")      # the stored mover (a waiting it
 def wipe():
     for p_ in (T / "store/a").glob("*.json"): p_.unlink()
     sent.clear(); panes.clear(); dead.clear(); (T / "store/anchors.json").write_text("{}"); (T / "state/roles.json").unlink(missing_ok=True)
-    audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"].pop("balance_minutes", None); off()      # the baseline of every section is the switch off until it says `on()`
+    audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); _cfg.CFG["audit"].pop("balance_minutes", None); off()      # the baseline of every section is the switch off until it says `on()`
 def on(): _cfg.CFG["audit"]["balance"] = True
 def off(): _cfg.CFG["audit"]["balance"] = False
 def tick(at=None, **kw):
@@ -853,7 +853,7 @@ def probe_handback_notices_old():      # the control: a session named in `needs`
     return len(told("needs", "team-back")) == 1
 check("18 …while a session the writer names in `needs=` is still told", probe_handback_notices_old() is True)
 
-# ================================================================ 19. a stay that lasts is logged once an hour, not every minute
+# ================================================================ 19. a stay that lasts is logged once, not every minute, until its reason changes
 def probe_log_throttle():
     wipe(); on(); put(1, act=15, **ho("home-peer", 12))
     real = audit_ticks_svc._balance_builders; audit_ticks_svc._balance_builders = lambda project: ["home-peer"]
@@ -861,14 +861,16 @@ def probe_log_throttle():
         with _Err() as e1: tick(); tick(now0 + 60); tick(now0 + 30 * MIN)
         with _Err() as e2: tick(now0 + 61 * MIN)
     finally: audit_ticks_svc._balance_builders = real
-    return e1.text.count("no other builder to move it to") == 1 and e2.text.count("no other builder to move it to") == 1
-rule("19 'no other builder to move it to' is logged once per item per hour", probe_log_throttle, [(audit_ticks_svc, "BALANCE_LOG_EVERY", 0.0)])
+    return e1.text.count("no other builder to move it to") == 1 and e2.text.count("no other builder to move it to") == 0
+def _say_every_time(name, skips, looked=None):
+    for v in skips.values(): print(v[1] if isinstance(v, tuple) else v, file=sys.stderr)
+rule("19 'no other builder to move it to' is logged once per item and reason", probe_log_throttle, [(handoff_svc, "log_skips", _say_every_time)])
 def probe_log_throttle_load():
     wipe(); on(); put(1, act=15, **ho("home-peer", 12)); [busy_on(n, 1, first=60 + 10 * k) for k, n in enumerate(("team-back", "team-aux"))]
     for n in ("team-back", "team-aux"): panes[n] = "idle"
     with _Err() as e: tick(); tick(now0 + 60); tick(now0 + 5 * MIN)
     return e.text.count("no builder has few enough open items") == 1
-rule("19 'no builder has few enough open items' is logged once per item per hour too", probe_log_throttle_load, [(audit_ticks_svc, "BALANCE_LOG_EVERY", 0.0)])
+rule("19 'no builder has few enough open items' is logged once too", probe_log_throttle_load, [(handoff_svc, "log_skips", _say_every_time)])
 
 # ================================================================ 20. old start evidence holds nothing; an untaken latest record is untaken even with no_clock
 DAY = 86400.0
@@ -934,11 +936,11 @@ with _Err() as e22: stay_setup(); got22 = tick()
 check("22 a pass that moves nothing still leaves one line: open, queued, due, moved and the builders read", got22 == [] and len(passes(e22.text)) == 1 and passes(e22.text)[0][:4] == ("1", "0", "0", "0") and "team-back" in passes(e22.text)[0][4], e22.text)
 check("22 …and one line for the queued item that stays, with the reason", "balance: a1 stays with home-peer: started: a step of the mover has a status in progress or done" in e22.text, e22.text)
 with _Err() as e22b: tick(now0 + MIN); tick(now0 + 5 * MIN)
-check("22 …neither is repeated within balance_minutes (the pass line) or the hour (the reason)", e22b.text.count("balance: pass:") == 0 and e22b.text.count("a1 stays with home-peer") == 0, e22b.text)
+check("22 …neither is repeated within balance_minutes (the pass line); the reason not at all", e22b.text.count("balance: pass:") == 0 and e22b.text.count("a1 stays with home-peer") == 0, e22b.text)
 with _Err() as e22c: tick(now0 + 11 * MIN)
-check("22 …the pass line comes again after balance_minutes, the reason not before the hour", len(passes(e22c.text)) == 1 and e22c.text.count("a1 stays with home-peer") == 0, e22c.text)
+check("22 …the pass line comes again after balance_minutes, the reason not", len(passes(e22c.text)) == 1 and e22c.text.count("a1 stays with home-peer") == 0, e22c.text)
 with _Err() as e22d: tick(now0 + 62 * MIN)
-check("22 …and the reason after the hour", e22d.text.count("a1 stays with home-peer") == 1, e22d.text)
+check("22 …nor is the reason said again after the hour while it stands", e22d.text.count("a1 stays with home-peer") == 0, e22d.text)
 stay_setup(); tick(); put(9, act=15, **ho("home-peer", 12))
 with _Err() as e22e: got22e = tick(now0 + MIN)
 check("22 a pass that moved something is logged at once, inside balance_minutes of the last line", got22e == ["a9"] and len(passes(e22e.text)) == 1 and passes(e22e.text)[0][2:4] == ("1", "1"), (got22e, e22e.text))

@@ -7,7 +7,7 @@ import sys
 
 # `message` is listed so that the relay answers it (service/messaging.py): its own refusal, a VM's cos pair (member_scope.vm_pair) and a member writing to their own cos back (member_scope.own_back) aside.
 TOOLS = frozenset({
-    "anchors", "autonomy", "brief", "bump_versions", "canvas", "complete", "confirm", "create", "get", "get_file", "invite", "message", "route", "rules", "sessions", "start", "update",
+    "anchors", "autonomy", "brief", "bump_versions", "canvas", "complete", "confirm", "create", "get", "get_file", "invite", "message", "route", "rules", "sessions", "slack_post", "start", "update",
 })
 
 # The writes and reads of /client/{what} for a member's machine token or key pass. A write that is the whole fleet's is refused by its own flag and is not listed.
@@ -25,7 +25,7 @@ CLIENT_READS = frozenset({
     "search", "state-files", "test-items", "whoami", "your-move",
 })
 
-# What a board-held machine token (service/member_scope.py `_board_only`: a call by the board's name, or the machine [vm_github] names) may call, and nothing else: every other
+# What a board-held machine token (service/member_scope.py `_board_only`: a call by the board's name, or a machine [vm_github] names) may call, and nothing else: every other
 # /client route, one added later included, is refused until it is named here. Each is (method, the `what` of /client/{what}, or the route as declared).
 VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "poll"),                 # its puller takes the lines for the sessions assigned to it
@@ -46,11 +46,11 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
 })
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
-# Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the one machine [vm_github] names (service/vm_github.py),
+# Not listed on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to the machines [vm_github] names (service/vm_github.py),
 # and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
-    "/", "/.well-known/assetlinks.json", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
+    "/", "/.well-known/assetlinks.json", "/agents", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
     "/app-update/{rest:path}", "/audit/status", "/audits", "/board", "/boards", "/canvas", "/canvas/{n}", "/canvas/{n}/raw", "/canvas/{n}/revision",
     "/canvas/{n}/versions/{id}", "/canvas/{n}/versions/{id}/raw", "/chat", "/client/canvases/{n}", "/client/colors/combos", "/client/colors/combos/delete",
     "/client/for-you/seen", "/client/items/{key}", "/client/items/{key}/files/{id}/{name}", "/client/{what}", "/closed", "/colors/combos", "/colors/combos/delete",

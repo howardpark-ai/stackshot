@@ -36,6 +36,7 @@ from stackshot.anchors import merge_log as _mlog
 from stackshot.core import config as _cfg
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
+from stackshot.core.text import one_line
 from stackshot.model import activity as _activity
 from stackshot.model import holders as _holders
 from stackshot.model import merge_tie as _mtie
@@ -326,7 +327,7 @@ def _queue_why(reason: str) -> str:
     r = str(reason or "").strip().lower()
     if r in QUEUE_WHY:
         return QUEUE_WHY[r]
-    r = " ".join(re.sub(r"[^a-z0-9_-]", " ", r).split())[:60]
+    r = one_line(re.sub(r"[^a-z0-9_-]", " ", r))[:60]
     return f'GitHub gives the reason as "{r}"' if r else "GitHub gave no reason"
 
 

@@ -778,7 +778,7 @@ with TestClient(app) as c:
     check("…while the server cannot be asked nothing is dropped", "(no project)" in kept_ and "(no project)" in pg.load_state(sid).get("touches", {}), (kept_, pg.load_state(sid)))
     pg.save_state(sid, {"touches": {"(no project)": {"ts": int(time.time()), "task": "a9"}}})
     out = io.StringIO(); real_csid = os.environ.get("CLAUDE_CODE_SESSION_ID"); os.environ["CLAUDE_CODE_SESSION_ID"] = sid   # the caller is the session that owes it
-    with contextlib.redirect_stdout(out): rc_ = pg.main(["pages.py", "clear", "(no project)"])
+    with contextlib.redirect_stdout(out): rc_ = pg.main(["clear", "(no project)"])
     if real_csid is None: os.environ.pop("CLAUDE_CODE_SESSION_ID")
     else: os.environ["CLAUDE_CODE_SESSION_ID"] = real_csid
     check("no project: `clear \"(no project)\"` clears the literal key (no norm())", rc_ == 0 and not pg.load_state(sid).get("touches")
@@ -858,9 +858,9 @@ with TestClient(app) as c:
     r = c.get("/", cookies={"stackshot_ui": sess}, follow_redirects=False)
     check("with that cookie the board is served", r.status_code == 200 and "<html" in r.text.lower(), (r.status_code, r.text[:80]))   # the home is drawn per request
     r = c.get("/projects/alpha", cookies={"stackshot_ui": sess}, follow_redirects=False)
-    check("…and so is a project's details page at /<page key>, uncached", r.status_code == 200 and "<title>home/Alpha</title>" in r.text and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:120]))
+    check("…and so is a project's details page at /<page key>, uncached", r.status_code == 200 and "<title>home/Alpha - example - stackshot</title>" in r.text and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:120]))
     r1 = c.get("/routing/projects/alpha.html", cookies={"stackshot_ui": sess}, follow_redirects=False); r = c.get(r1.headers.get("location", "/x"), cookies={"stackshot_ui": sess}, follow_redirects=False)
-    check("…the old address lands on it too", r1.status_code == 301 and r.status_code == 200 and "<title>home/Alpha</title>" in r.text, (r1.status_code, r1.headers.get("location"), r.status_code))
+    check("…the old address lands on it too", r1.status_code == 301 and r.status_code == 200 and "<title>home/Alpha - example - stackshot</title>" in r.text, (r1.status_code, r1.headers.get("location"), r.status_code))
     nf = {u: c.get(u, cookies={"stackshot_ui": sess}, follow_redirects=False).status_code for u in ("/projects/nope", "/ops/nope", "/routing/projects/nope.html", "/nope/alpha", "/favicon.svg/x", "/healthz/x")}
     check("…an unknown project is 404 (its old address after the redirect), and so is a path that is not a page key", nf == {"/projects/nope": 404, "/ops/nope": 404, "/routing/projects/nope.html": 301, "/nope/alpha": 404, "/favicon.svg/x": 404, "/healthz/x": 404}, nf)
     r = c.get("/items/a1", cookies={"stackshot_ui": sess}, follow_redirects=False)
@@ -868,13 +868,14 @@ with TestClient(app) as c:
     nfi = {u: c.get(u, cookies={"stackshot_ui": sess}, follow_redirects=False).status_code for u in ("/items/a99", "/items/z1", "/items/A1", "/items/1", "/items/", "/items/a1/x")}
     check("…an id the store does not hold is 404, and so is a path that is not an item id", set(nfi.values()) == {404}, nfi)
     check("…and a project's details page still renders beside it", c.get("/projects/alpha", cookies={"stackshot_ui": sess}, follow_redirects=False).status_code == 200)
-    # the site title (title bar and tab) is the instance's title as it is
+    # an instance title `stackshot: <name>` is drawn in the header as `stackshot` with the name as its tag
     _site = lambda t: re.findall(r'<(?:h1|p) class="site"><a [^>]*>(?:<img [^>]*>)?([^<]*)</a>', t)
     _tab = lambda t: re.findall(r"<title>([^<]*)</title>", t)
     _pages = {u: c.get(u, cookies={"stackshot_ui": sess}, follow_redirects=False) for u in ("/", "/items/a1", "/projects/alpha", "/closed", "/search?q=item")}
-    check("titles: the board keeps the instance's title as it is in every title bar and tab",
+    check("titles: every title bar says stackshot with the board's name as its tag, and every tab ends in it",
           all(x.status_code == 200 for x in _pages.values())
-          and all("stackshot: example" in _site(_pages[u].text) for u in ("/", "/closed", "/search?q=item")), {u: (x.status_code, _site(x.text), _tab(x.text)) for u, x in _pages.items()})
+          and all(_site(_pages[u].text) == ["stackshot"] and '<span class="btag">example</span>' in _pages[u].text for u in ("/", "/closed", "/search?q=item"))
+          and all(_tab(x.text) and _tab(x.text)[0].endswith("example - stackshot") for x in _pages.values()), {u: (x.status_code, _site(x.text), _tab(x.text)) for u, x in _pages.items()})
     _bt = render.Board(str(_core_store.STORE)); _md = _bt.markdown()
     check("titles: Board.title is the plain instance title, and the markdown render (board.md) heads with it", _bt.title == "stackshot: example" and _md.startswith("# stackshot: example\n"), (_bt.title, _md[:60]))
     check("…and the files next to the board are served as before", c.get("/healthz").text == "ok" and c.get("/board.md", cookies={"stackshot_ui": sess}, follow_redirects=False).status_code in (200, 503)

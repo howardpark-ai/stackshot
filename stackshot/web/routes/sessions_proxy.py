@@ -25,7 +25,7 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
 
 An open terminal socket and an answer still being sent ask again every RECHECK_SECONDS whether their caller's account still stands (`_Account`), and are closed when it does not (the socket with 1008), with one line in the log.
 
-With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/usage`, `/new`, `/side`, `/find`, `/harness`,
+With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's page addresses live at the root of this address (ROOT_PAGE): `GET|HEAD` of `/chat`, `/s/<name>`, `/overview`, `/machines`, `/agents`, `/usage`, `/new`, `/side`, `/find`, `/harness`, `/shell?arg=<session>` (the terminal page; routes/user_shell.py hands it here),
 `/board`, `/jobs`, `/jobs/<name>[/on/<machine>]` and `/lane/<id>` are passed on as the same path (same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and their old addresses under `/sessions/` answer a 301 to them
 (query kept; `/sessions/` itself to `/chat`, `search` to `/find`, `list` to `/overview`, `schedules` to `/jobs`). The terminal, the assets, the API and every other address under `/sessions/` are unchanged. A signed-in member who is no owner is sent from `/board`
 to `/`, and an owner's browser does not draw the board home at `/`: it is sent to `/chat` or `/board` (`chat_first`). The board does not depend on the manager: when it cannot be reached (no answer, or a proxy in front of it answers 502, 503 or 504), a `/board` page is a 302 to the board home at
@@ -94,10 +94,11 @@ KEY_HEADER = "X-Stackshot-Proxy-Key"
 USER_HEADER = "X-Forwarded-User"
 PREFIX_HEADER = "X-Forwarded-Prefix"      # tells the manager where its pages are mounted, so it builds its links under /sessions
 CHAT_ROOT_HEADER = "X-Forwarded-Chat-Root"      # sent as `1` on every request only while chat_at_root is on: the manager then serves its /chat page at the root
+SHELL_HEADER = "X-Forwarded-Shell"      # sent with it: this server routes `/shell?arg=` to the manager, which then links its terminal page there
 
 
 # the manager's page addresses that live at the root of this address while chat_at_root is on (their first segments are reserved board names: core/board_names.py)
-ROOT_PAGE = re.compile(r"/(?:chat|overview|machines|usage|new|side|find|harness|board|jobs(?:/[^/]+(?:/on/[^/]+)?)?|s/[^/]+|lane/[^/]+)")
+ROOT_PAGE = re.compile(r"/(?:chat|overview|machines|agents|usage|new|side|find|harness|board|jobs(?:/[^/]+(?:/on/[^/]+)?)?|s/[^/]+|lane/[^/]+|shell)")      # shell: with ?arg= alone (user_shell.shell and _new_address); a bare /shell is a person's own machine
 _RENAMED = {"/": "/chat", "/search": "/find", "/list": "/overview", "/schedules": "/jobs"}      # a page under /sessions/ whose address at the root has another name
 CHAT_DOWN = "chat=down"      # in the board home's query: the manager did not answer `/board`, so this address draws the board and is never sent back there
 _ITEM = r"/items/(?:" + _ITEM_KEY + ")"
@@ -186,8 +187,8 @@ def chat_at_root() -> bool:
 
 
 def _chat_root_headers(s: _conf.Settings) -> tuple[tuple[str, str], ...]:
-    """`X-Forwarded-Chat-Root: 1` for every request passed on while `chat_at_root` is on (the manager then serves `/chat` at the root), else nothing. Always ours: a value the browser sent is not in FORWARD."""
-    return ((CHAT_ROOT_HEADER, "1"),) if s.enabled and s.chat_at_root else ()
+    """`X-Forwarded-Chat-Root: 1` and `X-Forwarded-Shell: 1` for every request passed on while `chat_at_root` is on (the manager then serves `/chat` and `/shell` at the root), else nothing. Always ours: a value the browser sent is not in FORWARD."""
+    return ((CHAT_ROOT_HEADER, "1"), (SHELL_HEADER, "1")) if s.enabled and s.chat_at_root else ()
 
 
 def _new_address(request: Request, path: str) -> str:
@@ -195,6 +196,8 @@ def _new_address(request: Request, path: str) -> str:
     if request.method not in ("GET", "HEAD") or not chat_at_root() or (path == "/" and "arg" in request.query_params):
         return ""
     new = _RENAMED.get(path, path)
+    if new == "/shell" and "arg" not in request.query_params:
+        return ""
     return new if ROOT_PAGE.fullmatch(new) else ""
 
 
@@ -362,7 +365,7 @@ def _cross_origin(request: Request) -> bool:
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
 
 
-_ROUTE_WORDS = frozenset("api app-signin assets board call-record chat harness jobs lane machines new overview push s sessions side find start static terminal tty usage".split())
+_ROUTE_WORDS = frozenset("api app-signin assets board call-record chat harness jobs agents lane machines new overview push s sessions shell side find start static terminal tty usage".split())
 
 
 def log_refused(reason: str, path: str) -> None:
@@ -698,6 +701,7 @@ def register(mcp: Any) -> None:
     # the root addresses of the manager's pages (`/chat` and `/s/<name>` are routes/push_redirects.py's)
     mcp.custom_route("/overview", methods=["GET"])(root_view)
     mcp.custom_route("/machines", methods=["GET"])(root_view)
+    mcp.custom_route("/agents", methods=["GET"])(root_view)
     mcp.custom_route("/usage", methods=["GET"])(root_view)
     mcp.custom_route("/new", methods=["GET"])(root_view)
     mcp.custom_route("/side", methods=["GET"])(root_view)

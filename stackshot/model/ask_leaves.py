@@ -105,6 +105,7 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
     elif before_meta is not None and rec_of(meta) and not (isinstance(meta.get("watch"), dict) and meta["watch"].get("asked")) and fields_changed(meta, before_meta):
         rec = meta[REC]
         prior = rec.get("moved_at") if rec.get("moved_at") is not None else rec.get("fields_at")      # a record saved before `moved_at` kept the one time in `fields_at`: it still counts for the ask-edited audit
+        rec.pop("key", None)      # no longer the text of the key that wrote it (service/vm_held.py `mark` puts it back for that key's own write)
         rec["fields_at"] = now      # the options, the draft or the links changed under the same ask: the time the stale-page audit reads (links added to an ask that had none count here)
         if moves_ask(meta, before_meta):
             rec["moved_at"] = now      # the time the ask-edited audit compares with the ask's own (`stale_fields`): only a change that takes the ask off his move (`moves_ask`) advances it

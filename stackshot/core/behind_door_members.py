@@ -157,7 +157,7 @@ def _own_address(cfg: dict[str, Any] | None) -> str:
         return ""
 
 
-SITE_PREFIX = "stackshot: "                  # the words before a board's name in its header and its tab; the installed app's own name stays "stackshot"
+SITE_PREFIX = "stackshot: "                  # the words before a board's name in Board.title, which a page's header splits into `stackshot` and a tag; the installed app's own name stays "stackshot"
 
 
 def own_name(cfg: dict[str, Any] | None = None) -> str:
@@ -173,7 +173,7 @@ def own_name(cfg: dict[str, Any] | None = None) -> str:
 
 
 def site_title(cfg: dict[str, Any] | None = None) -> str:
-    """The title of the board's header and tab: `stackshot: <own_name>`; "" when the board has no record to read it from (the caller then uses the config's `[instance] title`)."""
+    """The board's title in text: `stackshot: <own_name>` (a page's tab is web/page_title.py's, its header ui/render_chrome.py's); "" when the board has no record to read it from (the caller then uses the config's `[instance] title`)."""
     n = own_name(cfg)
     return SITE_PREFIX + n if n else ""
 

@@ -133,7 +133,7 @@ check("... with the account id in a tag only, and the boards after", got and any
 invites.register("new@example.com", "alice", S)
 state_of = {"email": "new@example.com", "sub": RAW_SUB, "why": ""}
 _signin._ui_http = lambda *a, **k: (200, {})
-_signin._ui_client_id = lambda: "board-client"
+_env.client_id(lambda: "board-client")
 _signin._ui_exchange = lambda code, verifier: (state_of["email"], state_of["sub"], state_of["why"])
 
 

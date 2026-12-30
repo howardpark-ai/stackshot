@@ -1,36 +1,25 @@
 """render.py — the stackshot board's text renderer (markdown · brief) and the helpers the server, the tools and the search index read. render(data_dir, mode) returns the text;
 render_all() returns both from one load. Shape: pure text helpers at module level, and a Board that loads the store, the fleet state and the hub status ONCE and carries the model
-(sessions, projects, anchors). The two emitters, markdown and brief, are web/board_text.py. The board's web pages are drawn by ui/render.py."""
+(sessions, projects, anchors). The two emitters, markdown and brief, are web/board_text.py; item text's links and markdown are
+web/item_markdown.py, the History web/history_view.py, the icon and font addresses web/asset_urls.py. The board's web pages are drawn by ui/render.py."""
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import json, os, sys, datetime, re, hashlib, html as H
-from pathlib import Path
+import json, os, sys, datetime, re, html as H
 from urllib.parse import quote
-from stackshot import paths as _paths
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
 from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
-from stackshot.core import members as _members
 from stackshot.core import behind_door_members as _bdm   # the name this board is shown under: the header's and the tab's title
-from stackshot.core import legacy_owner as _lo   # an old version of an item (from the store's history) read as the current code reads it: History only, never written back
-from stackshot.web import item_history as _ihist   # the commits of an item's file in the store's git, kept per item (item_history.py)
 from stackshot.fleet import fleet as _fleet   # the session and machine view, and the one rule for a session's presence (running / present)
 from stackshot.model import title_label as _tl   # the leading tag an older title still carries, hidden wherever a title is shown (title_label.py)
-from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model.ask_shape import (ASK_FORM, ASK_MAX, ASK_RE, OPTION_LABEL_MAX, OPTION_LINE_MAX, OPTIONS_MAX, OPTIONS_MIN, _HOST_RX,   # the ask line, its options
-                                        mockup_hit as mockup_hit, mockup_hosts, options_of, parse_ask)   # and the mockup rule (ask_shape.py)
+                                        mockup_hit as mockup_hit, mockup_hosts, options_of, parse_ask as parse_ask)   # and the mockup rule (ask_shape.py)
 from stackshot.github import ghsync as _gh   # how an id is written for a person (board-tmp-<machine>#3) and its page address (/items/<n>)
-from stackshot.model import work as _work   # an item's work lines, what is in motion on it (a row's "engineer: migrating", the item page's list, the History)
-from stackshot.model import said as _said   # the trailers: his words on an item, a tag on the History line of the write that recorded them, the quote behind it
-from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
-from stackshot.core import keep_span as _keep   # unkeep: the `{keep}` markers of a span the author keeps as written are not drawn
-from stackshot.web import itempage as _ip  # the item page's words on the item model: since, next lines
-from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
 from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
@@ -41,16 +30,15 @@ from stackshot.web.board_text import TextViews, link_label, m_link, open_ask, WA
 from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
     _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
     _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (ui/text_shared.py)
+from stackshot.web.item_markdown import (nested_html, linkify, md_block, md_inline,      # noqa: F401  the item text's links and markdown; the moved names, still importable from here
+    _bare_link, _linkify_run, _linkify_plain, _md_bare_urls, _md_image, _md_make, _md)
+from stackshot.web.asset_urls import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FAMILY, font_slices, FONT_SLICES, font_href      # noqa: F401  the icons' and the font's addresses; importable from here
+from stackshot.web.history_view import HistoryViews, WHOSE, _OWNER, HISTORY_CAP, HIST_NEXT_CLIP   # noqa: F401  an item's History; the moved names, still importable from here
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py); board.md and the brief count from them
-from stackshot.audit import hourly_log as _hlog   # the hourly audit lines written on an item (History lines)
-from stackshot.waits import stall as _stall   # the steps of the stall pass written on an item (History lines)
-from stackshot.waits import handover as _hov   # a finished step handed the item on: the record behind a History line (handover.py)
-from stackshot.waits import quiet as _quiet   # what a front agent was or was not told of an item, one History line each
 from stackshot.core import instance as _inst   # the board's address (the brief renders on a client machine with the standard library alone: no model/ids.py here, which needs fastmcp)
 from stackshot.projects import projects as _prj   # the project record: an agent registered there whose page line is still owed (with_pending)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
-_OWNER = _members.first().name   # whom a Next line addresses with "<owner>:"
 
 
 def fleet_names():
@@ -81,20 +69,6 @@ def your_move_group() -> dict:
 
 
 # ---------------- text helpers (pure: no board state) ----------------
-def nested_html(items, link=None):
-    link = link or linkify          # an item page passes the Board's linker, which adds item and session mentions (Board.linkify)
-    out, open_sub = [], False
-    for lvl, x in items:
-        if lvl == 0:
-            if open_sub: out.append("</ul></li>"); open_sub = False
-            elif out: out.append("</li>")
-            out.append(f"<li>{link(x)}")
-        else:
-            if not out: out.append("<li>")
-            if not open_sub: out.append("<ul>"); open_sub = True
-            out.append(f"<li>{link(x)}</li>")
-    if out: out.append("</ul></li>" if open_sub else "</li>")
-    return "".join(out)
 def server_mark(r):
     """" (set by the server)" beside a wait's date that the server stored because the call gave none (model.server_end: only while the date is still that day), "" otherwise: the agent reads
     (board.md's parked mark, the brief's newly parked line) tell it from a date the caller gave."""
@@ -109,7 +83,6 @@ def recycle_due(r, open_after):
     if r.get("status") != "open" or not waits_recycle(r): return False
     if _wt.stored_until(r.get("metadata") or {}) and _wt.kind_of(r.get("metadata") or {}) in ("time", "item"): return False      # parked on a date or on an open item (the one until, no hold beside it): held for something else too
     return not is_held(r) or held_only_for_recycle(r, open_after)
-WHOSE ={"call": "your call", "relay": "on others", "": "on agent"}   # whose move, in words: needs_kind → the board's names
 def open_options(r):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
@@ -126,88 +99,6 @@ def age_words(seconds):
 def id_href(g): return _gh.item_path(g)                # an item's own page: /items/s5,
 def item_href(r): return id_href(r["gid"])                         # an issue-numbered item's at /items/<n>, a temporary one's at /items/board-tmp-<machine>-3
 def ago(s): return "just now" if s < 60 else dur(s) + " ago"
-def _bare_link(addr):
-    """A bare address → its link: href https://<address>, the short label of link_label, a new tab with rel="noopener noreferrer" (the board's own host: the same tab, see _a_html)."""
-    u = "https://" + addr
-    return _a_html(esc(u), esc(link_label(u)), _url_own(u), "noopener noreferrer")
-def linkify(text):
-    """[label](url) → labelled link; a bare url → link with a domain-derived label. Never a raw URL. A `backticked` span →
-    <code>, its text verbatim and never linked."""
-    text, out, i = _keep.unkeep(str(text)), [], 0      # the `{keep}` markers of a span kept as written are never drawn, whichever path reaches the text
-    for m in _LINK_OR_CODE.finditer(text):
-        out.append(_linkify_run(text[i:m.start()])); i = m.end()
-        out.append(f"<code>{esc(m.group(3))}</code>" if m.group(3) is not None
-                   else _a_html(esc(m.group(2)), _code(m.group(1)), _url_own(m.group(2))))
-    return "".join(out) + _linkify_run(text[i:])
-def _linkify_run(text):
-    """A run of plain text → HTML: each bare address (see _addresses) a link, the rest through _linkify_plain (markdown links and https:// addresses)."""
-    out, i = [], 0
-    for a, b, bare in _addresses(text):
-        if not bare: continue
-        out.append(_linkify_plain(text[i:a])); out.append(_bare_link(text[a:b])); i = b
-    return "".join(out) + _linkify_plain(text[i:])
-def _linkify_plain(text):
-    def _a(m):
-        if m.group(1) is not None: return _a_html(m.group(2), m.group(1), _url_own(H.unescape(m.group(2))))
-        u = m.group(3); tail = ""
-        while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]     # trailing punctuation is prose, not URL
-        return _a_html(u, esc(link_label(u)), _url_own(H.unescape(u))) + tail
-    return _PLAIN_LINK.sub(_a, esc(text))      # one pass: a link already written is never read again
-def _md_bare_urls(state):
-    from markdown_it.token import Token
-    md = state.md
-    for blk in state.tokens:
-        if blk.type != "inline" or not blk.children: continue
-        out, depth = [], 0
-        for t in blk.children:
-            if t.type == "link_open": depth += 1
-            elif t.type == "link_close": depth = max(depth - 1, 0)
-            if t.type != "text" or depth or ("://" not in t.content and "." not in t.content): out.append(t); continue
-            s, i = t.content, 0
-            for a, b, bare in _addresses(s):                                      # https:// and bare addresses, trailing punctuation left out
-                u = ("https://" + s[a:b]) if bare else s[a:b]
-                if not u or not md.validateLink(u): continue
-                if a > i: out.append(_md_text(state, s[i:a]))
-                lo = Token("link_open", "a", 1); lo.attrs = {"href": md.normalizeLink(u)}; lc = Token("link_close", "a", -1)
-                if bare: lo.meta = {"bare": True}
-                out += [lo, _md_text(state, link_label(u)), lc]
-                i = b
-            if i < len(s): out.append(_md_text(state, s[i:]))
-        blk.children = out
-def _md_image(self, tokens, idx, options, env):   # no <img>: an image is its plain link, alt text (else the short label) as the words, no leading "!"
-    t = tokens[idx]; src = t.attrGet("src") or ""
-    return _a_html(esc(src), esc(t.content or link_label(src)), _url_own(src))
-def _md_make():
-    from markdown_it import MarkdownIt      # here and not at the top: publish.py (the brief, flush and bump, on the system python) imports this module and never renders item text
-    md = MarkdownIt("zero", {"html": False, "linkify": False, "breaks": True, "typographer": False})
-    md.enable(["paragraph", "text", "newline", "escape", "backticks", "emphasis", "link", "image", "blockquote", "list", "fence"])
-    ok = md.validateLink
-    md.validateLink = lambda url: bool(re.match(r"https?://", str(url).strip(), re.I)) and ok(url)
-    md.add_render_rule("link_open", _md_link_open); md.add_render_rule("link_close", _md_link_close); md.add_render_rule("image", _md_image)
-    md.core.ruler.push("drop_bad_links", _md_drop_bad_links)
-    md.core.ruler.push("bare_urls", _md_bare_urls)
-    md.core.ruler.push("own_links", _md_own_links)
-    return md
-_MD = None
-def _md():
-    """The parser, built on first use. None when markdown-it-py cannot be imported (md_block and md_inline then fall back to the plain escaped text)."""
-    global _MD
-    if _MD is None:
-        try: _MD = _md_make()
-        except ImportError as e:
-            _MD = False; print(f"render: markdown-it-py is not importable ({e}); item text is shown as plain text", file=sys.stderr, flush=True)
-    return _MD or None
-def md_block(text):
-    """Item text (a description, a comment) → HTML, block level: the safe markdown subset above, after _md_prep."""
-    text = _keep.unkeep(str(text or ""))
-    md = _md()
-    if md is None: return "<ul>" + nested_html(sentences(text)) + "</ul>"     # no parser: the text as it was shown before, escaped, one bullet per sentence
-    return md.render(_md_prep(text))
-def md_inline(text):
-    """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
-    text = _keep.unkeep(str(text or ""))
-    md = _md()
-    return linkify(text) if md is None else md.renderInline(str(text or ""))
 # what a mention never reaches in escaped HTML (Board.mentions): an existing link, code, a tag (its attributes, an href), a
 # `backticked` span (within one text run: a stray backtick never pairs across cells) and an entity (&#x27; would read as the
 # id x27); left to right, so the first match wins
@@ -217,66 +108,14 @@ _BOARD_MENTION = r"board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*|<B>#[1-9]\d*"   # an is
 
 from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
-from stackshot.core import proc as _proc
-from stackshot.core.text import one_line
-from stackshot.web.ui.state_shared import (receiver_type as receiver_type, due_of, sort_key, needs_of as needs_of, needs_sessions, needs_kind, shown_ref, same_ref, after_of, state_words as state_words, after_open, is_parked, is_verifying as is_verifying, is_held,
-    wake_of, wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
-    held_only_for_recycle, answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of, _vtime, shown_full as shown_full, shown, rid_full, proj_key, proj_top as proj_top,
-    NO_OUTCOME as NO_OUTCOME, outcome_word, outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
-from stackshot.model.answer_code import AnswerKind
+from stackshot.web.ui.state_shared import (receiver_type as receiver_type, due_of as due_of, sort_key, needs_of as needs_of, needs_sessions as needs_sessions, needs_kind, shown_ref as shown_ref, same_ref, after_of, state_words as state_words, after_open, is_parked, is_verifying as is_verifying, is_held,
+    wake_of, wait_date_of as wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
+    held_only_for_recycle, answers_of as answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of as ask_of, _vtime as _vtime, shown_full as shown_full, shown, rid_full, proj_key, proj_top as proj_top,
+    NO_OUTCOME as NO_OUTCOME, outcome_word as outcome_word, outcome_of as outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
-# The board as an installed app (Chrome "Install page as app", display standalone). The manifest (/manifest.webmanifest,
-# served by server.py) is fetched with credentials: Chrome fetches a manifest without cookies unless the link says
-# use-credentials, and the hostname sits behind Cloudflare Access, which turns a cookieless request away. In an app window a
-# target="_blank" link opens another app window whose Back closes it, so there a click on a same-origin _blank link
-# navigates the window itself; links to other origins keep opening outside the app, and an ordinary browser tab is
-# unchanged (items still open in a new tab). The listener is delegated on the document, so links the board's in-place
-# update swaps in (_LIVE_JS) are covered without a re-bind, and the display mode is read at click time, so a page that
-# moves between a tab and an app window follows the move. A click with a modifier or another button keeps its default.
-# The icons' URLs carry a version, ?v=<the first 12 hex digits of the SHA-256 of the file's bytes>, so a new icon is a new URL:
-# an installed app (Chrome, Android) takes its icons through the browser's HTTP cache and Cloudflare's edge, and an icon
-# under an unchanged URL never reached it (the maskable icon stayed the old white one). The
-# versions are read once, when this module is imported (the server's start; deploy.sh restarts it when icons/ changes),
-# from the committed icons/ (auth/signin.py _APP_ICONS, and favicon.svg beside them). The version is a query string and the
-# file names stay: the Cloudflare Access bypass names the icons' exact paths, which a query string keeps and a new name would
-# not. server.py serves a request whose ?v= is the version of the bytes it sends as immutable; any other, as before.
-ICON_DIR = _paths.ROOT / "icons"
-def asset_version(p) -> str:
-    """A file's version for its URL: the first 12 hex digits of the SHA-256 of its bytes; "" when it cannot be read."""
-    try:
-        return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:12]
-    except OSError:
-        return ""
-ICON_V = {p.name: asset_version(p) for p in sorted(ICON_DIR.glob("*")) if p.suffix in (".png", ".ico", ".svg")}
-def icon_href(name: str) -> str:
-    """An icon's URL with its version: /<name>?v=<version>, or /<name> for a file that is not there."""
-    v = ICON_V.get(name)
-    return f"/{name}?v={v}" if v else f"/{name}"
-# The font of command blocks and inline code on the board and the item pages: D2Coding (Naver, SIL OFL 1.1) cut into WOFF2
-# slices by unicode-range, named "Stackshot Mono" as the license asks of a changed font (stackshot/tools/font_slices.py,
-# fonts/README.md), so a page downloads only the slices holding characters it shows. stackshot serves them itself from the
-# committed fonts/ (auth/signin.py _FONT_PATHS). Each URL carries the version of its bytes, like the icons', so a file is kept a
-# year; the @font-face has font-display:swap, so the text shows in the fallback stack until it is in.
-FONT_DIR = _paths.ROOT / "fonts"
-FONT_FAMILY = "Stackshot Mono"
-def font_slices() -> dict:
-    """{file name: its unicode-range} in @font-face order, from fonts/slices.json; empty when that file is not there."""
-    try:
-        return {x["file"]: x["unicodeRange"] for x in json.loads((FONT_DIR / "slices.json").read_text(encoding="utf-8"))}
-    except OSError:
-        return {}
-FONT_SLICES = font_slices()
-def font_href(name: str) -> str:
-    """A font file's URL with its version: /fonts/<name>?v=<version>, unversioned when the file is not there."""
-    v = asset_version(FONT_DIR / name)
-    return f"/fonts/{name}?v={v}" if v else f"/fonts/{name}"
-
-
 # The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
 # and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
 NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
-HISTORY_CAP = 50
-HIST_NEXT_CLIP = 160
 _SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your queue, and the agent on it has been told."),
          "comment": ("ok", "Sent: your comment is on the item and the agent on it has been told."),
          "empty": ("warn", "Nothing sent: write something in the box, or pick an option."),
@@ -296,7 +135,7 @@ _SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your 
                     "Nothing sent: the item has no step for you any more; open the item to read it again.")}
 
 
-class Board(TextViews, SharedLookups):
+class Board(HistoryViews, TextViews, SharedLookups):
     """The board's data, read once: items, sessions, projects, anchors, versions, the hub's status — and what is drawn from it."""
 
     def __init__(self, data_dir: str, now=None):
@@ -657,231 +496,6 @@ class Board(TextViews, SharedLookups):
         if is_held(r): parts.append("parked, " + (f"wake {self.when(w)}{server_mark(r)}" if w else "no wake date"))
         if after_open(r): parts.append(self.after_words(r))
         return "; ".join(parts)
-    # ---------------- the trailers: his words on an item ----------------
-    def said_tag(self, r, n, tag, who="", checked=True):
-        """The History's tag for one of his recorded words, on the line of the write that recorded them: "Acked-by the owner",
-        reading "Acked-by the owner · unchecked" itself when the transcript could not be read. It expands (a details element) to the
-        quote, the session he said it in (linked like other session names), the message's time in the board's zone, and whether
-        it was checked. Anchored said-<n> (the entry's position on the item), where the issue's trailer link lands."""
-        e = esc
-        ents = _said.entries_of(r["metadata"]); ent = ents[n - 1] if 0 < n <= len(ents) else None
-        if ent is not None: checked = ent["checked"]
-        label = f"{tag} {who or _OWNER}" + ("" if checked else " · unchecked")
-        summary = f'<summary>{badge(label, "said" + ("" if checked else " unchecked"))}</summary>'
-        if ent is None:
-            return f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><span class="dim">the item holds no record of this entry</span></div></details>'
-        x = self.sess_of(ent["session"]) or {}
-        nm = x.get("name") or ent["session"] or "an unknown session"
-        sess = self.sess_html(nm)
-        when = f' · {e(self.when(ent["ts"]))}' if ent["ts"] else ""
-        chk = "checked against the transcript" if checked else "unchecked" + (f": {e(ent['why'])}" if ent.get("why") else "")
-        if ent["kind"] == _said.ACTED:        # a pasted result that proves a step was done, not his words
-            return (f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><blockquote>{e(ent["quote"])}</blockquote>'
-                    f'<span class="smeta">pasted in {sess}{when} · {chk} · proof of a step, not his words</span></div></details>')
-        return (f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><blockquote>{e(ent["quote"])}</blockquote>'
-                f'<span class="smeta">{e(_OWNER)} in {sess}{when} · {chk}</span></div></details>')
-    HISTORY_CAP = HISTORY_CAP
-    def item_versions(self, r):
-        """The item's json at every commit of the store's git that touched its file, oldest first, then the file on disk when
-        it differs from the last commit (the server commits on a debounce, so the newest write may not be in git yet).
-        → [(epoch seconds, dict)]: a version's time is the later of its own `updated` and `confirmed` clocks (the confirm tool
-        moves `confirmed` alone), else its commit time. One `git log` and one
-        `git cat-file --batch`; a store outside git, or git failing, → [] (the page then shows no history). A version that holds the old needs value (legacy_owner.py) reads it as
-        `decision`, so History compares old and new versions in the same words; nothing is written."""
-        d = self.data_dir; rel = os.path.relpath(r["_path"], d)
-        legacy = _lo.name_from_owner(_cfg.owner())     # an old commit keeps the old needs value for good: it reads as `decision`, as the live store now holds it
-        def git(*args, inp=None):
-            return _proc.git(d, *args, input=inp, timeout=10)
-        try:
-            got = _ihist.commits(d, rel)              # git log --follow, kept per item with the HEAD it was read at (item_history.py)
-            if got is None: return []
-            commits = list(got)      # newest first
-            commits.reverse(); out = []
-            if commits:
-                buf = git("cat-file", "--batch", inp="".join(f"{sha}:{path}\n" for sha, _c, path in commits).encode()).stdout; i = 0
-                for _sha, ct, _path in commits:
-                    nl = buf.find(b"\n", i)
-                    if nl < 0: break
-                    hdr = buf[i:nl].split(); i = nl + 1
-                    if len(hdr) < 3 or hdr[1] != b"blob": continue          # "<name> missing"
-                    n = int(hdr[2]); body = buf[i:i + n]; i += n + 1
-                    try: v = json.loads(body)
-                    except Exception: continue
-                    if isinstance(v, dict): v = _lo.history_version(v, legacy); out.append((_vtime(v) or float(ct), v))
-        except Exception:
-            return []
-        try: cur = json.load(open(r["_path"], encoding="utf-8"))
-        except Exception: cur = None
-        if isinstance(cur, dict): cur = _lo.history_version(cur, legacy)
-        if isinstance(cur, dict) and (not out or out[-1][1] != cur):
-            out.append((_vtime(cur) or os.path.getmtime(r["_path"]), cur))
-        return out
-    HIST_NEXT_CLIP = HIST_NEXT_CLIP
-    def hist_field(self, r, field, text, suffix=""):
-        """One text field's change as a History bullet and its fold (item model section 8, the field named, never the whole field re-dumped) → (bullet html, fold html).
-        next: the new text's first line, clipped to HIST_NEXT_CLIP characters (markdown as the Next list reads it), with a closed fold for the rest when there is any; ask, options,
-        description: "<field> edited" and a closed fold with the new text; a field emptied: "<field> cleared". `suffix`: a bundle's " (2×, 09:00–09:01)"."""
-        t = str(text or "").strip()
-        if not t:
-            return f"{field} cleared" + esc(suffix), ""
-        if field == "next":
-            lines = [ln for ln in t.splitlines() if ln.strip()]
-            shown = _ip.clip_md(lines[0], HIST_NEXT_CLIP)
-            bullet = "next: " + self.md_line(shown, r["gid"]) + esc(suffix)
-            more = len(lines) > 1 or shown != _ip.clean(lines[0])
-            title = "the whole next"
-        else:
-            bullet, more, title = f"{field} edited" + esc(suffix), True, f"the new {field}"
-        fold = f'<details class="ehold"><summary class="more">{title}</summary><div class="body md">{md_block(t)}</div></details>' if more else ""
-        return bullet, fold
-    @staticmethod
-    def hist_bullets(items):
-        """[(bullet html, fold html)] → the entry's body: one line each."""
-        return "".join(f'<div class="eb">{b}{f}</div>' for b, f in items)
-    def item_events(self, r):
-        """The item's history as (ts, kind, html) tuples, one per change, newest first (item_log without the merge, the author and the plain text); → ([(ts, kind, html)], n_more)."""
-        evs, more = self.item_log(r, merge=False)
-        return [(x["ts"], x["kind"], x.get("brief", x["html"]).replace('</div><div class="eb">', "; ")) for x in evs], more     # a bullet each, without the fold that holds a field's text (the migration comment, the search index)
-    def item_log(self, r, merge=True):
-        """The item's history as events, newest first, at most HISTORY_CAP → ([(ts, kind, html)], n_more). Always derived from the store's git by diffing
-        consecutive versions (item_versions), also with the GitHub mirror on: since an earlier change the issue carries no history comments, so the issue is no
-        source of it (until then, with the mirror on, the issue's comments were): created; whose move (needs); owner; due; on hold / back from hold; completed /
-        reopened; priority; project; subject, next, ask and description edits; a confirm with nothing else changed. One entry per revision (the item page): its author
-        (`written_by`, which every save records since step 1; an older revision names none), then everything the revision changed; a comment he wrote on GitHub is an entry of its own.
-        merge=False gives one entry per change instead (item_events).
-        → ([{ts, kind, html, who, what (the entry as plain text), comment (True: it belongs under Comments)}], n_more)."""
-        e = esc
-        def fev(field, text):          # a text field's change: its bullet and, in the 4th place, the fold with its text
-            b_, f_ = self.hist_field(r, field, text); return ("edit", b_, None, f_)
-        def owner(v):          # a cloud owner's name: the version's owner_name, else today's when it is the same owner
-            m = v.get("metadata") or {}; o = m.get("owner") or v.get("owner") or ""
-            x = self.sess_of(o, m.get("owner_name") or (r["metadata"].get("owner_name", "") if o == r["owner"] else "")) or {}
-            return x.get("name") or x.get("id") or "nobody"        # the creator: the History says "created by" and nothing more of it
-        def mover_of(v):       # step 4b: who moves the item in this version, as the model reads its fields ("" for a closed or a waiting item)
-            try:
-                mod = _model.derive(v, self.now.timestamp(), after_open=after_open)
-            except Exception: return ""
-            return mod.mover if mod.state == _model.ALIVE else ""
-        def mover_show(w): return "no one" if not w else (w if _members.is_member(w) else self.mover_name(w))
-        def whose(v):
-            if is_held(v): return "parked"
-            return "completed" if v.get("status") == "completed" else WHOSE[needs_kind({"metadata": v.get("metadata") or {}})]
-        def due(v): return due_of({"metadata": v.get("metadata") or {}})
-        def proj(v):
-            k = proj_key({"metadata": v.get("metadata") or {}})
-            return self.proj_label(k) if k in self.proj else (k or "no project")
-        out = []
-        vs = self.item_versions(r); prev = None
-        for vi, (ts, v) in enumerate(vs):
-            m = v.get("metadata") or {}; ev = []
-            if prev is None:
-                ev.append(("created", f"created as “{e(_tl.bare(v.get('subject')))}” · {e(whose(v))} · " + (f"mover {e(mover_show(mover_of(v)))} · " if mover_of(v) else "") + f"created by {e(owner(v))}"   # the subject it was born with
-                           + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in _said.new_entries(None, m))))   # his words the first version already held
-                rl = _gh.refile_line(None, m)          # "Refile itself": filed under another project, moved to the owner's
-                if rl: ev.append(("project", e(rl)))
-            else:
-                pm = prev.get("metadata") or {}
-                ps, s_ = str(prev.get("status") or "open"), str(v.get("status") or "open")
-                ph, h_ = is_held(prev), is_held(v)          # a hold is a property of an open item (legacy versions: status on_hold), not a status
-                if ps != s_ or ph != h_:
-                    if s_ == "completed":
-                        oc, why, by = outcome_of(v)   # an item closed before then says only "completed"
-                        ev.append(("completed", "completed" + (f" · <b>{e(outcome_word(oc))}</b>" if oc else "") + (f" by {e(shown(by))}" if by else "") + (f" — {e(why)}" if why else "")))
-                    elif h_ and not ph:
-                        w = wake_of(v); ev.append(("hold", "parked" + (f" · wake {e(self.when(w))}" if w else "")))
-                    elif ph and not h_: ev.append(("unhold", f"unparked · {e(whose(v))}"))
-                    elif ps == "completed": ev.append(("reopened", f"reopened · {e(whose(v))}"))
-                if not h_ and not ph and s_ != "completed" and ps == s_:
-                    a, b = needs_kind({"metadata": pm}), needs_kind({"metadata": m})
-                    if a != b:
-                        po = options_of(prev) if a == "call" else []    # the options leave the page with the decision and stay here
-                        pk = ask_of(prev) if a == "call" else ""        # and so does the ask, its Decide part (the raw line if misshaped)
-                        pk = ((parse_ask(pk) or {}).get("decide") or pk) if pk else ""
-                        ev.append(("needs", f"whose move: {e(WHOSE[a])} → <b>{e(WHOSE[b])}</b>"))
-                        if pk: ev.append(("needs", f"the ask was: {e(_ip.clip(pk, 160))}", None, f'<details class="ehold"><summary class="more">the whole ask</summary><div class="body md">{md_block(ask_of(prev))}</div></details>'))
-                        if po: ev.append(("needs", "the options were: " + "; ".join(f'{e(_ol.listed(o["label"], i))}{" (recommended)" if o["recommended"] else ""}' for i, o in enumerate(po))))
-                    elif [shown_ref(x) for x in needs_sessions({"metadata": pm})] != [shown_ref(x) for x in needs_sessions({"metadata": m})]:   # the sessions named changed, the lane not
-                        ns = [shown_ref(x) for x in needs_sessions({"metadata": m})]; ev.append(("needs", "needs: <b>" + e(", ".join(ns)) + "</b>" if ns else "needs: no session named any more"))
-                elif is_held(v) and is_held(prev) and wait_date_of(prev) != wait_date_of(v):
-                    w = wait_date_of(v); ev.append(("hold", f"wake {'set to ' + e(self.when(w)) if w else 'cleared'}"))
-                if not h_ and not ph and s_ != "completed" and ps == s_ and wait_date_of(prev) != wait_date_of(v):   # a date that is no wait (a backstop): set, moved or gone
-                    w = wait_date_of(v); ev.append(("hold", f"backstop {'set to ' + e(self.when(w)) if w else 'cleared'}"))
-                if s_ != "completed" and after_of({"metadata": pm}) != after_of({"metadata": m}):   # what it waits on
-                    af = after_of({"metadata": m}); ev.append(("hold", "after: <b>" + e(", ".join(shown(g) for g in af)) + "</b>" if af else "after cleared: nothing left to wait on"))
-                if s_ != "completed" and (pm.get("state") != m.get("state") or any(pm.get(k) != m.get(k) for k in _states.CARRY_FIELDS)):   # where it stands, with what the state carries
-                    ev.append(("hold", (f"state {e(pm['state'])} → <b>{e(m['state'])}</b>" if pm.get("state") in (*_states.STATES, *_states.LEGACY_STATES) and pm.get("state") != m.get("state") else f"state <b>{e(m['state'])}</b>") + "".join(f" · {k}: {e(_ip.clip(m[k], 300))}" for k in _states.CARRY.get(m["state"], ()) if m.get(k)) if m.get("state") in _states.STATES
-                               else f"state cleared (was {e(pm.get('state'))})"))
-                if s_ != "completed" and (pm.get("draft") or "") != (m.get("draft") or ""):   # the draft's own line its text is on the item
-                    ev.append(("edit", "draft cleared" if not m.get("draft") else "draft edited" if pm.get("draft") else "draft set"))
-                if s_ != "completed" and (pm.get("draft_head") or None) != (m.get("draft_head") or None):   # the draft's header facts, drawn above its box
-                    ev.append(("edit", "draft head cleared" if not m.get("draft_head") else "draft head edited" if pm.get("draft_head") else "draft head set"))
-                if s_ != "completed" and (pm.get("links") or None) != (m.get("links") or None):   # the reference links beside the ask
-                    ev.append(("edit", "links cleared" if not m.get("links") else "links edited" if pm.get("links") else "links set"))
-                if s_ != "completed" and pm.get("rank") != m.get("rank"):   # the builder's queue order
-                    ev.append(("hold", f"rank set to <b>{e(m['rank'])}</b>" if m.get("rank") else f"rank cleared (was {e(pm.get('rank'))})"))
-                if s_ != "completed":                       # a step the stall pass took (its mover's pane had no turn running), one line each, said by stackshot
-                    for x in _stall.new_entries(pm, m): ev.append(("stall", "stackshot: " + e(x["text"])))
-                    for x in _hlog.new_entries(pm, m): ev.append(("stall", "stackshot: " + e(x["text"])))      # the hourly audit line (audit/hourly.py), its own log
-                if s_ != "completed":                       # a front agent's notice about the item (told on his next turn, or not told), the board keeps the news either way
-                    for x in _quiet.new_entries(pm, m): ev.append(("front", "stackshot: " + e(x["text"])))
-                if s_ != "completed" and ps == "open":      # a mover change, in the model's words; a close or a reopening says its own line
-                    mv_a, mv_b = mover_of(prev), mover_of(v)
-                    if mv_a and mv_b and mv_a != mv_b and not same_ref(mv_a, mv_b):      # a hold or a wait takes the mover away: its own line says that
-                        ev.append(("mover", f"mover: {e(mover_show(mv_a))} → <b>{e(mover_show(mv_b))}</b>"))
-                ho_ = _hov.fresh(pm, m) if s_ != "completed" else {}       # a finished step handed the item on, or could not: its own line (handover.py)
-                if ho_:
-                    ev.append(("mover", f"step hand-over: item moved{(' from ' + e(mover_show(mover_of(prev)))) if mover_of(prev) else ''} to <b>{e(mover_show(mover_of(v)))}</b>" if ho_.get("kind") == _hov.MOVED
-                               else f"step hand-over: the next step is {e(self.mover_name(ho_.get('to') or ''))}'s but that session isn't running; it stays with <b>{e(mover_show(mover_of(v)) if mover_of(v) != 'no one' else 'its mover')}</b>"))
-                a, b = due(prev), due(v)
-                if a != b:
-                    ev.append(("due", f"due set to <b>{e(self.when(b))}</b>" if not a else f"due cleared (was {e(self.when(a))})" if not b
-                               else f"due moved: {e(self.when(a))} → <b>{e(self.when(b))}</b>"))
-                if (pm.get("priority") or "p2") != (m.get("priority") or "p2"): ev.append(("priority", f"priority: {e(pm.get('priority') or 'p2')} → <b>{e(m.get('priority') or 'p2')}</b>"))
-                if proj_key({"metadata": pm}) != proj_key({"metadata": m}):
-                    rl = _gh.refile_line(pm, m)        # "Refile itself": the server moved it to its owner's project
-                    ev.append(("project", e(rl) if rl else f"project: {e(proj(prev))} → <b>{e(proj(v))}</b>"))
-                if prev.get("subject") != v.get("subject"): ev.append(("edit", f"subject edited (was “{e(_tl.bare(prev.get('subject')))}”)"))
-                for word, line in _steps.changes(pm, m, s_ == "completed"):     # a step checked or dropped, one line each
-                    ev.append(("step", f"step {word}: " + self.md_line(_ip.clip_md(line, HIST_NEXT_CLIP), r["gid"])))
-                if (pm.get("next") or "") != (m.get("next") or ""): ev.append(fev("next", m.get("next")))
-                pa, a_ = str(pm.get("ask") or "").strip(), str(m.get("ask") or "").strip()
-                if pa != a_: ev.append(fev("ask", a_))
-                if (pm.get("options") or []) != (m.get("options") or []): ev.append(fev("options", _gh._options_text(m.get("options"))))
-                if (prev.get("description") or "") != (v.get("description") or ""): ev.append(fev("description", v.get("description")))
-                pa_, na_ = answers_of(prev), answers_of(v)
-                if len(na_) > len(pa_) and na_[:len(pa_)] == pa_:        # phase 3: his answer from the board, one line each
-                    for a in na_[len(pa_):]:
-                        ch, tx = str(a.get("choice") or ""), str(a.get("text") or a.get("server_note") or "")      # a step the server ticked on a mail he sent carries its own sentence, not his words
-                        ev.append(("answer", f"{e(_members.recorded_by(a))} ({e(a.get('via') or 'board')}): " + (f"<b>{e(ch)}</b>" if ch else "") + (" — " if ch and tx else "")
-                                   + e(tx) + (' <span class="dim">· comment</span>' if a.get("kind") == AnswerKind.COMMENT else ' <span class="dim">· note on his step</span>' if a.get("kind") == AnswerKind.STEPREPLY else "")))
-                for w in _work.legacy_changes(pm, m): ev.append(("work", e(w)))   # a line of the old work list added, moved or removed (a step status is folded under its step in the page, not a line each here)
-                new_said = _said.new_entries(pm, m)                          # the trailers: his words recorded by this version, a tag each
-                if new_said: ev.append(("said", e(_said.recorded_words([x for _n, x in new_said])) + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in new_said)))
-                if (prev.get("confirmed") != v.get("confirmed") and v.get("confirmed")
-                        and {k_: ({kk: vv for kk, vv in x.items() if kk not in ("phase", "waits_on", "project_id", "last_activity", "last_pr_event")} if k_ == "metadata" and isinstance(x, dict) else x) for k_, x in prev.items() if k_ not in ("confirmed", "activity")} == {k_: ({kk: vv for kk, vv in x.items() if kk not in ("phase", "waits_on", "project_id", "last_activity", "last_pr_event")} if k_ == "metadata" and isinstance(x, dict) else x) for k_, x in v.items() if k_ not in ("confirmed", "activity")}):      # `activity` is a clock too (activity.py): seeding it is no change to the item, and neither are the stored phase and the kind of its wait that every save of an open item writes (metadata.phase, metadata.waits_on), nor the last-activity records the hub's event pass stamps (metadata.last_activity, metadata.last_pr_event)
-                    ev.append(("confirm", "confirmed"))   # the confirm tool: confirmed changed alone
-                pa_ = answers_of(prev)
-                for a in answers_of(v)[len(pa_):]:      # phase 3: the owner's comment written on GitHub, at the comment's own time
-                    if a.get("via") == "github":
-                        u, t = str(a.get("url") or ""), re.sub(r"\s+", " ", str(a.get("text") or "")).strip()
-                        t = t if len(t) <= 160 else t[:159].rstrip() + "…"
-                        where = f'<a href="{e(u)}" target="_blank" rel="noopener">on GitHub</a>' if u else "on GitHub"
-                        try: at = float(a.get("ts") or 0) or None
-                        except (TypeError, ValueError): at = None
-                        ev.append(("comment", f"{e(_members.recorded_by(a))} commented {where}: “{e(t)}”", at, _members.recorded_by(a)))
-            who = shown_ref(one_line(v.get("written_by")))          # the revision's author (model.py: every save records it); older revisions carry none
-            chg = [x for x in ev if x[0] != "comment"]
-            if not merge:                                                    # one entry per change, as before (item_events)
-                out += [(vi, j, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": x[0], "html": x[1], "who": who, "what": _ip.plain(x[1]), "comment": x[0] == "comment"}) for j, x in enumerate(ev)]
-            else:
-                if chg:                                                      # one entry per revision: its author and time on the header line, one bullet per change (a text field's text in a fold)
-                    h = self.hist_bullets([(x[1], x[3] if len(x) > 3 else "") for x in chg])
-                    out.append((vi, 0, {"ts": ts, "kind": next((k_ for k_ in ("completed", "reopened", "answer", "created", "said") if any(x[0] == k_ for x in chg)), chg[0][0]), "html": h, "who": who, "what": "; ".join(_ip.plain(x[1]) for x in chg), "comment": False}))
-                for j, x in enumerate(c for c in ev if c[0] == "comment"):   # his comment written on GitHub: its own line, at the comment's own time
-                    out.append((vi, j + 1, {"ts": (x[2] if len(x) > 2 and x[2] else ts), "kind": "comment", "html": self.hist_bullets([(x[1], "")]), "who": x[3] if len(x) > 3 and x[3] else _OWNER, "what": _ip.plain(x[1]), "comment": True}))
-            prev = v
-        out.sort(key=lambda x: (-x[0], x[1]))
-        return [x for _vi, _j, x in out[:HISTORY_CAP]], max(len(out) - HISTORY_CAP, 0)
     _SENT = _SENT
 
 

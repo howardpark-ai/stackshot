@@ -914,7 +914,7 @@ _update_svc._update(gid0, next="y", sender="home-here")
 check("off: the item was created under the [ids] letter, nothing queued, nothing sent", gid0 == "s21" and qlen() == 0 and not F.log, (gid0, qlen(), F.log))
 B0 = render.Board(str(STORE)); U0 = ui_render.Board(str(STORE)); h0, p0, md0 = U0.html() + "".join(U0.routing_html(k) for k in U0.proj), U0.item_html("s12"), B0.markdown()      # the item lines live on the project pages, the home rows on the board
 check("off: the board writes old ids as before: a row's id a1 at /items/a1, the item page titled s12 with its after link a1, board.md **s12 · …**, no board# anywhere",
-      '<a class="ir-link" href="/items/a1" target="_blank" rel="noopener"><span class="ir-id">a1</span>' in h0 and "<title>s12 · item s12</title>" in p0 and '<span class="hid">s12</span>' in p0
+      '<a class="ir-link" href="/items/a1" target="_blank" rel="noopener"><span class="ir-id">a1</span>' in h0 and "<title>s12 · item s12 - stackshot</title>" in p0 and '<span class="hid">s12</span>' in p0
       and '<dt>After</dt><dd><a href="/items/a1">a1</a> <span class="dim">(open)</span>' in p0 and '<dt>Waits on</dt><dd><a href="/items/a1">a1</a> <span class="dim">(open)</span>' in p0
       and "**s12 · home · item s12**" in md0 and "- after: [a1](#task-a-1)" in md0 and "board#" not in h0 + p0 + md0 + B0.brief(),
       (re.findall(r'<a class="ir-link"[^>]*><span class="ir-id">[^<]*</span>', h0)[:3], re.findall(r"<title>.*?</title>", p0)))
@@ -973,7 +973,7 @@ check("the home rows and the parked mark: #1 links /items/1 in a row of the boar
 check("board.md and the brief write board#<n>", "**board#1 · home · item a1**" in md and "[board#4](#task-g-4)" in md and "- after: [board#1](#task-g-1)" in md and "your move: board#1 home · item a1" in B.brief() and "**g1 " not in md,
       (re.findall(r"\*\*[^*]*item a1\*\*", md), B.brief()))
 check("the item page: title and heading board#4, the after link and the 'Waits on' line board#1 at /items/1",
-      "<title>#4 · item s12</title>" in p4 and '<span class="hid">#4</span>' in p4 and '<dt>After</dt><dd><a href="/items/1">#1</a> <span class="dim">(open)</span>' in p4
+      "<title>#4 · item s12 - stackshot</title>" in p4 and '<span class="hid">#4</span>' in p4 and '<dt>After</dt><dd><a href="/items/1">#1</a> <span class="dim">(open)</span>' in p4
       and '<dt>Waits on</dt><dd><a href="/items/1">#1</a> <span class="dim">(open)</span>' in p4, (re.findall(r"<title>.*?</title>", p4), re.findall(r"<dt>After</dt><dd>.*?</dd>", p4)))
 check("free text on the item page: board#<n> and a bare g<n> link to /items/<n> written board#<n>, an old id as before; an unknown board#<n>, another machine's temporary id and the page's own id stay plain",
       re.search(r'<a href="/items/1" [^>]*>#1</a>', p4) is not None and re.search(r'<a href="/items/2" [^>]*>#2</a>', p4) is not None
@@ -995,7 +995,7 @@ with TestClient(server.mcp.http_app()) as c:
           r1.status_code == 301 and r1.headers["location"] == "/items/1" and r2.status_code == 200 and "item a1" in r2.text and r3.status_code == 200 and r4.status_code == 404,
           (r1.status_code, r1.headers.get("location"), r2.status_code, r3.status_code, r4.status_code))
     check("/items/<n> serves the issue-numbered item; /items/g<n> and /items/<n>.html are 301 to /items/<n>; an unknown number and a padded one are 404",
-          r5.status_code == 200 and "item a1" in r5.text and "<title>#1 · item a1</title>" in r5.text
+          r5.status_code == 200 and "item a1" in r5.text and "<title>#1 · item a1 - stackshot</title>" in r5.text
           and r6.status_code == 301 and r6.headers["location"] == "/items/1" and r7.status_code == 301 and r7.headers["location"] == "/items/1"
           and r8.status_code == 404 and r9.status_code == 404,
           (r5.status_code, r6.status_code, r6.headers.get("location"), r7.status_code, r7.headers.get("location"), r8.status_code, r9.status_code))
@@ -1034,7 +1034,7 @@ check("the issue link: with sync on an issue-backed item's page links its issue 
       and r_new.text.index('<aside class="iside"') < r_new.text.index('class="hgh"') < r_new.text.index("</aside>") and 'class="hgh"' not in re.findall(r"<h1>.*?</h1>", r_new.text)[0],
       (ghl(r_new.text), re.findall(r"<aside.*?</aside>", r_new.text)))
 check("the issue link: a migrated item reached by its old id (/items/s12 → /items/4) links the issue its alias resolves to",
-      r_old.status_code == 200 and "<title>#4 · item s12</title>" in r_old.text and ghl(r_old.text) == ["o/r/issues/4"] and G.issue_of("s12", STORE) == 4, (r_old.status_code, ghl(r_old.text)))
+      r_old.status_code == 200 and "<title>#4 · item s12 - stackshot</title>" in r_old.text and ghl(r_old.text) == ["o/r/issues/4"] and G.issue_of("s12", STORE) == 4, (r_old.status_code, ghl(r_old.text)))
 check("the issue link: an item kept under its old id and mirrored by the sync links its own issue", ghl(p22) == ["o/r/issues/6"], ghl(p22))
 _ghc = _cfg.CFG["github"]; _repo = _ghc["issues_repo"]; _ghc["issues_repo"] = ""
 check("the issue link: with sync on but no issues_repo set an item page shows none", ghl(ui_render.Board(str(STORE)).item_html("g4")) == [] and ghl(ui_render.Board(str(STORE)).item_html("s22")) == [])

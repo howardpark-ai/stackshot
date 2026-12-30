@@ -472,21 +472,37 @@ rc, out, err, c = run(*QC, "--board", "beta")
 check("question-close with --board beta is that board only", rc == 0 and out.strip() == "beta#55 closed" and went(c, "dev.invalid", DEV_TOK), (rc, out, c))
 QCLOSE.clear(); ROSTER["doc"] = {}
 
-# ---- open-records --board all: every board in one call; one board that does not answer fails the whole call
-rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
-check("open-records --board all with a board that cannot be called fails and names it, printing no rows", rc == 1 and out.startswith("[0] ") and "zeta-nocred" in out and '"items"' not in out, (rc, out, err))
+# ---- open-records --board all: every board in one call; a board that does not answer is named, the others' answers are printed and the call still fails
+def open_all():
+    rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
+    try: doc = json.loads(out)
+    except ValueError: doc = {}
+    return rc, out, err, c, doc
+
+
+def rows(doc):
+    return {n: [i["id"] for i in d["items"]] for n, d in doc.get("boards", {}).items()}
+
+
+rc, out, err, c, doc = open_all()
+check("open-records --board all with a board that cannot be called exits 1, names it and prints the rows of the boards that answered",
+      rc == 1 and "zeta-nocred" in doc.get("unreachable", []) and "zeta-nocred" not in doc.get("boards", {}) and rows(doc).get("alpha") == ["main.invalid"] and "not nothing" in doc.get("note", ""), (rc, out, err))
 _real_boards = client._boards
 client._boards = lambda: (lambda m, a, o: (m, a, {"beta": o["beta"]}))(*_real_boards())
 BROKEN.clear()
-rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
-doc = json.loads(out) if rc == 0 else {}
-check("open-records --board all gives each board's answer under its name, and says which is the own one", doc.get("own") == "alpha" and {n: [i["id"] for i in d["items"]] for n, d in doc.get("boards", {}).items()} == {"alpha": ["main.invalid"], "beta": ["dev.invalid"]}, (rc, out, err))
+rc, out, err, c, doc = open_all()
+check("open-records --board all gives each board's answer under its name, and says which is the own one", rc == 0 and doc.get("own") == "alpha" and rows(doc) == {"alpha": ["main.invalid"], "beta": ["dev.invalid"]} and "unreachable" not in doc and "note" not in doc, (rc, out, err))
 check("... asking each board at its own address with its own token", sorted((x["host"], x["auth"]) for x in c) == [("dev.invalid", "Bearer " + DEV_TOK), ("main.invalid", "Bearer " + MAIN_TOK)], c)
 for status in (503, 0):
     BROKEN["dev.invalid"] = status
-    rc, out, err, c = run("get", "open-records", "sess-1", "--board", "all")
-    check(f"one board answering {status} fails the whole call with no partial list", rc == 1 and out.startswith(f"[{status}] board beta:") and '"items"' not in out, (rc, out, err))
-BROKEN.clear(); client._boards = _real_boards
+    rc, out, err, c, doc = open_all()
+    check(f"one board answering {status}: exit 1, the other board's rows kept, the failed one unreachable and in no board's answer",
+          rc == 1 and doc.get("own") == "alpha" and rows(doc) == {"alpha": ["main.invalid"]} and doc.get("unreachable") == ["beta"] and f"beta ([{status}]" in doc.get("note", ""), (rc, out, err))
+    BROKEN["main.invalid"] = status
+    rc, out, err, c, doc = open_all()
+    check(f"every board answering {status}: the failure text alone, exit 1", rc == 1 and out.startswith(f"[{status}] board alpha:") and "board beta:" in out and '"boards"' not in out, (rc, out, err))
+    BROKEN.clear()
+client._boards = _real_boards
 
 # ---- no token is ever printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS, BPASS, GPASS)), None)
