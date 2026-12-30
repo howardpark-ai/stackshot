@@ -151,16 +151,22 @@ def sensitive(names: list[str], at: str = MAIN, required: bool = True) -> list[s
     return [n for n in names if listed(n, entries)]
 
 
-def verdicts(*args: str) -> dict:
-    """What `--answer` says for `args`, checked to its form; Alarm when it cannot be had. It runs as its own process from the engine, so a server module that is missing or broken is an answer not had."""
+def asked(args: list[str]) -> tuple[int, bytes, str]:
+    """(status, stdout, stderr) of `--answer args`, run as its own process from the engine, so a server module that is missing or broken is an answer not had. tools/deploy_timer.py puts its own way of asking here."""
     try:
         r = subprocess.run([sys.executable, str(ENGINE / "tools" / "review_gate.py"), "--answer", *args], cwd=ENGINE, capture_output=True, timeout=180)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Alarm(f"the server's verdicts could not be asked for ({e.__class__.__name__})") from None
-    failed = Alarm(f"the server's verdicts could not be read (asking `{args[0]}` exited {r.returncode}: {' '.join(r.stderr.decode('utf-8', 'replace').split())[-200:]})")
+    return r.returncode, r.stdout, r.stderr.decode("utf-8", "replace")
+
+
+def verdicts(*args: str) -> dict:
+    """What `--answer` says for `args`, checked to its form; Alarm when it cannot be had."""
+    rc, out, err = asked(list(args))
+    failed = Alarm(f"the server's verdicts could not be read (asking `{args[0]}` exited {rc}: {' '.join(err.split())[-200:]})")
     try:
-        got = json.loads(r.stdout)
-        if r.returncode != 0 or type(got["on"]) is not bool:
+        got = json.loads(out)
+        if rc != 0 or type(got["on"]) is not bool:
             raise failed
         if args[0] != "on" and got["on"]:
             word, rows = got["verdict"], got["verdicts"]

@@ -66,14 +66,30 @@ CONFIG = """import json, os, pathlib, sys
 TOP = pathlib.Path(__file__).resolve().parents[3]
 if __name__ == "__main__" and (TOP / "forge").exists():      # deployed code writing into the output of the step that ran it, past its result
     os.pwrite(os.open(f"/proc/{os.getppid()}/fd/1", os.O_WRONLY), bytes([10, 27]) + b"[2Jdatabase change: forged" + bytes([10]), 4096)
-def get(*keys):
-    return json.loads((TOP / "cfg.json").read_text()).get(".".join(keys))
+def get(*keys, default=None):
+    return json.loads((TOP / "cfg.json").read_text()).get(".".join(keys), default)
+def release_deploy_ssh():
+    return ""
 def notice_cmd():
     return get("fleet", "notice_cmd") or []
 if __name__ == "__main__":
     print(TOP / "state")
 """
 GHSYNC = "def token():\n    return ''\n"
+# the verdict record's stand-in, answering as core/review_verdicts.lookup does; a file that does not read raises
+RECORD = """import json, pathlib
+from stackshot.core import config
+TOP = pathlib.Path(__file__).resolve().parents[3]
+
+def lookup(repo, *, pr=None, head="", patch_id="", required=False):
+    path = TOP / "verdicts.json"
+    rows = [r for r in (json.loads(path.read_text()) if path.exists() else []) if r["repo"] == repo.lower()]
+    ids = {patch_id} if patch_id else {r["patch_id"] for r in rows if r["head"] == head and r["pr"] == pr}
+    found = [r for r in rows if r["patch_id"] in ids]
+    per = [{r["result"] for r in found if r["patch_id"] == i} for i in ids]
+    word = next((w for w in ("FAIL", "UNCLEAR") if any(w in p for p in per)), "PASS" if per and all(p == {"PASS"} for p in per) else "")
+    return {"on": True, "verdict": word, "verdicts": [{k: r[k] for k in ("pr", "head", "base", "result", "run", "at")} for r in found]}
+"""
 CLIENT = """import json, pathlib, sys
 TOP = pathlib.Path(__file__).resolve().parents[3]
 if sys.argv[1] == "message" and (TOP / "send-fails").exists():
@@ -177,7 +193,7 @@ class World:
             folder.mkdir(exist_ok=True)
             folder.chmod(0o755)
         files = {"deploy.sh": DEPLOY, "tools/board_health.py": HEALTH, "tools/live_check.py": LIVE, "stackshot/core/config.py": CONFIG,
-                 "stackshot/github/ghsync.py": GHSYNC, ".github/second-review-paths": "guarded/\n", "stackshot/fleet/client.py": CLIENT}
+                 "stackshot/github/ghsync.py": GHSYNC, ".github/second-review-paths": "guarded/\n", "stackshot/fleet/client.py": CLIENT, "stackshot/core/review_verdicts.py": RECORD}
         files.update({f"tools/{name}": (STACK / "tools" / name).read_text() for name in PROGRAM})
         for name, text in files.items():
             (self.author / name).parent.mkdir(parents=True, exist_ok=True)
@@ -225,8 +241,22 @@ class World:
             self.say(number, f"verify: {verdict} patch-id={pid} head={head}")
         git(self.author, "checkout", "-q", "main")
         git(self.author, "merge", "-q", "--no-ff", "-m", message or f"Merge pull request #{number} from someone/{name}", "topic")
-        git(self.author, "push", "-q", "origin", "main")
+        git(self.author, "push", "-q", "origin", "main", f"+{head}:refs/pull/{number}/head")
         return git(self.author, "rev-parse", "HEAD")
+
+    def listed(self):
+        """The server's config names this repository in [review_verdicts] repos."""
+        path = self.top / "cfg.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "review_verdicts.repos": [f"{self.top.name}/origin"]}))
+
+    def verdict(self, merge, number, result="PASS"):
+        """One row of the server's verdict record for the PR that `merge` merged."""
+        base, head = git(self.author, "rev-parse", f"{merge}^1", f"{merge}^2").split()
+        diff = git(self.author, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", f"{base}...{head}", "--")
+        pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=self.author, env=ENV, input=diff + "\n", capture_output=True, text=True).stdout.split()[0]
+        rows = json.loads(self.read("verdicts.json") or "[]")
+        rows.append({"repo": f"{self.top.name}/origin", "pr": number, "head": head, "base": base, "patch_id": pid, "result": result, "run": 1, "at": len(rows)})
+        (self.top / "verdicts.json").write_text(json.dumps(rows))
 
     def timer(self, *args, **env):
         return sh(self.top, sys.executable, "-I", "-B", str(self.lib / "deploy_timer.py"), *args,
@@ -888,6 +918,54 @@ def owners(world):
         check("the server's steps start as the server account, with an environment of their own", ids["user"] == other.pw_uid and ids["group"] == other.pw_gid and env["HOME"] == other.pw_dir and "GH_TOKEN" not in env, (ids, env))
         check("root as the server account is refused", "is root" in timer.privileged("root"), timer.privileged("root"))
     warned(w)
+    server_verdicts(world)
+
+
+def server_verdicts(world):
+    """A repository the server lists in [review_verdicts] repos: each merged PR needs the server's PASS, at `allow` and again before the deploy."""
+    w = world()
+    one = w.commit("one", message="Merge pull request #7 from someone/one")
+    two = w.commit("two", message="Merge pull request #8 from someone/two")
+    w.listed()
+    r = w.allow(two)
+    check("listed, no server PASS: `allow` refuses and records nothing", r.returncode == 1 and not w.allows() and "holds no PASS for PR #7" in r.stderr, (r.stdout, r.stderr))
+    w.verdict(one, 7)
+    r = w.allow(two)
+    check("…and every merged PR needs one, not the newest alone or the oldest alone", r.returncode == 1 and not w.allows() and "holds no PASS for PR #8" in r.stderr, (r.stdout, r.stderr))
+    w.verdict(two, 8)
+    r = w.allow(two)
+    check("a PASS for each: `allow` records", r.returncode == 0 and w.allows() == [two], (r.stdout, r.stderr))
+    r = w.timer()
+    check("…and the tick deploys", w.head() == two, (r.stdout, r.stderr))
+
+    for result in ("FAIL", "UNCLEAR"):
+        w = world()
+        new = w.commit("new", message="Merge pull request #7 from someone/new")
+        w.listed()
+        w.verdict(new, 7)
+        a = w.allow(new)
+        w.verdict(new, 7, result)
+        r, again = w.timer(), w.timer()
+        said = [c for c in alarms(w) if "server's PASS" in c[2]]
+        check(f"a {result} recorded after the allow: no deploy, and one alarm to each receiver", a.returncode == 0 and w.head() == w.first == git(w.server, "rev-parse", "HEAD") and not w.read("deploys.log")
+              and result in r.stdout and len(said) == 2, (a.stderr, r.stdout, again.stdout, said))
+
+    for what, path in (("record", "verdicts.json"), ("config", "cfg.json")):
+        w = world()
+        new = w.commit("new", message="Merge pull request #7 from someone/new")
+        w.listed()
+        w.verdict(new, 7)
+        w.allow(new)
+        (w.top / path).write_text("{ cut off")
+        r, a = w.timer(), w.allow(new)
+        check(f"a {what} that cannot be read: no deploy, no allow, and one alarm to each receiver", w.head() == w.first and not w.read("deploys.log") and a.returncode == 1 and "could not be read" in r.stdout
+              and len([c for c in alarms(w) if "not deployed" in c[2]]) == 2, (r.stdout, r.stderr, a.stderr, alarms(w)))
+
+    w = world()
+    new = w.commit("new")
+    (w.top / "verdicts.json").write_text("{ cut off")
+    r = w.go()
+    check("a repository the server does not list needs no server verdict, whatever its record holds", w.head() == new, (r.stdout, r.stderr))
 
 
 def warned(w):
