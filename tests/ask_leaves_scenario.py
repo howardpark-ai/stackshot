@@ -752,7 +752,7 @@ r = upd("a955", needs=["decision"], ask=ASK2, options=OPTS, dropped=first(955))
 check("4b a write that sets a fresh ask keeps the new one", stood(955) and M4(955)["ask"] == ASK2 and M4(955).get("options") == OPTS and REMOVED not in r, (r, M4(955)))
 item(956, mover="home-agent", next=TWO_STEPS, ask=ASK, options=OPTS, links=LINKS)      # a leftover from an earlier write: no decision in needs
 upd("a956", priority="p3")
-r = upd("a956", dropped=first(956))
+r = upd("a956", dropped=[1])
 check("4b an update on an item with an old leftover question leaves it, with no note", asked4(956) == (ASK, OPTS, LINKS) and KEPT_NOTE not in r and REMOVED not in r, (r, M4(956)))
 
 
