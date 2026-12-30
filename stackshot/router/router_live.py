@@ -851,11 +851,12 @@ def _nowhere(ln: dict[str, Any]) -> bool:
 
 def _gone_holders(cx: "_router.Context") -> set[str]:
     """The agents of any page that are gone and hold a person's line."""
-    files = {p.name for p in _held.dir_().glob("*.jsonl") if any(r.get("kind") == "person" for r in _held._read(p))}
-    if not files:
+    person = lambda p: any(r.get("kind") == "person" for r in _held._read(p))      # noqa: E731
+    if not any(person(p) for p in _held.dir_().glob("*.jsonl")):
         return set()
     names = {str(n) for e in cx.reg.values() for n in (e.get("agents") or {})}
-    return {n for n in names if cx.gone(n) and _held._file(_held.key_of(n)).name in files}
+    with _held._locked():      # _file moves lines of the earlier naming
+        return {n for n in names if cx.gone(n) and person(_held._file(_held.key_of(n)))}
 
 
 def rehome_person(cx: "_router.Context", last: dict[str, dict[str, Any]] | None = None) -> int:
@@ -867,7 +868,8 @@ def rehome_person(cx: "_router.Context", last: dict[str, dict[str, Any]] | None 
         holders = _gone_holders(cx)
         for page in list(cx.reg) if holders else ():
             for nm in [n for group in cx.page_agents(page) for n in group if n in holders]:      # the page's lists, not the roster's: an agent the roster no longer names may still hold a line
-                rows = [r for r in _held._read(_held._file(_held.key_of(nm))) if r.get("kind") == "person"]
+                with _held._locked():
+                    rows = [r for r in _held._read(_held._file(_held.key_of(nm))) if r.get("kind") == "person"]
                 if not rows:
                     continue
                 dest = next((d for d in cx.live_places(page) if d != nm and _held.can_fetch(d) and not _anc.same_session(_door(d, "", "")[0], nm)), "")      # a destination whose hook never fetches held lines would strand the line; the front agent whose door is this very session takes none: moved onto itself, the line would be acknowledged away

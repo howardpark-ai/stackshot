@@ -33,6 +33,7 @@ from stackshot.core import behind_door_settings as _bds
 from stackshot.core import boards as _boards
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
+from stackshot.core import session_names as _sn
 from stackshot.core import datewords as _datewords
 from stackshot.core import store as _store
 from stackshot.core.instance import NAME
@@ -462,6 +463,8 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
     name-line session (of a page that lists user-facing agents), and a session no page names. One exception to the user-facing refusal: `by`, the writer of `agent=`, a live front agent of the item's project, naming another one (a sibling)
     with the owner's words in `said_l` (`lazy_said`, read as `sibling_quote` reads them): the sibling is stored; without them the refusal ends with how to send them."""
     name = name.strip()
+    if name not in current and (why := _sn.refusal("needs", name)):
+        raise ToolError(why)
     refuse_door("needs", [name], current)      # the front agent is named in no new needs (the board's `back` field), the item's own mover included
     nm = _anc.names()
     me = _anc.canonical(name, nm)
@@ -526,6 +529,8 @@ def gate_observers(observers: Any, current: Any = (), door: bool = True) -> list
         x = str(x).strip()
         if not x:
             continue
+        if x not in current and (why := _sn.refusal("observers", x)):
+            raise ToolError(why)
         me = _anc.canonical(x, nm)
         known = _anc.is_id(x) or x in roles or nm.get(me, "") or any(n == x for n in nm.values())
         if door:
@@ -829,6 +834,9 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
     probs = _model.check_fields(setv)
     if probs:
         faults.append("Refused: " + "; ".join(probs))
+    for k in ("mover", "then"):
+        if k in setv and setv[k] != _model.clean((stored or {}).get(k)) and (why := _sn.refusal(k, setv[k])):
+            faults.append(why)
     if faults:
         raise _faults.refusals(faults)
     return setv, drop

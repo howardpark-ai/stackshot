@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 from pathlib import Path
 
+from stackshot.core import session_names as _sn
 from stackshot import paths as _paths
 STACKSHOT = str(_paths.ROOT)
 from stackshot.core import readonly as _ro   # STACKSHOT_READ_ONLY: the hub does nothing on a standby copy; anchor-hub.py never gets here then, these guards are the backstop
@@ -604,7 +605,9 @@ class Hub:
         for board, adir in [("", ADIR)] + [(n, str(b.state / "anchor-hub")) for n, b in sorted(_BOARDS.items())]:      # this board's queues, then each other board's (a notice queued for it by deliver)
             for src, d in (("hub", "queue"), ("msg", "queue-msg")):
                 for qf in glob.glob(f"{adir}/{d}/*.jsonl"):
-                    name = os.path.basename(qf)[:-6]
+                    name = _sn.name_of(qf)
+                    if not name:
+                        log.warning("queue file %r: the session it is for cannot be read", os.path.basename(qf)); continue
                     if not board and self.held_queue(name, src): continue      # a paused or held queue: push.py would answer exit 5 at once, having done nothing; the next rescan asks again, so a lifted hold flushes as soon as before
                     r = subprocess.run([*_interp.resilient(PUSH), "--flush", name], capture_output=True, text=True, env={**self._push_env(board), "ANCHOR_PUSH_SOURCE": src})
                     if r.returncode == 0 and r.stdout.strip(): log.info(r.stdout.strip())

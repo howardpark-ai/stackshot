@@ -27,6 +27,8 @@ Covers (held.py is the store and the decision; telling.hold_notice and router_li
   7. The hand-over at a turn start: the client endpoint (POST /client/held) returns the text once, a waking notice does not take the held lines with it, the lines wait
      until a turn start, a front agent's session gets nothing, and client.held_for reads the endpoint.
 
+  9. Session names have one accepted form at every door, and every name has its own file, inside its folder, files of an earlier naming included (9a-9t).
+
     tests/run-suite held        → exit 0 / 1"""
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
 
@@ -999,6 +1001,88 @@ check("8e: the shortened notice header keeps each fact (count, held while busy, 
 check("8e: the shortened person header keeps each fact (a person wrote it, held while busy, chat/mail/thread comment, read it now, answer or act, tell the mover or the person you work for, once, oldest first) in under 300 characters",
       all(f in _head(only_p) for f in ("from a person", "held for you while you were busy", "chat, mail or thread comment", "READ it now", "answer or act", "tell the mover of the item or the person you work for", "once", "oldest first")) and len(_head(only_p)) < 300, (len(_head(only_p)), _head(only_p)))
 
+fresh()
+# ---- 9. one accepted form for session names, and a file of its own for every name
+import socket
+from stackshot.core import session_names as _names
+from stackshot.fleet import push as _push
+from stackshot.service import gates as _gates
+kept_ = ("work-osprey-x", "\uc791\uc5c5 \uc138\uc158", X, "cse_" + "a" * 24, "Oliver", "Town Office (desk 2)", "a script on test-box", "sala (a script on test-box)", "x@example.org", "lane:1 [abc]", "a/b", "a\\b", ".a")
+check("9a: every shape of name in use is accepted", [n for n in kept_ if _names.why_refused(n)] == [])
+odd_ = ("a\x00b", "a\nb", "a\u2028b", "a" * 1001)
+check("9b: a control character, a line separator and an overlong name are refused", [n for n in odd_ if not _names.why_refused(n)] == [])
+stems_ = [_names.file_stem(n) for n in (*kept_, *odd_)]
+check("9c: a plain name is its own file name, any other is one path component, and each name has its own", _names.file_stem("work-osprey-x") == "work-osprey-x" and not any("/" in s or s.startswith(".") for s in stems_) and len(set(stems_)) == len(stems_), stems_)
+_push.INBOX_WAIT = 0.0
+u_ = "77777777-7777-4777-8777-777777777777"
+_clients.register(MACH, {"uuid": u_, "name": "a/b"})
+check("9d: a name with a slash is registered like any other", _clients.sessions_on(MACH).get(u_, {}).get("name") == "a/b", _clients.sessions_on(MACH).get(u_))
+rc_ = _push.deliver("a/b", "a line for the slash name", "home-beta")
+st, body_ = _rt_client._client_post(MACH, "drain", {"uuid": u_, "name": "a/b"})
+check("9e: ...and a line for it is handed to its session", rc_ == 1 and st == 200 and "a line for the slash name" in json.dumps(body_), (rc_, st, body_))
+_clients.register(MACH, {"uuid": u_, "name": "a/c"})
+check("9f: ...and it is renamed like any other", _clients.sessions_on(MACH)[u_].get("name") == "a/c" and _clients.sessions_on(MACH)[u_].get("previous_name") == "a/b", _clients.sessions_on(MACH)[u_])
+q_ = pathlib.Path(_push.Q)
+rc_ = _push.deliver("q/r", "a queued line", "home-beta")
+qf_ = q_ / f"{_names.file_stem('q/r')}.jsonl"
+check("9g: a line for one with no live pane is queued directly in the queue folder, and the file gives the name back", rc_ == 1 and qf_.is_file() and not (q_ / "q").exists() and _names.name_of(qf_) == "q/r", (rc_, sorted(q_.rglob("*"))))
+reg_, sock_ = T / "reg9", T / "s9"
+reg_.mkdir()
+(reg_ / "1.json").write_text(json.dumps({"pid": os.getpid(), "name": "q/r", "sessionId": "x", "messagingSocketPath": str(sock_), "updatedAt": 1}))
+was_, _push.REG = _push.REG, str(reg_)
+with socket.socket(socket.AF_UNIX) as srv_:
+    srv_.bind(str(sock_)); srv_.listen()
+    try: rc_ = _push.flush("q/r")
+    finally: _push.REG = was_
+sock_.unlink()
+check("9h: ...and is delivered when its pane is live", rc_ == 0 and not qf_.exists(), rc_)
+check("9i: a newly set name outside the form is refused at the other doors, a stored one stays editable", why(lambda: _gates.gate_model_args({"mover": "a" * 1001}, {})).startswith("Refused") and _gates.gate_model_args({"mover": "a" * 1001}, {}, {"mover": "a" * 1001})[0] == {"mover": "a" * 1001} and _gates.gate_model_args({"mover": "a/b"}, {})[0] == {"mover": "a/b"})
+st, body_ = _rt_client._client_post(MACH, "drain", {"uuid": u_, "session": "a\x00b"})
+check("9j: the client API refuses a session field outside the form", st == 400, (st, body_))
+one_, two_ = "\uac00\ub098", "\ub2e4\ub77c"
+held.add(one_, "fyi", "for the first"); held.add(two_, "fyi", "for the second"); held.add("a/b", "fyi", "for a slash name")
+check("9k: each name has its own file, directly in the held folder", all((held.dir_() / f"{_names.file_stem(n)}.jsonl").is_file() for n in (one_, two_, "a/b")) and "for the first" in held.take(one_) and "for the second" in held.take(two_) and "for a slash name" in held.take("a/b"))
+old_ = held.dir_() / "__.jsonl"
+old_.write_text(json.dumps({"id": "aaaaaa", "ts": time.time(), "kind": "fyi", "text": "waiting from before"}) + "\n")
+held.add(one_, "fyi", "new line")
+got_ = held.take(one_)
+check("9l: lines waiting in a file of the earlier naming are carried over and handed out once", "waiting from before" in got_ and "new line" in got_ and not old_.exists() and held.count(two_) == 0, got_)
+# ---- 9m on: what a name's file is, and files of the earlier naming
+box_ = T / "names9"; box_.mkdir()
+for label_, n_ in (("one dot", "."), ("two dots", ".."), ("empty", ""), ("a leading dot", ".hidden"), ("a backslash", "a\\b"), ("a leading mark", "~x"), ("an encoded stem", _names.file_stem("a/b"))):
+    p_ = _names.path_in(box_, n_, ".jsonl")
+    p_.write_text("x")
+    check(f"9m: {label_} names one file directly in its folder", p_.parent == box_ and p_.is_file() and p_.name not in (".", "..", ".jsonl"), p_)
+check("9m: an encoded stem given as a name gets another file", _names.file_stem(_names.file_stem("a/b")) != _names.file_stem("a/b"))
+long_ = ("a" * 1000, "a" * 999 + "b", "\uac00" * 333)
+for suffix_ in (".jsonl", ".json.tmp"):
+    got_ = [_names.path_in(box_, n_, suffix_) for n_ in long_]
+    for p_ in got_: p_.write_text("x")
+    check(f"9n: a long name is shortened to fit with {suffix_}, each to its own", len(set(got_)) == 3 and all(len(p_.name.encode()) <= 255 for p_ in got_), [p_.name for p_ in got_])
+try: _names.path_in(box_, "x", "/y"); out_ = False
+except ValueError: out_ = True
+check("9o: a finished path that is not directly inside its folder is not handed out", out_)
+dot_ = q_ / ".dot.jsonl"
+dot_.write_text(json.dumps({"t": 1.0, "text": "waiting from before", "from": "home-beta"}) + "\n")
+_push.enqueue(".dot", "new line", "home-beta"); _push.enqueue(".dot", "third line", "home-beta")
+dq_ = _names.path_in(q_, ".dot", ".jsonl")
+rows_ = [json.loads(ln)["text"] for ln in dq_.read_text().splitlines()]
+check("9p: a queue file under the name as written is moved once, no line lost or repeated", not dot_.exists() and rows_ == ["waiting from before", "new line", "third line"] and _names.name_of(dq_) == ".dot", rows_)
+fresh()
+held.add("my_pane", "fyi", "for the plain name")
+plain_file_ = held.dir_() / "my_pane.jsonl"
+with plain_file_.open("a") as f_: f_.write(json.dumps({"id": "bbbbbb", "ts": time.time(), "kind": "fyi", "text": "waiting from before"}) + "\n")
+got_ = held.take("my pane")
+check("9q: lines of the earlier naming move once, and a line that records its key stays", "waiting from before" in got_ and "for the plain name" not in got_ and held.take("my pane") == "" and "for the plain name" in held.take("my_pane"), got_)
+(held.dir_() / "reached").mkdir(parents=True, exist_ok=True)
+old_ = held.dir_() / "reached" / "__.jsonl"
+old_.write_text(json.dumps({"ts": time.time(), "text": "reached before"}) + "\n")
+check("9r: the record of delivered lines is found under the earlier naming, once", held.reached_since(0.0, one_).count("reached before") == 1 and held.reached_since(0.0, one_).count("reached before") == 1 and not old_.exists())
+(box_ / ".id").write_text("1")
+check("9s: a stamp another program wrote under the name as written is read", _names.read_path(box_, ".id") == box_ / ".id")
+(box_ / ".st.json").write_text("{}")
+moved_ = _names.moved(box_, ".st", ".json")
+check("9t: a file of our own under the name as written is renamed once", moved_.is_file() and not (box_ / ".st.json").exists() and _names.moved(box_, ".st", ".json") == moved_)
 fresh()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))
 sys.exit(1 if fails else 0)

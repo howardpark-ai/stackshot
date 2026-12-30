@@ -25,6 +25,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import session_names as _sn
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -250,7 +251,7 @@ def find_transcript(session: str, roots: Any) -> Path | None:
     hits: list[tuple[float, Path]] = []
     for root in ([roots] if isinstance(roots, (str, Path)) else list(roots or ())):
         try:
-            hits += [(p.stat().st_mtime, p) for p in Path(root).expanduser().glob(f"*/{s}.jsonl")]
+            hits += [(p.stat().st_mtime, p) for p in Path(root).expanduser().glob(f"*/{_sn.path_in('.', s).name}.jsonl")]
         except OSError:
             continue
     return max(hits, key=lambda h: h[0])[1] if hits else None
@@ -267,7 +268,7 @@ def locate(session: str, roots: Any) -> "Path | _ab.RemoteFile | None":
     hits: list[tuple[float, str]] = []
     import glob as _glob  # noqa: PLC0415
     for root in ([roots] if isinstance(roots, (str, Path)) else list(roots or ())):
-        hits += [(m, p) for p, m in _ab.glob(f"{root}/*/{_glob.escape(s)}.jsonl")]
+        hits += [(m, p) for p, m in _ab.glob(f"{root}/*/{_glob.escape(_sn.path_in('.', s).name)}.jsonl")]
     return _ab.RemoteFile(max(hits, key=lambda h: h[0])[1]) if hits else None
 
 

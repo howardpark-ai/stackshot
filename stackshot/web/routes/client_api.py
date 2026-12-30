@@ -26,6 +26,7 @@ from fastmcp.exceptions import ToolError
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
 
+from stackshot.core import session_names as _sn
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
@@ -361,6 +362,10 @@ def _client_verb(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     verb = _VERBS.get(what)
     if verb is None or verb.run is None:
         return 404, {"error": _NO_SUCH_WRITE + ": " + " | ".join(_VERBS)}
+    for field in ("session", "pane"):      # the body's fields that name a session (`name` of a registration: clients._upsert; `to` of a message: push.deliver; `sender` is a label each verb cleans)
+        value = body.get(field)
+        if isinstance(value, str) and (why := _sn.refusal(field, value.strip())):
+            return 400, {"error": why}
     return verb.run(machine, body)
 
 
@@ -831,7 +836,7 @@ async def client_write(request: Request):
         mine = await run_in_threadpool(_clients.sessions_on, machine)        # only what the server holds for THIS machine is served
         # the name a line is matched by is the one the server kept for the session (checkin has just applied the report), never the CLI's placeholder
         # a relaunched pane reports ("pane-x": its lines then matched nobody); the newest registration settles namesakes
-        live = {u: str(mine[u].get("name") or n) for u, n in live.items() if u in mine}
+        live = {u: str(mine[u].get("name") or ("" if _sn.why_refused(n) else n)) for u, n in live.items() if u in mine}
         who = _scope.MACHINE + machine
         live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
