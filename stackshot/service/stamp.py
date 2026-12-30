@@ -25,6 +25,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import readonly as _ro
+from stackshot.core import store as _cstore
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project_pass as _ipp
 from stackshot.model import migration as _mig
@@ -123,6 +124,7 @@ def _stamp_commit(p: Path, tmp: Path, h0: str) -> bool:
         tmp.unlink(missing_ok=True)
         return False
     os.replace(tmp, p)
+    _cstore.wrote(p)
     return True
 
 

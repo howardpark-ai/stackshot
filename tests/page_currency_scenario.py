@@ -231,6 +231,7 @@ check("agent-listed: the command exits 3 / 0 / 1 with one line", (r3.returncode,
 # a box whose server is elsewhere: the command asks the server, never this box's own copy of the record
 import http.server, threading, urllib.parse
 from stackshot.service import client_reads as cr
+cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 class Api(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
@@ -449,6 +450,7 @@ d.pop(N); fs.write_text(json.dumps(d))
 # == part: all
 from stackshot.web import server
 from stackshot.service import client_reads as client_reads_svc
+client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 from stackshot.web import page_debts as _pdebts
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
