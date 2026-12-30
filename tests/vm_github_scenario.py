@@ -2,7 +2,7 @@
 RSA key made with the openssl CLI; no network, no real login, no real key.
 
 Covers: only the delivery key of a VM [vm_github] token_machines names is served (the VM's own machine token, another machine's, the key of a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
-header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured, `delivery` included; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write, pull_requests:write and metadata:read on the
+header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured; with no `delivery` a caller gets 401 or 403; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write, pull_requests:write and metadata:read on the
 group's `write` repositories and nothing else, and a wider or misspelt group is refused; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
 permissions, one per owner, and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
@@ -75,7 +75,6 @@ KEY_LINES = [ln for ln in (APP / "app.private-key.pem").read_text().splitlines()
 
 toml = _instance.apply(_instance.base_toml(), owner=True)
 toml, n = re.subn(r'(?m)^api_url = "[^"]*"', f'api_url = "http://127.0.0.1:{gh.server_address[1]}"', toml); assert n == 1
-toml += '\n[web]\npath_prefix = "bd"\n'      # the board's own name, for the calls under it
 _env.write(tmp, toml, rulebook=False, rules=False, timezone=None)
 HOME = T / "home"; HOME.mkdir()
 PORTAL = "portal-token-" + "p" * 40
@@ -146,7 +145,7 @@ CONF = {"machine": "builder-vm", "token_machines": ["builder-vm"], "delivery": {
 
 def keys_of(*names):
     """The `delivery` table that gives each of the VMs `names` its key."""
-    return {n: f"{n}-deliver" for n in names}
+    return {n: "sample-deliver" if n == "builder-vm" else f"{n.removesuffix('-vm')}-deliver" for n in names}
 
 
 def grouped(**keys):
@@ -160,12 +159,16 @@ def given(*names):
 
 
 for label, off in (("no token_machines", {k: v for k, v in CONF.items() if k != "token_machines"}), ("an empty token_machines", {**CONF, "token_machines": []}),
-                   ("no delivery key", {k: v for k, v in CONF.items() if k != "delivery"}), ("an empty delivery", {**CONF, "delivery": {}}),
                    ("no group and no app", {k: v for k, v in CONF.items() if k != "group"})):
     _cfg.CFG["vm_github"] = off
     for who, tok in (("the machine token", VM), ("the delivery key", KEY)):
         st, text, _h = call(tok)
         check(f"off with {label}: {who} gets none", st == 404 and ASKED == [], (st, text, ASKED))
+for label, unkeyed in (("no delivery key", {k: v for k, v in CONF.items() if k != "delivery"}), ("an empty delivery", {**CONF, "delivery": {}})):
+    _cfg.CFG["vm_github"] = unkeyed
+    for who, tok, want in (("nobody", None, 401), ("the machine token", VM, 403), ("the delivery key", KEY, 403)):
+        st, text, _h = call(tok)
+        check(f"with {label}: {who} gets {want}", st == want and "ghs_" not in text and ASKED == [], (st, text, ASKED))
 _cfg.CFG["vm_github"] = dict(CONF); lines()
 
 # ---- who is refused
@@ -204,26 +207,8 @@ for label, conf in (("", CONF), (" with no [vm_github]", None)):
         st, text = reach(KEY, method, path); said = lines()
         check(f"the delivery key is refused on {name}{label}", st == 403 and CLOSED in text and said == ["vm-github: machine=sample-deliver refused: a delivery key calls its own routes alone"], (st, text[:200], said))
 _cfg.CFG["vm_github"] = dict(CONF)
-for path in ("/client/vm-runner-check", "/client/vm-scan"):
-    st, text = reach(KEY, "POST", path)
-    check(f"the delivery key passes the gate on {path}", CLOSED not in text, (st, text[:200]))
 st, text = reach(VM, "GET", "/client/whoami")
 check("control: the machine token is not held to the delivery key's routes", CLOSED not in text, (st, text[:200]))
-lines()
-
-# ---- a facts key: its one route, nothing else
-client.mint("sample-facts")
-FACTS = read_token("sample-facts")
-FACTS_SHUT = "not open to a facts key"
-for name, method, path in (*ELSEWHERE, ("the token route", "POST", "/client/vm-github-tokens"), ("a delivery key's other route", "POST", "/client/vm-scan"),
-                           ("another method on its route", "GET", "/client/runner-hook-facts")):
-    lines()
-    st, text = reach(FACTS, method, path); said = lines()
-    check(f"the facts key is refused on {name}", st == 403 and FACTS_SHUT in text and said == ["vm-github: machine=sample-facts refused: a facts key calls its own routes alone"], (st, text[:200], said))
-st, text = reach(FACTS, "POST", "/client/runner-hook-facts")
-check("the facts key passes the gate on its route", FACTS_SHUT not in text and CLOSED not in text, (st, text[:200]))
-st, text = reach(KEY, "POST", "/client/runner-hook-facts")
-check("the delivery key is refused on the facts route", st == 403 and CLOSED in text, (st, text[:200]))
 lines()
 
 
@@ -240,10 +225,9 @@ def reach_twice(first, second, path):
             conn.close()
 
 
-for name, first, second, path, words in (("the machine token before a delivery key", VM, KEY, "/client/vm-scan", CLOSED), ("a delivery key before the machine token", KEY, VM, "/client/vm-scan", CLOSED),
-                                         ("the machine token before a facts key", VM, FACTS, "/client/runner-hook-facts", FACTS_SHUT), ("a facts key before the machine token", FACTS, VM, "/client/runner-hook-facts", FACTS_SHUT)):
-    st, text = reach_twice(first, second, path)
-    check(f"two Authorization headers are refused: {name}", st == 403 and words in text, (st, text[:200]))
+for name, first, second in (("the machine token before a delivery key", VM, KEY), ("a delivery key before the machine token", KEY, VM)):
+    st, text = reach_twice(first, second, "/client/vm-github-tokens")
+    check(f"two Authorization headers are refused: {name}", st == 403 and CLOSED in text, (st, text[:200]))
 lines()
 
 # ---- the mint, with a caller that tries to widen it
@@ -338,9 +322,6 @@ _cfg.CFG["web"] = {**(web_was or {}), "client_api_under_name": True}
 _cfg.CFG["vm_github"] = {**CONF, "machine": two}
 st, text, _h = call(KEY); said = lines()
 check("held: the delivery key is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
-st, text, _h = call(FACTS, path="/bd/client/runner-hook-facts")
-refusal = LOG.getvalue(); lines()
-check("held: the facts key is not refused under the board's name", st != 403 and "member refused" not in refusal, (st, text[:200], refusal))
 before = len(ASKED)
 st, text, _h = call(VM)
 refusal = LOG.getvalue(); lines()
@@ -382,7 +363,7 @@ for label, conf in (("a repository in read", grouped(read=["third/x"])), *((f"a 
                     ("the machine token as the delivery key", {**CONF, "delivery": {"builder-vm": "builder-vm"}}),
                     ("a delivery key of another ending", {**CONF, "delivery": {"builder-vm": "builder-vm-key"}}),
                     ("one delivery key for two VMs", {**given("builder-vm", "other-box"), "delivery": {"builder-vm": "sample-deliver", "other-box": "sample-deliver"}}),
-                    ("the lists outside a group", {"machine": "builder-vm", "token_machines": ["builder-vm"], "app_dir": str(APP), "write": ["acme-org/app"]})):
+                    ("the lists outside a group", {"machine": "builder-vm", "token_machines": ["builder-vm"], "delivery": {"builder-vm": "sample-deliver"}, "app_dir": str(APP), "write": ["acme-org/app"]})):
     _cfg.CFG["vm_github"] = conf; before = len(MINTED)
     st, text, _h = call(KEY); said = lines()
     check(f"{label}: 503, nothing minted", st == 503 and len(MINTED) == before and len(said) == 1, (st, text, said))

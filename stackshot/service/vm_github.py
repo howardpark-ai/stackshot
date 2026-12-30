@@ -4,7 +4,7 @@
   → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
   404 while the route is off; 401 for no client token (a pass, a session's key, a sign-in and no header alike); 403 for a token that is no VM's delivery key (the VM's own machine token included), for the key of a VM token_machines does not name and for one that is given no repository; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
 
-A delivery key is a client token under a name of its own that ends `-deliver`, which `delivery` gives to one VM. Every session of a VM can use the VM's machine token, so that one is given nothing; the delivery key is held where no session reads it. web/delivery_gate.py refuses it everywhere but its own routes.
+A delivery key is a client token under a name of its own that ends `-deliver`, which `delivery` gives to one VM. Every session of a VM can use the VM's machine token, so that one is given nothing; the delivery key is held where no session reads it. web/delivery_gate.py refuses it everywhere but its own route.
 
 [vm_github] machine, token_machines, delivery, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token; `delivery`, `{ <VM> = "<its delivery key's name>" }`: none is given while either is not written. Tokens come from the
 [vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` holds `contents = "write"`, and may hold `pull_requests = "write"` and `metadata = "read"`, nothing else; a token is asked with all three whatever is written. `read` is left out or empty. A wider or
@@ -65,11 +65,6 @@ def token_machines(t: dict[str, Any]) -> tuple[str, ...]:
 def delivery_key(name: str) -> bool:
     """Whether the client name `name` is a delivery key's: by the name alone, so it is held to its routes whatever the config says, or once said."""
     return name.endswith(_cfg.VM_DELIVERY_SUFFIX)
-
-
-def facts_key(name: str) -> bool:
-    """Whether the client name `name` is a facts key's: by the name alone, as a delivery key's is. It is given no GitHub token."""
-    return name.endswith(_cfg.VM_FACTS_SUFFIX)
 
 
 def delivery(t: dict[str, Any]) -> dict[str, str]:
@@ -233,7 +228,7 @@ def mint(grants: dict[str, Grant]) -> dict[str, dict[str, Any]]:
 def answer(who: str) -> tuple[int, dict[str, Any]]:
     """(status, JSON) for the client name `who` whose token the request proved ("" = none), and the call's one log line. While the route is off a call with no client token writes no line here, so a stranger cannot fill the log; the request log still has the request."""
     allowed = machines()
-    if not allowed or not table().get(_cfg.VM_GITHUB_DELIVERY.key):
+    if not allowed:
         if who:
             print(f"vm-github: machine={who} refused: the route is off", file=sys.stderr, flush=True)
         return 404, {"error": "no such write"}

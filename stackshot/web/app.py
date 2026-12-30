@@ -44,7 +44,7 @@ from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
 from stackshot.web.tools import slack_post as _tool_slack_post
-from stackshot.web import canvas_guard as _canvas_guard, delivery_gate as _delivery_gate, door_guard as _door_guard,frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
+from stackshot.web import canvas_guard as _canvas_guard, delivery_gate as _delivery_gate, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
@@ -289,7 +289,7 @@ def _vm_token_refusal(request, route: str):
     if not route.startswith("/client/"):
         return None
     machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
-    if not machine or _vm_github.delivery_key(machine) or _vm_github.facts_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery or facts key: web/delivery_gate.py has held it to its own routes
+    if not machine or _vm_github.delivery_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method

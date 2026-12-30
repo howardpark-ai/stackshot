@@ -34,7 +34,7 @@ for d in ("store/a", "secrets", "brain/projects", "state/site", "state/clients",
     (T / d).mkdir(parents=True, exist_ok=True)
 for d in ("store", "state"):
     (SIDE / d).mkdir(parents=True)
-DELIVER = f"{VM}-deliver"      # the VM's delivery key
+DELIVER = "sample-deliver"      # the VM's delivery key
 TOKENS = {name: hashlib.sha256(name.encode()).hexdigest() for name in (VM, OTHER, DELIVER)}
 (T / "secrets/clients.json").write_text(json.dumps({n: {"sha256": hashlib.sha256(t.encode()).hexdigest()} for n, t in TOKENS.items()}))
 for name in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
