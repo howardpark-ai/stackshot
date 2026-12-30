@@ -939,7 +939,9 @@ get says it is retired, and the update that retired it says so in its reply.
                                 (305, "a Gmail draft, which is no box", {}, "Oliver: open the Gmail draft and press Send"),
                                 (306, "a session's own line", {}, "home-agent: fill the draft box"),
                                 (307, "a boxed value beside copy box", {}, "Oliver: paste `kim@example.com` from the copy box into the form"),
-                                (308, "the text below a heading", {}, "Oliver: check the text below the heading")):
+                                (308, "the text below a heading", {}, "Oliver: check the text below the heading"),
+                                (309, "a form's tick box", {}, "Oliver: check the box below to accept the terms"),
+                                (310, "a boxed value beside the text below", {}, "Oliver: paste the text below into the form: `kim@example.com`")):
         item(i, **meta)
         out = upd(i, next=nx(AG, line))
         check(f"12 silent for {name}, and the line is saved", NOTE not in out and line in mt(i)["next"], (out, mt(i)))

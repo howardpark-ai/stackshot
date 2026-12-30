@@ -60,9 +60,9 @@ _STOCK_LEAD = re.compile(r"\b(?:approve|sign|confirm|check|review|authori[sz]e|r
 _OBJECT = re.compile(r"\s+(?:it|this|these|that|those|them|the|a|an|your|his|her|our|their|my|with)\b", re.I)
 _CODE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|https?://\S+")            # a command in backticks, a link's address and a bare URL are not prose
 _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
-# What a step says when it points him at the box his page draws the draft in. It names the BOX: "Gmail draft" or "post the draft in #channel" is none, and "the text below the heading" points elsewhere.
-_BOX = re.compile(r"(?<![\w-])(?:(?:draft|paste|copy)[ -]box(?:es)?|the (?:(?:draft|drafted) )?(?:draft|text|box) (?:below|above)(?!\s+(?:the|a|an)\b))(?![\w-])", re.I)
-_VALUE_BOX = re.compile(r"copy[ -]box(?:es)?|the box (?:below|above)", re.I)      # these may also mean the Copy box the board draws for a command or a value of the step
+# What a step says when it points him at the box his page draws the draft in. It names the BOX: "Gmail draft" or "post the draft in #channel" is none, and "the text below the heading" points elsewhere. "the box below" alone is left out, because it is as often a form's tick box.
+_BOX = re.compile(r"(?<![\w-])(?:(?:draft|paste|copy)[ -]box|the (?:(?:draft|drafted) )?(?:draft|text) (?:below|above)(?!\s+(?:the|a|an|your)\b))(?![\w-])", re.I)
+_VALUE_BOX = re.compile(r"copy[ -]box|the (?:(?:draft|drafted) )?text (?:below|above)", re.I)      # these may also mean the Copy box the board draws for a command or a value of the step
 # A link that cannot hold the text: a GitHub issue, pull request or commit (a discussion about work, not the document), and the board's own item pages (the configured public base URL).
 _NOT_DOC = re.compile(r"https?://(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:issues|pull|pulls|commit|commits)(?:/|$|[?#])", re.I)
 
@@ -227,7 +227,7 @@ def settle(item: Item, before: Item | None) -> None:
 
 
 def _box_named(text: str) -> str:
-    """The words of a step that name a box the step does not draw itself ("" when none do). A fenced block in the step is a box of its own, and so is a backticked value for "copy box" and "the box below"."""
+    """The words of a step that name a box the step does not draw itself ("" when none do). A fenced block in the step is a box of its own, and so is a backticked value for "copy box" and "the text below"."""
     from stackshot.model import step_commands as _sc      # it imports this module
     if any(_forms.FENCE_RX.match(line) for line in text.split("\n")):
         return ""
