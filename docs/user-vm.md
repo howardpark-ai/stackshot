@@ -43,7 +43,9 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `create --no-keys` makes neither, on the host or in the guest, for a VM that serves no listener; `rebuild` and `adopt` keep that.
   `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
   A VM made with `--no-keys` takes no sign-ins either: `create` and `rebuild` refuse `--signins` for it.
-- A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
+- A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers: 1.1.1.1,
+  9.9.9.9 and 8.8.8.8, or the ones `create --dns` names. A VM recorded with exactly the first two, the former default, gets all three
+  at its next `rebuild`; a running guest keeps what it has until then.
 - The programs the agents run on, installed by the first boot of each system disk, so a `rebuild` installs them again: `tmux`, `python3`,
   `git`, `caddy` and `ttyd` from Ubuntu's archive; `claude` from Anthropic's apt repository at a pinned version, its signing key checked
   by SHA-256; `uv` from its release archive, checked by SHA-256. No install script of another party runs. The same first boot turns
