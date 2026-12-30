@@ -20,6 +20,7 @@ from stackshot.service.items import item_rows, open_items
 from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod, whatschanged as _wc
 from stackshot.web.auth import admin as _admin, oauth as _oauth
+from stackshot.web.page_debts import _nag
 from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
 from stackshot.model.item import is_completed, is_open, meta_of
@@ -69,7 +70,7 @@ def _completed_text(spec: str) -> str:
     its checklist. At most COMPLETED_MAX rows, and the head line says when the list was cut."""
     now = time.time()
     start = _since(spec, now)
-    rows: list[tuple[float, str]] = []
+    rows: list[tuple[float | None, str]] = []
     for gid, _p, it in item_rows():
         if not is_completed(it):
             continue
@@ -79,20 +80,23 @@ def _completed_text(spec: str) -> str:
         except (TypeError, ValueError):
             pass
         tm = _item_times.kept(gid)
-        done = tm.completed or float(it.get("state_updated") or it.get("updated") or 0) or None      # no kept times: the close as the file dates it
-        if not done or done < start:
+        done = tm.completed
+        if done and done < start:
             continue
         m = meta_of(it)
         steps = _steps.view(m, closed=True)
         prs = sorted(x[len(_progress.MERGED):] for x in _progress.merges(it))
         outcome = _rmod.outcome_word(str(m.get("outcome") or "")) or "closed"
         rows.append((done, f"{_gh.shown(gid)} {_anc.notice_title(it)} · {outcome}"
-                     + (f" · created {_get._when(tm.created)}" if tm.created else "") + f" · completed {_get._when(done)}"
+                     + (f" · created {_get._when(tm.created)}" if tm.created else "") + (f" · completed {_get._when(done)}" if done else " · completed: not worked out yet")
                      + (" · PRs " + ", ".join(prs) if prs else "")
                      + f" · {len([x for x in str(m.get('next') or '').splitlines() if x.strip()])} next lines"
                      + f" · checklist {sum(1 for x in steps if x['status'] == _steps.DONE)}/{len(steps)} done"))
-    rows.sort(key=lambda r: -r[0])
+    rows.sort(key=lambda r: (r[0] is None, -(r[0] or 0)))      # those with no closing time yet come last, in the store's order
+    unknown = sum(1 for r in rows if r[0] is None)
     head = f"Completed since {_get._when(start)}: {len(rows)}" + (f" (the newest {COMPLETED_MAX} shown, the rest cut; narrow completed_since to see them)" if len(rows) > COMPLETED_MAX else "")
+    if unknown:
+        head += f" ({unknown} of them have no closing time worked out yet and come last: they may have closed before this window; the server fills them in, ask again)"
     return head + ("\n\n" + "\n".join(r[1] for r in rows[:COMPLETED_MAX]) if rows else "")
 
 
@@ -180,7 +184,7 @@ def _stackshot_brief_body() -> str:
         _ip.read_through(it)
         if is_open(it):
             it["gid"] = gid; (held if _is_parked(it) else mine).append(_get.fmt_timed(it, brief=True))
-    tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool"      # no pages-owed line: settling runs git, and the unsettled ledger can name a paid debt
+    tail = "\n\nFull board: " + _inst.BOARD_URL + " · any item by id: the get tool" + _nag(kept=True)
     cut = _fit([held, mine], REPLY_MAX - _wire(head + tail) - 1000)      # the parked ones are shortened first; 1000 covers the lines between
     if cut:
         head += f"\n\n{cut} items below are shortened to keep this reply under the size one call can carry (parked ones first)."

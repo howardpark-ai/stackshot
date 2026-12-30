@@ -55,7 +55,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.web import render as _rmod
 from stackshot.web.answers import _answer_words
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web.page_debts import _shown_needs, _shown_ref
+from stackshot.web.page_debts import _nag, _shown_needs, _shown_ref
 from stackshot.web.tools import notes as _notes
 from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
@@ -449,7 +449,7 @@ def stackshot_get(item_id: Annotated[str, Field(description=_T.param("item_id"))
     if nid:
         return _notice_report(nid)
     gid = _norm_id(item_id, bare=True); it = _load(gid); it["gid"] = gid
-    return fmt_timed(it)      # no pages-owed line: settling runs git, and the unsettled ledger can name a paid debt
+    return fmt_timed(it) + _nag(kept=True)
 
 
 def register(mcp) -> None:

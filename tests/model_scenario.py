@@ -474,18 +474,27 @@ _w = _wt_get._when
 from stackshot.service import item_times as _it_times
 from stackshot.model import last_activity_pass as _lap_t
 from stackshot.web import page_debts as _pd_t
-_walked = []
-def _no_walk(*a, **k):
-    _walked.append(1); raise AssertionError("get and brief run no git history work")
-_real = _lap_t.store_log, _lap_t.git_versions, _pd_t._owed_settle
-_lap_t.store_log = _lap_t.git_versions = _pd_t._owed_settle = _no_walk
+from stackshot.core import proc as _proc_t
+import threading as _th_t
+_it_times.fill()                                     # what the server's thread does: get and brief show the kept times
+_pd_t._owed_save({"projects/alpha": {"team-back": {"ts": time.time() + 3600, "item": "a801"}}})      # later than any page edit: it stays owed
+_pd_t._owed_settle()
+_git_runs, _me = [], _th_t.get_ident()
+def _no_git(real):
+    def run(*a, **k):
+        if _th_t.get_ident() == _me:
+            _git_runs.append(a[:3])
+        return real(*a, **k)
+    return run
+_real = _proc_t.git, _lap_t.store_log, _lap_t.git_versions
+_proc_t.git, _lap_t.store_log, _lap_t.git_versions = (_no_git(f) for f in _real)
 try:
-    _cold = [_wt_get.stackshot_get("a801"), _wt_brief.stackshot_brief(), _wt_brief.stackshot_brief(completed_since="7d")]
+    _read = [_wt_get.stackshot_get("a801"), _wt_brief.stackshot_brief(), _wt_brief.stackshot_brief(completed_since="7d")]
 finally:
-    _lap_t.store_log, _lap_t.git_versions, _pd_t._owed_settle = _real
-check("times: a cold get and brief answer without walking the History or settling page debts, and show no times", not _walked and "a801" in _cold[0] and "\ntimes: " not in _cold[0] + _cold[1] and "created " not in _cold[2], (_walked, _cold[0][:300]))
-for _i in ("a801", "a802"):
-    _it_times.of(_i, time.time())                    # get and brief show only times already kept
+    _proc_t.git, _lap_t.store_log, _lap_t.git_versions = _real
+    _pd_t._owed_save({})
+check("times and pages owed: get and brief show them and start no git",
+      not _git_runs and "\ntimes: created " in _read[0] and "pages owed: projects/alpha; settled " in _read[0] and "pages owed: projects/alpha; settled " in _read[1] and "created " in _read[2], (_git_runs, _read[0][-400:]))
 _g801, _g802 = _wt_get.stackshot_get("a801"), _wt_get.stackshot_get("a802")
 check("times: get says when the item was created, completed and last moved, in the board's time zone, under its title",
       _g801.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · completed {_w(_t0 - 2 * _D)} · last progress {_w(_t0 - 2 * _D)}", _g801.splitlines()[:3])
@@ -517,6 +526,7 @@ for _i, _kind in ((811, "audit"), (812, "comment"), (813, "confirm"), (814, "upd
     check(f"times: a work line is last progress though a later {_kind} record replaced it in the newest version", _p is not None and abs(_p - (_t0 - (4 if _kind == "update" else 6) * _D)) < 1, _p)
 for _k in range(900, 900 + _wt_brief.COMPLETED_MAX + 5):
     (T / f"store/a/{_k}.json").write_text(json.dumps({"id": str(_k), "subject": f"[home] bulk {_k}", "description": "x", "status": "completed", "updated": _t0 - 3600 - _k, "state_updated": _t0 - 3600 - _k, "metadata": {"owner": OWN, "outcome": "done", "reason": "r", "project": "projects/alpha"}}))
+_it_times.fill()
 _cap = _wt_brief.stackshot_brief(completed_since="7d")
 check("completed_since: at most 100 rows, and the head line says the rest was cut",
       len([x for x in _cap.splitlines() if x.startswith("a")]) == _wt_brief.COMPLETED_MAX and _cap.splitlines()[0].startswith(f"Completed since") and f"the newest {_wt_brief.COMPLETED_MAX} shown" in _cap.splitlines()[0], _cap.splitlines()[0])

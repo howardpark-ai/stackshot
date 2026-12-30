@@ -15,6 +15,8 @@ from typing import Any, cast
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.core import atomic as _atomic
+from stackshot.core import config as _core_cfg
 from stackshot.model import activity as _activity
 from stackshot.model import ids as _ids
 from stackshot.model import migration as _mig
@@ -227,6 +229,37 @@ def has_record(meta_item: Item, now: float) -> bool:
     return _la.read(meta_item, now) is not None
 
 
+def _busy_path() -> Path:
+    return _core_cfg.state("lastact_busy.json")
+
+
+def _busy() -> list[str]:
+    try:
+        got = json.loads(_busy_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(x) for x in got] if isinstance(got, list) else []
+
+
+def _mark_busy(gid: str, on: bool) -> None:
+    """Keeps (or drops) an item that was not filled because the store's log was being read: kept on disk, so a restart loses none."""
+    rows = [x for x in _busy() if x != gid] + ([gid] if on else [])
+    try:
+        path = _busy_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic.write_fresh(path, json.dumps(rows), prefix=f".{path.name}.", suffix=".tmp")
+    except OSError as e:
+        print(f"last activity pass: {gid} not noted for a later fill: {type(e).__name__}", file=sys.stderr, flush=True)
+
+
+def fill_refused(S: Any) -> None:
+    """The items `one` refused as busy, filled now, one after another."""
+    for gid in _busy():
+        r = one(S, gid)
+        if not (r["action"] == "refused" and LOG_BUSY in r["why"]):
+            _mark_busy(gid, False)
+
+
 def one(S: Any, gid: str, dry: bool = False, tied: dict[str, list[dict[str, Any]]] | None = None, now: float | None = None, git_store: Path | None = None) -> dict[str, Any]:
     """Fill the record of one open item → {"item", "action": set | same | kept | moved | refused | would_set, "why", "class", "before", "after", "history", "dropped", "sha256_before", "kind", "what", "at", "clamped"}
     (before and after = {"last_activity": value}, None = absent). Worked out HERE under the item lock from the file as it stands. `same`: the item already has a record. `kept`: no signal in its History (listed, nothing
@@ -254,6 +287,8 @@ def one(S: Any, gid: str, dry: bool = False, tied: dict[str, list[dict[str, Any]
             if has_record(raw, now):
                 return {"item": shown, "action": "same", "why": "it already has a record", **blank, "sha256_before": h0}
             if why:
+                if why == LOG_BUSY and not dry:
+                    _mark_busy(gid, True)      # the server's background pass fills it (fill_refused)
                 return {"item": shown, "action": "refused", "why": f"History unreadable: {why}", **blank, "class": CLASS_HISTORY, "sha256_before": h0}
             from stackshot.core import config as _cfg, legacy_owner as _lo  # noqa: PLC0415
             legacy = _lo.name_from_owner(_cfg.owner())      # an old commit keeps the old needs value for good: it reads as `decision`, as the History page reads it

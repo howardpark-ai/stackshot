@@ -132,6 +132,9 @@ from stackshot.service import decision_figure as _decision_figure  # noqa: E402 
 from stackshot.service import wait_fixes as _wait_fixes  # noqa: E402  — the one warning for a missing [model] wait_alias_until (service/wait_fixes.py)
 from stackshot.web import runners as _runners  # noqa: E402  — the Runners page: its snapshot and its rebuild are set up by `_start_background` (runners.py)
 from stackshot.web import hosted as _hosted  # noqa: E402  — the Runners page's GitHub-hosted section (hosted.py)
+from stackshot.model import last_activity_pass as _last_activity_pass  # noqa: E402  — the items it refused as busy are filled by the item-times thread
+from stackshot.service import item_times as _item_times  # noqa: E402  — the items' kept times: registers its step after each write; `_start_background` starts its fill
+from stackshot.web import page_debts as _page_debts  # noqa: E402  — its settle thread is started by `_start_background`
 from stackshot.web import search as _search  # noqa: E402  — the board's search index: its loop is started by `_start_background` (search.py)
 from stackshot.core import invites as _invites  # noqa: E402  — registrations; here only for the day invitations began to expire (core/invites.py)
 from stackshot.core import vouches as _vouches  # noqa: E402  — what sala vouched for: the kept ones are read at the start (core/vouches.py)
@@ -365,6 +368,8 @@ def _start_background() -> list[str]:
         _decision_figure.ACTIVE = True
         threading.Thread(target=_decision_figure.loop, name="decision-figure", daemon=True).start()
     threading.Thread(target=_search.loop, daemon=True).start()      # step 3: the search index's first build and its passes after a save, in a thread of its own
+    threading.Thread(target=_item_times.keep_filling, args=(lambda: _last_activity_pass.fill_refused(_migrations.pass_host()),), name="item-times", daemon=True).start()      # the times get and brief show, and the last-activity records refused as busy
+    threading.Thread(target=_page_debts._keep_settled, name="page-debts-settle", daemon=True).start()      # settles page debts, so that no read has to
     threading.Thread(target=_gh.worker_loop, daemon=True).start()   # the GitHub mirror's worker; it idles while [github] sync is off (the default), so a reload can turn the mirror on
     threading.Thread(target=_gh.comments_loop, daemon=True).start() # phase 3: the reader of the owner's comments on the issues, beside the worker; idles the same way
     try:

@@ -10,9 +10,10 @@ import collections
 import json
 import os
 import re
+import sys
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.core import filecache as _filecache
@@ -160,10 +161,19 @@ def written_since(n: int) -> "list[Path] | None":
     return list(dict.fromkeys(paths)) if len(paths) == len(since) else None
 
 
+AFTER_WRITE: "list[Callable[[Path, dict[str, Any], bool], None]]" = []      # (file, item, was there none) of each item written here: a service registers, so core imports none
+
+
 def _write_item(p: Path, item: dict[str, Any]) -> None:
     """Write one item's file whole: a temp file beside it, then a rename over it, so a reader never sees half of it."""
     tmp = p.with_name(f".{p.name}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(item, f, ensure_ascii=False, indent=1)
+    new = not p.exists()
     os.replace(tmp, p)
     wrote(p)
+    for after in AFTER_WRITE:
+        try:
+            after(p, item, new)
+        except Exception as e:  # noqa: BLE001  — what is kept beside an item never fails its write
+            print(f"after a write of {p.name}: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
