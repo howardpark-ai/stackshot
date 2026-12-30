@@ -158,7 +158,7 @@ class _Item:
         self.writer = f"builder-{rng.randrange(max(1, shape['movers']))}"
         self.subject = _text(max(5, sample(lengths["subject"], rng)), rng)
         self.description = _bulleted(max(10, sample(lengths["description"], rng)), rng)
-        self.steps = [_text(max(5, sample(lengths["step_text"], rng)), rng) for _ in range(sample(lengths["steps"], rng))]
+        self.step_texts = [_text(max(5, sample(lengths["step_text"], rng)), rng) for _ in range(sample(lengths["steps"], rng))]
         self.answers = [_text(max(3, sample(lengths["answer_text"], rng)), rng) for _ in range(sample(lengths["answers"], rng))]
         self.timeline = [_text(max(5, sample(lengths["timeline_text"], rng)), rng) for _ in range(sample(lengths["timeline"], rng))]
         self.options = [_text(20, rng) for _ in range(max(2, sample(lengths["options"], rng)))] if self.decision else []
@@ -169,10 +169,10 @@ class _Item:
         k, at = len(self.times), self.times[j]
         grown = (j + 1) / k
         last = j == k - 1
-        done = int(len(self.steps) * (1.0 if self.completed and last else grown * 0.8))
+        done = int(len(self.step_texts) * (1.0 if self.completed and last else grown * 0.8))
         meta: dict = {"project": self.project, "mover": _work.MEMBER if self.decision else self.writer}
-        if self.steps:
-            meta["steps"] = [{"text": f"{self.writer}: {t}", "status": "done" if i < done else "open", "by": self.writer, "at": at} for i, t in enumerate(self.steps)]
+        if self.step_texts:
+            meta["steps"] = [{"text": f"{self.writer}: {t}", "status": "done" if i < done else "open", "by": self.writer, "at": at} for i, t in enumerate(self.step_texts)]
             meta["next"] = "\n".join(s["text"] for s in meta["steps"] if s["status"] == "open")
         if self.answers:
             meta["answers"] = [{"ts": at, "kind": "comment", "text": t, "via": "board"} for t in self.answers[:int(len(self.answers) * grown)]]
@@ -275,7 +275,7 @@ def _state(shape: dict, state: Path, items: list[_Item], scale: int, now: float,
                {"strings": {item.subject: _text(max(10, sample(shape["translations"]["bytes"], rng) - len(item.subject) - 40), rng)}, "tries": 0})
     for number in range(1, shape["canvases"]["records"] * scale + 1):
         item = items[(number - 1) * 7 % len(items)]
-        body = f'<!doctype html><div data-decision="{item.n}"><button data-option="{_text(8, rng)}">{_text(8, rng)}</button></div><p>{_text(sample(shape["canvases"]["page_bytes"], rng), rng)}</p>'
+        body = f'<div data-decision="{item.n}"><button data-option="{_text(8, rng)}">{_text(8, rng)}</button></div><p>{_text(sample(shape["canvases"]["page_bytes"], rng), rng)}</p>'
         sha = hashlib.sha256(body.encode()).hexdigest()
         _write(state / "canvas" / str(number) / f"{sha}.html", body)
         _write(state / "canvas" / str(number) / "canvas.json", {"schema": 1, "number": number, "title": _text(30, rng), "item": item.gid,

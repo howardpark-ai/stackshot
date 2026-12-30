@@ -9,7 +9,7 @@ or half done; `clean` removes everything.
     tests/run-suite board_database      -> exit 0 / 1
 
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
-import hashlib, json, os, pathlib, shutil, subprocess, sys, time
+import hashlib, json, os, pathlib, shutil, subprocess, sys, time, traceback
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -23,7 +23,11 @@ fails, ran = [], []
 def check(name, cond, got=None):
     ran.append(name)
     if not cond:
-        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[-1500:]}" if got is not None else ""), flush=True)
+        fails.append(name)
+        said = f"FAIL {name}" + (f": {str(got)[-1500:]}" if got is not None else "")
+        print(said, flush=True)
+        if os.environ.get("GITHUB_ACTIONS"):      # a CI log needs a sign-in, an annotation does not; all of it is of an invented board
+            print("::error::" + said.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"), flush=True)
 
 
 if not (work_.pg_bin("initdb") and work_.pg_bin("pg_ctl")):
@@ -123,7 +127,7 @@ try:
         board = work_.board_at(held, held / "copy")
         files = db.Files(board, time.time())
         with db.connect(sock, "trial_copy") as conn:
-            keys = conn.execute("SELECT r.key, r.doc ->> 'name', i.gid FROM records r LEFT JOIN items i ON i.uid = split_part(r.key, ':', 1)::bigint "
+            keys = conn.execute("SELECT r.key, r.doc ->> 'key', i.gid FROM records r LEFT JOIN items i ON i.uid = split_part(r.key, ':', 1)::bigint "
                                 "WHERE r.kind = 'landed' AND r.key NOT LIKE '%%:rest'").fetchall()
             check("a record about an item holds the item's uid in its key", keys and all(name == gid for _k, name, gid in keys), keys)
             changes = {
@@ -131,7 +135,7 @@ try:
                 "versions": "DELETE FROM item_versions WHERE seq = (SELECT max(seq) FROM item_versions)",
                 "translations": "DELETE FROM item_text WHERE uid = (SELECT min(uid) FROM item_text)",
                 "for_you": "DELETE FROM records WHERE kind = 'for_you' AND key NOT LIKE '%%:rest'",
-                "landed": """UPDATE records SET doc = '{"path": "closes", "name": "s999", "value": {}}' WHERE kind = 'landed' AND key LIKE '%%:00000000'""",
+                "landed": """UPDATE records SET doc = '{"path": "closes", "key": "s999", "value": {}}' WHERE kind = 'landed' AND key LIKE '%%:00000000'""",
                 "pending_answer": "DELETE FROM records WHERE kind = 'pending_answer'",
                 "page_debt": "DELETE FROM records WHERE kind = 'page_debt' AND key NOT LIKE '%%:rest'",
                 "held_line": "DELETE FROM records WHERE kind = 'held_line' AND key NOT LIKE '%%:rest'",
@@ -175,6 +179,8 @@ try:
 
     code, out, err = tool("clean", "--work", str(W))
     check("clean removes the work folder", code == 0 and not W.exists(), (code, err))
+except Exception:  # noqa: BLE001
+    check("the suite runs to its end", False, traceback.format_exc())
 finally:
     if W.exists():
         tool("clean", "--work", str(W))

@@ -233,11 +233,11 @@ class Writer:
         conn.execute("INSERT INTO item_versions (uid, rev, at, writer, doc) VALUES (%s, %s, %s, %s, %s::json)", (uid, rev, at, writer, text))
         record = None
         if op == "complete":
-            record = ("landed", {"path": "closes", "name": gid, "value": {"ts": now, "outcome": "done", "by": writer, "project": meta.get("project"), "cleared": 0}})
+            record = ("landed", {"path": "closes", "key": gid, "value": {"ts": now, "outcome": "done", "by": writer, "project": meta.get("project"), "cleared": 0}})
             conn.execute('UPDATE items SET "row" = json_build_object(\'after_open\', (SELECT coalesce(json_agg(a), \'[]\') FROM unnest(items.after_uids) AS a JOIN items o ON o.uid = a '
                          "WHERE o.status <> 'completed')), rev = %s WHERE after_uids @> ARRAY[%s]::bigint[]", (rev, uid))
         elif op == "answer":
-            record = ("pending_answer", {"path": None, "name": gid, "value": meta["answers"][-1]})
+            record = ("pending_answer", {"path": None, "key": gid, "value": meta["answers"][-1]})
         if record is not None:
             conn.execute("INSERT INTO records (kind, key, doc, rev) VALUES (%s, %s, %s::json, %s)", (record[0], f"{uid}:w{rev}", json.dumps(record[1], ensure_ascii=False), rev))
         conn.execute("INSERT INTO outbox (rev, kind, key, payload) VALUES (%s, %s, %s, %s::json)",
@@ -407,7 +407,8 @@ class Trial:
         timing.Timing.__call__ = measured
 
 
-def main(argv: list[str]) -> None:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     checkout = Path(argv[0]).resolve()
     write = "--write" in argv
     rest = [a for a in argv[1:] if a != "--write"]
@@ -422,13 +423,14 @@ def main(argv: list[str]) -> None:
     sys.argv = ["stackshot-server"]
     if not write:
         runpy.run_module("stackshot.web.server", run_name="__main__", alter_sys=True)
-        return
+        return 0
     import anyio
 
     from stackshot.web import server      # imported, not run: no start pass and no background thread
     trial.serve_writes(server)
     anyio.run(server._serve)
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main())

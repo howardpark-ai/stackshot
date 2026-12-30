@@ -204,18 +204,18 @@ class Files:
         parts: list[tuple[int, dict]] = []
         for container in containers:
             if container is None:
-                parts += [(self._item_of(k, v), {"path": None, "name": k, "value": v}) for k, v in doc.items()]
+                parts += [(self._item_of(k, v), {"path": None, "key": k, "value": v}) for k, v in doc.items()]
             elif container == "*":
                 for path, inner in doc.items():
                     if isinstance(inner, dict):
                         rest[path] = {}
-                        parts += [(self._item_of(k, v), {"path": path, "name": k, "value": v}) for k, v in inner.items()]
+                        parts += [(self._item_of(k, v), {"path": path, "key": k, "value": v}) for k, v in inner.items()]
             elif isinstance(doc.get(container), dict):
                 rest[container] = {}
-                parts += [(self._item_of(k, v), {"path": container, "name": k, "value": v}) for k, v in doc[container].items()]
+                parts += [(self._item_of(k, v), {"path": container, "key": k, "value": v}) for k, v in doc[container].items()]
             elif isinstance(doc.get(container), list):
                 rest[container] = []
-                parts += [(self._item_of(None, v), {"path": container, "name": i, "value": v}) for i, v in enumerate(doc[container])]
+                parts += [(self._item_of(None, v), {"path": container, "key": i, "value": v}) for i, v in enumerate(doc[container])]
         return rest, parts
 
     def state_docs(self):
@@ -260,7 +260,7 @@ def join(rest: dict, parts: list[dict]) -> dict:
         if isinstance(target, list):
             target.append(part["value"])
         else:
-            target[part["name"]] = part["value"]
+            target[part["key"]] = part["value"]
     return doc
 
 
