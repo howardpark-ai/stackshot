@@ -47,8 +47,10 @@ def vtime(v: dict[str, Any]) -> float:
 
 
 # ---------------------------------------------------------------------------------------------------------------- the History: the store's git versions of an item's file
-_LOG: dict[str, Any] = {"key": None, "commits": {}, "problem": ""}      # the store's whole log, read once per head commit: {item file (relative to the store): [(sha, commit time, path in the repository)], oldest first}
-_LOG_LOCK = threading.Lock()
+_LOG: dict[str, Any] = {"kept": None}      # the store's whole log, read once per head commit: (its head, {item file (relative to the store): [(sha, commit time, path in the repository)], oldest first}), assigned whole, so a reader without the lock never pairs one head with another's log
+_LOG_LOCK = threading.Lock()      # one walk at a time
+LOG_WAIT_S = 0.2                  # s: the longest a call waits for a walk another call is making
+LOG_BUSY = "the store's git log is being read by another call"
 
 
 def _git(store: Path, *args: str, inp: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
@@ -58,34 +60,51 @@ def _git(store: Path, *args: str, inp: bytes | None = None) -> subprocess.Comple
 def store_log(store: Path) -> tuple[dict[str, list[tuple[str, int, str]]], str]:
     """The log of the whole store folder, grouped by file: {file relative to the store: [(commit, commit time, path in the repository)] oldest first}, "" or why it cannot be read. One walk of the repository for every item
     (a walk per item costs seconds each on a store of thousands of commits), kept while the head commit is the same. Never `--follow`: its copy detection takes the file of another, similar item for a rename and brings that
-    item's History in (the small item files of one store look alike); a file that was renamed has the History it has under its present name."""
+    item's History in (the small item files of one store look alike); a file that was renamed has the History it has under its present name.
+
+    A call that finds another call walking waits `LOG_WAIT_S` at most, then answers the kept log when it is this head's and `LOG_BUSY` when it is not. An older head's log is never given: every caller reads what the log
+    does not hold as something that did not happen (service/decision_time.py, service/item_times.py, the fill pass `one` below)."""
     try:
         head = _git(store, "rev-parse", "HEAD")
         if head.returncode:
             return {}, f"the store's git did not answer (exit {head.returncode}: not a repository, or no commit)"
         key = f"{Path(store).resolve()}@{head.stdout.decode().strip()}"
-        with _LOG_LOCK:
-            if _LOG["key"] == key:
-                return _LOG["commits"], _LOG["problem"]
-            pre = _git(store, "rev-parse", "--show-prefix")
-            lg = _git(store, "log", "--no-renames", "--name-only", "--format=%x01%H%x09%ct", "--", ".")
-            if pre.returncode or lg.returncode:
-                return {}, f"the store's git did not answer the log (exit {lg.returncode or pre.returncode})"
-            prefix = pre.stdout.decode().strip()
-            by: dict[str, list[tuple[str, int, str]]] = {}
-            for chunk in lg.stdout.decode("utf-8", "replace").split("\x01")[1:]:
-                header, _, rest = chunk.partition("\n")
-                sha, _, ct = header.partition("\t")
-                if not sha:
-                    return {}, "a line of the store's git log names no commit"
-                for path in (x.strip() for x in rest.splitlines() if x.strip()):
-                    by.setdefault(path[len(prefix):] if path.startswith(prefix) else path, []).append((sha, int(ct or 0), path))
-            for v in by.values():
-                v.reverse()
-            _LOG.update(key=key, commits=by, problem="")
-            return by, ""
+        kept = _LOG["kept"]
+        if kept and kept[0] == key:
+            return kept[1], ""
+        if not _LOG_LOCK.acquire(timeout=LOG_WAIT_S):
+            kept = _LOG["kept"]
+            return (kept[1], "") if kept and kept[0] == key else ({}, LOG_BUSY)
+        try:
+            kept = _LOG["kept"]
+            if kept and kept[0] == key:
+                return kept[1], ""
+            return _walk(store, key)
+        finally:
+            _LOG_LOCK.release()
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         return {}, f"the store's git could not be read ({e.__class__.__name__})"
+
+
+def _walk(store: Path, key: str) -> tuple[dict[str, list[tuple[str, int, str]]], str]:
+    """The walk `store_log` makes under its lock, kept under `key` when it reads."""
+    pre = _git(store, "rev-parse", "--show-prefix")
+    lg = _git(store, "log", "--no-renames", "--name-only", "--format=%x01%H%x09%ct", "--", ".")
+    if pre.returncode or lg.returncode:
+        return {}, f"the store's git did not answer the log (exit {lg.returncode or pre.returncode})"
+    prefix = pre.stdout.decode().strip()
+    by: dict[str, list[tuple[str, int, str]]] = {}
+    for chunk in lg.stdout.decode("utf-8", "replace").split("\x01")[1:]:
+        header, _, rest = chunk.partition("\n")
+        sha, _, ct = header.partition("\t")
+        if not sha:
+            return {}, "a line of the store's git log names no commit"
+        for path in (x.strip() for x in rest.splitlines() if x.strip()):
+            by.setdefault(path[len(prefix):] if path.startswith(prefix) else path, []).append((sha, int(ct or 0), path))
+    for v in by.values():
+        v.reverse()
+    _LOG["kept"] = (key, by)
+    return by, ""
 
 
 def git_versions(store: Path, rel: str, log: dict[str, list[tuple[str, int, str]]] | None = None) -> tuple[list[tuple[float, dict[str, Any]]], str]:
