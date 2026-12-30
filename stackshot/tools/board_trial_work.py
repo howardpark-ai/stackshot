@@ -16,6 +16,7 @@ import shlex
 import shutil
 import subprocess
 import tomllib
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
@@ -26,6 +27,11 @@ SOCKET_MAX = 90          # a unix socket's path is cut near 107 bytes, and the s
 
 class Refused(Exception):
     """Why the trial will not go on. The message holds paths and counts only, never anything read from a board."""
+
+
+def where(e: BaseException) -> str:
+    """The places an error passed, innermost first. Never its message: a driver's or a parser's can quote a board."""
+    return " <- ".join(f"{Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__)[-6:]))
 
 
 # ---------------------------------------------------------------- what is live, and so never touched
@@ -241,7 +247,8 @@ def scratch_instance(folder: Path, repo: Path, store: Path, state: Path, brain: 
     if not key.exists():
         key.write_bytes(os.urandom(32))
         key.chmod(0o600)
-    paths = {"repo": repo, "store": store, "markdown": folder / "board.md", "rules": folder / "RULES.md", "autonomy": folder / "autonomy.toml", "brain": brain,
+    # the publisher names the store and the rendered board relative to the repository at import (web/publish.py), so both lie inside `repo`
+    paths = {"repo": repo, "store": store, "markdown": repo / "board.md", "rules": folder / "RULES.md", "autonomy": folder / "autonomy.toml", "brain": brain,
              "fleet_names": folder / "session-names.tsv", "state": state, "secrets": folder / "secrets", "claude_credentials": folder / "home/none.json", "project_touch": folder / "touch"}
     text = example.read_text(encoding="utf-8")
     head = r'(\n\[\[members\]\][^\n]*\n'

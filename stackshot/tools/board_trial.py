@@ -11,14 +11,13 @@ A board is read only from inside the work folder. A copy of a board is laid out 
 after `init`, the person who may read the live board copies those three in. `init`, `shape`, `synth` and `clean` need only Python and git; `check` and `speed` need the `server` extra and
 PostgreSQL's server programs, and run as a plain user. Everything listens on 127.0.0.1 or a local socket; no network is used.
 
-Exit codes: 0 done; 1 the database differs from the files, or a write was lost or half done; 2 refused (the line says why); 3 an error (its class and where, never its message: a message can quote a board)."""
+Exit codes: 0 done; 1 the database differs from the files, or a write was lost or half done; 2 refused (the line says why); 3 an error, or a part `speed` could not measure (the others still are): its class and where, never its message, which can quote a board."""
 from __future__ import annotations
 
 import argparse
 import json
 import signal
 import sys
-import traceback
 from pathlib import Path
 
 from stackshot.tools import board_trial_speed as _speed
@@ -114,8 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refused: {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001  (never the message: a driver's or a parser's can quote a board)
-        where = " <- ".join(f"{Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(e.__traceback__)[-6:]))
-        print(f"error: {e.__class__.__name__} at {where}", file=sys.stderr)
+        print(f"error: {e.__class__.__name__} at {_work.where(e)}", file=sys.stderr)
         return 3
 
 

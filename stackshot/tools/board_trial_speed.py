@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Iterator
 from urllib.parse import quote
 
 from stackshot.tools import board_trial_load as _load
@@ -222,21 +223,19 @@ def _server(work: Path, board: _work.Board, code: Path, member: str, shell: bool
         shutil.rmtree(run, ignore_errors=True)
 
 
-def measure(work: Path, board: _work.Board, code: Path, member: str, runs: int, items: int, database: tuple[str, ...]) -> dict[str, dict]:
-    """{page: {state: [samples]}} of one checkout on one board."""
-    out: dict[str, dict] = {}
+def measure(work: Path, board: _work.Board, code: Path, member: str, runs: int, items: int, database: tuple[str, ...]) -> Iterator[tuple[str, dict]]:
+    """(page, {state: [samples]}) of one checkout on one board, each as soon as it is measured: a later page that fails loses no earlier one."""
     docs = ((gid, _work.parsed(path.read_bytes())) for gid, path in _work.item_files(board.store))
     ids = [gid for gid, doc in docs if isinstance(doc, dict) and doc.get("status") != "deleted"]      # a deleted item has no page
     if not ids:
         raise _work.Refused("the board holds no item")
     chosen = random.Random(1).sample(ids, min(items, len(ids)))
     with _server(work, board, code, member, False, database) as (server, data):
-        out["board page"] = _samples(server, data, ["/"], runs)
+        yield "board page", _samples(server, data, ["/"], runs)
         urls = server.control("urls", ids=",".join(chosen))
-        out["item page"] = _samples(server, data, [urls[g] for g in chosen], runs)
+        yield "item page", _samples(server, data, [urls[g] for g in chosen], runs)
     with _server(work, board, code, member, True, database) as (server, data):
-        out["front page"] = _samples(server, data, ["/"], runs)
-    return out
+        yield "front page", _samples(server, data, ["/"], runs)
 
 
 QUERIES = (("one item with its versions", ("SELECT doc::text FROM items WHERE gid = %(gid)s",
@@ -403,7 +402,8 @@ def writing(work: Path, board: _work.Board, path: str, code: Path, member: str, 
 
 def run(work: Path, boards: list[Path], codes: list[tuple[str, Path]], runs: int = 20, items: int = 20, member: str = _work.MEMBER, database: bool = True, load: bool = True,
         writes: int = 20, clients: tuple[int, ...] = (1, 5, 25), seconds: float = 60.0, say=print) -> int:
-    """Measure every board with every checkout, then this checkout with the database. → 1 when an import differed from its files, or a write was lost or half done."""
+    """Measure every board with every checkout, then this checkout with the database. A part that fails is named and the others are still measured. → 1 when an import differed from its files, or a
+    write was lost or half done; else 3 when a part was not measured."""
     if not boards or runs < 1:
         raise _work.Refused("there is no board to measure: run `synth` first, or give --board")
     if load and (writes < 1 or seconds <= 0 or not clients or min(clients) < 1):
@@ -414,7 +414,22 @@ def run(work: Path, boards: list[Path], codes: list[tuple[str, Path]], runs: int
             raise _work.Refused(f"--code {label}: {code} is no checkout of the board's code")
     got = Measured(work / ("results-" + "-".join(b.root.name for b in read) + ".json"))
     alone: list[str] = []
+    missed: list[str] = []
     differed = 0
+
+    @contextlib.contextmanager
+    def part(what: str):
+        try:
+            yield
+        except Exception as e:  # noqa: BLE001  (a refusal's words hold paths, counts and places only; another error's message can quote a board)
+            missed.append(what)
+            say(f"NOT MEASURED, {what}: " + (str(e) if isinstance(e, _work.Refused) else f"{e.__class__.__name__} at {_work.where(e)}"))
+
+    def pages(board: _work.Board, path: str, code: Path, serving: tuple[str, ...]) -> None:
+        for page, states in measure(work, board, code, member, runs, items, serving):
+            got.reads.append((board.root.name, path, page, states))
+            got.keep()
+
     say(f"machine: {os.cpu_count()} CPUs; python {sys.version.split()[0]}; {runs} requests a page and state, one at a time")
     for board in read:
         name = board.root.name
@@ -423,27 +438,34 @@ def run(work: Path, boards: list[Path], codes: list[tuple[str, Path]], runs: int
             say(f"{name} is not a generated board: nothing is written to it, so writes and load are not measured")
         for label, code in codes:
             say(f"measuring {name}, {label} ...")
-            got.reads += [(name, label, page, states) for page, states in measure(work, board, code, member, runs, items, ()).items()]
-            got.keep()
+            with part(f"pages of {name}, {label}"):
+                pages(board, label, code, ())
             if written:
-                differed |= writing(work, board, label, code, member, (), writes, list(clients), seconds, got, say)
+                with part(f"writes and load of {name}, {label}"):
+                    differed |= writing(work, board, label, code, member, (), writes, list(clients), seconds, got, say)
         if not database:
             continue
         say(f"importing {name} ...")
-        dbname = database_name(board.root)
-        report, bad = _work.check_board(work, board, dbname, member)
-        for line in report:
-            say(f"  {line}")
-        differed |= bad
-        with _work.cluster(work) as sock:
+        dbname, imported = database_name(board.root), False
+        with part(f"the database of {name}"):
+            report, bad = _work.check_board(work, board, dbname, member)
+            for line in report:
+                say(f"  {line}")
+            differed |= bad
+            imported = True
+        if not imported:
+            continue
+        with part(f"the database of {name}"), _work.cluster(work) as sock:
             say(f"measuring {name}, database ...")
             serving = (sock, dbname, _work.db_user())
-            got.reads += [(name, "database", page, states) for page, states in measure(work, board, CHECKOUT, member, runs, items, serving).items()]
-            got.keep()
-            ids = [gid for gid, _path in _work.item_files(board.store)]
-            alone += [f"| {name} " + ln for ln in queries_alone(sock, dbname, random.Random(2).sample(ids, min(items, len(ids))), runs)]
+            with part(f"pages of {name}, database"):
+                pages(board, "database", CHECKOUT, serving)
+            with part(f"the database reads alone of {name}"):
+                ids = [gid for gid, _path in _work.item_files(board.store)]
+                alone += [f"| {name} " + ln for ln in queries_alone(sock, dbname, random.Random(2).sample(ids, min(items, len(ids))), runs)]
             if written:
-                differed |= writing(work, board, "database", CHECKOUT, member, serving, writes, list(clients), seconds, got, say)
+                with part(f"writes and load of {name}, database"):
+                    differed |= writing(work, board, "database", CHECKOUT, member, serving, writes, list(clients), seconds, got, say)
     for line in tables(got.reads):
         say(line)
     if alone:
@@ -459,5 +481,7 @@ def run(work: Path, boards: list[Path], codes: list[tuple[str, Path]], runs: int
     for board, path, lost, half, again, refused in got.checks:
         say(f"{board}, {path}: {lost} writes lost, {half} half done (both must be 0); {again} run again after a conflict; {refused} not done"
             + (f" (the reasons: {work / 'refusals.txt'})" if refused else ""))
+    if missed:
+        say("NOT MEASURED (each is explained above): " + "; ".join(missed))
     say(f"the measurements: {got.out} (`clean` removes it with the rest: copy it first)")
-    return differed
+    return int(bool(differed)) or (3 if missed else 0)
