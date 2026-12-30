@@ -703,6 +703,7 @@ def part_phase():
     from stackshot.web.tools import notes as _notes_tool
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import item_read as _item_read
     from stackshot.service import update as _update_svc
@@ -1344,6 +1345,7 @@ def part_stored_pair():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.core import config; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP; from stackshot.web import render as root_render
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import agents as _agents
     from stackshot.service import item_read as _item_read
