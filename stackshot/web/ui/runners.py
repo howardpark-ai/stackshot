@@ -20,7 +20,7 @@ from stackshot.core.machine_names import renamed as _renamed
 from stackshot.service import decision_figure as _figure
 from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, retired, shown_names, since, switch_boxes, switch_enabled, unused, with_since
+from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, retired, shown_names, since, split_off, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
 from stackshot.web.ui import asset, explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
@@ -103,7 +103,7 @@ def _li(x: dict[str, Any], now: float, tag: str = "", names: dict[str, str] | No
 def tally(snap: dict[str, Any]) -> dict[str, int]:
     """The count cards: runners (all), running (a job on it), idle (online, free, not disabled), disabled (stopped taking jobs on purpose, by the machine's switch or a hold; not one still on a job) and
     offline (GitHub lists it offline although nothing disabled it, and for OFFLINE_GRACE_S (5 minutes) or more: a fault, or a machine that cannot be reached; a shorter gap is a runner restarting between jobs and counts as idle). The four add up to `runners`."""
-    rs = snap.get("runners") or []
+    rs = split_off(snap.get("runners") or [])[0]      # a runner folded as switched off on purpose is in no count
     running = sum(1 for x in rs if x["state"] == "running")
     disabled = sum(1 for x in rs if x["state"] != "running" and x.get("disabled"))
     idle = sum(1 for x in rs if (x["state"] == "idle" or x.get("kind") == "restarting") and not x.get("disabled"))      # a runner offline for less than OFFLINE_GRACE_S is between two jobs: idle, not a fault
@@ -446,18 +446,27 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap, now) + recent_html(snap, now))
     failed = snap.get("failed") or []
-    names = shown_names([x["name"] for x in snap["runners"]], _renamed())
+    shown, folded = split_off(snap["runners"])
+    names = shown_names([x["name"] for x in shown], _renamed())
     body = []
     for b in boxes:
-        mine = sorted((x for x in snap["runners"] if x["box"] == b), key=lambda x: (cols.index(x["repo"]) if x["repo"] in cols else len(cols), _natural(x["name"])))
+        mine = sorted((x for x in shown if x["box"] == b), key=lambda x: (cols.index(x["repo"]) if x["repo"] in cols else len(cols), _natural(x["name"])))
         sw = swm.get(b) or {"ok": False, "why": "unread"}
         state, scls, dim = _machine_state(mine, sw)
+        n_off = folded.get(b, 0)
         lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "", names) for x in mine]
         for r in cols:                                   # a list GitHub could not give: its runners on this machine are unknown, said once on the row
             if (r in failed or (r.endswith(ORG_MARK) and "org:" + r[:-len(ORG_MARK)] in failed)) and not any(x["repo"] == r for x in mine):
                 lis.append(f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>')
+        all_off = bool(n_off) and not lis                # nothing but folded runners on this machine
+        if n_off:
+            lis.append(f'<li class="rnone">{_e(_i18n.t("runners.off_folded", n=n_off, box=b))}</li>')
+        switched_off = bool(sw.get("ok")) and sw["mode"] == "off"      # then the switch says it, with since when, and keeps its Enable button
+        if all_off and not switched_off:
+            state, scls, dim = f'<span class="offw">{_e(_i18n.t("runners.st.disabled"))}</span>', "disabled", True
+        no_buttons = retired(snap["runners"], b) or (all_off and not switched_off)
         cell = '<ul class="rl">' + "".join(lis) + "</ul>" if lis else f'<span class="rnone">{_e(_i18n.t("runners.no_runners"))}</span>'
-        body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{"" if retired(snap["runners"], b) else _buttons(b, sw, token)}</th><td>{cell}</td></tr>')
+        body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{"" if no_buttons else _buttons(b, sw, token)}</th><td>{cell}</td></tr>')
     body.append(_hosted.hosted_rows(snap, now))
     out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
     out.append(_slots.panel_html())
@@ -468,6 +477,10 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None, view
     now = _now() if now is None else now
     rs = [{"name": x["name"], "repo": x["repo"], "box": x["box"], "state": x["state"], "reason": x["reason"], "kind": x["kind"], "disabled": bool(x.get("disabled")),
            "job": None if not x["job"] else {**x["job"], "elapsed_s": int(now - x["job"]["started"]) if x["job"]["started"] else None}} for x in snap["runners"]]
+    shown = {id(x) for x in split_off(snap["runners"])[0]}
+    for out, x in zip(rs, snap["runners"], strict=True):
+        if id(x) not in shown:
+            out["folded"] = True
     sw = {b: ({"mode": s["mode"]} if s.get("ok") else {"mode": ""}) for b, s in (snap.get("switch") or {}).items()}
     return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "vars": snap.get("vars") or {}, "recent": snap.get("recent") or {}, **({"hosted": snap["hosted"]} if snap.get("hosted") else {}), "v": version(snap), "html": table_html(snap, now, token, viewer)}
 
