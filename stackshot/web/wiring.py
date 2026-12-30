@@ -72,6 +72,7 @@ from stackshot.web import render as _rmod
 from stackshot.web.ui import state_shared as _state_shared
 from stackshot.router import router_live as _router_live
 from stackshot.projects import pages as _pages
+from stackshot.projects import project_registry as _project_registry
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
@@ -110,6 +111,12 @@ def _busy_read_at() -> "float | None":
         return _as.read_at()
     except Exception:  # noqa: BLE001  — the time is an extra on the refusal: without it the refusal keeps its plain words
         return None
+
+
+def _reported_live() -> set[str]:
+    """The agents a current pushed agent state shows with a pane (audit/agent_state.py `live_names`), for the `live` field of roles.json."""
+    from stackshot.audit import agent_state as _as
+    return _as.live_names(time.time())
 
 
 def _silence_mod() -> Any:
@@ -198,6 +205,9 @@ def install_late() -> None:
     # ----------------------------------------------------------------------------- the hand-off machinery (service/handoff.py, service/handoff_cold.py)
     # The hand-off record, its delivery, the minute pass, the cold call and the display are service/handoff.py's and service/handoff_cold.py's. What stays here is the hand-off clock's name.
     _ho.SERVER = NAME
+
+    # What roles.json's `live` counts beside sala's list (projects/project_registry.py): the pushed agent state, which that layer cannot import.
+    _project_registry.REPORTED_LIVE = _reported_live
 
     # What the item readers still reach (service/item_read.py): the board renderer's two rules, which a service module cannot import. A hook leaves this table when the renderer's rule moves under model/.
     _item_read.install(_item_read.Hooks(

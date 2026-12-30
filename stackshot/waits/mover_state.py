@@ -13,7 +13,7 @@ push.py reads too) and decides nothing about what to do next; the stall pass act
     idle_since(status, at, *floors)     when the idle time counts from: the latest of the status change and the floors (the item reaching its mover, the previous step); 0.0 when not idle
     idle_seconds(status, at, now, *floors)   how long the session has had no turn, counting from idle_since (0.0 when it is busy, unknown or not on this box)
 
-A pane showing `busy` (a turn, or a background subagent, running) is never idle. A session this box does not run gives ("", 0.0): nothing can be told, and callers leave the item to
+A pane showing `busy` (a turn, or a background subagent, running) is never idle. A session this box does not run gives ("", 0.0) from the registry (service/handoff.py `handoff_status` then asks the pushed state of its machine): where nothing can be told, and callers leave the item to
 the rule that needs no pane (the audit's six-hour write rule). The server keeps the name and id resolution (it knows the sessions index) and passes the sessions folder at call time.
 
 The pane half is liveness.py's (one clock, one answer for every liveness reading); this module keeps the mover and re-exports the pane names. Stdlib and config.py only."""

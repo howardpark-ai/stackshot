@@ -37,8 +37,8 @@ LOG_TAIL_BYTES, release_log, release_events = _rs.LOG_TAIL_BYTES, _rs.release_lo
 
 
 def _quoted(sub: dict[str, Any]) -> str:
-    """The subagent as the refusal names it: its description in quotes, one line, clipped; "" when it has none (its brief alone tied it)."""
-    d = " ".join(str(sub.get("description") if "description" in sub else sub.get("text") or "").split())
+    """The subagent as the refusal names it: its description in quotes, one line, clipped; "your subagent" alone when it has none (its brief alone tied it) or it is `held` (a board-held sender's: references, no words to quote)."""
+    d = "" if sub.get("held") else " ".join(str(sub.get("description") if "description" in sub else sub.get("text") or "").split())
     if not d:
         return "your subagent"
     d = d if len(d) <= DESC_MAX else d[: DESC_MAX - 1].rstrip() + "…"

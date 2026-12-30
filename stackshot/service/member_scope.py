@@ -13,8 +13,8 @@ its member's own alone (`_reach`), itself only when nothing else says which are 
 sends and a board with auth off.
 
 One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and each machine [vm_github] names on every call, to the
-board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. A machine token held this way also opens only the client routes web/member_reach.py names (`VM_TOKEN_ROUTES`), polls, acks and has
-recorded only the session names `[vm_github] sessions` gives that machine (`_assigned`), and reads through service/vm_reads.py.
+board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. A machine token held this way also opens only the client routes web/member_reach.py names (`VM_TOKEN_ROUTES`), polls, acks, has
+recorded and reports the agent state of only the session names `[vm_github] sessions` gives that machine (`_assigned`, `state_names`), and reads through service/vm_reads.py.
 
 A service module: imports point down only."""
 from __future__ import annotations
@@ -586,6 +586,16 @@ def may_take(who: str, sid: str, name: str) -> bool:
     if _board_only(who) and not _assigned(name, machine):
         return False
     return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
+
+
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
+def state_names(who: str) -> frozenset[str]:
+    """The session names, as recorded, whose agent state a board-held machine token `who` may report (`POST /client/agent-state`): those on this server's record for its machine that it may take for (`may_take`).
+    Read from the server's records, never from the push. Empty for a token that is not board-held."""
+    if not _board_only(who):
+        return frozenset()
+    rows = _clients.sessions_on(who.removeprefix(MACHINE))
+    return frozenset(name for sid, row in rows.items() if (name := str(row.get("name") or "")) and may_take(who, sid, name))
 
 
 @_passmemo.drawing()      # reads only: one build of the roster for the whole answer

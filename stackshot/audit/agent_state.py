@@ -18,7 +18,7 @@ from stackshot.fleet import sessions_registry as _sr
 MAX_AGE_S = 15 * 60.0        # a snapshot written longer ago than this says nothing: every agent reads unknown
 SKEW_S = 300.0               # a snapshot dated this far ahead of the clock is a skew of clocks, still read; dated further ahead it is no snapshot
 BUSY, IDLE, UNKNOWN = "busy", "idle", "unknown"
-NO_PANE = "no live pane of this session on this box"      # the sender's own `why` for a session it lists with no pane (salamander lib/agentstate.py): the pane runs a shell and claude is gone
+NO_PANE = _svc.NO_PANE       # the sender's own `why` for a session it lists with no pane
 TURN = "turn"                # the snapshot's word for a pane in a turn
 NUMBER_MAX = 1e12            # a time is epoch seconds: a number past this, or not finite, is no time (a hand-edited file may hold -Infinity or a huge integer; reading one never raises)
 _UNSET: Any = object()
@@ -42,8 +42,18 @@ class AgentState(NamedTuple):
 
 
 def snapshot() -> dict[str, Any] | None:
-    """The stored snapshot as the route wrote it; when this board has none that reads, the shared one (`[agent_state] shared_path`, off by default: service/agent_state.py `load_shared`). None when neither reads. Only a MISSING or unreadable own snapshot falls back: an own snapshot that reads is the one judged, old or not, and the shared one is judged by `state_of` like any other (older than `MAX_AGE_S` is unknown, never idle)."""
-    return _svc.load() or _svc.load_shared()
+    """The stored snapshot as the route wrote it; when this board has none that reads, the shared one (`[agent_state] shared_path`, off by default: service/agent_state.py `load_shared`). None when neither reads. Only a MISSING or unreadable own snapshot falls back: an own snapshot that reads is the one judged, old or not, and the shared one is judged by `state_of` like any other (older than `MAX_AGE_S` is unknown, never idle).
+    An own file that holds board-held senders alone displaces nothing: theirs are added to the shared one's, whose last push stays at the top; where this board has a snapshot of a machine, its own is the one read."""
+    own = _svc.load()
+    senders = _svc.by_machine(own)
+    if any(not s.get("held") for s in senders.values()):
+        return own
+    shared = _svc.load_shared()
+    if not shared or not own:
+        return shared or own
+    both = {**_svc.by_machine(shared), **senders}
+    top = both.pop(str(shared.get("machine") or ""))
+    return {**top, "others": {m: s for m, s in both.items() if m}}
 
 
 def read_at(snap: Any = _UNSET) -> float | None:
@@ -95,14 +105,20 @@ def _why_of(now: float, snap: Any) -> str:
     return ""
 
 
+def main_of(snap: Any) -> dict[str, Any] | None:
+    """The newest snapshot of a sender that is not board-held, None when there is none: what the feed as a whole is judged by."""
+    open_ = [s for s in _svc.by_machine(snap).values() if not s.get("held")]
+    return max(open_, key=lambda s: _nums.finite_or_none(s.get("written"), NUMBER_MAX) or 0.0) if open_ else None
+
+
 def feed_why(now: float, snap: Any = _UNSET) -> str:
-    """Why the snapshot (`snap`, read from the file when not given) says nothing about ANY agent at `now`: "" when at least one sender's is readable, has a time and is neither older than `MAX_AGE_S` nor dated ahead of the clock by more
-    than `SKEW_S`; else the reason for the last push, in the words `state_of` gives every agent."""
+    """Why the push as a whole (`snap`, read from the file when not given) is quiet at `now`: "" when at least one sender that is not board-held has a snapshot that is readable, has a time and is neither older than `MAX_AGE_S` nor
+    dated ahead of the clock by more than `SKEW_S`; else the reason for the newest of theirs. A board-held sender's snapshot says nothing about the others' push."""
     if snap is _UNSET:
         snap = snapshot()
-    if any(not _why_of(now, s) for s in _svc.by_machine(snap).values()):
+    if any(not _why_of(now, s) for s in _svc.by_machine(snap).values() if not s.get("held")):
         return ""
-    return _why_of(now, snap)
+    return _why_of(now, main_of(snap))
 
 
 def feed_fault(why: str) -> bool:
@@ -139,11 +155,15 @@ def _runs_on(names: list[str]) -> tuple[set[str], str]:
 
 
 def _sender(senders: dict[str, dict[str, Any]], names: list[str]) -> tuple[dict[str, Any] | None, str]:
-    """(the snapshot of the machine the agent runs on, "") or (None, why none can be taken). A lone sender stands for an agent nothing places, and for one whose sender's machine the server has no letter for."""
+    """(the snapshot of the machine the agent runs on, "") or (None, why none can be taken). A lone sender stands for an agent nothing places, and for one whose sender's machine the server has no letter for.
+    Lone is counted among the senders that are not board-held: a held one's snapshot (`held`: its own sessions alone) speaks only for an agent placed on its machine."""
     letters, owner = _runs_on(names)
-    only = next(iter(senders.values())) if len(senders) == 1 else None
+    open_ = {m: s for m, s in senders.items() if not s.get("held")}
+    only = next(iter(open_.values())) if len(open_) == 1 else None
     if not letters and not owner:
-        return (only, "") if only is not None else (None, MACHINE_UNPLACED)
+        if only is not None:
+            return only, ""
+        return None, MACHINE_UNPLACED if len(senders) > 1 else MACHINE_NONE
     known, table = _clients.load()["machines"], _clients.names_table()
     owned = _letter(owner, known, table) if owner else ""
     if len(letters) > 1:
@@ -158,7 +178,7 @@ def _sender(senders: dict[str, dict[str, Any]], names: list[str]) -> tuple[dict[
     hits = [s for m, s in senders.items() if (_letter(m, known, table) in letters) or (not letters and m == owner)]
     if hits:
         return max(hits, key=lambda s: _nums.finite_or_none(s.get("written"), NUMBER_MAX) or 0.0), ""      # two tokens of one machine: the newer word
-    if only is not None and not _letter(next(iter(senders)), known, table):
+    if only is not None and not _letter(next(iter(open_)), known, table):
         return only, ""
     return None, MACHINE_NONE
 
@@ -168,9 +188,9 @@ def state_of(name: str, now: float, snap: Any = _UNSET, aliases: Iterable[str] =
     the snapshot. Unknown, with the reason, for everything the module doc lists; busy or idle only for a fresh snapshot whose entry for the agent was read and says so."""
     if snap is _UNSET:
         snap = snapshot()
-    why = feed_why(now, snap)
-    if why:
-        return _unknown(why)
+    quiet = feed_why(now, snap)      # a current held snapshot still reads for its own agents
+    if quiet and not any(s.get("held") and not _why_of(now, s) for s in _svc.by_machine(snap).values()):
+        return _unknown(quiet)
     if not _svc.board_client():      # a board with its own machine holds that one's snapshot alone
         names = [n for n in (str(x or "").strip() for x in (name, *aliases)) if n]
         try:
@@ -179,10 +199,10 @@ def state_of(name: str, now: float, snap: Any = _UNSET, aliases: Iterable[str] =
             print(f"agent-state: the machine of {name} could not be read ({e.__class__.__name__}: {e})", file=sys.stderr, flush=True)
             return _unknown(MACHINE_UNREAD)
         if snap is None:
-            return _unknown(why)
+            return _unknown(quiet or why)      # with the others' push quiet, an agent no sender covers is the feed's fault, not its own
         why = _why_of(now, snap)
         if why:
-            return _unknown(f"{MACHINE_QUIET} ({why})")
+            return _unknown(quiet if quiet and not snap.get("held") else f"{MACHINE_QUIET} ({why})")
     a = _find(snap["agents"], (name, *aliases))
     if a is None:
         return _unknown("the agent is not in the agent-state snapshot")
@@ -206,6 +226,13 @@ def pane_of(st: AgentState) -> str:
     return "busy" if st.pane == TURN else st.pane
 
 
+def live_names(now: float) -> set[str]:
+    """The agents whose own machine's current snapshot shows them with a pane: what `live` in roles.json counts beside sala's list (web/wiring.py), which does not hold another machine's sessions. A quiet machine adds none."""
+    snap = snapshot()
+    names = {n for s in _svc.by_machine(snap).values() if not _why_of(now, s) for n in s["agents"]}
+    return {n for n in names if pane_of(state_of(n, now, snap))}
+
+
 def subagents_of(st: AgentState) -> list[dict[str, Any]]:
     """The subagents of a busy agent as the audit ties them (`text` is the description and the brief together); [] for an idle one. Raises ValueError for an unknown state: nothing can be said of it."""
     if st.state == UNKNOWN:
@@ -218,5 +245,7 @@ def subagents_of(st: AgentState) -> list[dict[str, Any]]:
             e["quiet"] = True
         if s.get("unreadable") is True:
             e["unreadable"] = True
+        if s.get("held") is True:
+            e["held"] = True      # references alone, of a board-held sender's words: never quoted
         out.append(e)
     return out

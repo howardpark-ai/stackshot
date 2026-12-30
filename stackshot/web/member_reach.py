@@ -32,6 +32,7 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "ack"),                  # ... and confirms what it delivered
     ("POST", "job-failed"),           # a job of its own host failed: that host's alert item
     ("POST", "job-ok"),               # ... and the job's next run closes it
+    ("POST", "agent-state"),          # its sessions' busy and idle: only those of its own are kept (service/agent_state.py), and a token with none is refused
     ("GET", "registry"),              # a session's hooks: which pages are projects
     ("GET", "project"),               # one project's record
     ("GET", "projects-record"),       # which agent is on which project

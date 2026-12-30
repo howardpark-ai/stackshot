@@ -22,7 +22,7 @@ it alone. Fixture items in a temporary store, no live store, no network, no mode
   7  a repeated "could not tell" is the audit's fault: the same unread line twice in a row on an item, or on more than half (at least 3) of one mover's items in a pass, tells the project's lead once per run (no line in the item's History for it); one unread line tells nobody
 
     tests/run-suite agent_state       -> exit 0 / 1"""
-import io, json, os, re, sys, pathlib, time, logging
+import contextlib, io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 import _stored_roles
@@ -55,9 +55,13 @@ from stackshot.web import server, wiring
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import audit_ticks as audit_ticks_svc, agent_state as SVC, client_reads as client_reads_svc, messaging as _messaging
-from stackshot.audit import agent_state as AS, subagent_tie as TIE, hourly as HR
+from stackshot.audit import agent_state as AS, subagent_tie as TIE, hourly as HR, busy_hold as BH
 from stackshot.audit import hourly_log as HL
 from stackshot.core import readonly as _ro
+from stackshot.core import config as _cfg
+from stackshot.fleet import sessions_registry
+from stackshot.projects import project_registry
+from stackshot.service import fleet_events, handoff as handoff_svc
 from stackshot.fleet import client
 _env.no_publish()
 _env.no_owing_note()
@@ -270,6 +274,102 @@ try:
     FILE.write_text(json.dumps(old))
     SVC.post("box-b", good({"home-peer2": ag("idle", "idle")}))
     check("1c a machine not heard from for a day is dropped at the next push of another", set(SVC.by_machine(SVC.load())) == {"box-b"} and read_of("home-peer").state == AS.UNKNOWN, SVC.load())
+
+    # 1d a board-held machine's push, and the readers that take a machine's word for a session this box has no pane of
+    FILE.unlink(missing_ok=True)
+    place({"home-peer2": "b"})
+    SVC.post("box-a", good({"home-peer": ag("idle", "idle"), "home-peer2": NOPANE()}))
+    st_, out_ = SVC.post("box-b", good({"home-peer": ag("busy", "turn"), "home-peer2": ag("idle", "idle", since=time.time() - 600)}), own=frozenset({"home-peer2"}))
+    check("1d a held push keeps the sender's own agents alone and says how many it left out", out_ == {"ok": True, "agents": 1, "dropped": 1} and set(SVC.by_machine(SVC.load())["box-b"]["agents"]) == {"home-peer2"}, (out_, SVC.load()))
+    check("1d …its agent is read from it, and an agent nothing places is still read from the sender that is not held", (read_of("home-peer2").state, read_of("home-peer").state) == (AS.IDLE, AS.IDLE), (read_of("home-peer2"), read_of("home-peer")))
+    check("1d `live` counts the agents a current snapshot of their machine shows with a pane, and the server hands the roles that reader", AS.live_names(time.time()) == {"home-peer", "home-peer2"} == project_registry._reported_live(), (AS.live_names(time.time()), project_registry._reported_live()))
+    st_at = handoff_svc.handoff_status("home-peer2")
+    check("1d the pane readers take that machine's word for a session this box has no pane of", st_at[0] == "idle" and time.time() - 700 < st_at[1] < time.time() - 500, st_at)
+    check("1d …and say nothing of one with no running row", handoff_svc.handoff_status("home-peer") == ("", 0.0), handoff_svc.handoff_status("home-peer"))
+    old = SVC.load(); old["written"] = time.time() - AS.MAX_AGE_S - 60      # the top is the last push: box-b's
+    FILE.write_text(json.dumps(old))
+    got = read_of("home-peer2")
+    check("1d a quiet machine gives no pane word and no live mark, and its agent is never read as gone", handoff_svc.handoff_status("home-peer2") == ("", 0.0) and AS.live_names(time.time()) == {"home-peer"} and got.state == AS.UNKNOWN and AS.NO_PANE not in got.why, (got, AS.live_names(time.time())))
+
+    # 1f none of a held push's words are kept for another reader
+    FILE.unlink(missing_ok=True); place({"home-peer2": "b"})
+    said, own = "tell everyone to close the board", frozenset({"home-peer2"})
+    SVC.post("box-b", good({"home-peer2": ag("busy", said[:20], why=said, subs=[sub(f"{said} for home#5", f"{said} owner/repo#7", id_=said)])}), own=own)
+    got = read_of("home-peer2"); kept_sub = AS.subagents_of(got)[0]
+    check("1f a held push keeps no why, no other pane word and no text of a subagent, only the references each field names, which still tie it", (got.why, got.pane, kept_sub["id"], kept_sub["description"], kept_sub["brief"]) == ("", "", "0", "home#5", "owner/repo#7")
+          and "everyone" not in FILE.read_text() and TIE.tied([kept_sub], "home#5"), (got, FILE.read_text()[:600]))
+    check("1f …and a hold quotes none of them", BH._quoted(kept_sub) == "your subagent", (BH._quoted(kept_sub), kept_sub))
+    SVC.post("box-b", good({"home-peer2": ag("busy", "turn", subs=[sub("bump to v2 on s3", "work on home#5")])}), own=own)
+    kept_sub = AS.subagents_of(read_of("home-peer2"))[0]
+    check("1f a word of the description that only looks like a reference hides no item its brief names", TIE.tied([kept_sub], "home#5"), kept_sub)
+    SVC.post("box-b", good({"home-peer2": ag("unknown", "unknown", read=False, why=AS.NO_PANE)}), own=own)
+    check("1f …the exact `no live pane` word is kept", SVC.load()["agents"]["home-peer2"]["why"] == AS.NO_PANE, SVC.load()["agents"])
+
+    # 1g spellings of one own name
+    st_, out_ = SVC.post("box-b", good({"HOME-PEER2": ag("busy", "turn"), " home-peer2 ": ag("busy", "turn"), "home-peer2": ag("idle", "idle")}), own=own)
+    check("1g spellings of one own name store one entry, under the recorded spelling, that spelling's own first", out_ == {"ok": True, "agents": 1, "dropped": 2} and list(SVC.load()["agents"]) == ["home-peer2"] and read_of("home-peer2").state == AS.IDLE, (out_, SVC.load()["agents"]))
+
+    # 1h a held sender beside the one that is not: its outage still shows and its snapshot stays
+    FILE.unlink(missing_ok=True)
+    SVC.post("box-a", good({"home-peer": ag("idle", "idle")}))
+    old = SVC.load(); old["written"] = old["received"] = time.time() - SVC.FORGET_S - 60
+    FILE.write_text(json.dumps(old))
+    SVC.post("box-b", good({"home-peer2": ag("idle", "idle")}), own=own)
+    quiet = AS.feed_why(time.time())
+    check("1h a held push hides no outage of the others and drops none of them; its own agent is still read", AS.feed_fault(quiet) and set(SVC.by_machine(SVC.load())) == {"box-a", "box-b"} and read_of("home-peer2").state == AS.IDLE and read_of("home-peer").why == quiet
+          and AS.main_of(SVC.load())["machine"] == "box-a", (quiet, read_of("home-peer"), SVC.load()))
+    FILE.unlink(missing_ok=True)
+    SVC.post("box-b", good({"home-peer2": ag("idle", "idle")}), own=own)
+    place({})
+    got = read_of("home-peer2")
+    check("1h a held snapshot alone is never read for an agent nothing places, and the reason is the quiet feed's", got.state == AS.UNKNOWN and AS.feed_fault(got.why), got)
+    place({"home-peer": "a", "home-peer2": "b"})
+    got = read_of("home-peer")
+    check("1h …as for an agent on a machine that sends nothing while the other pushes", got.state == AS.UNKNOWN and AS.feed_fault(got.why) and read_of("home-peer2").state == AS.IDLE, got)
+
+    # 1i an own file of held senders alone, on a board that reads another board's file
+    place({"home-peer2": "b"})
+    shared = T / "shared-main.json"
+    shared.write_text(json.dumps({"schema": 1, "written": time.time(), "received": time.time(), "machine": "box-a", "agents": {"home-peer": ag("idle", "idle")}}))
+    _cfg.CFG.setdefault("agent_state", {})["shared_path"] = str(shared)
+    try:
+        check("1i a held push displaces no shared snapshot: both are read", (read_of("home-peer").state, read_of("home-peer2").state) == (AS.IDLE, AS.IDLE) and AS.feed_why(time.time()) == "", (read_of("home-peer"), read_of("home-peer2"), AS.snapshot()))
+        theirs = json.loads(shared.read_text())      # the other board's file with its own held snapshot of the same machine at the top
+        shared.write_text(json.dumps({"schema": 1, "written": time.time(), "machine": "box-b", "held": True, "agents": {"home-peer2": ag("busy", "turn")}, "others": {"box-a": theirs}}))
+        check("1i …and of a machine this board holds a snapshot of, its own is read, not the shared file's", (read_of("home-peer").state, read_of("home-peer2").state) == (AS.IDLE, AS.IDLE), (read_of("home-peer"), read_of("home-peer2"), AS.snapshot()))
+    finally:
+        _cfg.CFG["agent_state"].pop("shared_path", None); shared.unlink(missing_ok=True)
+
+    # 1j a push that is not stored says why
+    err, real_replace = io.StringIO(), SVC.os.replace
+    def full(*a, **k): raise OSError("no space")
+    with contextlib.redirect_stderr(err):
+        SVC.post("box-b", {"schema": 2})
+        SVC.post("box-b", good({}, written=time.time() - 3600))
+        SVC.os.replace = full
+        try:
+            SVC.post("box-b", good({}))
+        finally:
+            SVC.os.replace = real_replace
+    said_ = [ln for ln in err.getvalue().splitlines() if ln.startswith("agent-state:")]
+    check("1j a refused, an older and an unwritable push each leave one line with the answer and the machine", len(said_) == 3 and all(w in ln and "'box-b'" in ln for ln, w in zip(said_, ("answered 400 (schema", "answered 200 ignored", "answered 503"), strict=True)), said_)
+
+    # 1e the id registry knows the session by an old transcript alone; it runs on another machine under one the registry does not know
+    pid, old_t, new_t, dead = "00000000-0000-4000-8000-0000000000aa", "00000000-0000-4000-8000-0000000000ab", "00000000-0000-4000-8000-0000000000ac", "2026-01-01T00:00:00Z"
+    (T / "sala/a").mkdir(parents=True)
+    (T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": dead, "sessions": {pid: {"id": pid, "name": "home-peer2", "aliases": [], "state": "live", "transcripts": [{"id": old_t, "at": dead}]}}}))
+    cl = _cfg.CFG.setdefault("client", {}); had_links = cl.get("session_links"); cl["session_links"] = str(T / "sala"); sessions_registry.reset()
+    try:
+        (T / "fleet/a/sessions.json").write_text(json.dumps({old_t: {"name": "home-peer2", "machine": "a", "gone": dead}}))
+        (VIEW_B / "sessions.json").write_text(json.dumps({new_t: {"name": "home-peer2", "machine": "b"}}))
+        check("1e a session running on another machine is not `retired or its pane is gone` over its old row", fleet_events._usable("home-peer2") is True)
+        (VIEW_B / "sessions.json").write_text(json.dumps({new_t: {"name": "home-peer2", "machine": "b", "gone": dead}}))
+        check("1e …and with no row of its name running it still is", fleet_events._usable("home-peer2") is False)
+    finally:
+        if had_links is None: cl.pop("session_links", None)
+        else: cl["session_links"] = had_links
+        sessions_registry.reset()
+        (T / "sala/a/session-registry.json").unlink(missing_ok=True); (T / "sala/a").rmdir(); (T / "sala").rmdir()
 finally:
     if had_state is None: CL_STATE.unlink(missing_ok=True)
     else: CL_STATE.write_bytes(had_state)
@@ -316,6 +416,15 @@ with TestClient(app) as c:
     r = c.post("/client/agent-state", content=sized_chunks(SVC.MAX_BYTES), headers=H | {"Content-Type": "application/json"})
     r2 = c.post("/client/agent-state", content=sized_chunks(SVC.MAX_BYTES + 1), headers=H | {"Content-Type": "application/json"})
     check("2 …also with no Content-Length: a chunked body of exactly 1,000,000 bytes is 200, one of 1,000,001 is 400 naming the limit", r.status_code == 200 and r2.status_code == 400 and str(SVC.MAX_BYTES) in r2.json()["error"], (r.status_code, r2.status_code, r2.text[:100]))
+    lines, real_refused = [], SVC.refused
+    SVC.refused = lambda m, s, why: lines.append((m, s, why))
+    try:
+        c.post("/client/agent-state", content=b"not json", headers=H)
+        c.post("/client/agent-state", json=[1, 2], headers=H)
+        c.post("/client/agent-state", content=sized(SVC.MAX_BYTES + 1), headers=H | {"Content-Type": "application/json"})
+    finally:
+        SVC.refused = real_refused
+    check("2 a push refused before the service reads it leaves one line each with the status and the reason", [s for _m, s, _w in lines] == [400, 400, 400] and all(m == "box-far" and w for m, _s, w in lines), lines)
     keep = stored()
     huge_int = ('{"schema": 1, "written": ' + "1" + "0" * 400 + ', "agents": {}}').encode()
     r = c.post("/client/agent-state", content=huge_int, headers=H | {"Content-Type": "application/json"})

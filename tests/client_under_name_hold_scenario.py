@@ -96,6 +96,7 @@ from stackshot.web import member_reach as _reach, server
 from stackshot.web.routes import client_api as _capi
 from stackshot.service import vm_reads as _vm_reads
 from stackshot.service import outside_reads as _outside
+from stackshot.service import agent_state as _state_svc
 from stackshot.projects import project_registry as PR
 from stackshot.fleet import clients as _clients, inbox
 from stackshot.service.store import _path
@@ -161,7 +162,7 @@ with TestClient(app, raise_server_exceptions=False) as web:
         return {p.name: p.read_bytes() for p in sorted((T / "store").rglob("*.json"))}
 
     # ---------------------------------------------------------------- the allow-list: every declared /client route, and every verb of /client/{what}
-    NAMED = {("POST", w) for w in ("poll", "ack", "job-failed", "job-ok")} | {("GET", w) for w in (
+    NAMED = {("POST", w) for w in ("poll", "ack", "job-failed", "job-ok", "agent-state")} | {("GET", w) for w in (
         "registry", "project", "projects-record", "roster", "roles", "items", "item-facts", "item-record", "asks-named", "page-ts", "inbox-waiting")}
     check("allow-list: the named routes are these and no other (a new name is added here too)", set(_reach.VM_TOKEN_ROUTES) == NAMED, sorted(set(_reach.VM_TOKEN_ROUTES) ^ NAMED))
     VERBS = {"GET": set(_reach.CLIENT_READS) | set(_outside.READS), "POST": set(_capi._VERBS) | set(_reach.CLIENT_WRITES)}
@@ -250,6 +251,13 @@ with TestClient(app, raise_server_exceptions=False) as web:
     def waiting(text):
         return [p for p in (T / "state").rglob("*") if p.is_file() and text.encode() in p.read_bytes()]
 
+    def push_state(machine, names, prefix="/bd"):
+        return post(machine, "agent-state", {"schema": 1, "written": time.time(), "agents": {n: {"state": "busy", "read": True} for n in names}}, prefix)
+
+    for who, machine in (("the VM", VM), ("another machine by the name", OTHER)):
+        status, got = push_state(machine, [NOTES, AWAY])
+        check(f"agent state: {who} with no session of its own here is refused and nothing is stored", status == 403 and _state_svc.load() is None, (status, got, _state_svc.load()))
+
     status, lines, _ = poll(uid(201), NOTES)
     vm_at = record(uid(201))[0]      # the store writes a machine as a letter
     check("own: the VM reports an assigned session", status == 200 and record(uid(201))[1] == NOTES and vm_at and vm_at != AWAY_RECORD[0], (status, record(uid(201))))
@@ -278,6 +286,14 @@ with TestClient(app, raise_server_exceptions=False) as web:
         check(f"ack {door}: removes no line addressed to another machine's session", status == 200 and not got.get("removed"), (status, got, line))
     status, got = post(OTHER, "ack", {"delivered": line.get("ids") or ["x"], "failed": []}, prefix="")
     check("control: the machine it was sent to acks it", status == 200 and got.get("removed"), (status, got, line))
+    status, got = push_state(OTHER, [AWAY], prefix="")
+    check("control: an unheld token at the root pushes its agent state", status == 200, (status, got))
+    for door, prefix in DOORS:
+        status, got = push_state(VM, [NOTES, AWAY], prefix)
+        sent = _state_svc.by_machine(_state_svc.load())
+        check(f"agent state {door}: the VM's push keeps its own session alone and leaves the other machine's snapshot", status == 200 and got == {"ok": True, "agents": 1, "dropped": 1}
+              and list(sent[VM]["agents"]) == [NOTES] and sent[VM].get("held") is True and list(sent[OTHER]["agents"]) == [AWAY], (status, got, sent))
+
     # a session the VM had, its name no longer assigned
     status, out = post(VM, "register", {"uuid": uid(203), "name": HAND}, prefix="")
     check("register is refused: a session is reported by the poll", status == 403, (status, out))

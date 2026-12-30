@@ -21,6 +21,14 @@ the new one, never half of one. A temporary file a crashed write left behind (`.
 folder beside the other server-written files, outside the store and the fleet folders whose file times the board's views and republish stand on, so a push every few minutes republishes nothing. The file carries what
 was pushed (clipped and normalised), `received` (the server's own clock at the push) and `machine`: at the top the last accepted push, and under `others`, when there are more senders, each other machine's by its name (`by_machine`). Reading it, and deciding what a missing, stale or unreadable snapshot means, is audit/agent_state.py. `load_shared` reads the file `[agent_state] shared_path` names (another board's on the same box; empty = off) for the audit's reader when this board has none of its own; `post` never reads or writes it.
 
+A BOARD-HELD TOKEN (a VM's: member_scope `_board_only`) may post too. The route passes `own`, the session names this server's records give that machine (`member_scope.state_names`, never a field of the body): only those
+agents' entries are kept, one each under the recorded spelling, the rest are counted in one stderr line and in the answer's `dropped`, and the snapshot is stored marked `held`, so it speaks for no agent but one placed on
+that machine and counts for nothing when the feed as a whole is judged (audit/agent_state.py). A held push never drops the snapshot of a sender that is not held. A held token with no such session is refused (403).
+NONE OF A HELD PUSH'S TEXT is kept for another reader (`_held_agent`): `why` only when it is exactly `NO_PANE`, `pane` only as one of `HELD_PANES`, and of a subagent no id, and of its words only the item
+and pull request references they name, which tie it to an item and are printed nowhere.
+
+EVERY PUSH that is not stored leaves one stderr line with the reason (`refused`): a 400, a body over the cap, a 503, an older one.
+
 A BOARD WITH ITS OWN MACHINE (`[agents_box.boards.<board_name>]`) can name that machine's token with `client = "<machine name>"` in its entry. On that board only that token's push is stored, a member's token
 included; a push of any other token is answered 200 `{"ok": true, "ignored": ...}` and not stored (the instance owner's push to every board it keeps does not replace the board machine's snapshot), a member's
 other token keeps its 403, and `[agent_state] shared_path` is not read. Each stored and each refused push leaves a line on stderr, with the machine name and never the token. With no `client` nothing differs.
@@ -55,6 +63,9 @@ AHEAD_S = 300.0             # a stored snapshot dated further than this ahead of
 STALE_TMP_S = 3600.0        # a leftover temporary file older than this is removed by the next write
 FORGET_S = 86400.0          # a machine's snapshot older than this is dropped by the next push of another: a retired sender does not stay one for ever
 _TMP = re.compile(r"^\.agent-state\.json\.\d+\.\d+\.tmp$")      # the name `_write` gives its temporary file, and no other
+NO_PANE = "no live pane of this session on this box"      # the sender's own `why` for a session it lists with no pane (salamander lib/agentstate.py): the pane runs a shell and claude is gone
+HELD_PANES = ("turn", "idle", "shell", "sleeping", "")    # the pane words a held push may say
+_REF = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|(?<![\w./-])[\w.-]+/[\w.-]+#\d+|\bPRs?\s+#?\d+\b|(?<![\w#-])[a-z][\w-]*#\d+|(?<![\w/&#-])#\d+\b|(?<![\w#-])[a-z]\d+\b", re.I)      # a pull request or an item, as audit/subagent_tie.py reads them
 _LOCK = threading.Lock()    # reading the stored `written` and replacing the file are one step
 
 
@@ -69,6 +80,11 @@ def board_client() -> str:
 
 def _log(what: str, machine: str) -> None:
     print(f"agent-state: board {_ab.own_board()}: {what} {machine!r}", file=sys.stderr, flush=True)
+
+
+def refused(machine: str, status: int, why: str) -> None:
+    """The stderr line of a push that is not stored: the status answered and why. `why` is the server's own words; a name of the body in it is quoted by `validate`."""
+    _log(f"answered {status} ({why[:300]}), nothing stored, to a push of", machine)
 
 
 def admits_held(machine: str) -> bool:
@@ -175,6 +191,18 @@ def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
     return {"schema": SCHEMA, "written": written, "received": time.time(), "agents": out}, ""
 
 
+def _refs(text: str) -> str:
+    """The item and pull request references `text` names, space-joined: all of a held subagent's words that are kept."""
+    return " ".join(m.group(0) for m in _REF.finditer(text))
+
+
+def _held_agent(a: dict[str, Any]) -> dict[str, Any]:
+    """A held push's entry without the sender's text (the module doc). A subagent's `description` and `brief` each keep the references they name, so `subagent_tie.tied_to` still reads the brief's where the description's tie no item;
+    it is marked `held`, so nothing quotes it."""
+    subs = [{**s, "id": str(i), "description": _refs(s["description"]), "brief": _refs(s["brief"]), "held": True} for i, s in enumerate(a["subagents"])]
+    return {**a, "why": a["why"] if a["why"] == NO_PANE else "", "pane": a["pane"] if a["pane"] in HELD_PANES else "", "subagents": subs}
+
+
 def _sweep(folder: Path) -> None:
     """Remove the leftover temporary files of earlier writes in `folder` that are older than `STALE_TMP_S`: a regular file only (a link is never followed, nor removed), whose name is exactly the writer's temporary name (the writer's own temporary file does not exist yet when this runs).
     A failure on one file is no failure of the write."""
@@ -229,10 +257,12 @@ def _kept(s: dict[str, Any], now: float) -> bool:
     return t is not None and now - t <= FORGET_S
 
 
-def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
+def post(machine: str, body: Any, own: frozenset[str] | None = None) -> tuple[int, dict[str, Any]]:
     """`POST /client/agent-state` -> (status, JSON): 200 `{ok, agents}` when the snapshot replaced the machine's last one, 200 `{ok, ignored: "older"}` when its `written` is older than that machine's stored snapshot's (the newer stays; an equal one is accepted),
-    400 `{error}` for a body it refuses (the stored snapshots stay), 503 on a standby copy or a file that cannot be written."""
+    400 `{error}` for a body it refuses (the stored snapshots stay), 503 on a standby copy or a file that cannot be written. `own` (the recorded names) is given for a board-held token: entries of other names, and a second
+    spelling of one name, are left out and counted in the answer's `dropped`, and no text of the sender's is kept."""
     if _ro.is_read_only():
+        refused(machine, 503, _ro.REFUSAL)
         return 503, {"error": _ro.REFUSAL}
     client = board_client()
     if client and machine != client:
@@ -240,23 +270,38 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
         return 200, {"ok": True, "ignored": "this board takes the agent state of its own machine alone"}
     snap, why = validate(body)
     if snap is None:
+        refused(machine, 400, why)
         return 400, {"error": why}
     snap["machine"] = machine      # who said it: its word on a pane covers that machine alone (fleet_events.awake)
+    dropped = 0
+    if own is not None:
+        spelled = {n.strip().casefold(): n for n in sorted(own)}
+        kept: dict[str, Any] = {}
+        for name, a in sorted(snap["agents"].items(), key=lambda kv: kv[0] != spelled.get(kv[0].strip().casefold())):      # the recorded spelling itself first, where the body holds two of one name
+            recorded = spelled.get(name.strip().casefold())
+            if recorded is not None and recorded not in kept:
+                kept[recorded] = _held_agent(a)
+        dropped = len(snap["agents"]) - len(kept)
+        snap["agents"], snap["held"] = kept, True
+        if dropped:
+            _log(f"left out {dropped} agent(s) that are no session of the sender's own, in a push of", machine)      # a count: a name in the body is the sender's text
     with _LOCK:
-        held = by_machine(load())
-        if _newer(held.get(machine), snap["written"]):
+        stored = by_machine(load())
+        if _newer(stored.get(machine), snap["written"]):
+            _log("answered 200 ignored (older than the snapshot stored for it) to a push of", machine)
             return 200, {"ok": True, "ignored": "older"}
         now = time.time()
-        others = {m: s for m, s in held.items() if m and m != machine and not client and _kept(s, now)}      # a board with its own machine holds that one's alone
+        others = {m: s for m, s in stored.items() if m and m != machine and not client and (_kept(s, now) or (own is not None and not s.get("held")))}      # a board with its own machine holds that one's alone; a held push drops no other kind
         if others:
             snap["others"] = others
         try:
             _write(snap)
         except OSError as e:
+            refused(machine, 503, f"the file could not be written, {e.__class__.__name__}")
             return 503, {"error": f"the snapshot could not be written ({e.__class__.__name__}); the last one stays"}
     if client:
         _log("stored the push of the board's machine", machine)
-    return 200, {"ok": True, "agents": len(snap["agents"])}
+    return 200, {"ok": True, "agents": len(snap["agents"]), **({"dropped": dropped} if dropped else {})}
 
 
 def _read(p: Path) -> dict[str, Any] | None:

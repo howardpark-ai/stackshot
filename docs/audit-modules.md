@@ -402,6 +402,7 @@ transcript of its own: each machine that runs panes pushes a snapshot of its age
   subagents_of(st)                     the subagent entries of a busy agent as the audit ties them: {"id", "description", "brief", "text", "at", "quiet"?, "unreadable"?}
   feed_why(now, snap)                  "" when the snapshot reads and is fresh, else the feed-level reason (absent or torn, no time, older than `MAX_AGE_S`, dated ahead): the whole push is quiet, whatever the agent
   feed_fault(why)                      True for exactly those four reasons (the audit tells the builder of the project named in `[audit] stale_feed_project` ONCE per outage, service/audit_ticks.py `_stale_feed_tick`, and writes no fault per item or mover while it lasts)
+  live_names(now)                      the agents a current snapshot of their own machine shows with a pane: counted in roles.json's `live` beside sala's list
   snapshot()                           the stored snapshot, else the shared one (`[agent_state] shared_path`, for a board whose box gets the push on another board), None when there is none that reads
 ```
 

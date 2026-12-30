@@ -150,8 +150,12 @@ def _usable(name: str) -> bool:
         roles = _anc.session_roles()
         if _sr.retired(name) or (roles.get(_sr._role_name(roles, name)) or {}).get("retired"):
             return False
-        row = _sessions_index().get(_sr.resolve(name) or name)
-        return row is None or _lv.present(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row gone past the grace says so
+        idx = _sessions_index()
+        row = idx.get(_sr.resolve(name) or name)
+        if row is None or _lv.present(row):      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row gone past the grace says so
+            return True
+        label = _sr.display_name(_sr.resolve(name)) or name      # that row is of a transcript the id registry knows: the session may run on another machine under one it does not, and only its name says so
+        return any(isinstance(r, dict) and r.get("name") in (name, label) and _lv.running(r) for r in idx.values())
     except Exception:  # noqa: BLE001
         return True
 
