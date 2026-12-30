@@ -392,7 +392,7 @@ try:
         out = sent_req("/?part=rows&list=waiting", headers={"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"})
         check("... signed out it is refused with no row", out.status_code == 401 and "main blocked" not in out.text, (out.status_code, out.text[:200]))
         found = sent_req("/search?board=main&q=blocked", ADA)
-        check("search finds an item whose row the page was sent without", found.status_code == 200 and "main blocked" in found.text, (found.status_code, found.headers.get("location")))
+        check("search finds an item whose row the page was sent without", found.status_code == 200 and "main blocked" in re.sub(r"<[^>]+>", "", found.text), (found.status_code, found.headers.get("location")))
 
         chips = re.search(r'<nav class="bchips".*?</nav>', page, re.S).group(0)
         links = re.findall(r'<a class="bchip" href="([^"]*)"(?: aria-current="page")?>(.*?)</a>', chips)
@@ -1271,7 +1271,7 @@ try:
         _members._inputs = lambda *a: (inputs_.append(threading.get_ident()), real_inputs(*a))[1]
         _mb._own = lambda n: (owns.append(n), real_own(n))[1]
         try:
-            shown = req("/", ADA)
+            shown = sent_req("/", ADA)      # the page alone: the rows parts are requests of their own
             counted(in_draw, _rows._draw)(_rows.viewer_of(ADA))
         finally:
             _view.body, _members._inputs, _mb.page, _mb._own = real_body, real_inputs, real_page, real_own

@@ -234,10 +234,10 @@ _ID = re.compile(r'\sid="([^"]+)"')
 
 def _later(which: str, inner: str) -> str:
     """The stand-in for the rows of a closed state: the words shown while they load and when they could not be, the ids inside (a link into one of them opens the fold), and a fingerprint of the rows, so that a change in them changes the page's own."""
-    from stackshot.web.ui import render as R
+    from stackshot.web.ui import render_parts as _parts
     if not inner:
         return ""
-    return (f'<div class="lazy" data-part="{which}" data-fp="{R._blk_fp(inner)}" data-ids="{" ".join(_ID.findall(inner))}">'
+    return (f'<div class="lazy" data-part="{which}" data-fp="{_parts._blk_fp(inner)}" data-ids="{" ".join(_ID.findall(inner))}">'
             f'<p class="lnote lload" role="status">{_e(_t("js.brief.loading"))}</p>'
             f'<p class="lnote lfail" role="alert">{_e(_t("boards.rows.failed"))} <button type="button" class="b lretry">{_e(_t("js.brief.retry"))}</button></p></div>')
 
