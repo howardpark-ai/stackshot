@@ -701,6 +701,61 @@ check("the clause repeats: two writes by the ask's author in a row each carry th
       r1.count("which this ask waits on") == 1 and r2.count("which this ask waits on") == 1 and stood(713) and set(m713) == keys1 and "waits on" not in json.dumps(m713), (r1.count("which this ask waits on"), r2.count("which this ask waits on"), stood(713), sorted(set(m713) ^ keys1)))
 
 
+# ---- 4b. an update takes the decision out of needs: the question goes with it when the same call drops or wipes steps, else it stays stored and the reply says so
+from stackshot.service import vm_held
+REMOVED, KEPT_NOTE = "its ask and options are removed too", "the question stays stored, hidden"
+LINKS = [{"label": "notes", "url": "https://docs.example.org/n"}]
+TWO_STEPS = "home-agent: the first step\nhome-agent: the second step"
+def on_his_move(i):      # two steps of the agent's own, the question asked through the tool, a draft and a reference link stored beside it
+    item(i, mover="home-agent", next=TWO_STEPS)
+    upd(f"a{i}", needs=["decision"], ask=ASK, options=OPTS)
+    f = T / f"store/a/{i}.json"; d = json.loads(f.read_text()); d["metadata"].update(links=LINKS, draft="The text to paste."); f.write_text(json.dumps(d))
+M4 = lambda i: rd(i)["metadata"]
+first = lambda i: [next(n for n, x in enumerate(M4(i)["steps"], 1) if "the first step" in x["text"])]
+asked4 = lambda i: (M4(i).get("ask"), M4(i).get("options"), M4(i).get("links"))
+def held_upd(i, **kw):      # the same update made by a VM-held key of the agent that moves the item
+    held = vm_held.limit("home-agent", "update", {"item_id": f"a{i}", "sender": "home-agent", **kw})
+    try:
+        return upd(f"a{i}", **kw)
+    except Exception as e:  # noqa: BLE001 — the refusal is the answer
+        return str(e)
+    finally:
+        vm_held.HELD.reset(held)
+
+on_his_move(950)
+r = upd("a950", needs=["home-agent"], dropped=first(950))
+check("4b needs from decision to a session with a step dropped: the ask, options and links go, the draft stays, and the reply says so",
+      asked4(950) == (None, None, None) and M4(950).get("draft") == "The text to paste." and REMOVED in r and KEPT_NOTE not in r, (r, M4(950)))
+on_his_move(951)
+r = upd("a951", clear_needs=True, clear_next=True, next="home-agent: carry on")
+check("4b clear_needs with clear_next: the same", asked4(951) == (None, None, None) and M4(951).get("draft") == "The text to paste." and REMOVED in r, (r, M4(951)))
+r = held_upd(951, description=DW("Built."))
+check("4b …and a VM-held key that moves the item can then update it", "Refused" not in r and "Built." in rd(951)["description"], r)
+on_his_move(952)
+r = upd("a952", clear_needs=True)
+check("4b a plain clear_needs keeps the question and says it stays, hidden", asked4(952) == (ASK, OPTS, LINKS) and KEPT_NOTE in r and "clear_ask=true" in r and REMOVED not in r, (r, M4(952)))
+e = held_upd(952, description=DW("Built."))
+check("4b …a VM-held key is refused while it is stored", "VM-held" in e and "Built." not in rd(952)["description"], e)
+r = upd("a952", priority="p1")
+check("4b …a later write says nothing of it", KEPT_NOTE not in r and asked4(952) == (ASK, OPTS, LINKS), r)
+upd("a952", needs=["decision"])
+check("4b …and needs=decision brings the question back", stood(952) and asked4(952)[:2] == (ASK, OPTS), M4(952))
+on_his_move(953)
+WAKE4 = (dt.date.today() + dt.timedelta(days=3)).isoformat()
+r = upd("a953", needs=["home-agent"], dropped=first(953), mover="Oliver", hold=True, wake=WAKE4, wait_basis=f"the vendor is away until {WAKE4}")
+check("4b a park that hides the question on purpose keeps it, with no note", asked4(953) == (ASK, OPTS, LINKS) and hd_(M4(953)) and KEPT_NOTE not in r and REMOVED not in r, (r, M4(953)))
+on_his_move(954)
+r = upd("a954", dropped=first(954))
+check("4b decision still in needs: the question stays, with no note", stood(954) and asked4(954) == (ASK, OPTS, LINKS) and KEPT_NOTE not in r and REMOVED not in r, (r, M4(954)))
+on_his_move(955)
+r = upd("a955", needs=["decision"], ask=ASK2, options=OPTS, dropped=first(955))
+check("4b a write that sets a fresh ask keeps the new one", stood(955) and M4(955)["ask"] == ASK2 and M4(955).get("options") == OPTS and REMOVED not in r, (r, M4(955)))
+item(956, mover="home-agent", next=TWO_STEPS, ask=ASK, options=OPTS, links=LINKS)      # a leftover from an earlier write: no decision in needs
+upd("a956", priority="p3")
+r = upd("a956", dropped=first(956))
+check("4b an update on an item with an old leftover question leaves it, with no note", asked4(956) == (ASK, OPTS, LINKS) and KEPT_NOTE not in r and REMOVED not in r, (r, M4(956)))
+
+
 # ---- 5. what the server never does
 check("nothing in the leave closes an item, writes an ask or answers for him: no decision answer was recorded by the server",
       all(a.get("kind") != "decision" for i in (3, 4, 14, 710) for a in (rd(i)["metadata"].get("answers") or [])), None)
