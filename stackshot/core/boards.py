@@ -17,6 +17,7 @@ from pathlib import Path
 
 from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core.text import text_or_empty
 
 MAIN = "main"
@@ -101,7 +102,8 @@ def readable_in(folder: Path, client_only: bool = False) -> tuple[list[Board], l
     out, skipped = [], []
     try:
         folders = sorted(folder.iterdir())
-    except OSError:
+    except OSError as e:
+        _filecache.note_failure(e)
         return out, skipped          # no boards folder
     for d in folders:
         if d.name == MAIN:
@@ -117,6 +119,7 @@ def readable_in(folder: Path, client_only: bool = False) -> tuple[list[Board], l
                 continue
             out.append(_client_only(d) or _read(d))
         except (OSError, ValueError) as e:
+            _filecache.note_failure(e)
             skipped.append((d.name, str(e)[:160]))
     return out, skipped
 
@@ -221,7 +224,8 @@ def _runs_no_agent(config: str) -> bool:
     """Whether a board's config says `[board] agents = false` (`board-create --no-agent`): such a board publishes no per-agent file, so none is read and none is missed. A config that cannot be read says nothing."""
     try:
         t = _cfg.read(Path(config)).get("board") if config else None
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        _filecache.note_failure(e)
         return False
     return isinstance(t, dict) and t.get("agents") is False
 
@@ -340,6 +344,7 @@ def other_roles_by_board(now: float | None = None, unreadable: list[tuple[str, s
             if not isinstance(got, dict):
                 raise TypeError("sessions is not an object")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            _filecache.note_failure(e)
             unread.append((b.name, f"{ROLES_FILE}: {e!r}"[:160]))
             continue
         mine = {n: e for n, e in got.items() if isinstance(n, str) and isinstance(e, dict) and isinstance(e.get("role"), str)}
@@ -401,8 +406,8 @@ def other_records_by_board(unreadable: list[tuple[str, str]] | None = None) -> d
             beside = _read(boards_dir().parent)
             if beside.state is not None and extra.state is not None and os.path.realpath(beside.state) == os.path.realpath(extra.state):
                 store = beside.store
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as e:
+            _filecache.note_failure(e)
         todo.append((roster_name_of(extra, extra), store))
     for name, store in todo:
         if store is None:
@@ -414,6 +419,7 @@ def other_records_by_board(unreadable: list[tuple[str, str]] | None = None) -> d
         except FileNotFoundError:
             continue
         except (OSError, ValueError, AttributeError) as e:
+            _filecache.note_failure(e)
             if unreadable is not None:
                 unreadable.append((name, f"{RECORD_FILE}: {getattr(e, 'strerror', None) or str(e) or type(e).__name__}"[:160]))
             continue

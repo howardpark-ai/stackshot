@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from stackshot.core import filecache as _filecache
+
 log = logging.getLogger(__name__)
 
 SECTION = "board"
@@ -177,7 +179,8 @@ def _stored(path: Path) -> tuple[dict[str, Any], Any, Any]:
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
         return (parse(d.get(SECTION)), d.get(IDS), d.get(ENTRIES)) if isinstance(d, dict) else ({}, None, None)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        _filecache.note_failure(e)
         return {}, None, None
 
 
@@ -205,7 +208,11 @@ def _cached() -> tuple[dict[str, Any], Any, Any]:
     except OSError:
         sig = (str(p), None)
     if _CACHE["sig"] != sig:
-        _CACHE.update(sig=sig, stored=_stored(p))
+        failed = _filecache.failures()
+        stored = _stored(p)
+        if failed != _filecache.failures():      # the file may read next time, unchanged: not kept
+            return stored
+        _CACHE.update(sig=sig, stored=stored)
     return _CACHE["stored"]
 
 
