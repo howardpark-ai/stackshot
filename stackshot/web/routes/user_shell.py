@@ -1,6 +1,7 @@
 """user_shell.py (web/routes): a person's shell on their own virtual machine, and on nothing else.
 
     GET /shell?arg=<session>        on the board's address, with [sessions_proxy] chat_at_root: the instance owner's terminal page (routes/sessions_proxy.py)
+    GET /shell?arg=<session>        from the sala app (` salaapp/` in the User-Agent) on the board's browser host: first of all a 302 to the same address and query on the app host (`[sala_app] origins`, the first), where the app has its session
     GET /shell                      on the board's address: for a signed-in person with a record in `[user_vms]` (core/user_vm_config.py), a page that hands them over to their own shell address
     POST /shell/enter               on the person's shell address: takes the one-time ticket of that page and starts a shell session for this address
     HTTP and WebSocket /shell/...   on the person's shell address: passed on to the listener of their own machine
@@ -50,6 +51,7 @@ from stackshot.core import frontdoor_files as _files
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
+from stackshot.core import sala_app_config as _sala_app
 from stackshot.core import sessions_proxy_config as _sp_conf
 from stackshot.core import user_vm_config as _conf
 from stackshot.web import upstream_client as _upstream
@@ -186,9 +188,28 @@ def _page(body: str, status: int = 200) -> Response:
     return HTMLResponse(page, status_code=status, headers={**_NO_STORE, "Referrer-Policy": "origin"})
 
 
+def _to_app_host(request: Request) -> Response | None:
+    """The 302 for the sala app's tap on a session's Shell link of the board's browser host, where the app holds no session, to the same address on the app host; else None. The app host
+    keeps its own gate, so this opens nothing. The target host is the configured one, never the request's; a request on an app host is left alone, so there is no loop."""
+    if request.method != "GET" or "arg" not in request.query_params or request.scope.get("board_own_address"):      # `/<name>/shell` arrives here rewritten to `/shell` (web/app.py BoardAddress)
+        return None
+    from stackshot.web.routes.answer_frame import app_token as _app_token      # at call time: answer_frame imports board_pages, which imports the route modules
+    if not _app_token(request.headers.get("user-agent", "")).lower().startswith("salaapp/"):
+        return None
+    apps = [_conf.host_of(urlsplit(o).netloc) for o in _sala_app.settings().origins]
+    host = _conf.host_of(request.headers.get("host") or "")
+    if not apps or host in apps or host not in {urlsplit(o).netloc for o in _board_origins()}:
+        return None
+    query = request.scope.get("query_string", b"").decode("latin-1")      # RedirectResponse percent-encodes whatever could break a header
+    return RedirectResponse(f"https://{apps[0]}{PREFIX}?{query}", status_code=302, headers=_NO_STORE)
+
+
 async def shell(request: Request) -> Response:
     """`GET /shell` on the board's address. With `?arg=` while the sessions manager's pages are at the root it is the instance owner's terminal page, passed on with every check of
-    `/sessions/terminal` (routes/sessions_proxy.py root_page); this way takes no query of its own."""
+    `/sessions/terminal` (routes/sessions_proxy.py root_page); this way takes no query of its own.
+    Before all of that, the sala app's `?arg=` on the browser host is sent to the app host (`_to_app_host`)."""
+    if to_app := _to_app_host(request):
+        return to_app
     if "arg" in request.query_params:
         from stackshot.web.routes import sessions_proxy as _sessions      # here, not at the top: it is that module's page
         if _sessions.chat_at_root():
