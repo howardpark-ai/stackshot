@@ -135,6 +135,7 @@ UNREACHABLE = []     # the client-API reads that found no server in this run (cl
 LOCAL_ONLY = False   # the server sets this on itself (server.py): it is the one the client API asks, so it never asks (see _api)
 UNKNOWN = []         # the touched pages the gate could not check for that reason (stale_touches fills it)
 REFUSED = []         # the client-API reads the server refused this machine's sign-in for (401, 403)
+BUSY = []            # the client-API reads the server answered 503: it cannot read what they ask for now
 
 def reads_local(base=None):
     """Whether this machine reads pages from its own checkout (`base`, default the pages checkout) rather than the server's client API. [server] box says it outright:
@@ -167,6 +168,7 @@ def _api(what, key="", timeout=6.0, **extra):
         status, body = _client.get(what, key, timeout=timeout, **extra)
         if status == 0: UNREACHABLE.append(what)
         elif status in (401, 403): REFUSED.append(what)
+        elif status == 503: BUSY.append(what)
         return body if status == 200 else None
     except Exception: return None
 
@@ -1714,10 +1716,12 @@ def cmd_check():
     final = str(payload.get("last_assistant_message") or "") or activity().get("final") or ""
     if final.strip() == NO_RESPONSE: return 0           # a reply that is only `No response requested.` (a notice that needs no answer) is asked nothing and needs no Board line
     due, bact = board_due(sid, name, payload, activity)
-    asked = bact.get("asked") or []
+    asked, unread = bact.get("asked") or [], bact.get("unread")
     foreign = board_foreign(sid, final, activity()) if board_lines(final) else []
-    if not due and not asked and not foreign: return 0
+    if not due and not asked and not foreign and not unread: return 0
     line, notes, told = [], [], {}
+    if unread:                                          # a note in both modes, never a block
+        notes.append("[board] About your last turn: the server could not read your open items, so it was not checked for one left untouched. If that turn changed an item of yours, update it.")
     if due or asked:
         q = board_ask(bact.get("why") or [], due, asked) + rejected_text(bact.get("rejects") or [])
         listed = list(dict.fromkeys(it["gid"] for it in due + asked))
@@ -1752,7 +1756,7 @@ def cmd_check():
 # at least three words.
 # Touched = the item's state_updated or confirmed is at or after the turn's start (a confirm during the turn counts). Held items
 # are never asked about. The items come from one GET of the server's client API (items?key=<session>), and only on a turn that
-# wrote something; no answer from the server = no check, never a block. [board_check] mode: off (default) | block | note (the
+# wrote something; no answer from the server = no check, never a block, and a 503 is said at the next prompt. [board_check] mode: off (default) | block | note (the
 # question goes to the next prompt instead of holding the turn).
 # An item with a standing ask that a message of this turn named, whose ask this session wrote or whose mover it is (named_asks), is listed on its own whether the
 # turn touched it or not, unless the turn wrote or cleared the ask: the session withdraws it, or answers `- board#N: ask stands, <reason>`. An open ask alone never
@@ -1947,7 +1951,9 @@ def board_due(sid, name, payload, activity):
     act = activity()
     if not act.get("writes"): return [], act
     items = owned_items(sid)
-    if items is None: return [], act
+    if items is None:
+        if "items" in BUSY: act["unread"] = True       # cannot be told is not nothing open: cmd_stop says so
+        return [], act
     act["aliases"] = item_aliases(items)      # board_foreign reads the listed items' board names
     start = act.get("start") or 0
     # touched = any write to it in the turn: a state change, a confirm, or a filing edit such as a priority change, which moves
