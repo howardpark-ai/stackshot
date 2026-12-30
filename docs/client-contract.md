@@ -613,11 +613,30 @@ write = ["owner/name"]
 
 - **Auth.** The delivery key of a VM `[vm_github] token_machines` names, and no other. `delivery = { "vm-b" = "vm-b-deliver" }` gives each VM one client name of its own, ending `-deliver`. The VM's machine token is refused (403): every session of the VM can use it. With no `delivery` written no token is served to anyone: a machine token is 403, and no token is 401. `token_machines` is a subset of `machine`: a VM it leaves out keeps everything else `machine` means and gets no token. A name `machine` lacks, or a `delivery` entry that is not as above, is 503. Another machine's token is 403, and so is the key of a VM that no group names; no token, a pass, a session's key or a sign-in is 401. A key that names a member who is no admin of the instance is 403. The body and the query are never read. The verb sends the token of the user that runs it, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
 - **The delivery key.** It may `POST /client/vm-github-tokens`, `POST /client/vm-release-autonomy` (below) and `POST /client/review-verdicts` ([Review verdicts](#review-verdicts)), at the root address or under the board's name, and nothing else: every other request that presents it (the board, its pages, messages, posts, every other `/client` route, `/mcp`) is 403, a route added later included, with one line in the server's log. This goes by the name ending `-deliver`, whatever the config says, so no other client should be given such a name. Mint it on the server (`stackshot client mint vm-b-deliver`), and in the VM keep it as the client token of a system user that no session can read.
-- **What a token may do.** `contents: write`, `pull_requests: write` and `metadata: read`, on the group's `write` repositories alone, and never `administration`, `workflows` or any organization right. Every token is asked with exactly those, so the App needs them. `permissions` holds `contents = "write"` and may hold `pull_requests = "write"` and `metadata = "read"`, nothing else, and `read` is left out or empty. A wider or misspelt value, an unknown key or an entry that cannot be read is 503 for every token machine: nothing is widened or passed over. The top-level `app_dir`, `write` and `read` give nobody a token.
+- **What a token may do.** `contents: write`, `pull_requests: write` and `metadata: read`, on the group's `write` repositories alone, and never `administration` or any organization right. Every token is asked with exactly those, so the App needs them; `workflows: write` is added for a pinned group alone (below). `permissions` holds `contents = "write"` and may hold `pull_requests = "write"`, `metadata = "read"` and `workflows = "write"`, nothing else, and `read` is left out or empty. The top-level `app_dir`, `write` and `read` give nobody a token.
+- **A group that cannot be used.** A wider or misspelt value, an unknown key or an entry that cannot be read is 503 for the machines that group names, and for no other: nothing is widened or passed over. So is a machine given repositories of one account by two groups. A `group` that is not one table a group, or a `token_machines` that `machine` does not cover, is 503 for every token machine. The server looks every ten minutes and reports a group, or the table, that cannot be used as a job alert ([the job alert](#a-failed-run-of-a-scheduled-job)) for the unit `vm-github-group.<name>` or `vm-github-config`; the item closes once it can be used. That needs `[job_alert] fallback_project`.
 - **Answer.** `{"tokens": {"<owner, lower case>": {"token", "expires_at", "repositories": ["owner/name"], "permissions": {...}}}}`: one token per owner, one hour each (`expires_at` in epoch seconds). The client writes exactly this object, mode 0600, replaced whole.
 - **Picking.** A caller takes the entry of the repository's owner.
 - **Refused.** 503 for a config that cannot be used (the groups, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
 - **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the delivery key stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also take the name out of `[vm_github] token_machines` (and `machine`).
+
+### `workflows: write` for one pinned group
+
+`permissions = { contents = "write", pull_requests = "write", workflows = "write" }` asks for `workflows: write` only when a pin file on the server names that group. The config alone never gives it. The path is fixed, `/etc/stackshot-vm-github/workflows-pin.toml`, and no config or environment setting moves it:
+
+```toml
+machine = "vm-b"                          # the group's one machine
+write = ["owner/one", "owner/two"]        # exactly its two write repositories
+```
+
+The group's `machines` is that one machine alone, and its `write` is those two repositories (case aside). Install it as root, from a file `pin.toml` with the two keys, and give the App the `workflows: write` permission:
+
+```sh
+sudo install -d -o root -g root -m 755 /etc/stackshot-vm-github
+sudo install -o root -g root -m 644 pin.toml /etc/stackshot-vm-github/workflows-pin.toml
+```
+
+The server reads it at every mint and refuses it unless the file is a regular file of mode 644, the file and every folder above it are owned by root and writable by neither group nor others, no part of the path is a symbolic link, and the server itself does not run as root. A file that is missing, refused, not those two keys or not matching leaves the group its other three permissions, with a line in the server's log. The pin does not protect against an account that can become root.
 
 ### Whether a VM's release may go without asking
 
