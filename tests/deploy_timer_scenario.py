@@ -208,8 +208,8 @@ class World:
         found = Api.comments.setdefault(str(number), [])
         found.append(comment(len(found) + 1, body, **kw))
 
-    def commit(self, name, file=None, message=None, verdict="PASS", reader="\n\nreader: example-reader"):
-        """A merged pull request, as the merge queue leaves it, with the verifier's comment (verdict=None: none); `reader` is what stands below its first line."""
+    def commit(self, name, file=None, message=None, verdict="PASS"):
+        """A merged pull request, as the merge queue leaves it, with the verifier's one-line comment (verdict=None: none)."""
         self.prs += 1
         number = int(message.split("#")[1].split()[0]) if message else self.prs
         git(self.author, "checkout", "-q", "-B", "topic")
@@ -222,7 +222,7 @@ class World:
         diff = git(self.author, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", f"main...{head}", "--")
         pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=self.author, env=ENV, input=diff + "\n", capture_output=True, text=True).stdout.split()[0]
         if verdict:
-            self.say(number, f"verify: {verdict} patch-id={pid} head={head}{reader}")
+            self.say(number, f"verify: {verdict} patch-id={pid} head={head}")
         git(self.author, "checkout", "-q", "main")
         git(self.author, "merge", "-q", "--no-ff", "-m", message or f"Merge pull request #{number} from someone/{name}", "topic")
         git(self.author, "push", "-q", "origin", "main")
@@ -232,6 +232,11 @@ class World:
         return sh(self.top, sys.executable, "-I", "-B", str(self.lib / "deploy_timer.py"), *args,
                   env={"PATH": f"{self.top / 'bin'}:{ENV['PATH']}", "STACKSHOT_DEPLOY_API": self.api, "STACKSHOT_DEPLOY_SETTINGS": str(self.top / "etc/settings.toml"),
                        "STACKSHOT_DEPLOY_STANDIN": "1", "HOME": str(self.top / "home"), **env})
+
+    def allow(self, sha, **env):
+        """`allow` with a reader for every PR `facts` says needs one."""
+        needs = re.findall(r"--reader ([0-9]+)=<session>", self.timer("facts", sha).stdout)
+        return self.timer("allow", sha, *[x for n in needs for x in ("--reader", f"{n}=example-reader")], **env)
 
     def patch(self, name, old, new):
         text = (self.lib / name).read_text()
@@ -259,7 +264,7 @@ class World:
 
     def go(self, **env):
         """Allow main's head, then one tick."""
-        a = self.timer("allow", self.main_head())
+        a = self.allow(self.main_head())
         if a.returncode:
             raise AssertionError((a.stdout, a.stderr))
         return self.timer(**env)
@@ -316,11 +321,11 @@ def scenarios(root, api):
     check("a green head with no allow is not deployed, and each receiver is asked once", w.head() == w.first and not w.read("deploys.log") and [c[1] for c in asked(w)] == ["projects/example-ops", "example-back"], (r.stdout, r.stderr, w.read("client.log")))
     r = w.timer("facts", new)
     check("`facts` prints the PASS with its account, the listed paths and the database answer, and records nothing",
-          all(x in r.stdout for x in ("PR #7 opened by the-builder", "verify PASS by the-bot", "reader example-reader", "listed paths touched (two readers): no", "database change: no", "merge queue passed")) and not w.allows(), (r.stdout, r.stderr))
+          all(x in r.stdout for x in ("PR #7 opened by the-builder", "verify PASS by the-bot", "reader not given", "`allow` needs: --reader 7=<session>", "listed paths touched (two readers): no", "database change: no", "merge queue passed")) and not w.allows(), (r.stdout, r.stderr))
     check("`allow` takes a full commit id only", w.timer("allow", new[:12]).returncode == 2 and not w.allows())
     r = w.timer("allow", w.first)
     check("`allow` of a commit that is not ahead of the server is refused", r.returncode == 1 and not w.allows(), (r.stdout, r.stderr))
-    r = w.timer("allow", new)
+    r = w.allow(new)
     check("`allow` prints the facts, then records that one commit", r.returncode == 0 and r.stdout.index("database change: no") < r.stdout.index("recorded") and w.allows() == [new], (r.stdout, r.stderr))
     r = w.timer()
     check("the allowed green commit is deployed by the timer", r.returncode == 0 and w.head() == new and w.read("state/last-good").strip() == new, (r.stdout, r.stderr))
@@ -336,7 +341,7 @@ def scenarios(root, api):
 
     w = world()
     one = w.commit("one")
-    w.timer("allow", one)
+    w.allow(one)
     two = w.commit("two")
     w.timer()
     check("a merge after the allow: the allowed commit is deployed, the newer one waits", w.head() == one, (w.head(), one, two))
@@ -347,7 +352,7 @@ def scenarios(root, api):
         w = world()
         new = w.commit(f"new-{next(n)}")
         table[new] = value
-        w.timer("allow", new)
+        w.allow(new)
         w.timer()
         r = w.timer()
         check(f"{what}: allowed but not deployed, one alarm to each receiver", w.head() == w.first and not w.read("deploys.log") and [c[1] for c in alarms(w)] == ["projects/example-ops", "example-back"], (r.stdout, r.stderr, w.read("client.log")))
@@ -368,7 +373,7 @@ def scenarios(root, api):
     check("the check after a deploy fails: back to the commit live before", w.head() == w.first and w.read("deploys.log").splitlines()[-1] == f"to={w.first} rollback=1", (r.stdout, r.stderr, w.read("deploys.log")))
     check("…last-good is not the failed commit", w.read("state/last-good").strip() == w.first, w.read("state/last-good"))
     check("…an alarm to both says so and the record too", "not tried again" in alarms(w)[0][2] and [c[1] for c in alarms(w)] == ["projects/example-ops", "example-back"] and w.records()[-1]["outcome"] == "rolled back" and not w.calls("released"), w.read("client.log"))
-    r = w.timer("allow", bad)
+    r = w.allow(bad)
     check("…and it cannot be allowed again", r.returncode == 1 and "not tried again" in r.stderr, (r.stdout, r.stderr))
     git(w.author, "rm", "-q", "unhealthy")
     fixed = w.commit("fixed")
@@ -390,7 +395,7 @@ def scenarios(root, api):
     db = w.commit("db", file="stackshot/registry/migrations/0099_x.sql")
     r = w.timer()
     check("the question names a database change", w.head() == w.first and "0099_x.sql" in asked(w)[0][2], (r.stdout, r.stderr, w.read("client.log")))
-    r = w.timer("allow", db)
+    r = w.allow(db)
     check("…and `allow` prints it", "database change: yes: stackshot/registry/migrations/0099_x.sql" in r.stdout, r.stdout)
     w.timer()
     check("…and after it the commit is deployed", w.head() == db and w.records()[-1]["db"] is True, w.head())
@@ -427,7 +432,7 @@ def scenarios(root, api):
 
     w = world()
     new = w.commit("new")
-    w.timer("allow", new)
+    w.allow(new)
     w.timer("stop", "looking", "at", "it")
     r = w.timer()
     check("the stop switch: no deploy, and it says why", w.head() == w.first and "stopped: looking at it" in r.stdout and "STOPPED: looking at it" in w.timer("status").stdout, r.stdout)
@@ -503,7 +508,7 @@ def scenarios(root, api):
     (w.top / "no-way-back").write_text("")
     w.timer()
     later = w.commit("later")
-    w.timer("allow", later)
+    w.allow(later)
     r = w.timer()
     check("…when that fails: stopped, alarmed, pending kept and a later merge waits", r.stdout.startswith("stopped") and w.head() == w.first and state(w)["pending"]["to"] == new and "not done" in alarms(w)[0][2], (r.stdout, r.stderr, w.read("client.log")))
     (w.top / "no-way-back").unlink()
@@ -557,23 +562,35 @@ def scenarios(root, api):
         check(f"a merged PR with {what}: not allowed, not deployed, and `facts` says both", a.returncode == 1 and not w.allows() and w.head() == w.first and not w.read("deploys.log") and "verify" in a.stderr
               and "THE TIMER WILL REFUSE" in said and "ALLOW WILL REFUSE" in said, (a.stderr, r.stdout, r.stderr, said))
 
-    for what, reader in (("names no reader", ""), ("names its reader in running words only", "\n\nRead by example-reader."), ("leaves the reader unfilled", "\n\nreader: <session>")):
-        w = world()
-        new = w.commit("new", reader=reader)
-        r = w.timer("allow", new)
-        check(f"a PASS that {what}: `allow` refuses and records nothing", r.returncode == 1 and not w.allows() and "reader: <session>" in r.stderr, (r.stdout, r.stderr))
+    w = world()
+    new = w.commit("new", message="Merge pull request #7 from someone/topic")
+    two = w.commit("two")
+    r = w.timer("facts", two)
+    check("`facts` says which PRs need a reader", "`allow` needs: --reader 7=<session> --reader 102=<session>" in r.stdout, r.stdout)
+    for what, given, want in (("with no --reader", (), "--reader 7=<session>"), ("with a reader for one of its two PRs", ("7=a",), "PR #102 has no --reader"),
+                              ("with a --reader for a PR outside the range", ("7=a", "102=b", "9=c"), "PR #9, which is not merged in this range")):
+        r = w.timer("allow", two, *[x for v in given for x in ("--reader", v)])
+        check(f"`allow` {what}: refused, nothing recorded", r.returncode == 1 and not w.allows() and want in r.stderr, (r.stdout, r.stderr))
+    for what, words in (("a reader of two words", ("--reader", "7=two words")), ("an empty reader", ("--reader", "7=")), ("an unfilled reader", ("--reader", "7=<session>")),
+                        ("a PR named twice", ("--reader", "7=a", "--reader", "7=b")), ("--reader with no value", ("--reader",))):
+        r = w.timer("allow", two, *words)
+        check(f"`allow` with {what}: usage, nothing recorded", r.returncode == 2 and not w.allows(), (r.stdout, r.stderr))
+    r = w.timer("allow", two, "--reader", "7=reader-a", "--reader", "102=reader_b.2")
+    seven, other = r.stdout.split("PR #7 opened")[-1].split("PR #102 opened") if "PR #102 opened" in r.stdout else ("", "")
+    check("each PR's reader is printed on its own PASS line", r.returncode == 0 and "reader reader-a" in seven and "reader reader_b.2" in other and "reader reader-a" not in other, (r.stdout, r.stderr))
+    check("…and recorded in the allow's file", (w.top / "gate/allow" / two).read_text().splitlines()[1:] == ["reader 7=reader-a", "reader 102=reader_b.2"], w.allows())
 
     w = world()
     new = w.commit("new")
     head = git(w.author, "rev-parse", "topic")
     for c in Api.comments["101"]:
         c["body"] = c["body"].replace(f"head={head}", f"head={'1' * 40}")
-    r = w.timer("allow", new)
+    r = w.allow(new)
     check("a PASS that names another head, for the same diff: `allow` refuses", r.returncode == 1 and not w.allows() and f"head={head}" in r.stderr, (r.stdout, r.stderr))
 
     w = world()
     new = w.commit("new")
-    w.timer("allow", new)
+    w.allow(new)
     for c in Api.comments["101"]:
         c["body"] = re.sub("patch-id=[0-9a-f]{40}", f"patch-id={'0' * 40}", c["body"])
     r = w.timer()
@@ -582,7 +599,7 @@ def scenarios(root, api):
     w = world()
     new = w.commit("new")
     (w.top / "forge").write_text("")
-    said = [w.timer("facts", new), w.timer("allow", new), w.timer("status")]
+    said = [w.timer("facts", new), w.allow(new), w.timer("status")]
     text = "".join(r.stdout + r.stderr for r in said)
     check("what deployed code prints is not shown by `facts`, `allow` or `status`", all(r.returncode == 0 for r in said) and "forged" not in text and chr(27) not in text, text)
     r = w.timer()
@@ -731,11 +748,11 @@ def scenarios(root, api):
 
     w = world()
     one = w.commit("one")
-    w.timer("allow", one)
+    w.allow(one)
     two = w.commit("two")
-    w.timer("allow", two)
+    w.allow(two)
     check("a newer allow removes the older one", w.allows() == [two], w.allows())
-    w.timer("allow", one)
+    w.allow(one)
     w.timer()
     check("…and a deploy removes every older allow", w.head() == two and not w.allows(), (w.head(), w.allows()))
 
@@ -759,13 +776,13 @@ def anonymous(world):
     git(w.author, "push", "-q", "-f", "origin", "main")
     diff = git(w.author, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", f"{w.first}...{head}", "--")
     pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=w.author, env=ENV, input=diff + "\n", capture_output=True, text=True).stdout.split()[0]
-    verdict = f"verify: PASS patch-id={pid} head={head}\n\nreader: example-reader"
+    verdict = f"verify: PASS patch-id={pid} head={head}"
     stranger = ("User", 4242, "the-bot[bot]")
     w.say(101, verdict, by=stranger)
-    r = w.timer("allow", new)
+    r = w.allow(new)
     check("a stranger's `verify: PASS`, under the bot's login, is not a verdict", passed and r.returncode == 1 and not w.allows() and "no verify PASS" in r.stderr, (r.stdout, r.stderr))
     w.say(101, verdict)
-    r = w.timer("allow", new)
+    r = w.allow(new)
     check("the bot account's is, read with no token and no gh", r.returncode == 0 and w.allows() == [new], (r.stdout, r.stderr))
     w.say(101, "verify: FAIL")
     for _ in range(120):
@@ -785,21 +802,21 @@ def anonymous(world):
     w.patch("deploy_timer.py", "RETRY = 0 ", "RETRY = 600 ")
     w.patch("deploy_timer.py", "PER_READ = 0 ", "PER_READ = 90 ")
     Api.main[new] = "going"
-    w.timer("allow", new)
+    w.allow(new)
     Api.seen.clear()
     w.timer()
     first = len(Api.seen)
     r = w.timer()
     check("an allowed commit that is not ready is not read again at the next tick", first == 3 and len(Api.seen) == first and "asked again" in r.stdout, (Api.seen, r.stdout))
     Api.main[new] = "passed"
-    w.timer("allow", new)
+    w.allow(new)
     Api.seen.clear()
     w.timer()
     check("…a new allow looks at once; the deploying tick's reads, the server account's two included", w.head() == new and len(Api.seen) == 9, Api.seen)
 
     w = world()
     new = w.commit("new")
-    w.timer("allow", new)
+    w.allow(new)
     Api.limited.append(True)
     try:
         r = w.timer()
@@ -841,13 +858,13 @@ def owners(world):
     for what, name in (("the settings", "etc/settings.toml"), ("the allow folder", "gate/allow"), ("the state folder", "gate"), ("the program", "lib/deploy_unit.py"), ("the program's folder", "lib"), ("the stop file", "gate/stop")):
         w = world()
         new = w.commit("new")
-        w.timer("allow", new)
+        w.allow(new)
         if name == "gate/stop":
             (w.top / name).write_text("x")
         path = w.top / name
         mode = path.stat().st_mode
         path.chmod(mode | 0o020)
-        r, a = w.timer(), w.timer("allow", new)
+        r, a = w.timer(), w.allow(new)
         check(f"{what} writable by another account: the tick and `allow` refuse", r.returncode == 1 and a.returncode == 1 and "writable" in r.stderr and w.head() == w.first and not w.read("deploys.log"), (r.stdout, r.stderr, a.stderr))
 
     w = world()

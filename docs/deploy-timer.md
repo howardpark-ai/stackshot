@@ -36,19 +36,21 @@ The people who allow commits need their own login on the server with `sudo`, nev
 ## Allowing a commit
 
     ssh <server> sudo stackshot-deploy facts <full commit id>
-    ssh <server> sudo stackshot-deploy allow <full commit id>
+    ssh <server> sudo stackshot-deploy allow <full commit id> --reader <PR>=<session> [--reader <PR>=<session> ...]
 
-Both print, for each merged PR since the live commit, who opened it and every `verify: PASS` comment that covers its diff (the account, the time, the head, the reader and what else the comment says), then the listed paths touched and whether a database changes.
+Both print, for each merged PR since the live commit, who opened it and every `verify: PASS` comment that covers its diff (the account, the time, the head, the reader you gave and what else the comment says), then the listed paths touched and whether a database changes.
 
-`allow` records the yes only when every merged PR in that range has a PASS comment in this form, and otherwise refuses and names what is missing:
+`allow` records the yes only when every merged PR in that range has both of these, and otherwise refuses and names what is missing:
 
-    verify: PASS patch-id=<40 hex> head=<the PR's merged head, 40 hex>
+- a PASS comment whose one line names the PR's merged head; `PASS+NOTES` counts as `PASS`, and a PASS that names an earlier head does not count, even for the same diff:
 
-    reader: <the reader's session>
+      verify: PASS patch-id=<40 hex> head=<the PR's merged head, 40 hex>
 
-`PASS+NOTES` counts as `PASS`. The `reader:` line stands on its own, anywhere below the first line, and holds one word of letters, digits, `.`, `_` or `-`. A PASS that names an earlier head does not count, even for the same diff.
+- a `--reader <PR>=<session>` from the person allowing; the session is one word of letters, digits, `.`, `_` or `-`, starting with a letter or digit.
 
-The command does not judge who the reader is: the comments are written by shared accounts. Whoever allows checks that the reader is not the author, that a path on `.github/second-review-paths` had two readers, and the database changes.
+`facts` ends each range with the `--reader` words `allow` needs. A `--reader` for a PR that is not merged in the range is refused. The readers are recorded in the allow's file, which only root writes, and printed on that PR's PASS lines.
+
+The command does not judge who the reader is: the comments are written by shared accounts, so it takes the name from whoever allows. That person checks that the reader is not the author, that a path on `.github/second-review-paths` had two readers, and the database changes.
 
 An allow is for one commit and is spent when its deploy starts, whatever the outcome; a newer allow or deploy removes the unused allows of older commits. The tick deploys the newest allowed commit on main's own line ahead of the live one, so a merge after the allow does not undo it. With none allowed it asks once, by alarm, for main's head, without saying that its runs passed: `facts` reads that.
 
@@ -129,7 +131,7 @@ A deploy under way finishes, with its check; no other starts. Stop before going 
 Do this on a throwaway instance, never the live one: its own machine or server account, checkout, config and port, its own install of the timer, with a `board_url` that reaches it (`http://127.0.0.1:<port>` will do) and `alarm_to` naming a receiver on it.
 
 1. Put the checkout one merge behind: `git reset --keep origin/main~1`. That merge's PR needs its `verify: PASS`.
-2. Set `enabled = true` and `drill_allowed = true`, then `sudo stackshot-deploy allow <main's head>`.
+2. Set `enabled = true` and `drill_allowed = true`, then `sudo stackshot-deploy allow <main's head> --reader <that PR>=<session>`.
 3. Run `sudo STACKSHOT_DEPLOY_DRILL=<main's head> stackshot-deploy`.
 
 The tick deploys main's head for real, counts its check as failed, goes back with `deploy.sh`'s rollback and sends the alarm. Then the checkout is at `origin/main~1` again, `status` lists the head as failed, and `deploy-record.jsonl` says `rolled back`. `tests/run-suite deploy_timer` walks the same paths with stand-ins.
