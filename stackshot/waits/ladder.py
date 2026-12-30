@@ -116,7 +116,7 @@ def action(rec: dict[str, Any], status: str, at: float, floor: float, now: float
         return name               # the hand-off audit decided it is due (its clock, a turn that ended with no write): the mover is asked whatever its pane shows
     clock_only = background and step >= 1      # a background mover's later rungs are timed by the ladder's own clock
     if clock_only and live and not gone and name in ("cold", "builder"):
-        return _main_due(rec, floor, now, minutes)      # a live background agent is asked, not replaced (an item the hand-off audit entered as gone, two failed pushes with no delivery, is not held by a heartbeat that still shows the pane): its silence goes to the project's -main agent instead
+        return _main_due(rec, floor, now, minutes)      # a live background agent is asked, not replaced (an item the hand-off audit entered as gone is not held by a heartbeat that still shows the pane): its silence goes to the project's -main agent instead
     if not gone and not clock_only and not _lv.is_idle(status, at):
         return ""
     start = max(0.0 if gone or clock_only or name == "look" else float(at), float(floor or 0), float(rec.get("last") or 0))      # the look is due `look` minutes after the ask, whenever the pane went idle: it only has to be idle then

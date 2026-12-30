@@ -35,7 +35,7 @@ def still_defined(names):
 
 
 # ---- the rules that name what one module may not reach
-ROSTER_NAMES = {"roster_build", "ROSTER", "other_roles_by_board"}
+ROSTER_NAMES = {"roster_build", "roster_held", "ROSTER", "other_roles_by_board"}
 def membership_reads(tree, path):
     return imports_any(tree, path, ("stackshot.core.roster",)) + sorted(ROSTER_NAMES & used(tree)) + names_file(tree, "roster.json")
 WRITES = {"_save", "stackshot_update", "stackshot_create", "update_unlocked", "update_item"}

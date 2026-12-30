@@ -1,5 +1,5 @@
 """Scenario test for the deploy unit (tools/deploy_unit.py, units/stackshot-deploy.service.in, docs/deploy-unit.md): real git, a local bare repository standing for GitHub, a server checkout and a release checkout of it,
-a loopback server standing for GitHub's REST API, and stand-ins for deploy.sh, tools/board_health.py and stackshot/core/config.py. No systemd, no network beyond loopback, no live server. The scratch folder is removed when the suite ends."""
+a loopback server standing for GitHub's REST API, and stand-ins for deploy.sh, tools/board_health.py, stackshot/core/config.py and stackshot/github/ghsync.py. No systemd, no network beyond loopback, no live server. The scratch folder is removed when the suite ends."""
 import fcntl
 import http.server
 import json
@@ -43,6 +43,11 @@ sys.exit(1 if bad else 0)
 """
 CONFIG = """import pathlib, sys
 print(pathlib.Path(__file__).resolve().parents[3] / "state")
+"""# the server's token lookup: what ../token holds, "" with no such file
+GHSYNC = """import pathlib
+def token():
+    p = pathlib.Path(__file__).resolve().parents[3] / "token"
+    return p.read_text() if p.exists() else ""
 """
 
 ENV = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
@@ -62,10 +67,14 @@ def git(cwd, *args, **kw):
 class Api(http.server.BaseHTTPRequestHandler):
     """main's push runs as GitHub lists them. Every commit's run passed unless `runs` says otherwise: sha -> None (no run), or (status, run conclusion, tests step's conclusion). `answer` = (code, headers, body) replaces every reply."""
     runs, ids, asked, answer, once = {}, {}, [], None, []
+    signed, refuses = [], None   # each request's Authorization header; a code that answers every request that carries one
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         Api.asked.append(url.path + ("?" + url.query if url.query else ""))
+        Api.signed.append(self.headers.get("Authorization"))
+        if Api.refuses and self.headers.get("Authorization"):
+            return self.reply(Api.refuses, {}, "{}")
         if Api.once:
             return self.reply(*Api.once.pop(0))
         if Api.answer:
@@ -101,7 +110,7 @@ class World:
         self.origin, self.release, self.server = root / "origin.git", root / "release", root / "server"
         git(root, "init", "--quiet", "--bare", "-b", "main", str(self.origin))
         git(root, "clone", "--quiet", str(self.origin), str(self.release))
-        for rel, text in (("deploy.sh", DEPLOY), ("tools/board_health.py", HEALTH), ("stackshot/core/config.py", CONFIG), ("tools/deploy_unit.py", UNIT.read_text())):
+        for rel, text in (("deploy.sh", DEPLOY), ("tools/board_health.py", HEALTH), ("stackshot/core/config.py", CONFIG), ("stackshot/github/ghsync.py", GHSYNC), ("tools/deploy_unit.py", UNIT.read_text())):
             (self.release / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.release / rel).write_text(text)
         (self.release / "deploy.sh").chmod(0o755)
@@ -298,6 +307,38 @@ def judged(world):
     check("going back to an older commit: the boards are asked with the check read before the move, not the older commit's", r.returncode == 0 and w.head() == older_checker and not (w.d / "old-checker-ran").exists(), (r.stdout, r.stderr, old != new))
 
 
+def signed_reads(world):
+    """main's run is read with the server's token where it has one."""
+    w = world("signed")
+    base = w.head()
+    value = "stand-in-token-value"
+
+    def asked(token, refuses=None):
+        git(w.server, "reset", "--quiet", "--hard", base)
+        (w.d / "state/last-good").unlink(missing_ok=True)
+        if token is None:
+            (w.d / "token").unlink(missing_ok=True)
+        else:
+            (w.d / "token").write_text(token)
+        new = w.commit(f"new{len(w.records())}")
+        rid = w.write(new, base)
+        Api.signed[:], Api.refuses = [], refuses
+        r = w.run()
+        Api.refuses = None
+        said = r.stdout + r.stderr + w.result(rid).stdout + w.state("deploy-record.jsonl")
+        return r.returncode == 0 and w.head() == new, said
+
+    ok, said = asked(value + "\n")
+    check("the server has a token: both reads of main's run carry it, and it is nowhere in what the unit says or records", ok and Api.signed == [f"Bearer {value}"] * 2 and value not in said, (Api.signed, said))
+    ok, said = asked(None)
+    check("the server has none: main's run is read without one", ok and Api.signed == [None, None], (Api.signed, said))
+    for code in (401, 403):
+        ok, said = asked(value, code)
+        check(f"GitHub answers {code} to the token: each read is made again without it", ok and Api.signed == [f"Bearer {value}", None] * 2 and value not in said, (Api.signed, said))
+    ok, said = asked("two words " + value)
+    check("a token that cannot go in a header is not sent, and not quoted", ok and Api.signed == [None, None] and value not in said, (Api.signed, said))
+
+
 def scenarios(root):
     def world(name):
         (root / name).mkdir()
@@ -380,6 +421,7 @@ def scenarios(root):
 
     judged(world)
     checked_push(world)
+    signed_reads(world)
 
     w = world("locked")
     (w.d / "state").mkdir()

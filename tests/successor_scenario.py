@@ -233,7 +233,7 @@ check("5 server: only the told line is wider than 240 characters (400): a projec
       and all(len(ST.log_of(m_)[0]["text"]) <= 240 for m_ in (m_c, m_e)), [len(ST.log_of(m_)[0]["text"]) for m_ in (m_c, m_d, m_e)])
 check("6 server: the owner's item, his wait, a live mover's item, a closed item, a held item, a held wait and a server-labelled mover are as they were, byte for byte", all(raw(i) == before[i] for i in (104, 105, 107, 109, 113, 114, 115)),
       [i for i in (104, 105, 107, 109, 113, 114, 115) if raw(i) != before[i]])
-# 5b: a failed push of the hand-off notice. A background agent's is sent once more and a second failure sends the item down the hand-off steps (handoff_fallback); a front agent's (102, a front-only project) is
+# 5b: a failed push of the hand-off notice. A background agent's is sent once more, and a second failure sends the item down the hand-off steps (handoff_fallback) only when its pane is gone; a front agent's (102, a front-only project) is
 # neither sent again nor laddered (the ladder's last rung would ask the project's -main agent, maybe the same one): the failure is a History line and the item stays with it
 FALLBACKS = []; _real_fb = handoff_svc.handoff_fallback
 handoff_svc.handoff_fallback = lambda gid, why, *a, **k: FALLBACKS.append((gid, why)) or []
@@ -247,7 +247,13 @@ try:
     handoff_svc.handoff_pushed("a108", "bgp-back", "failed", "boom")
     check("5b server: …a background agent's first failed push is sent once more, as before", [t[1] for t in TOLD if "108" in t[0]] in ([U["bgp-back"]], ["bgp-back"]) and FALLBACKS == [], (TOLD, FALLBACKS))
     handoff_svc.handoff_pushed("a108", "bgp-back", "failed", "boom")
-    check("5b server: …and its second sends the item down the hand-off steps", [g for g, _w in FALLBACKS] == ["a108"], FALLBACKS)
+    check("5b server: …and its second leaves the item with it while its pane is there", FALLBACKS == [] and any("could not be delivered" in e["text"] for e in ST.log_of(rd(108)["metadata"])), (FALLBACKS, ST.log_of(rd(108)["metadata"])))
+    _real_pane, handoff_svc.handoff_pane = handoff_svc.handoff_pane, lambda who, idx=None: "its pane has been gone for hours"
+    try:
+        handoff_svc.handoff_pushed("a108", "bgp-back", "failed", "boom")
+    finally:
+        handoff_svc.handoff_pane = _real_pane
+    check("5b server: …and a failed push to a pane that is gone sends the item down the hand-off steps", [g for g, _w in FALLBACKS] == ["a108"], FALLBACKS)
 finally:
     handoff_svc.handoff_fallback = _real_fb
 snap = {i: raw(i) for i in [*range(101, 110), 112, 113, 114, 115]}; TOLD.clear()

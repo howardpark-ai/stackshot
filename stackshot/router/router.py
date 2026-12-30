@@ -1892,7 +1892,7 @@ def build_argv(system: str | None = None, model_name: str | None = None, lane: s
     cli = ["-p", "--model", model_name or model(), "--tools", "", "--output-format", "json", "--no-session-persistence", "--disable-slash-commands",
            "--strict-mcp-config", "--safe-mode", "--setting-sources", "project", "--system-prompt", RUBRIC if system is None else system, *_list("extra_args", [])]
     unset = " ".join(f"-u {n}" for n in names)
-    put = [f"{k}={v}" for k, v in (env or {}).items()]
+    put = [f"{k}={v}" for k, v in {**(env or {}), "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1"}.items()]     # model calls pass no file attachments
     if _conf("login_shell", True) not in (False, "false", "no", "0"):
         script = ('for v in $(compgen -e); do case "$v" in ANTHROPIC_*|CLAUDE_CODE_USE_*) unset "$v";; esac; done; '
                   f'exec env {unset} "$@"')

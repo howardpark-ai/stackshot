@@ -1965,7 +1965,7 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     those lines (the recycle pass sends through here too). `result`, when given, is filled in by the thread: {"ok": bool, "why": str}, plus "repeat" when the taker just had a line about these items and this one was not pushed (the migration's send_wake waits for it).
     a notice for a front agent first passes front_gate (its kind: progress | close | stuck | exempt, from tell_kind's hint, else from the tag); a held one returns None like "no owner".
     A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
-    or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
+    or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered; it moves on only when the mover's pane is gone);
     with none awake the item records it undelivered and nobody is pushed (a front agent is never on the order). A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
     if _owner_ok.held(gid):      # no agent hears of an item that waits for the owner's OK
         return None

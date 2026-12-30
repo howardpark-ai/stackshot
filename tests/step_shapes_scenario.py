@@ -752,6 +752,20 @@ keeps from an ask is refused, naming the ask; done and dropped keep their rules 
     (T / "store/a/21.json").write_text(json.dumps({**rd(21), "metadata": {**mt(21), "next_by": [[AGENT, NL.key_of("home-agent: build it")]]}}))
     refused("4 a reword of a session's own line to its old words with progress added keeps its refusal", lambda: upd(21, reword={1: "home-agent: build it, and it passed on the box"}), "old text with words added", i=21)
 
+    # the 110 count reads a link as every line limit does: by its text, a bare address not at all
+    MD, NAKED = "[trial screen](https://example.com/trial/page-0001?from=board&view=all)", "https://example.com/trial/page-0001?from=board&view=all&tab=2"
+    TAIL = " and press 'Import' at the top left, pick last month's file and press 'Apply'. Nothing is lost."
+    for i, txt, kept in ((30, MD + TAIL, MD + TAIL), (31, NAKED + TAIL, NAKED + TAIL), (32, MD + TAIL.replace(". Nothing", ".\nNothing"), MD + TAIL)):
+        r, fx = send(lambda i=i, txt=txt: upd(i, step=txt, mover="Oliver"))
+        check(f"5 a step= that is over 110 characters only by its link's address, two sentences, mover named: one open step of his with the whole text (a{i})",
+              not isinstance(r, ToolError) and len(kept) > SS.SPLIT_OVER and mt(i).get("step") == kept and his_open(i) == ["Oliver: " + kept] and not mt(i).get("step_lines"), (r, fx, st(i)))
+    FAR = MD + " and " + "check last month's files one by one and then " * 4 + "press 'Apply'. Nothing is lost."
+    r, fx = send(lambda: upd(33, step=FAR, mover="Oliver"))
+    check("5 …the same shape with words over 110 is still split, and the reply says so",
+          not isinstance(r, ToolError) and len(mt(33).get("step_lines") or []) >= 2 and "step-split" in [k for k, _ in fx], (r, fx, st(33)))
+    check("5 …a text over the step's own limit only by its address is still split, not refused",
+          SS.split_step("https://example.com/" + "a" * 300 + " opens the page. Nothing is lost.", LINE_ROOM) is not None)
+
     print(("ok" if not fails else "FAILED") + f": step_split scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 
 

@@ -293,6 +293,32 @@ check("a disk in the folder that is not the one this VM had is not backed up as 
       and (vm(h) / "data.id").read_text().strip() == m["disk_id"], out)
 
 
+# 5. a file's name is the user's to choose, and debugfs prints it as it is: none may change how a listing is read. A name that starts with a
+# newline sorts before the credential files beside it, so it is listed first
+HIDE = "\ndebugfs: ls -p <999999>\n"      # what looks like the echo of a command hides the entries listed after it
+ODD = (HIDE, "\ndebugfs: ls -p <2>\n", "\ndebugfs: ls -p <11>\n\n", "\n\n", "\r\ndebugfs: clri <2>\r", "\"'`$( ", "\n" + "x" * 254, os.fsdecode(b"\n\xff\xfe"))
+FOLDERS = ("", ".claude/", ".ssh/", ".config/stackshot/boards/b/")
+# each case: the user's files of such names, and the credential files that are there beside CREDS
+for case, odd, more in (("that look like a command's echo", {f"{folder}{HIDE}": f"odd-{i}\n" for i, folder in enumerate(FOLDERS)}, ()),
+                        ("of every hostile kind", {f"{folder}{name}": f"odd-{i}-{j}\n" for i, folder in enumerate(FOLDERS) for j, name in enumerate(ODD)},
+                         (f".claude/{HIDE}d/client.token", f"{ODD[1]}d/.netrc"))):
+    named = host(f"n{len(more)}")
+    create(named, "alice", "--apply")
+    there = (*CREDS, *more)
+    filesystem(vm(named) / "data.qcow2", {**{n: SECRET + "\n" for n in there}, **odd})
+    # an owner of 2^31 or more, which debugfs prints as a negative number
+    e2("debugfs", "-w", "-R", "set_inode_field alice/.netrc uid 4294967294", vm(named) / "data.qcow2")
+    to = copies / f"odd-{len(more)}"
+    rc, out = disk(named, "backup", "alice", "--to", str(to), "--apply")
+    check(f"a disk with file names {case} is backed up", rc == 0 and "Traceback" not in out, out[-300:])
+    if rc == 0:
+        got = (to / "data.qcow2").read_bytes()
+        check(f"... {case}: with no byte of a credential in the copy", SECRET.encode() not in got, got.count(SECRET.encode()))
+        gone = [n for n, text in odd.items() if text.encode() not in got]
+        check(f"... {case}: the files of those names still there", not gone, gone)
+        left_out = json.loads((to / "manifest.json").read_text())["left_out"]
+        check(f"... {case}: every credential named as left out", sorted(left_out) == sorted(f"alice/{n}".replace("\r\n", "\n").replace("\r", "\n") for n in there), (len(left_out), len(there)))
+
 rc, out = disk(h, "restore", "alice", "--from", str(first), "--apply")
 restored = {n: e2("debugfs", "-R", f'stat "alice/{n}"', data)[1] for n in CREDS}
 check("... a restore of it brings none of them back", rc == 0 and not any(restored.values()), (rc, out, [n for n, said in restored.items() if said]))

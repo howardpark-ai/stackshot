@@ -719,7 +719,8 @@ Underneath it is `GET /client/consents?member=<name>` with the machine token (`k
 
 - **Rows.** `{"consents": [{"item": "<board name>#N", "anchor": <the anchor id the wait stands on>, "condition", "member", "source"}]}`: one per open item of this board whose consent record names the member and is in state A. The fields are the record's own; no text of the source is in them.
 - **Empty.** `[]` while `[consent] enforce_from` is unset, on a personal board, and for a member with no `personal_board`.
-- **Refused.** 400 without a member; 401 without a machine token.
+- **Whose.** A token that records a member who is no admin of the instance reads that member's rows alone (name or alias). A token of an instance admin, and one that records no member, read for any member.
+- **Refused.** 400 without a member; 401 without a machine token; 403 when a member's token names anyone else, with one log line.
 - **Tool text.** `tool-text`: a client call only, no MCP tool changes.
 
 ## The twin a member's personal board keeps

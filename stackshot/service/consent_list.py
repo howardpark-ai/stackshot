@@ -6,7 +6,9 @@ consent is in state A for that member. This read is that list: one row per open 
     {"consents": [{"item": <the item id as shown>, "anchor": <the anchor id the wait stands on>, "condition": <what the wait is for>, "member": <the member>, "source": <the source as the member names it>}]}
 
 The rows hold the consent record's own fields and the anchor id, never text of the source. The list is empty while `[consent] enforce_from` is unset, on a personal board, and for a member with no
-`personal_board` (nobody could watch for them). A call without `?member=` is refused."""
+`personal_board` (nobody could watch for them). A call without `?member=` is refused.
+
+A caller held as one member (member_scope.held_member) reads that member's rows alone: any other name is refused with 403. Every other caller reads for any member."""
 from __future__ import annotations
 
 import json
@@ -20,6 +22,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import consent as _consent
 from stackshot.model.ids import _norm_id
 from stackshot.service import consent_ask as _ask
+from stackshot.service import member_scope as _scope
 from stackshot.service import watching as _watching
 from stackshot.service.items import readable_rows
 from stackshot.model.item import is_open, meta_of
@@ -61,8 +64,11 @@ def rows(member: str) -> list[dict[str, str]]:
 
 
 def payload(params: dict[str, str]) -> tuple[int, str, str]:
-    """The read → (status, content type, body): 400 when no member is named."""
+    """The read → (status, content type, body): 400 when no member is named, 403 when a held caller names anyone but their own member."""
     member = str(params.get("member") or params.get("key") or "").strip()      # `client.py get consents <member>` sends the name as the key
     if not member:
         return 400, "text/plain", "member = the member whose personal board asks (consents?member=<name>, or key=<name> as `client.py get consents <member>` sends it)"
+    who = _scope.CALLER.get()
+    if _scope.held_member(who) and getattr(_members.person_of(member), "name", None) != _scope.agent_member_of(who):
+        return 403, "text/plain", "member = your own name: a member's token reads the consents of its own member alone"
     return 200, "application/json", json.dumps({"consents": rows(member)}, ensure_ascii=False)

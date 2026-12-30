@@ -417,11 +417,12 @@ check("sala_rows: a box that never answers is None at the read's own limit, logg
 setbox(**FAST)
 # the router's call
 fresh()
-script(".local/bin/claude", 'cat > "$HOME/call-stdin.txt"; printf \'{"result": "ruled from %s", "is_error": false, "usage": {"input_tokens": 3}}\' "$(pwd)"; echo "$@" > "$HOME/call-args.txt"\n')
+script(".local/bin/claude", 'cat > "$HOME/call-stdin.txt"; printf \'{"result": "ruled from %s", "is_error": false, "usage": {"input_tokens": 3}}\' "$(pwd)"; echo "$@" > "$HOME/call-args.txt"; echo "$CLAUDE_CODE_DISABLE_ATTACHMENTS" > "$HOME/call-noattach.txt"\n')
 out = router.run_call("a notice with 'quotes' and $(x) and\nnewlines", None, "sonnet")
 check("router call: runs on the box, the message on its standard input, the answer parsed", out["status"] == "ok" and (BOX / "call-stdin.txt").read_text() == "a notice with 'quotes' and $(x) and\nnewlines", out)
 cwd_used = out["text"].split("ruled from ")[-1]
 check("router call: in an empty temporary directory made on the box (the prefix the puller knows) and removed there", os.path.basename(cwd_used).startswith("stackshot-router-") and not os.path.exists(cwd_used), cwd_used)
+check("router call: the box's CLI has file attachments off", (BOX / "call-noattach.txt").read_text().strip() == "1", (BOX / "call-noattach.txt").read_text())
 check("router call: its arguments reached the box's CLI whole", "--tools" in (BOX / "call-args.txt").read_text() and "--setting-sources" in (BOX / "call-args.txt").read_text())
 fresh(); mode("down")
 out = router.run_call("x", None, "sonnet")

@@ -8,6 +8,7 @@ so is the router (router_live, with the anchors and routing modules it reads): k
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -22,6 +23,7 @@ from stackshot.core import atomic as _atomic
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _filecache
 from stackshot.core import passmemo as _pm
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
@@ -771,6 +773,84 @@ def roster_build(ents: dict | None = None, pages: dict | None = None, others: di
                                 fields=_bf.fields() if fields is None else fields,
                                 other_records=_boards.other_records_by_board() if records is None else records,
                                 loose=loose)
+
+
+# ---------------------------------------------------------------------------- the held roster
+# A build is over 100 ms of CPU and a request of the client API asks for the roster once for each session, so one build is kept for the whole process until something it was built from changes.
+_HELD: "tuple[tuple, Any] | None" = None      # (what `_roster_inputs` said when it was built, the roster)
+_HELD_LOCK = threading.RLock()                # one build at a time: the requests that wait for it take what it built
+
+
+def _file_stamp(path: Path) -> "tuple[int, int, int, int] | None":
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+
+
+def _roster_inputs() -> "tuple[tuple, int]":
+    """(one comparable value of everything `roster_build()` reads, when the newest of its files was written, in ns). An input `roster_build` or core/roster.py starts to read belongs here:
+    the running config, the other boards' configs and the names they go by, the record, the page registry and the roles files, whether another board's roles file is too old to count, and, as the values
+    they give, the board's fields (a session's name comes from the session registry), the registry's agents copy (too old counts as none) and the retired status words."""
+    from stackshot.projects import projects as _prj
+    from stackshot.registry import agents as _agents
+    listed, skipped = _boards.listing()
+    extra = _boards.main_state_board()
+    files = [record_path(), _prj.registry_path(), ROLES_OWN]
+    roles: list[Path] = []
+    others = []
+    for b in [*listed, *([extra] if extra else [])]:
+        if b.main:
+            continue
+        others.append((b.name, str(b.state), str(b.store), _cfg.signature(Path(b.config)) if b.config else None, _boards.roster_name_of(b, extra)))
+        if b.state is not None:
+            roles.append(b.state / _boards.ROLES_FILE)
+        if b.store is not None:
+            files.append(b.store / _boards.RECORD_FILE)
+    if extra is not None:      # its records are read from the store that the config beside the boards folder names
+        beside = _boards.boards_dir().parent / "stackshot.toml"
+        files.append(beside)
+        try:
+            store = (_cfg.read(beside).get("paths") or {}).get("store")
+        except (OSError, ValueError, AttributeError):
+            store = None
+        if store:
+            files.append(Path(os.path.expanduser(str(store))) / _boards.RECORD_FILE)
+    stamps = [(str(f), _file_stamp(f)) for f in (*files, *roles)]
+    now = time.time_ns()
+    old = tuple(s is not None and now - s[0] > _boards.ROLES_MAX_AGE * 1_000_000_000 for _f, s in stamps[len(files):])
+    key = (roster_build, _boards.other_roles_by_board, _boards.other_records_by_board, repr(_cfg.CFG), own_board_name(), repr(_bf.fields()), tuple(sorted(_retired_words())),
+           repr(_agents.laid()), repr(_agents.marked()), tuple(others), repr(skipped), tuple(stamps), old)
+    return key, max((max(s[0], s[1]) for _f, s in stamps if s is not None), default=0)
+
+
+def _own_maps(ros: Any) -> Any:
+    """`ros` with maps of its own (their values cannot be changed), so no caller changes the held one."""
+    if not dataclasses.is_dataclass(ros):
+        return ros
+    return dataclasses.replace(ros, entries=dict(ros.entries), projects=dict(ros.projects), fields=dict(ros.fields))
+
+
+def roster_held() -> Any:
+    """`roster_build()`, built again only when `_roster_inputs` differs from the last build. Raises what the builder raises. A build is not kept while a file it read was just written (core/filecache.py FRESH_NS),
+    or changed during it; where the inputs cannot be looked at, every call builds."""
+    global _HELD
+    with _HELD_LOCK:
+        try:
+            key, newest = _roster_inputs()
+        except Exception:  # noqa: BLE001  — the build says what is wrong
+            return roster_build()
+        if _HELD is not None and _HELD[0] == key:
+            return _own_maps(_HELD[1])
+        ros = roster_build()
+        try:
+            same = _roster_inputs()[0] == key
+        except Exception:  # noqa: BLE001
+            same = False
+        if same and time.time_ns() - newest > _filecache.FRESH_NS:
+            _HELD = (key, ros)
+        return _own_maps(ros)
 
 
 def _roster_sync(now: float | None = None) -> bool:

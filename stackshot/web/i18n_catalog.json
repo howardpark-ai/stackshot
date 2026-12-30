@@ -620,6 +620,7 @@
   "runners.st.restarting": "restarting",
   "runners.taken_out": "taken out of CI on purpose",
   "runners.offline_for": "offline for {dur}",
+  "runners.off_folded": "{n} off ({box})",
   "runners.shared": "{name} (shared)",
   "runners.finishes_stops": "· finishes, then stops",
   "runners.job_not_found": "busy; its job is in a run GitHub does not list yet",

@@ -14,6 +14,7 @@ from pydantic import Field
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core import instance as _inst
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
@@ -344,6 +345,7 @@ def times_line(gid: str, tm: _item_times.Times | None = None) -> str:
     return "times: " + " · ".join(parts) if parts else ""
 
 
+@_passmemo.scope()      # each contact and role lookup of the reply asks for the board roster: built once for the item
 def fmt_timed(item: dict[str, Any], brief: bool = False) -> str:
     """`_fmt` with the `times:` line right under the item's first line."""
     text = _fmt(item, brief=brief)
