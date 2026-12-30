@@ -1,9 +1,10 @@
 """owners.py: which machine may run each session, when a fleet's sessions can run on more than one machine.
 
 One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
-and only rises: every change adds 1. `claim` makes a record for a name that has none; it and `rename`, which moves a record to such a name, are for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw).
+and only rises: every change adds 1. `claim` makes a record for a name that has none; it and `rename`, which moves a record to such a name, are for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw), or by `takeover`.
+`takeover` gives a record to the calling sala machine, at the epoch it saw, while the recorded machine is not reporting (the route judges that: clients.takeover_block). The record then holds `by` "takeover" and `from`.
 `release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
-There is no lease, no expiry and no takeover. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
+There is no lease and no expiry. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
 A session with no record is not affected: a fleet that claims none is served as before.
 
 The file is `<paths.state>/owners.json` (mode 0600), written whole and renamed into place under `owners.lock`. A file that is there but cannot be read refuses every change and every read, and holds every line back:
@@ -14,7 +15,7 @@ import json
 import logging
 import os
 import time
-from typing import Any, Collection
+from typing import Any, Callable, Collection
 
 from stackshot.core import config as _cfg
 from stackshot.core import flock as _flock
@@ -122,19 +123,20 @@ def listing(machine: str) -> tuple[int, dict[str, Any]]:
         return 503, {"error": "the ownership records cannot be read"}
 
 
-def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tuple[int, dict[str, Any]]:
+def change(machine: str, body: dict[str, Any], machines: Collection[str], takeover_block: Callable[[str, str], str] | None = None) -> tuple[int, dict[str, Any]]:
     """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the sala machines, the only names that may claim or rename a record or have one set to them (each holds a token and is not a member's).
-    {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
+    `takeover_block(name, holder)`: why `holder`'s record of `name` may not be taken now, "" when it may; with none given no record is taken.
+    {"op": "takeover", "name", "epoch"} | {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
     op, name = body.get("op"), _name(body.get("name"))
-    if op not in ("claim", "set", "rename", "release") or not name:
-        return 400, {"error": "op = claim | set | rename | release, name = the session's name"}
+    if op not in ("claim", "set", "rename", "release", "takeover") or not name:
+        return 400, {"error": "op = claim | set | rename | release | takeover, name = the session's name"}
     to, state, new = body.get("to"), body.get("state", "owned"), _name(body.get("new"))
     if op == "set" and (not isinstance(to, str) or to not in machines or state not in STATES):
         return 400, {"error": "to = a machine listed in [fleet] sala_machines that holds a token and is not a member's, state = " + " | ".join(STATES)}
     if op == "rename" and (not new or new == name):
         return 400, {"error": "new = the session's new name"}
-    if op in ("claim", "rename") and machine not in machines:     # the two ops that take a name with no record
-        return 403, {"error": "the ownership record accepts claims and renames from sala machines only ([fleet] sala_machines)"}
+    if op in ("claim", "rename", "takeover") and machine not in machines:     # the ops that take a name the caller does not own
+        return 403, {"error": "the ownership record accepts claims, renames and takeovers from sala machines only ([fleet] sala_machines)"}
     with _locked():
         try:
             owners = _load()
@@ -152,6 +154,18 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tup
                     return refused(stands)
                 return 200, {"ok": True, "name": name, "record": rec}
             new, rec = name, {"machine": machine, "epoch": 1, "state": "owned"}
+        elif op == "takeover":
+            if rec is not None and rec["machine"] == machine and rec["state"] == "owned":
+                return 200, {"ok": True, "name": name, "record": rec}
+            if rec is None or type(body.get("epoch")) is not int or body["epoch"] != rec["epoch"]:
+                return refused(stands)
+            why = takeover_block(name, rec["machine"]) if takeover_block else "no takeover is judged here"
+            if why:
+                return refused(f"{stands}: {why}")
+            was = rec["machine"]
+            owners[name] = {"machine": machine, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time()), "by": "takeover", "from": was}
+            _save(owners)
+            return 200, {"ok": True, "name": name, "record": owners[name], "from": was}
         else:
             if rec is None or rec["machine"] != machine or type(body.get("epoch")) is not int or body["epoch"] != rec["epoch"]:
                 return refused(stands)

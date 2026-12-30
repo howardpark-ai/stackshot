@@ -630,10 +630,14 @@ def _token_machines() -> set[str]:
 
 
 def _owner(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """Which machine may run a session (fleet/owners.py): claim, set, rename or release one record; the machine is the token's."""
+    """Which machine may run a session (fleet/owners.py): claim, set, rename, release or take over one record; the machine is the token's."""
     name = body.get("new" if body.get("op") == "rename" else "name")
     held = _clients.claim_holder(machine, name) if body.get("op") in ("claim", "rename") and isinstance(name, str) and name else ""      # asked before the record changes
-    status, out = _owners.change(machine, body, _token_machines())
+    status, out = _owners.change(machine, body, _token_machines(), lambda session, holder: _clients.takeover_block(session, holder, machine))
+    if body.get("op") == "takeover" and status in (200, 403, 409) and (status != 200 or "from" in out):      # a repeat by the new machine changes nothing
+        rec = out.get("record") or {}
+        _access.event("session_takeover", "ok" if status == 200 else "refused", actor=machine,
+                      detail={"name": str(body.get("name") or "")[:_owners.NAME_MAX], "holder": out.get("from") or rec.get("machine") or "", "epoch": rec.get("epoch")})
     if held and status == 200:
         _claims.note("owner_claim", "owner", machine, held, name=name)
     return status, out

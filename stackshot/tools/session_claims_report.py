@@ -1,4 +1,5 @@
-"""tools/session_claims_report.py: every session claim the access log holds, counted by reason, session, holding machine and claiming machine (fleet/claims.py writes the lines).
+"""tools/session_claims_report.py: every session claim the access log holds, counted by reason, session, holding machine and claiming machine (fleet/claims.py writes the lines),
+and every takeover of an owner record, done or refused (POST /client/owner).
 
     session_claims_report.py [--since YYYY-MM-DD]      under the board's STACKSHOT_CONFIG, on the server
 
@@ -17,7 +18,7 @@ import json
 
 from stackshot.core import config as _cfg  # noqa: E402
 
-EVENTS = {"session_claim_would_refuse": "would refuse", "session_claim_refused": "refused"}
+EVENTS = {"session_claim_would_refuse": "would refuse", "session_claim_refused": "refused", "session_takeover": "takeover"}
 
 
 def counts(since: str = "") -> collections.Counter:
@@ -32,7 +33,8 @@ def counts(since: str = "") -> collections.Counter:
                         continue
                     detail = line.get("detail") or {}
                     session = " ".join(x for x in (detail.get("name"), detail.get("id")) if x) or "-"
-                    out[(EVENTS[line["event"]], line["reason"], session, detail.get("holder") or "-", line["actor"])] += int(line.get("count") or 1)
+                    verdict = EVENTS[line["event"]] + (" refused" if line["event"] == "session_takeover" and line["outcome"] == "refused" else "")
+                    out[(verdict, line["reason"] or "-", session, detail.get("holder") or "-", line["actor"])] += int(line.get("count") or 1)
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
     return out

@@ -2,7 +2,8 @@
 
 The rule: a session stays with the machine that first reported it, and moves on the server's own record (stackshot/fleet/claims.py). [client] session_claims "log", the default, changes no answer
 and no row and writes a `session_claim_would_refuse` access-log line; "off" writes none; "enforce" does not load. In every mode: `seen` counts for the caller's own rows, a machine letter that
-stored rows carry is not handed out again, and a state file that cannot be parsed is neither served nor written over. An owner record its owner has moved gives the session at once.
+stored rows carry is not handed out again, and a state file that cannot be parsed is neither served nor written over. An owner record its owner has moved gives the session at once, and a sala
+machine may take over the record of a machine that is not reporting.
 
     tests/run-suite session_claim        → exit 0 / 1"""
 import json, os, re, sys, pathlib, threading, time
@@ -153,6 +154,32 @@ with TestClient(app) as c:
     check("an owner that is off keeps its record: another machine gets nothing", poll(TWO, (22, "rescue")) == [])
     clients.release("rescue", "box-two"); owners.reassign("rescue", "box-two")
     check("…until the server's operator releases it: at once, the owner still off", poll(TWO, (22, "rescue")) == ["rescue"], rows()[U(22)])
+    clear()
+
+    # ============================================================ a takeover
+    take = lambda who, name, epoch: c.post("/client/owner", json={"op": "takeover", "name": name, "epoch": epoch}, headers=who)
+    fresh(); poll(ONE, (23, "taken"))
+    c.post("/client/owner", json={"op": "claim", "name": "taken"}, headers=ONE)
+    r = take(TWO, "taken", 1)
+    check("takeover: refused while the recorded machine reports", r.status_code == 409 and r.json()["record"]["machine"] == "box-one" and lines("session_takeover")[-1]["outcome"] == "refused", r.text)
+    offline("box-one")
+    st = clients.load(); st["machines"]["box-one"]["seen"] = "2000-01-01T00:00:00Z"; clients._write(clients.STATE, st)
+    claims.STARTED = time.time()
+    check("takeover: not right after this server's start", take(TWO, "taken", 1).status_code == 409)
+    claims.STARTED = 0.0
+    check("takeover: only a sala machine", take(auth("box-other"), "taken", 1).status_code == 403)
+    check("takeover: at the epoch seen", take(TWO, "taken", 7).status_code == 409)
+    line("taken")
+    r = take(TWO, "taken", 1)
+    check("takeover: a silent machine's record goes to the caller as a transfer", r.status_code == 200 and r.json()["record"]["machine"] == "box-two" and r.json()["record"]["epoch"] == 2
+          and r.json()["record"]["by"] == "takeover" and r.json()["record"]["from"] == "box-one", r.text)
+    check("takeover: the lines come at the first poll", poll(TWO, (23, "taken")) == ["taken"])
+    line("taken")
+    check("takeover: the machine that comes back reads it is not the holder and gets nothing", c.get("/client/owners", headers=ONE).json()["owners"]["taken"]["machine"] == "box-two"
+          and poll(ONE, (23, "taken")) == [] and c.post("/client/owner", json={"op": "set", "name": "taken", "epoch": 1, "to": "box-one"}, headers=ONE).status_code == 409)
+    k = len(lines("session_takeover"))
+    check("takeover: a repeat changes nothing and writes no line", take(TWO, "taken", 2).status_code == 200 and len(lines("session_takeover")) == k)
+    check("takeover: done and refused are counted", {"takeover", "takeover refused"} <= {key[0] for key in report.counts()}, report.counts())
     clear()
 
     # ============================================================ who holds, over time

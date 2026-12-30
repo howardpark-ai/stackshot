@@ -553,6 +553,24 @@ def claim_holder(machine: str, key: str, member: bool = False) -> str:
         return ""
 
 
+def takeover_block(name: str, holder: str, claimant: str, now: float | None = None) -> str:
+    """Why `claimant` may not take the owner record of `name` from `holder` now, "" when it may: `holder` is not reporting, i.e. neither its last check-in nor this server's start is within
+    [client] online_minutes (session_ttl_hours for a machine with no puller, which reports only when a session does something)."""
+    now = time.time() if now is None else now
+    try:
+        st = load(strict=True)
+    except Unreadable as e:
+        return str(e)
+    pin = st.get("released", {}).get(name.casefold())
+    if pin and pin["to"] != claimant:
+        return f"the server's operator released it to {pin['to']}"
+    m = st["machines"].get(holder) or {}
+    window = _lv.online_window() if m.get("puller") or not m else _lv.session_ttl()
+    if now - max(_ts(m.get("puller")), _ts(m.get("seen")), _claims.STARTED) <= window:
+        return f"{holder} has not been silent for {int(window // 60)} minutes"
+    return ""
+
+
 def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None, unfollowed: list[str] | None = None,
             machine: str = "") -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
