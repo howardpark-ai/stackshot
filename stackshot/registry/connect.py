@@ -7,6 +7,9 @@
     connect(s, statement_timeout=None)
                           an open psycopg 3 connection (autocommit) as the role `registry`, with a server-side statement_timeout and lock_timeout (default: the connect timeout, in ms); the driver is imported here, so the base install needs none
     connect_seconds(s)    the whole seconds the driver is given to connect: max(1, ceil(timeout))
+    connect_peer(socket_dir, dbname, ...)
+                          an open psycopg 3 connection (autocommit) over a local socket, signed in by system user (`peer`): no password file. A board's database
+                          (docs/design/010-board-database.md); no `[registry_database]` setting leads here yet
 
 The password is read from its file at each connection and is handed to the driver as a keyword, never put in a connection string, a message or a log line. A connection that cannot be made
 raises what the driver or `read_password` raises: a caller that logs it logs the class and `PasswordError`'s text only.
@@ -132,3 +135,16 @@ def connect(s: Settings, statement_timeout: float | None = None):
     ms = max(1, int((s.timeout if statement_timeout is None else statement_timeout) * 1000))
     return psycopg.connect(host=s.host, port=s.port, dbname=s.dbname, user=s.user, password=password, options=f"-c statement_timeout={ms} -c lock_timeout={ms}",
                            connect_timeout=connect_seconds(s), autocommit=True)
+
+
+def connect_peer(socket_dir: str, dbname: str, port: int = 5432, user: str | None = None, statement_timeout: float | None = None):
+    """An open autocommit psycopg connection over the local socket in `socket_dir`, signed in by system user (`peer`): no password is read or sent. `user` None: the system user's own name.
+    `statement_timeout` (seconds) ends a statement or a wait for a lock. ValueError for a `socket_dir` that is not an absolute path: peer sign-in exists on a local socket only."""
+    if not socket_dir.startswith("/"):
+        raise ValueError("peer sign-in needs the folder of a local socket")
+    import psycopg
+    extra: dict[str, Any] = {"user": user} if user else {}
+    if statement_timeout is not None:
+        ms = max(1, int(statement_timeout * 1000))
+        extra["options"] = f"-c statement_timeout={ms} -c lock_timeout={ms}"
+    return psycopg.connect(host=socket_dir, port=port, dbname=dbname, connect_timeout=5, autocommit=True, **extra)
