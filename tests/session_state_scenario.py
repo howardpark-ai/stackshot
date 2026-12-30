@@ -6,6 +6,7 @@ Fixture sessions in a temporary folder, the real server's routes, keys issued by
   3  fixed fields and words only: an unknown field or value refuses the whole body; the size and the number of sessions are capped
   4  `window` "unknown", `since` null and `activity` "asleep" or "unknown" are taken and shown as they are
   5  a report older than ten minutes reads "no report since", never idle
+ 12  one row per session: none for a gone one beside a running or reported one; "no report" for one the newest report leaves out; a startup window is shown
   6  no turn, notice or item move; nothing but the route and the tool imports the module
   7  only the owner's own sign-in reads it
   8  the VM's key opens this one call and no other; no other key or token posts here
@@ -35,9 +36,14 @@ old = json.loads((T / "fleet/a/sessions.json").read_text())
 old.update({"00000000-0000-4000-8000-00000000000e": {"name": "vm-back", "machine": "a", "seen": now0, "gone": "2026-01-01T00:00:00Z"},
             "00000000-0000-4000-8000-00000000000f": {"name": "vm-moved", "machine": "a", "seen": now0}})
 (T / "fleet/a/sessions.json").write_text(json.dumps(old))
+# gone rows: vm-front (the mover of the item) left one on the VM and one on the owner's box; vm-gone, the board's agent, has no other
+def gone(letter, key, name):
+    p = T / f"fleet/{letter}/sessions.json"
+    p.write_text(json.dumps({**json.loads(p.read_text()), f"00000000-0000-4000-8000-0000000000{key}": {"name": name, "machine": letter, "seen": now0 - 86400, "gone": "2026-01-01T00:00:00Z"}}))
+gone("a", "1d", "vm-front"); gone("b", "1e", "vm-front"); gone("b", "1f", "vm-gone")
 (T / "state/clients/state.json").write_text(json.dumps({"machines": {"vm-one": {"letter": "b", "fleet": "box-b"}, "vm-two": {"letter": "c", "fleet": "box-c"}}, "sessions": {},
                                                        "released": {"vm-moved": {"name": "vm-moved", "to": "vm-one", "ids": []}}}))
-AGENTS = {n: "builds it" for names in NAMES.values() for n in names}
+AGENTS = {n: "builds it" for names in (*NAMES.values(), ("vm-gone",)) for n in names}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "owner-build", "status": "active",
                                                                               "board": [], "board_open": 0, "agents": AGENTS, "back_agents": AGENTS}}}))
 _stored_roles.backfill(T / "store")
@@ -98,6 +104,8 @@ def listing(who):
     return TOOL.stackshot_sessions()
 def row(who, name):
     return next((ln for ln in listing(who).splitlines() if ln.startswith(f"- {name} ")), "")
+def rows(who, name):
+    return [ln for ln in listing(who).splitlines() if ln.startswith(f"- {name} ")]
 
 app = server.mcp.http_app()
 with TestClient(app) as c:
@@ -139,7 +147,8 @@ with TestClient(app) as c:
         lines = [ln for ln in listing(OWNER).splitlines() if ln.startswith(f"- {name} ") and "VM reports" in ln]
         check(f"2 ... and shown on the VM's row: {name}", len(lines) == 1, listing(OWNER))
     r = post(ONE, report({"vm-front": entry(), "nobody-yet": entry()}))
-    check("2 a name the registry places nowhere makes no row", r.status_code == 200 and "nobody-yet" not in listing(OWNER), (r.text, listing(OWNER)))
+    only = rows(OWNER, "nobody-yet")
+    check("2 a session only the VM's report knows has one row, for the owner alone", r.status_code == 200 and len(only) == 1 and "VM reports" in only[0] and "nobody-yet" not in listing(MEMBER), (r.text, listing(OWNER)))
     r = post(ONE, report({"vm-back": entry()}, written=now0 - 3600))
     check("2 an older push is ignored", r.status_code == 200 and r.json().get("ignored") == "older" and "vm-front" in stored()["vm-one"]["sessions"], r.text)
     check("2 no agent, board entry or permission came of any push", untouched() == before)
@@ -187,6 +196,22 @@ with TestClient(app) as c:
     post(ONE, report({"vm-front": entry("working")}, written=time.time() + 3600))
     later = TOOL._sessions_listing(now=time.time() + SVC.STALE_S + 5, reports=SVC.reported())
     check("5 a sender's fast clock does not keep a report fresh", "no report since " in later and "VM reports" not in later, later)
+
+    # ------------------------------------------------------------ 12. one row per session
+    FILE.unlink()
+    check("12 a running session has no second row for a gone one of its name", len(rows(OWNER, "vm-front")) == 1 and "not running" not in rows(OWNER, "vm-front")[0], listing(OWNER))
+    post(ONE, report({"vm-front": entry(), "vm-gone": entry("idle")}))
+    front, only = rows(OWNER, "vm-front"), rows(OWNER, "vm-gone")
+    check("12 ... with a report too", len(front) == 1 and "VM reports" in front[0] and "not running" not in front[0], listing(OWNER))
+    check("12 a reported session whose only row is gone has one row, with the state and not as not running", len(only) == 1 and "VM reports idle" in only[0] and "not running" not in only[0], listing(OWNER))
+    left = rows(OWNER, "vm-back")
+    check("12 a session the newest report leaves out reads no report", len(left) == 1 and left[0].endswith(" · no report"), listing(OWNER))
+    FILE.unlink()
+    post(ONE, report({"vm-gone": entry("idle")}, written=time.time() - SVC.STALE_S - 30))
+    only = rows(OWNER, "vm-gone")
+    check("12 a row that reads not running is given no state", len(only) == 1 and "not running" in only[0] and only[0].endswith(" · no report"), listing(OWNER))
+    post(ONE, report({"vm-front": entry(window="startup")}))
+    check("12 a session held at a startup window shows as that", "window startup" in row(OWNER, "vm-front"), listing(OWNER))
 
     # ------------------------------------------------------------ 6. it is read and nothing else
     check("6 no notice or message was sent, and no item moved", not sent and untouched() == before, sent)

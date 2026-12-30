@@ -36,7 +36,7 @@ BODY_FIELDS = frozenset({"schema", "written", "sessions"})
 SESSION_FIELDS = frozenset({"mode", "activity", "since", "window"})
 MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk", "unknown")
 ACTIVITIES = ("working", "idle", "asleep", "unknown")       # "unknown": a status the sender does not recognise
-WINDOWS = ("none", "permission", "question", "other", "unknown")      # "unknown": a screen the sender could not read or did not recognise, never "none"
+WINDOWS = ("none", "permission", "question", "startup", "other", "unknown")      # "startup": held at a window before its first turn; "unknown": a screen the sender could not read or did not recognise, never "none"
 
 FILE = "session-state.json"   # in <paths.state>
 MAX_BYTES = 64_000
@@ -208,14 +208,13 @@ def read_by(who: str) -> bool:
     return bool(who) and not who.startswith((_scope.AGENT, _scope.MACHINE)) and enabled() and _scope.is_board_owner(who)
 
 
-def reported() -> dict[tuple[str, str], dict[str, Any]]:
-    """(the VM's machine letter, case-folded session name) → that VM's last word on the session, with `at`: when it was made, never later than when it arrived."""
+def reported() -> dict[str, dict[str, Any]]:
+    """Each reporting VM's machine letter → {"at", "sessions"}: when its newest report was made (never later than when it arrived), and case-folded session name → that report's word on it, with the `name` as sent."""
     seen = _clients.load()["machines"]
-    out: dict[tuple[str, str], dict[str, Any]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for machine, report in _load().items():
         letter = (seen.get(machine) or {}).get("letter")
         if not letter:
             continue
-        at = min(report["written"], report["received"])
-        out.update({(letter, name.casefold()): {**s, "at": at} for name, s in report["sessions"].items()})
+        out[letter] = {"at": min(report["written"], report["received"]), "sessions": {name.casefold(): {**s, "name": name} for name, s in report["sessions"].items()}}
     return out
