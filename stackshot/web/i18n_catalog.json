@@ -50,6 +50,7 @@
   "boards.last_known": "Last known, {at}",
   "boards.down_unknown": "Cannot reach: {boards}. Numbers are unknown until the connection is back.",
   "boards.slow_kept": "Slow to answer: {board}. Showing what it sent at {at}.",
+  "boards.rows.failed": "Could not load this list.",
   "boards.slow_unknown": "Slow to answer: {boards}. Numbers are unknown until it answers.",
   "boards.state.slow": "did not answer in time",
   "boards.state.closed": "is not reachable",

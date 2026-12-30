@@ -178,6 +178,9 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     ("var o=document.querySelector(q),n=D.querySelector(q)", "var o=(q.charAt(0)==='#'?SSI_in():document).querySelector(q),n=D.querySelector(q)"),
     # a late answer for a fragment the shell already replaced swaps nothing
     ("function apply(t){var D=new DOMParser()", "function apply(t){if(!B.isConnected)return 'busy';var D=new DOMParser()"),
+    ("function apply(D){var m=", "function apply(D){if(!B.isConnected)return 'busy';var m="),      # the landing update's, which is handed the parsed page
+    # the closed states' rows (lazy-rows.js): the history is the shell's
+    ("if(all().some(opened))history.scrollRestoration='manual';", ""),
     # a sent answer opens the item (or the page with the sent notice) through the shell; with no one to take it the form is simply given back
     ("if(/^\\/(?!\\/)/.test(to)){replied(1);location.replace(to);return}",
      "if(/^\\/(?!\\/)/.test(to)){replied(1);if(!SSI_nav(to,1)){btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S)S.removeAttribute('aria-busy')}return}"),

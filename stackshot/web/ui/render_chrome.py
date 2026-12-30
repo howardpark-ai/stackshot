@@ -55,11 +55,14 @@ def new_head(n: int) -> str:
 def completed_head(n: int) -> str:
     """The heading of the Closed page's Last 14 days section."""
     return _xp.head(f'<h2 class="lsec">{_t("closed.last14")} <span class="count">{n}</span></h2>', _xp.explain("closed-last14", _t("closed.last14_note"), _t("closed.last14")))
+def opens_by_default(which: str) -> bool:
+    """Whether a state list is drawn open: Your move and Queued for release."""
+    return which in (_home.YOUR_MOVE, RELEASE_LIST)
 def state_fold(sid: str, title: str, n: int, body: str, which: str) -> str:
     # The one heading of a state list (Your move, On agent, Queued for release, Waiting): the h2 with its count, open by default for Your move and Queued for release, and Queued for release's "?" beside it.
     # The home page's lists and the all-boards page's state sections both draw their heading here, so the two cannot drift apart.
     aside = _xp.explain("queued-release", _t("home.queued_tip"), title) if which == RELEASE_LIST else ""
-    return _top_fold(sid, f'<h2>{esc(title)} <span class="count">{n}</span></h2>', body, is_open=(which in (_home.YOUR_MOVE, RELEASE_LIST)), aside=aside)
+    return _top_fold(sid, f'<h2>{esc(title)} <span class="count">{n}</span></h2>', body, is_open=opens_by_default(which), aside=aside)
 # The site title: the logo and the board's name, the home page's h1, now the first line of the header every page draws (page_header) and a link to "/"
 # (the item, project, Landed and Search pages had a small grey "← title" link in its place). On the home page it is the page's h1; on the others, where
 # the page's own heading is the h1 (the item's subject, the project's name, Landed, Search), the same markup is a <p>, so a page has one h1. The link takes the
