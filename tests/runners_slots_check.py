@@ -1,4 +1,4 @@
-"""The test slots under the CI runners in a real browser, at 1280 and 390 px, light and dark: the table fits the width, its words differ from the background, and its
+"""The test runs on the runners page's machines table in a real browser, at 1280 and 390 px, light and dark: a tap on a line opens its runs, nothing passes the width, the words differ from the background, and the
 explanation stays closed until clicked and closes on a second click, a click outside or Esc. Made-up records, the page's own HTML, CSS and script; no network. Needs a
 Chromium, so it runs in .github/workflows/browser.yml.
 
@@ -52,19 +52,19 @@ with sync_playwright() as p:
             at = f"{width} px {scheme}"
             ctx = br.new_context(viewport={"width": width, "height": 900}, color_scheme=scheme, has_touch=width < 600)
             pg = ctx.new_page(); pg.goto((T / "page.html").as_uri())
-            table = pg.locator("table.rslots"); table.wait_for()
-            check(f"{at}: the slots are shown", "2 of 12 slots in use" in table.inner_text() and "1 waiting" in table.inner_text(), table.inner_text())
-            check(f"{at}: waiting runs are a count with the longest wait, not rows", table.locator("li.rn").count() == 2 and "longest" in table.inner_text() and "make test" not in table.inner_text(), table.inner_text())
-            host = pg.locator("#xpb-runners-slots-host-test-host-a"); said = pg.locator("#xp-runners-slots-host-test-host-a")
-            check(f"{at}: the host's explanation starts closed", host.count() == 1 and not said.is_visible())
-            if host.count():
-                (host.tap if width < 600 else host.click)()
-                check(f"{at}: a tap says the host is a test-only virtual machine", said.is_visible() and "virtual machine on test-machine" in said.inner_text())
-                pg.keyboard.press("Escape")
-            over = pg.evaluate("() => [...document.querySelectorAll('table.rslots, table.rslots *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > document.documentElement.clientWidth + 0.5; }).map(e => e.outerHTML.slice(0, 120))")
-            check(f"{at}: nothing of the table runs past the width", not over, over)
-            ink, paper = pg.evaluate("() => { const c = e => getComputedStyle(e).color; const bg = e => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== 'rgba(0, 0, 0, 0)') return b; } return ''; }; const n = document.querySelector('table.rslots .rname'); return [c(n), bg(n)]; }")
+            table = pg.locator("table.rtab"); table.wait_for()
+            row = pg.locator("table.rtab tbody tr", has=pg.locator("#xpb-rm-test-machine")); opened = pg.locator("#xp-rm-test-machine"); name = pg.locator("#xpb-rm-test-machine")
+            check(f"{at}: the line carries the counts and its runs are closed", "2 · 1 waiting" in row.inner_text() and not opened.is_visible(), row.inner_text())
+            cell = row.locator("td").last
+            press_line = cell.tap if width < 600 else cell.click
+            press_line(); check(f"{at}: a tap on the line opens its runs", opened.is_visible() and "2 of 12 slots in use" in opened.inner_text() and "1 waiting" in opened.inner_text(), opened.inner_text() if opened.is_visible() else "")
+            check(f"{at}: waiting runs are a count with the longest wait, not rows", opened.locator("li.rn").count() == 2 and "longest" in opened.inner_text() and "make test" not in opened.inner_text(), opened.inner_text())
+            check(f"{at}: the test-only virtual machine is said", "virtual machine on test-machine" in opened.inner_text(), opened.inner_text())
+            over = pg.evaluate("() => [...document.querySelectorAll('table.rtab, table.rtab *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > document.documentElement.clientWidth + 0.5; }).map(e => e.outerHTML.slice(0, 120))")
+            check(f"{at}: nothing of the table or the opened line runs past the width", not over, over)
+            ink, paper = pg.evaluate("() => { const c = e => getComputedStyle(e).color; const bg = e => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== 'rgba(0, 0, 0, 0)') return b; } return ''; }; const n = document.querySelector('#xp-rm-test-machine .rname'); return [c(n), bg(n)]; }")
             check(f"{at}: the words differ from the background", ink != paper, (ink, paper))
+            pg.keyboard.press("Escape"); check(f"{at}: Esc closes the line", not opened.is_visible())
             button = pg.locator("#xpb-runners-slots"); tip = pg.locator("#xp-runners-slots")
             button.hover(); pg.wait_for_timeout(400)
             check(f"{at}: the explanation does not open on hover", not tip.is_visible())

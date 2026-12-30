@@ -114,13 +114,23 @@ def _plan_minutes(plan: str) -> int:
     return PLANS.get(plan, (0, 0))[1]
 
 
+def machine_cell(key: str, name: str, body: str, dot: bool | None = None, cls: str = "mname") -> str:
+    """The name of a row of the machines' table: a button that opens `body` (the jobs running there) in a popup, by ui/explain.py's script. `dot` is the on / off mark
+    before the name (None: none). The popup holds links and buttons, so it is a group and takes focus, and it holds no "?" of its own."""
+    k = _e(key)
+    mark = "" if dot is None else f'<span class="mdot{" up" if dot else ""}" aria-hidden="true"></span><span class="sr">{_e(_i18n.t("runners.m.on" if dot else "runners.m.off"))} </span>'
+    return (f'<div class="xp rm" data-xp="{k}" data-xp-click><button type="button" class="xp-b rmb" id="xpb-{k}" aria-expanded="false" aria-controls="xp-{k}">{mark}<span class="{cls}">{_e(name)}</span></button>'
+            f'<div class="xp-pop rpop" id="xp-{k}" role="group" aria-label="{_e(name)}" tabindex="-1" hidden>{body}</div></div>')
+
+
 def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool) -> str:
     """One account's row of the machines' table: the name with its "?", running of the limit and each repo's minutes; then every repo's running jobs, the count of the queued ones, and per repo
     the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at)."""
     read = {repo: r for repo, r in rows.items() if r.get("jobs") is not None}
     first = next(iter(read.values()), next(iter(rows.values())))
     name = _i18n.t("runners.hosted.machine") + (f" ({owner})" if many and owner else "")
-    key = "runners-hosted" + ("-" + "".join(c if c.isalnum() else "-" for c in owner) if many else "")
+    suffix = "-" + "".join(c if c.isalnum() else "-" for c in owner) if many else ""
+    key = "runners-hosted" + suffix
     lines = [_e(_limit(first))] if read else []
     lines += [_e(f"{repo}: {_minutes(r, now)}") for repo, r in read.items()]
     jobs = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"]["running"]), key=lambda x: x[0].get("started") or 1e18)
@@ -140,8 +150,15 @@ def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool
             notes.append((repo, _i18n.t("runners.hosted.skipped", n=jobs["skipped"])))
     cell = (f'<ul class="rl">{"".join(lis)}</ul>' if lis else "") + waiting + "".join(f'<p class="sub rhnote" role="status">{_e(f"{repo}: {note}")}</p>' for repo, note in notes)
     state = "".join(f"<div>{line}</div>" for line in lines)
-    return (f'<tr class="rhrow"><th scope="row"><div class="mname">{_e(name)} {_xp.explain(key, _about(first), name, click_only=True)}</div>'
-            f'<div class="mstate">{state}</div></th><td>{cell}</td></tr>')
+    limit = (first.get("limit") or {}).get("n")
+    used = f"{len(jobs)} / {limit}" if read and limit else "–"
+    ci = str(len(jobs)) if read else "–"
+    queued = sum(len(r["jobs"]["queued"]) for r in read.values())
+    if queued:
+        ci += " · " + _i18n.t("runners.hosted.waiting_n", n=queued)
+    head = machine_cell("rh" + suffix, name, f'<div class="mstate">{state}</div>{cell}', cls="mname hosted")
+    return (f'<tr class="rhrow"><th scope="row">{head}{_xp.explain(key, _about(first), name, click_only=True)}</th>'
+            f'<td>{_e(used)}</td><td>{_e(ci)}</td><td>–</td></tr>')
 
 
 def hosted_rows(snap: dict[str, Any], now: float | None = None) -> str:

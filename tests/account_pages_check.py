@@ -10,8 +10,8 @@ folder, no live store, no network) and served from a loopback server that answer
   - raises no script error;
   - the update-time chip (#rendered) beside the title keeps a text contrast of at least 4.5 to its background, ancestors' opacity counted, on every page here;
   - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
-  - on Runners, at 1280 px draws each machine's runners (our machine's and the GitHub-hosted row's) in two columns, read down the first then the second, and at 390 px in one; no two
-    runners overlap and no name is cut at 1280 px (but for the ref of an unknown shape); the GitHub-hosted jobs are a row of the machines' table;
+  - on Runners, a tap on a line of the machines' table opens that machine's runners (our machine's and the GitHub-hosted row's) in one column inside the window, at 1280 and 390 px; no two
+    runners overlap and no name is cut at 1280 px (but for the ref of an unknown shape);
   - on Runners, with router variables and recent jobs as long as the real ones: the page is no wider than the viewport set here (not `innerWidth`, which mobile emulation may widen with the content), the router
     variables, recent jobs and machines tables each lie inside it, each repo name of the router variables reads on one line, and each value and set-time lies inside its cell and the viewport, with its variable
     named by the column head or, where that is hidden, in the cell;
@@ -189,8 +189,10 @@ AGE = """() => {
   const l1 = lum(mix), l2 = lum(bg);
   return {ratio: (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05), opacity: op, text: e.textContent.trim()};
 }"""
-JOBS = """() => Array.from(document.querySelectorAll('.rtab tbody tr:not(.rhrow) .rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
-  return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
+JOBS = """() => Array.from(document.querySelectorAll('.rtab tbody tr:not(.rhrow)')).flatMap(tr => { const open = tr.querySelector('.rmb'); open.click();      // a line's runners are behind a tap: open, measure, close
+  const out = Array.from(tr.querySelectorAll('.rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
+    return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; });
+  open.click(); return out; })"""
 TABLES = """() => {
   const box = e => { const r = e.getBoundingClientRect(); return {l: r.left, r: r.right, t: Math.round(r.top)}; };
   const lines = e => { const range = document.createRange(); range.selectNodeContents(e); return new Set(Array.from(range.getClientRects()).map(r => Math.round(r.top))).size; };
@@ -202,10 +204,12 @@ TABLES = """() => {
     cols: head ? Array.from(head.querySelectorAll('th')).slice(1).map(e => e.textContent) : [],
     rows: vars ? Array.from(vars.querySelectorAll('tbody tr')).map(tr => ({repo: tr.querySelector('th').textContent, lines: lines(tr.querySelector('th')), top: box(tr.querySelector('th')).t,
       cells: Array.from(tr.querySelectorAll('td')).map(td => ({text: td.innerText, label: getComputedStyle(td, '::before').content, over: td.scrollWidth > td.clientWidth + 1, ...box(td)}))})) : []}; }"""
-COLS = """() => Array.from(document.querySelectorAll('.rtab tbody tr')).map(tr => ({hosted: tr.classList.contains('rhrow'),
-  items: Array.from(tr.querySelectorAll('.rl > li')).map(li => { const r = li.getBoundingClientRect(), cell = li.closest('td').getBoundingClientRect();
-    return {l: Math.round(r.left), t: r.top, b: r.bottom, out: r.right > cell.right + 1,
-            cut: Array.from(li.querySelectorAll('.rname, .rst, .rwhat')).some(e => !e.textContent.includes('a-shape-the-page') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)}; })}))"""
+COLS = """() => Array.from(document.querySelectorAll('.rtab tbody tr')).map(tr => { const open = tr.querySelector('.rmb'); open.click();
+  const pop = tr.querySelector('.rpop').getBoundingClientRect(), out = {hosted: tr.classList.contains('rhrow'), left: pop.left, right: pop.right, vw: document.documentElement.clientWidth,
+  items: Array.from(tr.querySelectorAll('.rl > li')).map(li => { const r = li.getBoundingClientRect();
+    return {l: Math.round(r.left), t: r.top, b: r.bottom, out: r.right > pop.right + 1,
+            cut: Array.from(li.querySelectorAll('.rname, .rst, .rwhat')).some(e => !e.textContent.includes('a-shape-the-page') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0)}; })};
+  open.click(); return out; })"""
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -265,13 +269,10 @@ try:
                         check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 4], rows)
                         for r in busy:
                             it = r["items"]; lefts = sorted({i["l"] for i in it}); who = "GitHub-hosted" if r["hosted"] else "the machine"
-                            if phone:
-                                check(f"{label}: {who}: one column", len(lefts) == 1, it)
-                            else:
-                                first = [i for i in it if lefts and i["l"] == lefts[0]]
-                                check(f"{label}: {who}: two columns, read down the first then the second", len(lefts) == 2 and it[:len(first)] == first and len(first) == (len(it) + 1) // 2, it)
+                            check(f"{label}: {who}: one column, in an opened line inside the window", len(lefts) == 1 and r["left"] >= 0 and r["right"] <= r["vw"] + 0.5, r)
+                            if not phone:
                                 check(f"{label}: {who}: no name cut", not any(i["cut"] for i in it), it)
-                            check(f"{label}: {who}: no runner overlaps another or leaves its cell", not any(i["out"] for i in it) and all(a["b"] <= b["t"] + 1 for a, b in zip(it, it[1:]) if a["l"] == b["l"]), it)
+                            check(f"{label}: {who}: no runner overlaps another or leaves the opened line", not any(i["out"] for i in it) and all(a["b"] <= b["t"] + 1 for a, b in zip(it, it[1:]) if a["l"] == b["l"]), it)
                         tv = pg.evaluate(TABLES)
                         check(f"{label}: the whole page is no wider than the viewport ({tv['sw']} px in {width})", tv["sw"] <= width, tv["tables"])
                         check(f"{label}: the router variables, recent jobs and machines tables are drawn", [t["cls"] for t in tv["tables"]] == ["rrec rvars", "rrec", "rtab"], tv["tables"])

@@ -130,7 +130,7 @@ def plain(h):                                        # the drawn text without th
     return re.sub(r'<span class="since" data-since="\d+">([^<]*)</span>', r"\1", re.sub(r'<span class="rago">(.*?</span>[^<]*)</span>', r"\1", h))
 def row(html, box):                                  # one machine's row: its name cell (state, buttons) and its runner list
     html = plain(html)
-    return re.search(rf'<tr class="[^"]*"><th scope="row"><div class="mname">{box}</div>(.*?)</tr>', html, re.S).group(1)
+    return re.search(rf'<tr class="[^"]*"><th scope="row">(?:(?!</th>).)*?<span class="mname">{box}</span>(.*?)</tr>', html, re.S).group(1)
 def tcard(html, label):                              # the number on one count card
     m = re.search(rf'<div class="rcard[^"]*"><b>(\d+)</b><span>{label}</span>', html); return int(m.group(1)) if m else None
 def heads(snap): return [R2._tag(c) for c in R._columns(snap)]
@@ -155,7 +155,7 @@ check("the same box's other repo is not held: its offline runner has no reason, 
 check("offline on box-a with the switch on, no hold and no gate entry: a fault", x["box-a-stackshot"]["kind"] == "fault" and "did not disable it" in x["box-a-stackshot"]["reason"], x["box-a-stackshot"])
 check("the ssh read happened once per box with an offline runner, and only for those", sorted(SSH) == ["box-b", "box-c"], SSH)
 html = R2.table_html(snap, T0)
-check("the table: a row per machine in order, one heading per repo (the runner lists are per machine)", re.findall(r'<div class="mname">([\w-]+)</div>', html) == ["box-a", "box-b", "box-c"]
+check("the table: a row per machine in order, one heading per repo (the runner lists are per machine)", re.findall(r'<span class="mname">([\w-]+)</span>', html) == ["box-a", "box-b", "box-c"]
       and heads(snap) == ["salamander", "stackshot"] and "<thead>" in html, html[:400])
 c = row(html, "box-a")
 check("a machine's runners are listed in natural order (…-2 before …-10)", c.index("box-a-salamander</b>") < c.index("box-a-salamander-2</b>") < c.index("box-a-salamander-10</b>"), c)
@@ -164,7 +164,7 @@ check("a running runner with a branch only: the branch, linked to the run, with 
 check("a disabled runner says 'disabled' (no reason tail: the machine's state line says it once), a held one says which repo holds it",
       '<span class="rst">disabled</span>' in row(html, "box-b") and "disabled on box-b" not in row(html, "box-b") and "held for salamander on box-c" in row(html, "box-c"), row(html, "box-b"))
 check("the machine's state line: disabled (dim row) for box-b, 'disabling' with the job count while one runs, 'on · X of Y busy' otherwise",
-      '<div class="mstate disabled"><span class="offw">disabled</span>' in html and '<tr class="isoff"><th scope="row"><div class="mname">box-b</div>' in html
+      '<div class="mstate disabled"><span class="offw">disabled</span>' in html and re.search(r'<tr class="isoff"><th scope="row">(?:(?!</th>).)*?<span class="mname">box-b</span>', html) is not None
       and "on</span> · 2 of 4 busy" in row(html, "box-a"), row(html, "box-a")[:300])
 check("a fault is marked apart (class fault, a warning sign) and a disabled one is not", '<li class="rn fault">' in c and "⚠" in c and '<li class="rn off">' in row(html, "box-b")
       and "⚠" not in row(html, "box-b"), c)
@@ -554,7 +554,7 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
 # ---- 7b. the machine comes from the runner's name; the labels are only the fallback
 def rl(name, *labels, online=True): return {"id": sum(map(ord, name)), "name": name, "status": "online" if online else "offline", "busy": False,
                                             "labels": [{"name": x} for x in ("self-hosted", "pool", "heavy") + labels]}
-def rows_of(h): return {b: len(re.findall(r'<li class="rn ', rw)) for b, rw in re.findall(r'<tr class="[^"]*"><th scope="row"><div class="mname">([\w-]+)</div>(.*?)</tr>', h, re.S)}
+def rows_of(h): return {b: len(re.findall(r'<li class="rn ', rw)) for b, rw in re.findall(r'<tr class="[^"]*"><th scope="row">(?:(?!</th>).)*?<span class="mname">([\w-]+)</span>(.*?)</tr>', h, re.S)}
 SAVED_RUNNERS = dict(RUNNERS)
 try:
     RUNNERS["salamander"] = [rl("box-a-salamander", "box-a"), rl("box-b-salamander-3", "box-a", "box-b"), rl("box-b-salamander-4", "box-b"),
@@ -1127,7 +1127,7 @@ FLEET = [orn(1, "box-a-1", "box-a"), orn(2, "box-a-light-1", "box-a", labels=("s
 def world(owners=None, org=None, repo=None):
     W["owners"], W["org"], W["repo"] = owners or {}, org or {}, repo or {}
     fresh(); WCALLS.clear(); R._get = world_get
-def rows_of2(html): return {m.group(1): m.group(2) for m in re.finditer(r'<tr class="[^"]*"><th scope="row"><div class="mname">([^<]+)</div>(.*?)</tr>', html, re.S)}
+def rows_of2(html): return {m.group(1): m.group(2) for m in re.finditer(r'<tr class="[^"]*"><th scope="row">(?:(?!</th>).)*?<span class="mname">([^<]+)</span>(.*?)</tr>', html, re.S)}
 SSH_OUT.update({"box-b": wsl("on"), "box-c": wsl("on")})
 
 # 10a. an organization owns both repos and every runner is an org runner: the repo-level lists are empty, the page lists the org's runners
@@ -1386,7 +1386,7 @@ for L, nm in (("a", "box-a"), ("b", "box-c"), ("d", "box-b"), ("e", "box-d"), ("
     (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": nm, "claude": "1.0.0"}))
 MP = R._cfg.CFG.setdefault("machines_panel", {}); ssh_save = MP.get("ssh_hosts"); MP["ssh_hosts"] = ["box-d", "box-g"]      # a config that still holds the retired key: nothing reads it
 boxes_save = list(R._cfg.CFG["runners"]["boxes"]); SAVE = {k: list(v) for k, v in RUNNERS.items()}
-def page_rows(snap): return re.findall(r'<div class="mname">([\w-]+)</div>', R2.table_html(snap, T0))
+def page_rows(snap): return re.findall(r'<span class="mname">([\w-]+)</span>', R2.table_html(snap, T0))
 try:
     check("the Machines order: the publisher, then the fleet by letter; the retired ssh_hosts key adds no name (box-g)",
           _fl.machines_order() == ["box-a", "box-c", "box-b", "box-d", "box-e"] and not hasattr(_fl, "ssh_host_names"), _fl.machines_order())

@@ -8,7 +8,7 @@ function live(d){skew=d.now-Date.now()/1000;if(d.v!==V){load();return}var moved=
 function load(){if(busy||gone)return;busy=true;var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac)ac.abort();busy=false},15000);
 fetch('@RUNNERS_JSON@',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:ac?ac.signal:undefined})
 .then(function(r){if(r.status===401)throw 'login';if(!r.ok)throw 'http';if((r.headers.get('content-type')||'').indexOf('json')<0)throw 'login';return r.json()})
-.then(function(d){if(d.html!==shown){var y=window.scrollY;box.innerHTML=d.html;shown=d.html;if(window.scrollY!==y)window.scrollTo(0,y)}V=d.v;mark(d);count()})
+.then(function(d){if(d.html!==shown){var y=window.scrollY;box.innerHTML=d.html;shown=d.html;if(document.dispatchEvent)document.dispatchEvent(new Event('stackshot:redrawn'));if(window.scrollY!==y)window.scrollTo(0,y)}V=d.v;mark(d);count()})
 .catch(function(e){if(e==='login'){gone=true;if(W)W.stop()}bad(e==='login'?'login':'net')}).then(function(){clearTimeout(tm);busy=false})}
 function show(t,ok){res.textContent=t;res.className=t?(ok?'ok':'err'):''}
 document.addEventListener('submit',function(e){var f=e.target;if(!f.classList||!f.classList.contains('mact'))return;e.preventDefault();
@@ -18,5 +18,9 @@ fetch(f.getAttribute('action'),{method:'POST',credentials:'same-origin',headers:
 .then(function(r){return r.text().then(function(t){var d=null;try{d=JSON.parse(t)}catch(x){}return {ok:!!(r.ok&&d&&d.ok),text:d&&d.text?d.text:(t||SST('js.runners.failed',{status:r.status}))}})})
 .catch(function(){return {ok:false,text:SST('js.runners.no_answer')}})
 .then(function(o){clearTimeout(tm);show(o.text,o.ok);b.disabled=false;b.textContent=was;busy=false;load()})});
+function line(t){if(!t||!t.closest||t.closest('a,button,input,select,label,form,.xp'))return null;var r=t.closest('.rtab tbody tr');return r&&r.querySelector('.rmb')}
+var was=null;      // the popup open when the finger went down: the popup script has closed it by the click, so that line is not opened again
+document.addEventListener('pointerdown',function(e){var b=line(e.target);was=b&&b.getAttribute('aria-expanded')==='true'?b.id:null},true);
+document.addEventListener('click',function(e){var b=line(e.target);if(b&&b.id!==was&&!String(window.getSelection?window.getSelection():''))b.click();was=null});
 W=ssWatch('@LIVE@',live,function(){load()});count();
 setInterval(function(){if(!document.hidden)count()},1000);document.addEventListener('visibilitychange',function(){if(!document.hidden)count()})})();

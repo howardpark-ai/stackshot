@@ -1,4 +1,4 @@
-"""slots.py — the builders' test slots on the test hosts, shown under the CI runners on /runners ([runners] test_slots_dir; "" = not used).
+"""slots.py — the builders' test slots on the test hosts, shown in the machines' table on /runners ([runners] test_slots_dir; "" = not used).
 
 The test runner that hands out the slots records them on the machine that starts the runs, which need not be the server's. That machine's puller reads the record there (fleet/testslots.py,
 which checks each run's pid on that machine) and sends the reading with its poll; this module keeps the last reading of each machine, in memory, for the page. The server reads no file

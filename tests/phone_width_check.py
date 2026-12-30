@@ -4,8 +4,8 @@ machines, five receivers, long paths, code and links; no live store, no network)
 
   - at 360, 390, 412 and 430 px, light and dark, with every details.fold open, the page is exactly the screen's width
     (document scrollWidth == viewport width): nothing scrolls sideways;
-  - the Runners column (a machine with six runners): at 360, 412, 1280 and 1440 px, light and dark, one runner per line, top to bottom:
-    a single column at phone widths, two side by side at 1280 and 1440 px, inside the screen, and no sideways scroll;
+  - the machines' table (a machine with six runners): at 360, 412, 1280 and 1440 px, light and dark, its opened line holds one runner per line, top to bottom,
+    in a single column, inside the screen, and no sideways scroll;
   - the item page: the state line, then Your step or the ask, then Next, Background, History and Comments in that order, with a long History entry inside the screen;
   - the comment box: on an open item he does not move (doing, waiting on a date, verifying) it takes the answer box's slot, open, under the state line and ahead of Next, at 360, 390 and 430 px and at 1280 px,
     light and dark: whole on the first screen (the text box and Send), inside it, the Comments fold closed with no form; an item he moves has the one answer form and no second comment form;
@@ -1525,8 +1525,10 @@ with sync_playwright() as p:
     ctx = br.new_context(viewport={"width": 1300, "height": 900}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(100)
     check("board 1300: the h1 (logo and title) is wrapped in one link whose href is exactly '/'", pg.evaluate("[...document.querySelectorAll('header.top .site a')].map(a => a.getAttribute('href'))") == ["/"] and pg.evaluate("getComputedStyle(document.querySelector('header.top .site')).fontSize") == "17px")
     ctx.close()
-    # the Runners column: each machine's runners one per line, top to bottom: a single column at phone widths, two side by side at a desktop width (8575ca90d, 57a88d3e4), light and dark
-    RL = """() => [...document.querySelectorAll('ul.rl')].map(ul => [...ul.children].map(li => { const r = li.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.bottom), Math.round(r.right)]; }))"""
+    # the machines' table: what a line opens holds that machine's runners one per line, top to bottom, at every width, light and dark
+    RL = """() => [...document.querySelectorAll('.rtab tbody tr')].flatMap(tr => { const open = tr.querySelector('.rmb'); open.click();      // a line's runners are behind a tap: open, measure, close
+      const out = [...tr.querySelectorAll('ul.rl')].map(ul => [...ul.children].map(li => { const r = li.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.bottom), Math.round(r.right)]; }));
+      open.click(); return out; })"""
     down = lambda c: len({x[0] for x in c}) == 1 and all(c[i][1] >= c[i - 1][2] - 1 for i in range(1, len(c)))      # one left edge, each below the one before
     for nm, f in RUNNER_LISTS.items():
         for scheme in ("light", "dark"):
@@ -1534,13 +1536,8 @@ with sync_playwright() as p:
                 ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme); pg = ctx.new_page(); pg.goto(f.as_uri()); pg.wait_for_timeout(50)
                 lists, (sw, vw, wide) = pg.evaluate(RL), pg.evaluate(WIDE)
                 six = next((l for l in lists if len(l) == 6), None)
-                if w < 800:
-                    check(f"{nm} {w} {scheme}: the six runners of one machine stand one per line, top to bottom (one left edge, each below the one before)", six is not None and down(six), lists)
-                    check(f"{nm} {w} {scheme}: every runner list is a single column, inside the screen", all(len({x[0] for x in l}) == 1 and max(x[3] for x in l) <= w for l in lists if l), lists)
-                else:
-                    check(f"{nm} {w} {scheme}: the six runners of one machine stand in two columns side by side, three each, one per line, top to bottom",
-                          six is not None and down(six[:3]) and down(six[3:]) and six[3][0] >= max(x[3] for x in six[:3]) and abs(six[3][1] - six[0][1]) <= 1, lists)
-                    check(f"{nm} {w} {scheme}: no runner list has more than two columns, all inside the screen", all(len({x[0] for x in l}) <= 2 and max(x[3] for x in l) <= w for l in lists if l), lists)
+                check(f"{nm} {w} {scheme}: the six runners of one machine stand one per line, top to bottom (one left edge, each below the one before)", six is not None and down(six), lists)
+                check(f"{nm} {w} {scheme}: every runner list is a single column, inside the screen", all(len({x[0] for x in l}) == 1 and max(x[3] for x in l) <= w for l in lists if l), lists)
                 check(f"{nm} {w} {scheme}: the page is the screen's width (no sideways scroll)", sw == vw == w, (sw, vw, wide))
                 ctx.close()
     # ---- the pages' header: every page starts with home's header, the title, the five count cards and the search box, inside the screen at phone widths and wide,

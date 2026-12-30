@@ -101,8 +101,19 @@ check("the \"?\" says the plan, the limit and what happens past the included min
 check("the \"?\" is click-only: marked so, and the script opens a marked one neither on hover nor on focus", 'data-xp="runners-hosted" data-xp-click' in h
       and XP.JS.count("hasAttribute('data-xp-click')") == 2 and "data-xp-click'))&&e.pointerType==='mouse'" in XP.JS and "hasAttribute('data-xp-click'))&&!is(wrap(b)))show(wrap(b),'focus')" in XP.JS
       and "data-xp-click" not in XP.explain("k", "t", "w"), h[:400])
-check("one row under the name GitHub-hosted, no heading of its own", '<div class="mname">GitHub-hosted ' in h and "<h2" not in h, h[:300])
+check("one row under the name GitHub-hosted, no heading of its own", '<span class="mname hosted">GitHub-hosted</span>' in h and "<h2" not in h, h[:300])
 check("no text of the row is inline apart from the lines: the explanation is only in the \"?\" popup", "(ubuntu-latest)" not in re.sub(r'<span class="xp-pop".*?</span>', "", h, flags=re.S), h[:200])
+
+cells = re.findall(r"<td>(.*?)</td>", h)
+check("the row's three columns: running of the limit, the jobs running and waiting, no test runs", cells == ["2 / 20", "2 · 1 waiting", "–"], cells)
+
+# ---- 1b. a listed repo GitHub refuses is marked, one that is only slow is not
+fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub answered 404 for /repos/example-owner/salamander/actions/runs", 404)] * 8
+refused = H.refresh(); mark = R2.blind_html({"hosted": refused})
+check("a repo whose workflow runs GitHub refuses is named by the mark, the readable one is not", "Cannot read salamander:" in mark and "stackshot" not in mark, (mark, refused["salamander"]))
+check("a repo whose runner list could not be read is marked too", "Cannot read stackshot:" in R2.blind_html({"failed": ["stackshot"]}), R2.blind_html({"failed": ["stackshot"]}))
+fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub not reachable (TimeoutError)")] * 8
+check("a slow GitHub is not a repo the page cannot read", R2.blind_html({"hosted": H.refresh()}) == "", None)
 
 # ---- 2. the plan and the minutes that cannot be read
 fresh(); globals()["PLAN"] = None; n0 = len(CALLS); v = H.refresh(); h = html_of(v); s = text(block(h, "stackshot"))

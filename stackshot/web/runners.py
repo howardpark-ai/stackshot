@@ -1,8 +1,10 @@
 """runners.py — the CI runners page (redesigned): every CI runner GitHub lists for the repos, by machine, each idle, running,
 disabled or offline, and a Disable / Enable button on every fleet machine.
 
-  GET /runners        the page "CI runners": count cards (Runners, Running, Idle, Disabled, Offline) and one row per machine (every machine the runners' labels name):
-                      the machine's name, its state ("on · 2 of 4 busy", "disabling · 1 job finishing", "disabled") and its button in a 168 px column, and its runners beside it. A runner on
+  GET /runners        the page "CI runners": count cards (Runners, Running, Idle, Disabled, Offline) and one table with one line per machine (every machine the runners' labels
+                      name, or that has test runs): an on / off mark and its name, its places used of [runners] places with a square each, its busy CI runners and its test runs (web/slots.py).
+                      A tap on the line opens the rest: the machine's state ("on · 2 of 4 busy", "disabling · 1 job finishing", "disabled"), its button, its runners and its test runs; a state to
+                      act on stays on the line too. A listed repo that cannot be read is named above the table. A runner on
                       a repo's own list shows the repo as a small tag when the page has more than one list (an organization's shared runners are tagged "<org> (shared)"). Running: the
                       job's short name on one line ("<repo> · PR 7 merge queue / <workflow>", linked to the PR or the run), how long it has run. A runner disabled on purpose is "disabled" ("disabled on box-a", "held for stackshot on box-b"); offline is
                       GitHub listing the runner offline although it was not disabled, for 5 minutes or more (a red mark and a red count card); a shorter gap is a runner restarting between
@@ -120,7 +122,8 @@ DEFAULTS: dict[str, Any] = {
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
     "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
-    "test_vm_hosts": {},     # test host -> the machine it is a test-only virtual machine on: that host's row in the test slots gets a "?" that says so
+    "places": {},            # machine -> how many places (one job each) it is to hold: 6, or {n = 1, planned = true}; a machine not listed reads a dash
+    "test_vm_hosts": {},     # test host -> the machine it is a test-only virtual machine on: its runs are counted on that machine's row, which says so
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -1768,11 +1771,24 @@ def label(repo: str) -> str:
     return str(v) if v else (repo[:-len(ORG_MARK)] if repo.endswith(ORG_MARK) else repo)
 
 
-def _machines(runners: list[dict[str, Any]]) -> list[str]:
+def places() -> dict[str, tuple[int, bool]]:
+    """[runners] places as {machine under its current name: (places, planned)}; an entry that is not a positive whole number (or a table with one in `n`) is ignored."""
+    m = conf("places")
+    ren = _fleet.renamed()
+    out: dict[str, tuple[int, bool]] = {}
+    for k, v in (m.items() if isinstance(m, dict) else ()):
+        n, planned = (v.get("n"), v.get("planned") is True) if isinstance(v, dict) else (v, False)
+        if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+            out[_fleet.current_name(str(k), ren)] = (n, planned)
+    return out
+
+
+def _machines(runners: list[dict[str, Any]], extra: tuple[str, ...] = ()) -> list[str]:
     """The rows, in the Machines panel's order (fleet.machines_order: the publisher, then the other fleet machines by letter): the machines that are
     in [runners] boxes or that a runner's labels named, and "other" (a runner no label or name placed) last when such a runner exists. A machine the Machines panel does not
-    list goes after those, in the order it had before: the [runners] boxes in config order, then the other machines the labels named (sorted)."""
-    have = {x["box"] for x in runners}
+    list goes after those, in the order it had before: the [runners] boxes in config order, then the other machines the labels named (sorted). `extra` names machines that
+    have no runner but a row of their own (test runs)."""
+    have = {x["box"] for x in runners} | set(extra)
     known = _boxes()
     rows = known + sorted(have - set(known) - {"other"}) + (["other"] if "other" in have else [])
     try:
