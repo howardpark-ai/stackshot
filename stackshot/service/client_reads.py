@@ -397,8 +397,7 @@ _VIEW_FRESH_NS = 200_000_000   # a file written within this long before its stam
 _VIEW_KEYS_MAX = 512    # the answers kept per view, one per asking session; a view that has this many serves the others without keeping them
 VIEW_WAIT_S = 0.2       # s: the longest an ask waits for the look made after it arrived when there is a kept view to answer from
 VIEW_COLD_WAIT_S = 2.0  # s: the longest it waits when there is none
-VIEW_MAX_AGE_S = 120.0  # s: the oldest kept view an ask is answered from, counted from when its read began
-_OVERLAY_MAX = 128      # item files written since the kept view was read that an ask reads itself; with more the view is not answered from
+_OVERLAY_MAX = 128      # item files written since the kept view was read that an ask reads itself, at most: with more, the newest of them
 _VIEW_BUILD = threading.Lock()      # held by the thread that looks, for the length of one look (`_make_looks`); no ask takes it
 _VIEW: dict[str, "_ItemsView | None"] = {"v": None}
 _EDGE_FIELDS = ("until", "wake", "ask_by")      # the metadata fields that hold a date the model, the dated-wait rule or a relay's ask-by day reads against the clock
@@ -506,10 +505,6 @@ class _ItemsView:
         return (self.settled and self.stamp == stamp and self.cfg is _cfg.CFG and 0 <= now - self.at < _VIEW_TTL and now < self.valid_until
                 and (not self.queue_on or self.queue == _audit_ticks._queue_map()))
 
-    def servable(self, now: float) -> bool:
-        """May an ask that will not wait longer be answered from this view, whether or not it still holds: it was built under the running config and is younger than `VIEW_MAX_AGE_S`."""
-        return self.cfg is _cfg.CFG and 0 <= now - self.at < VIEW_MAX_AGE_S
-
     def row(self, gid: str, p: Any, it: dict[str, Any]) -> dict[str, Any]:
         """The session-free part of an item's row (everything but `roles` and `role`), built once per view: by the look that reads it, else (a row that failed there) by the ask that lists it."""
         r = self.rows.get(gid)
@@ -519,12 +514,11 @@ class _ItemsView:
             r = self.rows[gid] = _item_row(gid, p, it, self.ctx, self.queue, self.sc)
         return r
 
-    def written_over(self) -> "dict[str, tuple | None] | None":
+    def written_over(self) -> "dict[str, tuple | None]":
         """The items this process wrote since this view's read began, as their files hold them now: gid -> its entry as `entries` holds one, None for one that is no open item with anyone on it any more.
-        None when they cannot all be told (more than `_OVERLAY_MAX` files, or more writes than the store keeps). A write by another process is not in it: it shows at the next view."""
-        paths = _store.written_since(self.seq)
-        if paths is None or len(paths) > _OVERLAY_MAX:
-            return None
+        At most `_OVERLAY_MAX` files, the newest; none when they cannot be told (`core/store.py written_since`): the ask then gets the view's own rows, whose age its answer says. A write by another process is not
+        in it: it shows at the next view."""
+        paths = (_store.written_since(self.seq) or [])[-_OVERLAY_MAX:]
         over: dict[str, tuple | None] = {}
         ids = _identities(self.nm)
         for p in paths:
@@ -702,18 +696,22 @@ def _current_view() -> _ItemsView:
     return v
 
 
-def _kept_answer() -> "tuple[_ItemsView, dict] | None":
-    """The kept view with this process's later writes to lay over it, None when there is none that may be served."""
+def _kept_answer() -> "tuple[_ItemsView, dict, float] | None":
+    """The kept view, however old, with this process's later writes to lay over it and when its read began; None only when none was ever kept. An age limit here would refuse every ask of a board read that takes longer
+    than the cold wait and is asked for more seldom than the limit."""
     v = _VIEW["v"]
-    if v is None or not v.servable(time.time()):
-        return None
-    over = v.written_over()
-    return None if over is None else (v, over)
+    return None if v is None else (v, v.written_over(), v.at)
 
 
-def _items_view() -> "tuple[_ItemsView, dict]":
-    """(the view this ask is answered from, the items written since it was read, to lay over it). The ask asks for a look made after it arrived and waits `VIEW_WAIT_S` for it at most: in time, that look's view as it
-    is; else the kept view (`_kept_answer`) while the look goes on behind. With no kept view it waits up to `VIEW_COLD_WAIT_S` in all. Then `_NotRead`, or the look's own failure."""
+def _aged(body: str, taken: float) -> str:
+    """A kept view's answer with `taken`, when the read it is answered from began: the reader's measure of how old the rows are."""
+    return json.dumps({**json.loads(body), "taken": taken}, ensure_ascii=False)
+
+
+def _items_view() -> "tuple[_ItemsView, dict, float | None]":
+    """(the view this ask is answered from, the items written since it was read to lay over it, when a kept view's read began: None for the view of a look made after the ask). The ask asks for such a look and
+    waits `VIEW_WAIT_S` for it at most: in time, that look's view as it is; else the kept view (`_kept_answer`) while the look goes on behind. With no view ever kept it waits up to `VIEW_COLD_WAIT_S` in all. Then
+    `_NotRead`, or the look's own failure."""
     look = _ask_look()
     if not look.done.wait(VIEW_WAIT_S):
         kept = _kept_answer()
@@ -721,7 +719,7 @@ def _items_view() -> "tuple[_ItemsView, dict]":
             return kept
         look.done.wait(max(0.0, VIEW_COLD_WAIT_S - VIEW_WAIT_S))
     if look.view is not None:
-        return look.view, {}
+        return look.view, {}, None
     kept = _kept_answer()
     if kept:
         return kept
@@ -766,15 +764,16 @@ def _client_items(key: str) -> tuple[int, str, str]:
     it moves (its needs, its stored mover, or the project's builder, else its -main agent when nothing names one) or takes after the answer (`then`: the creator is no
     one's), or when it names the session in its needs, with role "agent" (the key the hooks have read since an earlier change). Every row carries `roles`: the asking session's live roles on the item, from "mover", "then" and "needs" (named in it); the alive item a session moves without keeping or being named is listed too. One pass over the store serves every session (`_ItemsView`: it holds while the files it stands on, the dates it read against the clock and the queue map are as they were, `_VIEW_TTL` seconds at most), one read of
     the fleet's names, made on a thread of its own. An ask that the pass does not reach in `VIEW_WAIT_S` is answered from the last view with this process's later item writes read over it (`_items_view`), so what it reads of
-    the items this server wrote is current; what else changed (another process's writes, the sessions, the project registry) is at most `VIEW_MAX_AGE_S` old. 503 when there is no view to answer from. Held items, items that wait on an open item (after) and doing items the board lists as waiting for a wake that states its reason (wait_basis) are listed with held: true (the hook skips them). Every row carries `list`: the home page's list the item is in, "your-move", "agents" or "waiting" (home.list_of), the key the fleet tool's items sheet groups by, so it shows the page's three groups; never empty (an item the page cannot place is in "agents", as there)."""
+    the items this server wrote is current; what else changed (another process's writes, the sessions, the project registry) is as of `taken`, which such an answer carries. 503 only when no view was ever made and the look did not end in time. Held items, items that wait on an open item (after) and doing items the board lists as waiting for a wake that states its reason (wait_basis) are listed with held: true (the hook skips them). Every row carries `list`: the home page's list the item is in, "your-move", "agents" or "waiting" (home.list_of), the key the fleet tool's items sheet groups by, so it shows the page's three groups; never empty (an item the page cannot place is in "agents", as there)."""
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
         return 400, "text/plain", "key = the asking session: its transcript uuid, cse_ id or pane name"
     try:
-        view, over = _items_view()
+        view, over, taken = _items_view()
     except _NotRead:
         return 503, "text/plain", f"the items {_UNREADABLE}"
-    return 200, "application/json", view.body_for(k, over)
+    body = view.body_for(k, over)
+    return 200, "application/json", body if taken is None else _aged(body, taken)
 
 
 def _back_on(item: dict[str, Any]) -> str | None:
@@ -1023,7 +1022,7 @@ def _client_open_records(key: str) -> tuple[int, str, str]:
     if anchors is None:
         return 503, "text/plain", f"the anchors file {_UNREADABLE}"
     try:
-        view, over = _items_view()
+        view, over, taken = _items_view()
     except _NotRead:
         return 503, "text/plain", f"the items {_UNREADABLE}"
     sel = view.selected(k, over)
@@ -1044,7 +1043,8 @@ def _client_open_records(key: str) -> tuple[int, str, str]:
         if len(out) >= _RECORDS_MAX or (out and size + n > _RECORDS_BYTES):
             break
         out.append(row); size += n; listed += 1
-    return 200, "application/json", json.dumps({"session": k, "total": len(sel) - gone, "truncated": listed < len(sel), "unreadable": bad, "items": out}, ensure_ascii=False)
+    got = json.dumps({"session": k, "total": len(sel) - gone, "truncated": listed < len(sel), "unreadable": bad, "items": out}, ensure_ascii=False)
+    return 200, "application/json", got if taken is None else _aged(got, taken)
 
 
 def _client_anchors_record() -> tuple[int, str, str]:

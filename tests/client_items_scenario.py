@@ -9,8 +9,8 @@ registry, anchors, the config object), a clock past the view's age rebuilds, a f
 Also: a registry write inside the registry's own one-second look is read as the per-read path reads it, then at the next look; a store reached through a symlinked item file and a symlinked letter folder is stamped by its target; a write
 that lands during a scan is seen at the next read; readers of one view build each row once; a session that is a mover only by an alias; and the answers that move with the clock alone (a wait basis, a hold's wake, a dated wait,
 the day's end, a session leaving the fleet's grace, a registry file that stops being stood in for, a mover's second item quiet for an hour) are the per-read path's a few seconds past the moment they change; the first four also half a minute and hours past it.
-No ask is held by a slow look: past `VIEW_WAIT_S` the kept view answers (with this process's later item writes read over it, each session its own rows, each caller only what it may see), past `VIEW_MAX_AGE_S` or with none
-kept the ask is told it cannot be read (503), never an empty list. The other checks raise the two waits, so that each read is of the board as it is.
+No ask is held by a slow look: past `VIEW_WAIT_S` the kept view answers, however old and saying when its read began (`taken`), with this process's later item writes read over it, each session its own rows, each
+caller only what it may see; only with no view ever kept is an ask told it cannot be read (503), never an empty list. The other checks raise the two waits, so that each read is of the board as it is.
 The clock the reads go through stands still until the suite moves it, and the mtime of a file that counts as just written is set against that clock: no answer depends on how fast the run is.
 
 Part `involved` - Scenario test for `involved?key=<session>` of the client API: the open items a session is the contact of or an observer on, which `items?key=` (the items a session moves) does not list for it — fixture data, no live store, no network.
@@ -229,6 +229,9 @@ def old_items(key):
     wait_s, cold_s = cr.VIEW_WAIT_S, cr.VIEW_COLD_WAIT_S
     cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # the checks up to 7c are of what a view holds: each read waits for the look made after it arrived, however slow the run is
     def reset(): cr._VIEW["v"] = None
+    def sans(got):         # an `items` answer without `taken`, which a kept view's answer carries: the rest is the bytes a look's answer would be
+        doc = json.loads(got[2]); doc.pop("taken", None)
+        return got[0], got[1], json.dumps(doc, ensure_ascii=False)
     def looks_done():      # the thread that looks has nothing left to do
         t = cr._LOOKER["v"]
         if t is not None: t.join(60)
@@ -648,7 +651,7 @@ def old_items(key):
                 cr._VIEW["v"] = None
                 check("…the board-held caller's scan serving the other too", [get(HV, k) for k in keys_] + [get(H, k) for k in keys_] == want[6:] + want[:6])
             looks_done(); gate.clear(); age(item_path(909)); cr.VIEW_WAIT_S = wait_s      # the view no longer holds and the look for the next one is stuck
-            check("answered from the kept view while a look is stuck, each caller still gets only what it may see", [get(h, k) for h in (H, HV) for k in keys_] == want and not gate.is_set())
+            check("answered from the kept view while a look is stuck, each caller still gets only what it may see", [(st_, {n: v for n, v in json.loads(b_).items() if n != "taken"}) for st_, b_ in (get(h, k) for h in (H, HV) for k in keys_)] == [(st_, json.loads(b_)) for st_, b_ in want] and not gate.is_set())
             gate.set(); looks_done(); cr.VIEW_WAIT_S = 60.0
         finally:
             _cfg.CFG = _cfg_was; drop_ = item_path(909); drop_.unlink(missing_ok=True)
@@ -674,22 +677,26 @@ def old_items(key):
         d = jload(i_front); d["metadata"]["next"] = "written by another process"; item_path(i_front).write_text(json.dumps(d, ensure_ascii=False)); age(item_path(i_front))
         cr._items_pass = stuck_pass
         first, t_first = timed("alpha-main")
-        check("an ask that starts a slow look is answered from the kept view without waiting for it", inside.wait(20) and first == kept["alpha-main"] and t_first < 10, (t_first, first == kept["alpha-main"]))
+        check("an ask that starts a slow look is answered from the kept view without waiting for it", inside.wait(20) and sans(first) == kept["alpha-main"] and json.loads(first[2])["taken"] == kept_view.at and t_first < 10, (t_first, sans(first) == kept["alpha-main"]))
         second, t_second = timed("alpha-main")
-        check("…and a second ask while it runs is answered the same way, the look still the only one", second == kept["alpha-main"] and t_second < 10 and not gate.is_set() and cr._VIEW["v"] is kept_view, t_second)
-        check("…each session is answered its own rows from the one kept view", all(timed(k)[0] == kept[k] for k in NAMES[:6]) and len({kept[k][2] for k in NAMES[:6]}) > 1)
+        check("…and a second ask while it runs is answered the same way, the look still the only one", sans(second) == kept["alpha-main"] and t_second < 10 and not gate.is_set() and cr._VIEW["v"] is kept_view, t_second)
+        check("…each session is answered its own rows from the one kept view", all(sans(timed(k)[0]) == kept[k] for k in NAMES[:6]) and len({kept[k][2] for k in NAMES[:6]}) > 1)
         rename(905, "written by this process during the look")
         over, _t = timed("beta-front")
-        check("an item this process wrote after the kept view was read is answered as it is now", over == old_items("beta-front") and "written by this process during the look" in over[2], over[2][:200])
+        check("an item this process wrote after the kept view was read is answered as it is now", sans(over) == old_items("beta-front") and "written by this process during the look" in over[2], over[2][:200])
         move(906, "gamma-other")
         lost, gained = timed("gamma-front")[0], timed("gamma-other")[0]
-        check("…one handed to another session leaves the first's list and is in the second's", "a906" not in gids({"k": lost}, "k") and "a906" in gids({"k": gained}, "k") and lost == old_items("gamma-front") and gained == old_items("gamma-other"), (gids({"k": lost}, "k")[-3:], gids({"k": gained}, "k")[-3:]))
+        check("…one handed to another session leaves the first's list and is in the second's", "a906" not in gids({"k": lost}, "k") and "a906" in gids({"k": gained}, "k") and sans(lost) == old_items("gamma-front") and sans(gained) == old_items("gamma-other"), (gids({"k": lost}, "k")[-3:], gids({"k": gained}, "k")[-3:]))
         d = jload(907); d["status"] = "completed"; _store._write_item(item_path(907), d); age(item_path(907))
         closed = timed("delta-front")[0]
-        check("…and a closed one is in no list", "a907" not in gids({"k": closed}, "k") and closed == old_items("delta-front"), gids({"k": closed}, "k")[-3:])
-        kept_view.at -= cr.VIEW_MAX_AGE_S + 1
-        check("a kept view past its greatest age is not answered from: with the look still stuck the ask is told it cannot be read, after the cold wait at most", cr._client_items("alpha-main")[0] == 503)
-        kept_view.at += cr.VIEW_MAX_AGE_S + 1
+        check("…and a closed one is in no list", "a907" not in gids({"k": closed}, "k") and sans(closed) == old_items("delta-front"), gids({"k": closed}, "k")[-3:])
+        kept_view.at -= 3600
+        aged = timed("alpha-main")[0]
+        check("however old the kept view, an ask is answered from it with its age while the look is stuck, never refused", aged[0] == 200 and json.loads(aged[2])["taken"] == kept_view.at and sans(aged) == old_items("alpha-main"), aged[:2])
+        _store.wrote()      # a write that named no file: what to read over the kept view cannot be told
+        untold = timed("alpha-main")[0]
+        check("…also when the writes since its read cannot be told: its own rows then, with its age", untold[0] == 200 and json.loads(untold[2])["taken"] == kept_view.at, untold[:2])
+        kept_view.at += 3600
         gate.set(); looks_done()
         cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0
         check("once the look is done the next read is the per-read path's, the other process's write with it", get_all(KEYS) == old_all(KEYS) and "written by another process" in cr._client_items("alpha-front")[2])
