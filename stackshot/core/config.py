@@ -137,6 +137,48 @@ def _other_instance_file(p: Path) -> Path | None:
     return ip if os.path.lexists(ip) and os.path.realpath(ip) != os.path.realpath(p) else None
 
 
+_PARSED_FRESH_NS = 200_000_000      # a file written less than this long ago is not kept: a second write inside one tick of the file system's clock could leave every stat field as it was
+_PARSED: dict[str, tuple[tuple[int, ...], dict[str, Any]]] = {}      # path -> (the stat it was parsed under, the parse); never handed out, see _parse
+_PARSED_LOCK = threading.Lock()
+
+
+def _parse_key(p: Path) -> tuple[int, ...] | None:
+    """What must be unchanged for a kept parse of `p` to stand; None when `p` cannot be stat'ed. The ctime is there for a replacement that carries the old mtime over."""
+    try:
+        st = os.stat(p)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _copy_toml(v: Any) -> Any:
+    """A copy of a parsed TOML value: its tables and arrays are new, every other value cannot be changed."""
+    if isinstance(v, dict):
+        return {k: _copy_toml(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_copy_toml(x) for x in v]
+    return v
+
+
+def _parse(p: Path) -> dict[str, Any]:
+    """tomllib.load of the file `p`, parsed again only when its stat changed; the result is the caller's own. A file that cannot be read or parsed raises as tomllib.load(open(p)) does and is not kept."""
+    name, key = os.fspath(p), _parse_key(p)
+    if key is not None:
+        with _PARSED_LOCK:
+            hit = _PARSED.get(name)
+        if hit is not None and hit[0] == key:
+            return _copy_toml(hit[1])
+    with open(p, "rb") as f:
+        doc = tomllib.load(f)
+    if key is None or _parse_key(p) != key or time.time_ns() - max(key[3], key[4]) <= _PARSED_FRESH_NS:      # written while it was read, or just now
+        return doc
+    with _PARSED_LOCK:
+        _PARSED[name] = (key, doc)
+        while len(_PARSED) > 64:
+            _PARSED.pop(next(iter(_PARSED)))
+    return _copy_toml(doc)
+
+
 def base_of(p: Path | None = None) -> Path | None:
     """The base file `p` includes (its top-level `include = "<path>"`; a relative path is taken from the folder of `p`, ~ is expanded), else None. Never raises: a file
     that cannot be read or parsed has no base here (load() says why). The answer is kept per signature of `p`, so asking at every poll costs one stat."""
@@ -146,8 +188,7 @@ def base_of(p: Path | None = None) -> Path | None:
         return None
     if sig not in _BASES:
         try:
-            with open(p, "rb") as f:
-                inc = tomllib.load(f).get("include")
+            inc = _parse(p).get("include")
             _BASES[sig] = _include_path(p, inc) if isinstance(inc, str) and inc.strip() else None
         except (OSError, ValueError):
             _BASES[sig] = None
@@ -163,8 +204,7 @@ def _include_path(p: Path, inc: str) -> Path:
 
 def _read_file(p: Path) -> dict[str, Any]:
     """The file `p` with its include: its own tables laid over the base (see read)."""
-    with open(p, "rb") as f:
-        own = tomllib.load(f)
+    own = _parse(p)
     if "include" not in own:
         return own
     inc = own.pop("include")
@@ -172,8 +212,7 @@ def _read_file(p: Path) -> dict[str, Any]:
         raise IncludeError(f'{p}: include must be a path, e.g. include = "/path/to/base.toml" (got {inc!r})')
     bp = _include_path(p, inc)
     try:
-        with open(bp, "rb") as f:
-            base = tomllib.load(f)
+        base = _parse(bp)
     except OSError as e:
         raise IncludeError(f"{p}: include {bp} cannot be read ({e.strerror or e})") from None
     except tomllib.TOMLDecodeError as e:

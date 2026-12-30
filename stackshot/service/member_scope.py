@@ -325,13 +325,13 @@ def own_rows(index: Any) -> Any:
     return mine
 
 
-def _known(ref: str) -> bool:
+def _known(ref: str, roster: Any = None) -> bool:
     """Whether `ref` is a session the registry or the heartbeat holds, or an agent the roster places on a board."""
     index = _sr._sessions_index()
     if _sr.resolve(ref) or ref in index or any(v.get("name") == ref for v in index.values()):
         return True
     try:
-        return _roster_read.load_roster().board_of(ref) is not None      # an agent that runs nowhere is still its board's
+        return (roster or _roster_read.load_roster()).board_of(ref) is not None      # an agent that runs nowhere is still its board's
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
@@ -357,7 +357,7 @@ def foreign(ref: Any) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         roster = None
-    return any(_known(s) and not own(s) for s in _spellings(ref, roster))
+    return any(_known(s, roster) and not own(s) for s in _spellings(ref, roster))
 
 
 def _same(ref: str, name: str) -> bool:

@@ -114,10 +114,10 @@ def _front_agents(project: str, reader: str) -> list[str]:
     def pages() -> list[str]:
         return _hub_sessions(project)[3]
     if reader not in _ROSTER_ONLY:
-        return _roster_read.front_with_fallback(key, pages, reader, sessions_only=True, then=hub)
+        return _roster_read.front_with_fallback(key, pages, reader, load=_anc._roster, sessions_only=True, then=hub)
     if _kp.retired(key, reg):
         return pages()
-    return _roster_read.front_of(key, pages, reader, then=_anc.front_then(key, reg), other_board=_anc.laid_from_other_board(key, reg))
+    return _roster_read.front_of(key, pages, reader, load=_anc._roster, then=_anc.front_then(key, reg), other_board=_anc.laid_from_other_board(key, reg))
 
 
 def _front_keepers(project: str, reader: str = "front_keepers") -> list[str]:

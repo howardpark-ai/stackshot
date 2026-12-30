@@ -14,6 +14,7 @@ from pydantic import Field
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core import instance as _inst
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
@@ -204,8 +205,9 @@ def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
             out.append(f"{k}: {m[k]}" + (f" {_model.SERVER_SET}" if k == "until" and _model.server_end(m) else ""))      # a backstop day the server stored is marked as such
         if k == "ask" and _rmod.open_options(item):   # under the ask, one line each; only while it waits on his decision
             out.append("options:\n" + "\n".join("- " + ln for ln in _rmod.option_lines(item)))
-    if not brief and _contacts._contact_label(item):   # the front agent the person talks to about the item (the brief, which loads into every session, leaves it out)
-        out.append(f"contact: {_contacts._contact_label(item)}")
+    contact = "" if brief else _contacts._contact_label(item)   # the front agent the person talks to about the item (the brief, which loads into every session, leaves it out)
+    if contact:
+        out.append(f"contact: {contact}")
     if _item_read._is_parked(item) and _rmod.hold_set_of(item):   # who set the hold, and when
         hs = _rmod.hold_set_of(item)
         out.append(f"parked: set by {_rmod.hold_by(item) or 'unknown'}"
@@ -447,7 +449,8 @@ def stackshot_get(item_id: Annotated[str, Field(description=_T.param("item_id"))
     if nid:
         return _notice_report(nid)
     gid = _norm_id(item_id, bare=True); it = _load(gid); it["gid"] = gid
-    return fmt_timed(it)      # no pages-owed line: settling runs git, and the unsettled ledger can name a paid debt
+    with _passmemo.scope():      # each contact and role lookup of the reply asks for the board roster: built once for the read
+        return fmt_timed(it)      # no pages-owed line: settling runs git, and the unsettled ledger can name a paid debt
 
 
 def register(mcp) -> None:
