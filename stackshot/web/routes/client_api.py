@@ -297,8 +297,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
-    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
-        return None
+    if what == _agent_state_svc.VERB and (_agent_state_svc.admits_held(machine) or (not _agent_state_svc.board_client() and _scope.state_names(who))):
+        return None      # the one token a board's own machine entry names posts that board's agents; with no such entry, a VM's board token posts those of its own sessions (`_agent_state`)
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
@@ -394,6 +394,13 @@ _UNCHANGED = "the project record cannot be read right now, nothing was changed"
 def _asked_as(machine: str) -> str:
     """The name a question shows in place of a held caller's label, "" for a caller that names itself."""
     return _QUESTION_LABEL if _holds_machine(machine) else ""
+
+
+def _agent_state(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """One machine's agent state. A held caller that is not the board's own machine has only the entries of its own sessions kept (`member_scope.state_names`)."""
+    who = _scope.MACHINE + machine
+    held = _scope.CALLER.get() == who and _holds_machine(machine) and machine != _agent_state_svc.board_client()      # a pass of a key with no member is no caller, and is not held
+    return _agent_state_svc.post(machine, body, _scope.state_names(who) if held else None)
 
 
 def _recycled(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -682,7 +689,7 @@ _VERBS: dict[str, _Verb] = {
     "repoint": _Verb(_tool(lambda m, b: _repoint.repoint(str(b.get("from") or ""), str(b.get("to") or ""), apply=b.get("apply") is True))),       # what open items hold under a leaving session's name goes to another (client.py repoint FROM TO); a dry run unless the body says apply
     "event": _Verb(_event),
     "setup-result": _Verb(_setup_result),
-    _agent_state_svc.VERB: _Verb(lambda m, b: _agent_state_svc.post(m, b), fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, one machine's in one body that replaces that machine's last snapshot (the audit reads it)
+    _agent_state_svc.VERB: _Verb(_agent_state, fleet_wide=True, capped=(_agent_state_svc, 400)),   # the fleet's session manager pushes which registered agents are busy and which idle, one machine's in one body that replaces that machine's last snapshot (the audit reads it)
     _machines_svc.VERB: _Verb(lambda m, b: _machines_svc.post(m, b), fleet_wide=True, capped=(_machines_svc, 413)),      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
     _owners.VERB: _Verb(_owner, fleet_wide=True),     # which machine may run a session, moved by the fleet's session manager (client.py post owner claim | set | rename | release)
     _canvas_svc.VERB: _Verb(lambda m, b: _canvas_svc.post(m, b), fleet_wide=True, capped=(_canvas_svc, 413)),      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
@@ -796,14 +803,20 @@ async def client_write(request: Request):
                     if over:
                         break
             except ClientDisconnect:      # the sender went away mid-body: nothing was parsed or written, and nobody is left to read an answer
+                if what == _agent_state_svc.VERB:
+                    _agent_state_svc.refused(machine, 400, _BODY_CUT)
                 return JSONResponse({"error": _BODY_CUT}, status_code=400, headers={"Cache-Control": "no-store"})
         raw = b"".join(chunks)
         if over:
+            if what == _agent_state_svc.VERB:
+                _agent_state_svc.refused(machine, over_status, over)
             if what == _client_answer.VERB:
                 _client_answer.line(machine, "", over_status, "toolong")
             return JSONResponse({"error": over}, status_code=over_status, headers={"Cache-Control": "no-store"})
         body, why = _parse_body(raw)
         if why:
+            if what == _agent_state_svc.VERB:
+                _agent_state_svc.refused(machine, 400, why)
             if what == _client_answer.VERB:
                 _client_answer.line(machine, "", 400, "badbody")
             return JSONResponse({"error": why}, status_code=400, headers={"Cache-Control": "no-store"})
@@ -820,6 +833,8 @@ async def client_write(request: Request):
             _sign_in_check.bad_body()
         if what in _outside.ACCESS:
             _outside.log_refused(machine, what, 400, "bad_body")
+        if what == _agent_state_svc.VERB:
+            _agent_state_svc.refused(machine, 400, "the body is a JSON object")
         return JSONResponse({"error": "the body is a JSON object"}, status_code=400)
     nocache = {"Cache-Control": "no-store"}
     if what == "poll":

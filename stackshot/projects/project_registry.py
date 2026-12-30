@@ -647,6 +647,16 @@ ROLES = _cfg.state("roles.json")
 ROLES_OWN = _cfg.state("roles-own.json")       # this board's own entries, none merged in: what the other boards read (core/boards.py ROLES_FILE), so a name a board dropped is not carried round by the merge
 ROLES_EVERY = 30 * 60
 _ROLES_LOCK = threading.Lock()
+REPORTED_LIVE: Callable[[], set[str]] | None = None      # set by web/wiring.py: the agents another machine's pushed state shows with a pane (audit/agent_state.py `live_names`); this layer reads no such state
+
+
+def _reported_live() -> set[str]:
+    """`REPORTED_LIVE`'s answer, empty when none is set or it fails (one stderr line)."""
+    try:
+        return set(REPORTED_LIVE()) if REPORTED_LIVE else set()
+    except Exception as e:  # noqa: BLE001  — the pushed state is an extra on sala's list
+        print(f"roles.json: the pushed agent state was not read ({e!r})", file=sys.stderr, flush=True)
+        return set()
 
 
 def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
@@ -655,7 +665,7 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
     board that board's roster.json (core/boards.py other_rosters; anchors._session_roles_body says which agents stay when one cannot
     be read). When this board's roster cannot be built nothing is written, with one line to stderr: the file ages and its readers
     see it as stale. The server's own gates keep session_roles. Each entry also says whether sala lists the name as a session (`"live"`, one
-    `sala sessions --json` read per build: anchors.sala_live; the field is left out when sala cannot be read), and the session's conversation id (`"id"`, anchors.ids_of from the same rows; left out likewise), and a change in who is listed rewrites the file. An empty registry (none yet, or unreadable) writes nothing: a stale file is the reader's cue,
+    `sala sessions --json` read per build: anchors.sala_live; the field is left out when sala cannot be read), or a machine's pushed agent state shows it with a pane (`REPORTED_LIVE`), and the session's conversation id (`"id"`, anchors.ids_of from the same rows; left out likewise), and a change in who is listed rewrites the file. An empty registry (none yet, or unreadable) writes nothing: a stale file is the reader's cue,
     an empty one would say nobody is front. → True when written."""
     from stackshot.anchors import anchors as _anc        # anchors.py imports this module
     from stackshot.fleet import renamed_agents as _renamed      # renamed_agents.py imports projects.py
@@ -671,7 +681,7 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
         pass
     except Exception as e:  # noqa: BLE001 — a record write that failed (a full disk, a lock file): the next tick sweeps again; the roles are rebuilt now all the same
         print(f"renamed agents: the sweep failed ({e!r}); roles.json is built from the record as it stands", file=sys.stderr, flush=True)
-    live = None if rows is None else set().union(*_anc.sessions_of(rows))
+    live = None if rows is None else set().union(*_anc.sessions_of(rows), _reported_live())
     try:
         roster = roster_build(others={}, renames=renames)      # this board's own agents only: another board's come from its own roster.json
     except Exception as e:  # noqa: BLE001

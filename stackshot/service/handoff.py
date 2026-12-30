@@ -54,6 +54,7 @@ from stackshot.service import writes as _writes
 from stackshot.service.handoff_hooks import hooks as _hooks
 from stackshot.service.items import item_rows
 from stackshot.service.items import open_items as _open_items, readable_rows as _readable_rows
+from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _legacy_needs, _load
 from stackshot.waits import builderless as _bl
 from stackshot.waits import handoff as _ho
@@ -125,8 +126,29 @@ def handoff_taker_pane(who: str, idx: dict[str, Any] | None = None) -> str:
 
 
 def handoff_status(who: str, idx: dict[str, Any] | None = None) -> tuple[str, float]:
-    """(busy | idle | shell | "", the epoch second its status last changed) of a pane on this box, from the row `handoff_pane_row` picks: "" for a session this box does not run."""
-    return _lv.status(handoff_pane_row(who, idx))
+    """(busy | idle | shell | "", the epoch second its status last changed) of a pane: on this box from the row `handoff_pane_row` picks, else as the machine that runs the session last pushed it (`_pushed_status`)."""
+    row = handoff_pane_row(who, idx)
+    return _lv.status(row) if row else _pushed_status(who, idx)
+
+
+def _pushed_status(who: str, idx: dict[str, Any] | None = None) -> tuple[str, float]:
+    """`handoff_status` for a session with no pane on this box: the agent state its own machine pushed (audit/agent_state.py `state_of`), while a heartbeat row of it is running and awake. ("", 0.0) when that
+    cannot tell: nothing pushed, a quiet machine, an agent not listed, or a read that fails. Never raises."""
+    try:
+        idx = _sessions_index() if idx is None else idx
+        label = _session_label(who)
+        byid = idx.get(who)
+        rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") in (who, label)] + ([byid] if isinstance(byid, dict) else [])
+        if not any(_lv.running(r) and not _lv.sleeping(r) for r in rows):
+            return "", 0.0
+        _as = _save_hooks().audit_mod("agent_state")
+        st = _as.state_of(who, time.time(), _as.snapshot(), (label,) if label else ())
+    except Exception as e:  # noqa: BLE001  — as a session nothing is known of
+        print(f"hand-off: the pushed state of {who} could not be read ({e.__class__.__name__}: {e})", file=sys.stderr, flush=True)
+        return "", 0.0
+    if st.state == _as.BUSY:
+        return "busy", st.since
+    return (st.pane, st.since) if st.state == _as.IDLE and st.pane in _lv.IDLE else ("", 0.0)
 
 
 def handoff_started(who: str, idx: dict[str, Any] | None = None) -> float:

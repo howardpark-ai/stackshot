@@ -293,7 +293,7 @@ def _stale_feed_tick(now: "float | None" = None, snap: Any = _NOSNAP, send: "Cal
         if not to:
             print(f"audit: the agent-state push is quiet ({why}) and no builder is found to be told", file=sys.stderr, flush=True)
             return None
-        text = ("[stackshot] The fleet's agent-state push has gone quiet. " + _stale_words(why, snap, now)
+        text = ("[stackshot] The fleet's agent-state push has gone quiet. " + _stale_words(why, _as.main_of(snap), now)
                 + " Until it is back the hourly audit cannot read any mover's state, so its per-item \"could not be read\" lines and alarms are held back and this one notice stands for them. "
                 "Please check that the session manager's push reaches this board (docs/agents-box.md, \"The audit's agent state\"). You are told once per outage.")
         deliver = send or (lambda to_, text_: _messaging._filing_deliver(to_, text_, False))
