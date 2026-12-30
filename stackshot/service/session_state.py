@@ -4,7 +4,7 @@
      "sessions": {"<session name>": {"mode": <MODES>, "activity": <ACTIVITIES>, "since": <epoch s> | null, "window": <WINDOWS>}}}
 
 These fields and these words only: there is no free text, and an unknown field or value refuses the whole body. The caller is a VM's own agent key (`vm_of`) and the VM is the one the key's record names,
-never a field of the body. A push replaces that VM's last report and no other's. A name the session registry places on another machine is refused.
+never a field of the body. A push replaces that VM's last report and no other's. A name live on another machine is left out without a word: the answer is the same as for any name, so a key learns nothing of where one is.
 
 Off unless the board's own `[agents_box.boards.<name>]` entry says `session_state = true`: a VM key is then refused here as on every `/client` route, and nothing is shown.
 
@@ -24,7 +24,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import nums as _nums
 from stackshot.core import readonly as _ro
-from stackshot.fleet import clients as _clients, sessions_registry as _sr
+from stackshot.fleet import clients as _clients, liveness as _lv, sessions_registry as _sr
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import member_scope as _scope
 
@@ -120,15 +120,13 @@ def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
     return {"written": written, "sessions": out}, ""
 
 
-def _placed_elsewhere(machine: str, names: set[str]) -> bool:
-    """Whether the registry places one of `names` (case-folded) on a machine other than `machine` and not on `machine`. A name it does not hold is placed nowhere."""
+def _held_elsewhere(machine: str) -> set[str]:
+    """The case-folded names a session live on a machine other than `machine` goes by: a row that is not gone (a sleeper is not), under a name no release gives to `machine`."""
     state = _clients.load()
     mine = (state["machines"].get(machine) or {}).get("letter")
-    here: set[str] = set()
-    there: set[str] = set()
-    for row in (*state["sessions"].values(), *_sr._sessions_index().values()):
-        (here if mine and row.get("machine") == mine else there).add(str(row.get("name") or "").casefold())
-    return bool(names & (there - here))
+    given = {name for name, pin in state.get("released", {}).items() if pin.get("to") == machine}
+    return {str(row.get("name") or "").casefold() for row in (*state["sessions"].values(), *_sr._sessions_index().values())
+            if _lv.running(row) and not (mine and row.get("machine") == mine)} - given
 
 
 def _load() -> dict[str, dict[str, Any]]:
@@ -157,14 +155,14 @@ def _write(machines: dict[str, dict[str, Any]]) -> None:
 
 
 def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
-    """(status, JSON) for the report of the VM `machine` (from its key): 200 `{ok, sessions}`, 200 `{ok, ignored: "older"}`, 400 for a body it refuses, 403 for a name of another machine, 503 when it cannot be written."""
+    """(status, JSON) for the report of the VM `machine` (from its key): 200 `{ok, sessions}`, 200 `{ok, ignored: "older"}`, 400 for a body it refuses, 503 when it cannot be written. `sessions` counts the names sent, those left out too."""
     if _ro.is_read_only():
         return 503, {"error": _ro.REFUSAL}
     report, why = validate(body)
     if report is None:
         return 400, {"error": why}
-    if _placed_elsewhere(machine, {n.casefold() for n in report["sessions"]}):
-        return 403, {"error": "sessions = sessions of this machine"}
+    sent, elsewhere = len(report["sessions"]), _held_elsewhere(machine)
+    report["sessions"] = {n: s for n, s in report["sessions"].items() if n.casefold() not in elsewhere}
     with _LOCK:
         machines = _load()
         now = time.time()
@@ -176,7 +174,7 @@ def post(machine: str, body: Any) -> tuple[int, dict[str, Any]]:
             _write(machines)
         except OSError as e:
             return 503, {"error": f"the report could not be written ({e.__class__.__name__}); the last one stays"}
-    return 200, {"ok": True, "sessions": len(report["sessions"])}
+    return 200, {"ok": True, "sessions": sent}
 
 
 def read_by(who: str) -> bool:

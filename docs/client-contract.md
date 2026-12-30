@@ -439,7 +439,7 @@ A board's agents VM tells the server the state of its own sessions, and the boar
                                  "window": "none" | "permission" | "question" | "other" | "unknown"}}}
 ```
 
-- **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 403 for a session name the registry places on another machine; 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions.
+- **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
 - **Reading.** `since` null reads "since unknown". A report older than ten minutes reads "no report since <time>". It starts no turn, sends no notice and moves no item.
 
 ## The machine list the fleet manager posts

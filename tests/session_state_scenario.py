@@ -2,7 +2,7 @@
 Fixture sessions in a temporary folder, the real server's routes, keys issued by the real key store; no live store, no network, no model call.
 
   1  off unless the board's own entry says so: the VM key is refused and nothing is shown
-  2  the VM is the key's: one VM's push never overwrites or ends another's; a push creates no agent, board entry or permission; a name of another machine is refused
+  2  the VM is the key's: one VM's push never overwrites or ends another's; a push creates no agent, board entry or permission; a name live on another machine is left out, unsaid
   3  fixed fields and words only: an unknown field or value refuses the whole body; the size and the number of sessions are capped
   4  `window` "unknown", `since` null and `activity` "asleep" are taken and shown as they are
   5  a report older than ten minutes reads "no report since", never idle
@@ -22,12 +22,18 @@ toml += f'\n[[members]]\nname = "Rio"\nemails = ["{MEMBER}"]\n'
 _env.write(tmp, toml, person=True, require_marks=False, home=True)
 for d in ("home", "store/a", "fleet/a", "fleet/b", "fleet/c", "state/clients", "secrets", "brain/projects"): (T / d).mkdir(parents=True)
 
-NAMES = {"a": ("owner-build",), "b": ("vm-front", "vm-back"), "c": ("other-build",)}      # the owner's box, one VM, another VM
+NAMES = {"a": ("owner-build",), "b": ("vm-front", "vm-back", "vm-moved"), "c": ("other-build",)}      # the owner's box, one VM, another VM
 now0 = time.time()
 for letter, names in NAMES.items():
     (T / f"fleet/{letter}/machine.json").write_text(json.dumps({"letter": letter, "fleet": f"box-{letter}", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
     (T / f"fleet/{letter}/sessions.json").write_text(json.dumps({f"00000000-0000-4000-8000-0000000000{letter}{i}": {"name": n, "machine": letter, "seen": now0} for i, n in enumerate(names)}))
-(T / "state/clients/state.json").write_text(json.dumps({"machines": {"vm-one": {"letter": "b", "fleet": "box-b"}, "vm-two": {"letter": "c", "fleet": "box-c"}}, "sessions": {}}))
+# sessions that moved into the VM and left a row on the owner's box: vm-back's is gone, vm-moved's is still live but released to the VM
+old = json.loads((T / "fleet/a/sessions.json").read_text())
+old.update({"00000000-0000-4000-8000-00000000000e": {"name": "vm-back", "machine": "a", "seen": now0, "gone": "2026-01-01T00:00:00Z"},
+            "00000000-0000-4000-8000-00000000000f": {"name": "vm-moved", "machine": "a", "seen": now0}})
+(T / "fleet/a/sessions.json").write_text(json.dumps(old))
+(T / "state/clients/state.json").write_text(json.dumps({"machines": {"vm-one": {"letter": "b", "fleet": "box-b"}, "vm-two": {"letter": "c", "fleet": "box-c"}}, "sessions": {},
+                                                       "released": {"vm-moved": {"name": "vm-moved", "to": "vm-one", "ids": []}}}))
 AGENTS = {n: "builds it" for names in NAMES.values() for n in names}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "owner-build", "status": "active",
                                                                               "board": [], "board_open": 0, "agents": AGENTS, "back_agents": AGENTS}}}))
@@ -123,7 +129,13 @@ with TestClient(app) as c:
     check("2 a machine named in the body is refused", r.status_code == 400 and stored() == kept, (r.status_code, r.text))
     for name in ("owner-build", "OWNER-BUILD", "other-build"):
         r = post(ONE, report({"vm-front": entry(), name: entry()}))
-        check(f"2 a name the registry places on another machine is refused: {name}", r.status_code == 403 and stored() == kept, (r.status_code, r.text))
+        check(f"2 a name live on another machine is left out, and the answer does not say so: {name}",
+              r.status_code == 200 and r.json() == {"ok": True, "sessions": 2} and set(stored()["vm-one"]["sessions"]) == {"vm-front"}, (r.status_code, r.text, stored()))
+    r = post(ONE, report({"vm-front": entry(), "vm-back": entry(), "vm-moved": entry()}))
+    check("2 a name whose row elsewhere is gone or released is kept", r.status_code == 200 and set(stored()["vm-one"]["sessions"]) == {"vm-front", "vm-back", "vm-moved"}, (r.text, stored()))
+    for name in ("vm-back", "vm-moved"):
+        lines = [ln for ln in listing(OWNER).splitlines() if ln.startswith(f"- {name} ") and "VM reports" in ln]
+        check(f"2 ... and shown on the VM's row: {name}", len(lines) == 1, listing(OWNER))
     r = post(ONE, report({"vm-front": entry(), "nobody-yet": entry()}))
     check("2 a name the registry places nowhere makes no row", r.status_code == 200 and "nobody-yet" not in listing(OWNER), (r.text, listing(OWNER)))
     r = post(ONE, report({"vm-back": entry()}, written=now0 - 3600))
