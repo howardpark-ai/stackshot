@@ -1,6 +1,6 @@
-"""The test runs on the runners page's machines table in a real browser, at 1280 and 390 px, light and dark: a tap on a line opens its runs, nothing passes the width, the words differ from the background, and the
-explanation stays closed until clicked and closes on a second click, a click outside or Esc. Made-up records, the page's own HTML, CSS and script; no network. Needs a
-Chromium, so it runs in .github/workflows/browser.yml.
+"""The test runs on the runners page's machines table in a real browser, at 1280 and 390 px, light and dark: a tap on a line opens its runs, nothing passes the width, the words differ from the background, and a
+line's popup stays closed until clicked and closes on a second click, a click outside or Esc; a finger that closed one on the name opens it again on the next tap of the line; at 390 px a line with a
+state to act on is no taller than the others. Made-up records, the page's own HTML, CSS and script; no network. Needs a Chromium, so it runs in .github/workflows/browser.yml.
 
     tests/run-suite runners_slots_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)"""
@@ -29,7 +29,7 @@ for i, (state, label) in enumerate((("running", "tests/run-suite board_demo"), (
     (T / f"slots/r{i}.json").write_text(json.dumps({"session": f"made-up-builder-with-a-long-name-{i}", "label": label, "host": "test-host-a", "state": state,
                                                     "queued_at": now - 300, "started_at": now - 200, "pid": os.getpid()}))
 S.receive("writer-box", F.reading(str(T / "slots"), time.time()))
-page = R2.page_html(render.Board(str(T / "store")), {"ts": now, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []})
+page = R2.page_html(render.Board(str(T / "store")), {"ts": now, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}, {"box": "box-b", "repo": "example", "name": "box-b-example", "state": "offline", "reason": "offline for 12m", "kind": "fault"}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []})
 
 # a point of the window where a click lands on neither the explanation nor anything that acts (the open explanation may cover the table, and a phone's table has no head row)
 OUTSIDE = """() => { for (let y = innerHeight - 3; y > 0; y -= 20) for (let x = innerWidth - 3; x > 0; x -= 20) {
@@ -65,14 +65,17 @@ with sync_playwright() as p:
             ink, paper = pg.evaluate("() => { const c = e => getComputedStyle(e).color; const bg = e => { for (; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== 'rgba(0, 0, 0, 0)') return b; } return ''; }; const n = document.querySelector('#xp-rm-test-machine .rname'); return [c(n), bg(n)]; }")
             check(f"{at}: the words differ from the background", ink != paper, (ink, paper))
             pg.keyboard.press("Escape"); check(f"{at}: Esc closes the line", not opened.is_visible())
-            button = pg.locator("#xpb-runners-slots"); tip = pg.locator("#xp-runners-slots")
-            button.hover(); pg.wait_for_timeout(400)
-            check(f"{at}: the explanation does not open on hover", not tip.is_visible())
-            press = button.tap if width < 600 else button.click
-            press(); check(f"{at}: opens on a click", tip.is_visible())
-            press(); check(f"{at}: closes on a second click", not tip.is_visible())
-            press(); pg.keyboard.press("Escape"); check(f"{at}: closes on Esc", not tip.is_visible())
-            press(); x, y = pg.evaluate(OUTSIDE); (pg.touchscreen.tap if width < 600 else pg.mouse.click)(x, y); check(f"{at}: closes on a click outside", not tip.is_visible())
+            press = name.tap if width < 600 else name.click
+            name.hover(); pg.wait_for_timeout(400)
+            check(f"{at}: a line's popup does not open on hover", not opened.is_visible())
+            press(); check(f"{at}: opens on a click of the name", opened.is_visible())
+            press(); check(f"{at}: closes on a second click", not opened.is_visible())
+            press_line(); pg.wait_for_timeout(200); check(f"{at}: the next tap elsewhere on the line opens it at once", opened.is_visible())
+            pg.keyboard.press("Escape")
+            press(); x, y = pg.evaluate(OUTSIDE); (pg.touchscreen.tap if width < 600 else pg.mouse.click)(x, y); check(f"{at}: closes on a click outside", not opened.is_visible())
+            if width < 600:
+                tall = pg.evaluate("() => [...document.querySelectorAll('table.rtab tbody tr')].map(r => Math.round(r.getBoundingClientRect().height))")
+                check(f"{at}: every line, the one with a runner offline too, stays on one line", len(set(tall)) == 1 and pg.locator("table.rtab .rflag").count() == 1, tall)
             shots = os.environ.get("RUNNERS_SLOTS_SHOTS")
             if shots: pathlib.Path(shots).mkdir(parents=True, exist_ok=True); pg.screenshot(path=f"{shots}/slots-{width}-{scheme}.png", full_page=True)
             ctx.close()

@@ -532,7 +532,7 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     check("GET /runners.json: JSON, not cached, from the cached snapshot (no new GitHub call)", r2.status_code == 200 and r2.headers["content-type"].startswith("application/json")
           and r2.headers.get("cache-control") == "no-store" and len(CALLS) == n, (r2.status_code, len(CALLS), n))
     check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "vars", "recent", "v", "html"} and len(d["runners"]) == 10
-          and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].startswith('<p class="sub rasof"') and "<table" in d["html"], d.keys())
+          and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].count('<em class="sub rasof">') == 1 and "<table" in d["html"], d.keys())
     run = next(x for x in d["runners"] if x["name"] == "box-a-salamander-2")
     check("…a running runner carries its job (repo, PR, elapsed seconds), an offline one its reason", run["job"]["pr"] == 17 and run["job"]["elapsed_s"] == 300
           and next(x for x in d["runners"] if x["name"] == "box-b-stackshot")["reason"] == "disabled on box-b", run)
@@ -1724,7 +1724,7 @@ check("a stale snapshot, slow GitHub: the old path took the whole rebuild (3 cal
 check("…serve() answers at once with the last snapshot, 40 s old, a rebuild running, and not 'stale' (a rebuild is on its way)", after_s < 0.15 and sv["ts"] == T0 and sv["age_s"] == 40
       and sv["refreshing"] is True and sv["stale"] is False and len(sv["runners"]) == 10, (after_s, sv.get("age_s"), sv.get("refreshing"), sv.get("stale")))
 h = plain(R2.table_html(sv, CLOCK[0]))
-check("…its page says how old it is and that it is refreshing, and has no 'not refreshed since' line", f"Updated {CLK}:00 {ABBR} · 40s ago · refreshing now</p>" in h and "not refreshed since" not in h, h[:200])
+check("…its page says how old it is and that it is refreshing, and has no 'not refreshed since' line", f"Updated {CLK}:00 {ABBR} · 40s ago · refreshing now</em></div>" in h and "not refreshed since" not in h, h[:200])
 check("…and in the JSON (refreshing, not pending)", R2.data(sv, CLOCK[0])["refreshing"] is True and R2.data(sv, CLOCK[0])["pending"] is False)
 check("…the rebuild lands in the background: the next answer is the new snapshot, not refreshing", settle() and view()["ts"] == T0 + 40 and view()["refreshing"] is False and lists_asked() == 2, (lists_asked(),))
 

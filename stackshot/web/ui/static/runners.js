@@ -21,6 +21,6 @@ fetch(f.getAttribute('action'),{method:'POST',credentials:'same-origin',headers:
 function line(t){if(!t||!t.closest||t.closest('a,button,input,select,label,form,.xp'))return null;var r=t.closest('.rtab tbody tr');return r&&r.querySelector('.rmb')}
 var was=null;      // the popup open when the finger went down: the popup script has closed it by the click, so that line is not opened again
 document.addEventListener('pointerdown',function(e){var b=line(e.target);was=b&&b.getAttribute('aria-expanded')==='true'?b.id:null},true);
-document.addEventListener('click',function(e){var b=line(e.target);if(b&&b.id!==was&&!String(window.getSelection?window.getSelection():''))b.click();was=null});
+document.addEventListener('click',function(e){var b=line(e.target);if(b&&b.id!==was&&!String(window.getSelection?window.getSelection():'')){b.click();b.focus({preventScroll:true})}was=null});      // focused as a tap on the name would: else a finger's tap, which takes the focus off the name it last tapped, has the popup script close what just opened
 W=ssWatch('@LIVE@',live,function(){load()});count();
 setInterval(function(){if(!document.hidden)count()},1000);document.addEventListener('visibilitychange',function(){if(!document.hidden)count()})})();

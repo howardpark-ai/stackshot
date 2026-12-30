@@ -3,7 +3,7 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
 
   GET /runners        the page "CI runners": count cards (Runners, Running, Idle, Disabled, Offline) and one table with one line per machine (every machine the runners' labels
                       name, or that has test runs): an on / off mark and its name, its places used of [runners] places with a square each, its busy CI runners and its test runs (web/slots.py).
-                      A tap on the line opens the rest: the machine's state ("on · 2 of 4 busy", "disabling · 1 job finishing", "disabled"), its button, its runners and its test runs; a state to
+                      A tap on the line opens its name, what it runs for CI and for tests, and the rest: the machine's state ("on · 2 of 4 busy", "disabling · 1 job finishing", "disabled"), its button, its runners and its test runs; a state to
                       act on stays on the line too. A listed repo that cannot be read is named above the table. A runner on
                       a repo's own list shows the repo as a small tag when the page has more than one list (an organization's shared runners are tagged "<org> (shared)"). Running: the
                       job's short name on one line ("<repo> · PR 7 merge queue / <workflow>", linked to the PR or the run), how long it has run. A runner disabled on purpose is "disabled" ("disabled on box-a", "held for stackshot on box-b"); offline is
@@ -1889,18 +1889,24 @@ def with_since(key: str, ts: float, now: float, **fields: Any) -> str:
     return _html.escape(_i18n.t(key, dur="\x01", **fields)).replace("\x01", since(ts, now))
 
 
-def asof_html(snap: dict[str, Any], now: float) -> str:
-    """The lines above the table that say how old it is: when it was read and how long ago, whether a rebuild is running now, and, only when no rebuild has landed for longer
-    than one takes (snap["stale"], serve()), that it was not refreshed since. Both copies of the page draw it."""
+def _read_at(snap: dict[str, Any]) -> str:
     import datetime as dt
-    when = f'{dt.datetime.fromtimestamp(snap["ts"], _cfg.tz()).strftime("%H:%M:%S")} {_cfg.tz_abbr()}'
+    return f'{dt.datetime.fromtimestamp(snap["ts"], _cfg.tz()).strftime("%H:%M:%S")} {_cfg.tz_abbr()}'
+
+
+def read_html(snap: dict[str, Any], now: float) -> str:
+    """When the table was read and how long ago, and whether a rebuild is running now: the last words of the table's legend. Phrasing content, so it sits there."""
     age = max(0, int(now - snap["ts"]))
     ago = f'<span class="rago"{"" if age >= 5 else " hidden"}> · {with_since("runners.ago", snap["ts"], now)}</span>'
     busy = " · " + _html.escape(_i18n.t("runners.refreshing")) if snap.get("refreshing") else ""
-    out = f'<p class="sub rasof">{_html.escape(_i18n.t("runners.updated", when=when))}{ago}{busy}</p>'
-    if snap.get("stale"):
-        out += f'<p class="rstale" role="status">{_html.escape(_i18n.t("runners.stale", when=when))}</p>'
-    return out
+    return f'<em class="sub rasof">{_html.escape(_i18n.t("runners.updated", when=_read_at(snap)))}{ago}{busy}</em>'
+
+
+def stale_html(snap: dict[str, Any]) -> str:
+    """Only when no rebuild has landed for longer than one takes (snap["stale"], serve()): that the page was not refreshed since. "" otherwise."""
+    if not snap.get("stale"):
+        return ""
+    return f'<p class="rstale" role="status">{_html.escape(_i18n.t("runners.stale", when=_read_at(snap)))}</p>'
 
 
 def pending_html() -> str:

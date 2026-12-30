@@ -95,17 +95,27 @@ check("N of limit: the free plan's 20, over the running jobs of the owner's list
 check("a repo with no hosted job says so in one quiet line", "No hosted job is running or queued." in p, p)
 check("public repo: the month's minutes, free", "98,813 minutes this month, free (public repository)" in text(s), text(s))
 check("private repo: the minutes against the plan's included minutes", "1,234 of 2,000 included minutes used this month" in text(p), text(p))
-tip = re.search(r'id="xp-runners-hosted"[^>]*>(.*?)</span>', h, re.S).group(1)
-check("the \"?\" says the plan, the limit and what happens past the included minutes (blocked without a payment method, else billed)", "Plan free: 20 hosted jobs at once and 2,000 included minutes" in tip
+tip = re.search(r'id="xp-rh"[^>]*>(.*?)</th>', h, re.S).group(1)      # what a tap on the row's name opens
+check("the row's popup says the plan, the limit and what happens past the included minutes (blocked without a payment method, else billed)", "Plan free: 20 hosted jobs at once and 2,000 included minutes" in tip
       and "blocked, unless the account has a payment method" in tip and "billed per minute" in tip, tip)
-check("the \"?\" is click-only: marked so, and the script opens a marked one neither on hover nor on focus", 'data-xp="runners-hosted" data-xp-click' in h
+check("no \"?\" beside the row: its words are in the popup, which is click-only (the script opens a marked one neither on hover nor on focus)", 'class="xp-b"' not in h and 'data-xp="rh" data-xp-click' in h
       and XP.JS.count("hasAttribute('data-xp-click')") == 2 and "data-xp-click'))&&e.pointerType==='mouse'" in XP.JS and "hasAttribute('data-xp-click'))&&!is(wrap(b)))show(wrap(b),'focus')" in XP.JS
       and "data-xp-click" not in XP.explain("k", "t", "w"), h[:400])
 check("one row under the name GitHub-hosted, no heading of its own", '<span class="mname hosted">GitHub-hosted</span>' in h and "<h2" not in h, h[:300])
-check("no text of the row is inline apart from the lines: the explanation is only in the \"?\" popup", "(ubuntu-latest)" not in re.sub(r'<span class="xp-pop".*?</span>', "", h, flags=re.S), h[:200])
+check("the explanation is drawn once, inside the popup, never as words of the table", h.count("(ubuntu-latest)") == 1 and "(ubuntu-latest)" in tip, h[:200])
 
 cells = re.findall(r"<td>(.*?)</td>", h)
 check("the row's three columns: running of the limit, the jobs running and waiting, no test runs", cells == ["2 / 20", "2 · 1 waiting", "–"], cells)
+
+# the row's figures count running jobs, whatever the last repo of the account came to
+many = {"owner": "example-owner", "limit": {"running": 26, "n": 60}, "jobs": {"at": T0, "late": False, "queued": [], "running": [{"job": f"shard {i}", "started": T0 - 60} for i in range(26)]}}
+for said, last in (("read", {"owner": "example-owner", "jobs": {"at": T0, "running": [], "queued": []}}), ("not read yet", {"owner": "example-owner"}),
+                   ("refused", {"owner": "example-owner", "jobs_code": 404, "jobs_error": "not found"})):
+    try:
+        got = re.findall(r"<td>(.*?)</td>", H2.hosted_rows({"hosted": {"a-repo": many, "z-repo": last}}, T0))
+    except TypeError as e:
+        got = repr(e)
+    check(f"26 running and the last repo {said}: the row counts 26 of 60", got == ["26 / 60", "26", "–"], got)
 
 # ---- 1b. a listed repo GitHub refuses is marked, one that is only slow is not
 fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub answered 404 for /repos/example-owner/salamander/actions/runs", 404)] * 8

@@ -1,6 +1,6 @@
-"""ui/hosted.py — the GitHub-hosted row of the CI runners page's machines table, from the snapshot's `hosted` (hosted.py): one row per account, with a click-only "?", "N of limit" for
-the account's concurrent hosted jobs and each repo's minutes this month under the name; the running hosted jobs (the job's own name with its shard, the pull request, how long it
-has run) in the cell, and the queued ones as a count with the longest wait. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
+"""ui/hosted.py — the GitHub-hosted row of the CI runners page's machines table, from the snapshot's `hosted` (hosted.py): one row per account. A tap on the row's name opens "N of limit" for
+the account's concurrent hosted jobs, each repo's minutes this month, the running hosted jobs (the job's own name with its shard, the pull request, how long it has run), the queued ones
+as a count with the longest wait, and what the row is, with the plan's limit. Every part that was not read says so in one quiet grey line; a part kept from an earlier read says when it is
 from. Escapes everything it draws."""
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
 from stackshot.web.runners import _now, since as _since, with_since as _with_since
-from stackshot.web.ui import explain as _xp
 
 
 _QUEUE_REF = re.compile(r"gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]{40}")      # a merge queue's temporary branch
@@ -99,7 +98,7 @@ def _minutes(row: dict[str, Any], now: float) -> str:
 
 
 def _about(row: dict[str, Any]) -> str:
-    """The "?" text: what the row is, then the plan's limit and what happens past the free minutes (free tier and the way past it)."""
+    """What the row is, then the plan's limit and what happens past the free minutes (free tier and the way past it): the last words of what the row opens."""
     lim, plan = (row.get("limit") or {}), row.get("plan") or ""
     mn = row.get("minutes") or {}
     if lim.get("n"):
@@ -124,17 +123,16 @@ def machine_cell(key: str, name: str, body: str, dot: bool | None = None, cls: s
 
 
 def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool) -> str:
-    """One account's row of the machines' table: the name with its "?", running of the limit and each repo's minutes; then every repo's running jobs, the count of the queued ones, and per repo
-    the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at)."""
+    """One account's row of the machines' table. Behind its name: running of the limit and each repo's minutes; then every repo's running jobs, the count of the queued ones, per repo
+    the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at), and what the row is."""
     read = {repo: r for repo, r in rows.items() if r.get("jobs") is not None}
     first = next(iter(read.values()), next(iter(rows.values())))
     name = _i18n.t("runners.hosted.machine") + (f" ({owner})" if many and owner else "")
     suffix = "-" + "".join(c if c.isalnum() else "-" for c in owner) if many else ""
-    key = "runners-hosted" + suffix
     lines = [_e(_limit(first))] if read else []
     lines += [_e(f"{repo}: {_minutes(r, now)}") for repo, r in read.items()]
-    jobs = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"]["running"]), key=lambda x: x[0].get("started") or 1e18)
-    lis = [_job(j, r, repo, now) for j, repo, r in jobs]
+    running = sorted(((j, repo, r) for repo, r in read.items() for j in r["jobs"]["running"]), key=lambda x: x[0].get("started") or 1e18)
+    lis = [_job(j, r, repo, now) for j, repo, r in running]
     waiting = _waiting([j for r in read.values() for j in r["jobs"]["queued"]], now)
     notes = []
     for repo, r in rows.items():
@@ -151,13 +149,13 @@ def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool
     cell = (f'<ul class="rl">{"".join(lis)}</ul>' if lis else "") + waiting + "".join(f'<p class="sub rhnote" role="status">{_e(f"{repo}: {note}")}</p>' for repo, note in notes)
     state = "".join(f"<div>{line}</div>" for line in lines)
     limit = (first.get("limit") or {}).get("n")
-    used = f"{len(jobs)} / {limit}" if read and limit else "–"
-    ci = str(len(jobs)) if read else "–"
+    used = f"{len(running)} / {limit}" if read and limit else "–"
+    ci = str(len(running)) if read else "–"
     queued = sum(len(r["jobs"]["queued"]) for r in read.values())
     if queued:
         ci += " · " + _i18n.t("runners.hosted.waiting_n", n=queued)
-    head = machine_cell("rh" + suffix, name, f'<div class="mstate">{state}</div>{cell}', cls="mname hosted")
-    return (f'<tr class="rhrow"><th scope="row">{head}{_xp.explain(key, _about(first), name, click_only=True)}</th>'
+    head = machine_cell("rh" + suffix, name, f'<div class="mstate">{state}</div>{cell}<p class="sub rhnote rhabout">{_e(_about(first))}</p>', cls="mname hosted")
+    return (f'<tr class="rhrow"><th scope="row">{head}</th>'
             f'<td>{_e(used)}</td><td>{_e(ci)}</td><td>–</td></tr>')
 
 

@@ -103,7 +103,7 @@ check("one run holds a slot, two wait; the dead and the finished are left out", 
 check("slots in use out of the total read from the record", "1 of 7 slots in use" in html and "2 waiting" in html, html)
 check("the session, the cut-down command and its length are shown", "made-up-builder" in html and "run-suite board_demo" in html and f'data-since="{int(T0 - 125)}">2m' in html, html)
 check("waiting runs are a count with the longest wait, not rows", html.count('<li class="rn running">') == 1 and f'longest <span class="since" data-since="{int(T0 - 40)}">' in html, html)
-check("the explanation opens on a click alone", 'data-xp="runners-slots" data-xp-click' in html, html)
+check("no \"?\" beside the legend, and every line's popup opens on a click alone", 'class="xp-b"' not in html and 'data-xp="rm-test-host-a" data-xp-click' in html, html)
 
 # ---- a second host, and the total's shapes --------------------------------------------------------------------------
 put("totals.json", **{"test-host-b": 3})
@@ -260,8 +260,48 @@ check("a planned number is marked as planned, a set one is not", "0 / 1" in b_ce
 check("with places set the unit is in the legend and the line stands under the table", "1 place = 4 CPUs + 8 GB" in page and page.index("rfoot") > page.index("</table>"), page)
 other = dict(busy, runners=[dict(busy["runners"][1], box="zed-box", name="zed-box-example")])
 page = R2.table_html(other, CLOCK[0])
-check("a machine with test runs alone stands in the machines' order, not after the runners' machines", hosts_shown(page) == ["test-host-a", "zed-box"] and line(page, "test-host-a")[1] == "–", hosts_shown(page))
+check("a machine with test runs alone stands in the machines' order, not after the runners' machines", hosts_shown(page) == ["box-b", "test-host-a", "zed-box"] and line(page, "test-host-a")[1] == "–", hosts_shown(page))
+
+# ---- a machine only [runners] places names; what a line's popup says first -----------------------------------------------
+def mark(html, box):                       # the on / off dot before a machine's name: its classes, or None with none
+    return re.search(rf'<button [^>]*>(?:<span class="(mdot(?: up)?)" aria-hidden="true"></span><span class="sr">[^<]*</span>)?<span class="mname">{box}</span>', html)[1]
+def row_of(html, box): return re.search(rf'<tr class="([^"]*)"><th scope="row">(?:(?!</tr>).)*?<span class="mname">{box}</span>(?:(?!</tr>).)*</tr>', html, re.S)
+conf["places"] = {"test-host-a": 4, "box-new": {"n": 2, "planned": True}}
+page = R2.table_html(busy, CLOCK[0])
+check("a machine that [runners] places alone names has its line, with no dot", "box-new" in hosts_shown(page) and "0 / 2" in line(page, "box-new")[0] and line(page, "box-new")[1:] == ["–", "–"] and mark(page, "box-new") is None, hosts_shown(page))
+check("a popup starts with the name, then what runs for CI and for tests", '<b>test-host-a</b><div>CI: example</div><div>Tests: command not shown</div>' in page
+      and '<b>box-b</b><div>CI: no job running</div><div>Tests: not run here</div>' in page, page)
+
+# ---- the places are as uncertain as the test column ------------------------------------------------------------------
+(D / "bad.json").write_text("{half", encoding="utf-8"); send()
+page = R2.table_html(busy, CLOCK[0])
+a_cell, new_cell = line(page, "test-host-a"), line(page, "box-new")
+check("records short: the places say at least, with no square to call empty", "at least 2 / 4" in a_cell[0] and not squares(a_cell[0]) and a_cell[2].startswith("at least 1"), a_cell)
+check("...and with nothing counted a ?, in both columns", "? / 2" in new_cell[0] and not squares(new_cell[0]) and new_cell[2] == "?", new_cell)
+fresh(); S.reset(); send()
+page = R2.table_html(busy, CLOCK[0])
+a_cell, new_cell = line(page, "test-host-a"), line(page, "box-new")
+check("the record not readable: no free place is claimed, the test column says ?", "Test slots are not readable." in page and "at least 1 / 4" in a_cell[0] and "? / 2" in new_cell[0]
+      and "<i></i>" not in page and a_cell[2] == new_cell[2] == "?" and "<div>Tests: not known</div>" in page, (a_cell, new_cell))
+put("test-host-a.total", total=7, host="test-host-a"); send()
+page = R2.table_html({**busy, "failed": ["example"]}, CLOCK[0])
+check("a runner list not read: the CI column says ?, and the places claim no free one", line(page, "box-new")[1] == "?" and "? / 2" in line(page, "box-new")[0], line(page, "box-new"))
 del conf["places"]
+
+# ---- the dot: off for a machine switched off or not reached, none with nothing to tell by ----------------------------
+boxes_before = conf.get("boxes")
+conf["boxes"] = ["box-off", "box-gone", "box-unread", "box-noswitch", "box-on"]
+on = {"ok": True, "mode": "on", "held": [], "gate": [], "since": 0.0}
+idle = [{"box": b, "repo": "example", "name": f"{b}-example", "state": "idle", "reason": "", "kind": "", "job": None} for b in ("box-off", "box-gone")]
+page = R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "runners": idle, "switch": {"box-off": {**on, "mode": "off"}, "box-gone": {"ok": False, "why": "unreachable"}, "box-noswitch": {**on, "none": True}, "box-on": on}}, CLOCK[0])
+check("switched off, or not reached, with runners still online: no green dot", (mark(page, "box-off"), mark(page, "box-gone")) == ("mdot", "mdot"), (mark(page, "box-off"), mark(page, "box-gone")))
+check("no runner and no switch reading (unread, or no switch set up): no dot, not the off one", (mark(page, "box-unread"), mark(page, "box-noswitch")) == (None, None), (mark(page, "box-unread"), mark(page, "box-noswitch")))
+check("no runner and the switch on: the on dot", mark(page, "box-on") == "mdot up", mark(page, "box-on"))
+check("a machine that runs neither is greyed and its popup says so", row_of(page, "box-on")[1] == "isnone" and "<b>box-on</b><div>Runs neither CI nor tests.</div>" in page and "isnone" not in row_of(page, "test-host-a")[1], page)
+if boxes_before is None:
+    conf.pop("boxes")
+else:
+    conf["boxes"] = boxes_before
 conf.update(repos=[], panel=False)
 
 # ---- over the server's routes: the poll brings it, a held token's is not taken, and only who opens the page reads it -----

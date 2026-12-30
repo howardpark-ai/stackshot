@@ -33,10 +33,17 @@ def running(entries: list[tuple[str, dict[str, Any]]]) -> int:
     return sum(len(h["running"]) for _host, h in entries)
 
 
+def unsure(v: dict[str, Any] | None) -> bool:
+    """The record did not read, or not whole: a run of any machine may be missing."""
+    return v is not None and bool(not v["ok"] or not v["hosts"] or v["bad"])
+
+
 def cell(v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any]]]) -> str:
-    """The test column: runs in slots, plus how many wait; a dash for a machine the record does not name."""
-    if v is None or not entries:
+    """The test column: runs in slots, plus how many wait. A machine the record does not name has a dash, or "?" when the record may be short."""
+    if v is None:
         return "–"
+    if not entries:
+        return "?" if unsure(v) else "–"
     n, waiting = running(entries), sum(len(h["waiting"]) for _host, h in entries)
     if v["bad"]:                              # a record did not read: 0 would be a guess
         out = _t("at_least", used=n) if n else "?"
