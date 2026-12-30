@@ -377,7 +377,7 @@ get says it is retired, and the update that retired it says so in its reply.
     mt = lambda i: rd(i)["metadata"]
     raw = lambda i: (T / f"store/a/{i}.json").read_text()
 
-    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import draft as D; from stackshot.model import steps as S
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import draft as D; from stackshot.model import draft_boxes as DB; from stackshot.model import steps as S
     from stackshot.web import home; from stackshot.web.ui import render as ui_render; from stackshot.web.ui import answer_frame; from stackshot.model import ask_leaves as AL
     from stackshot.service import answer as answer_svc, gates, sent_match, writes
     from stackshot.service import asks as asks_svc
@@ -929,7 +929,7 @@ get says it is retired, and the update that retired it says so in its reply.
     upd(302, next=AG, dropped=[A])
     out = upd(302, next=nx(AG, "Oliver: paste it from the draft box"))
     check("12 a retired draft: the draft note says it, once, and the line is saved", STILL_REPLY in out and NOTE not in out and "paste it from the draft box" in mt(302)["next"], (out, mt(302)))
-    check("12 …and the rule reads it as retired", [(x[1], x[2], x[3]) for x in D.missing_boxes(rd(302))] == [("Oliver", "draft box", "retired")], D.missing_boxes(rd(302)))
+    check("12 …and the rule reads it as retired", [(x[1], x[2], x[3]) for x in DB.missing_boxes(rd(302))] == [("Oliver", "draft box", "retired")], DB.missing_boxes(rd(302)))
 
     item(303)
     out = upd(303, next=nx(AG, HIS))

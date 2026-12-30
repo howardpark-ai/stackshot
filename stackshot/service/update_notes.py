@@ -20,6 +20,7 @@ from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import draft as _draft
+from stackshot.model import draft_boxes as _draft_boxes
 from stackshot.model import member_gates as _mgates
 from stackshot.model import field_gates as _fg
 from stackshot.model import model as _model
@@ -292,11 +293,11 @@ _NO_BOX = {"none": "the item holds no draft", "retired": "its draft is retired",
 
 
 def _draft_box_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
-    """The reply line of a write that leaves a member's step naming a draft box his page does not draw (draft.missing_boxes), when this write made it so (`was`: the item before, none for a create).
+    """The reply line of a write that leaves a member's step naming a draft box his page does not draw (draft_boxes.missing_boxes), when this write made it so (`was`: the item before, none for a create).
     A retired draft that `_draft_note` already speaks of in the same reply is not said twice. A note, never a refusal; a failed note is a stderr line."""
     try:
-        before = _draft.missing_boxes(was) if was else []
-        new = [x for x in _draft.missing_boxes(item) if x not in before]
+        before = _draft_boxes.missing_boxes(was) if was else []
+        new = [x for x in _draft_boxes.missing_boxes(item) if x not in before]
         if was and _draft_note(was, item):
             new = [x for x in new if x[3] != "retired"]
         if not new:
