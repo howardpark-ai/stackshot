@@ -791,6 +791,30 @@ def part_client():
     check("puller: a record in <tmp>/stackshot-router-* is skipped, every other record is kept", _names == ["lookalike-elsewhere", "no-cwd", "normal", "other-in-tmp"], _names)
     check("puller: the shared prefix is the one the router's temporary directory has", _cfgm.ROUTER_CWD_PREFIX == "stackshot-router-")
 
+    # ---- 6c. a session under the CLI's branch title is named by the fleet tool's pane map, by its transcript id alone
+    _breg = T / "registry-branch"; _breg.mkdir()
+    def _brec(n, sid, name):
+        (_breg / f"{n}.json").write_text(json.dumps({"sessionId": sid, "name": name, "pid": os.getpid(), "messagingSocketPath": "/x/sock", "updatedAt": 1, "tmux": "demo-held:@1.%1"}))
+    _u = [f"{d * 8}-{d * 4}-4{d * 3}-8{d * 3}-{d * 12}" for d in "123456"]
+    _brec("mapped", _u[0], "Branched session (Branch)")
+    _brec("unmapped-same-pane", _u[1], "Branched session (Branch 2)")
+    _brec("name-in-use", _u[2], "Branched session (Branch 3)")
+    _brec("holder", _u[3], "demo-busy")
+    _brec("own-title", _u[4], "a title of its own")
+    _map = T / "pane-map.tsv"
+    _map.write_text("".join(f"{s}\t{u}\t{s}\t/home/user\n" for s, u in (("demo-held", _u[0]), ("demo-busy", _u[2]), ("demo-titled", _u[4]))))
+    _had = os.environ.get("SALA_SIDECAR"); os.environ["SALA_SIDECAR"] = str(_map)
+    try:
+        _by = {r["sessionId"]: r["name"] for r in puller.sessions(str(_breg))}
+        _one = [r["sessionId"] for r in puller.sessions(str(_breg), ["demo-held"])]
+    finally:
+        if _had is None: os.environ.pop("SALA_SIDECAR", None)
+        else: os.environ["SALA_SIDECAR"] = _had
+    check("puller: a branch-titled session takes the name the pane map holds for its transcript id", _by[_u[0]] == "demo-held" and _one == [_u[0]], (_by, _one))
+    check("puller: sitting in a pane gives no name: a transcript id on no row keeps its title", _by[_u[1]] == "Branched session (Branch 2)", _by)
+    check("puller: a name another live session carries is not given twice", _by[_u[2]] == "Branched session (Branch 3)" and _by[_u[3]] == "demo-busy", _by)
+    check("puller: a title that is not the CLI's branch title stands", _by[_u[4]] == "a title of its own", _by)
+
     # ---- 7. items?key=<session>: the open items a session owns, for the end-of-turn board check
     U, V = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"
     (T / "fleet/a/sessions.json").write_text(json.dumps({U: {"name": "sparrow", "machine": "a"}, V: {"name": "home-other", "machine": "a"}}))
