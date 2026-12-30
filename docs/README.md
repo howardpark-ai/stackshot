@@ -16,6 +16,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Commit, PR and page text](commit-text.md): What commit messages, branch names, PR text and page strings may carry.
 - [Testing](testing.md): What to run before a push, suite cleanup, how CI picks suites and the weekly report.
 - [CI operations](ci-operations.md): Where CI runs, the fast lane, GitHub's call budget and the merge queue's replay cases.
+- [A builder VM's test runs](vm-test-runs.md): the `vm/<vm>/_test/<slug>` branch and the workflow that runs its changed tests.
 - [Tool text](tool-text.md): The gates on the text that tools show to a model.
 - [Layout and dependencies](layout.md): Where code goes, the dependencies and the generated files.
 - [Operating a live instance](operations.md): When the stall pass misfires, and where the instance's data lives.
