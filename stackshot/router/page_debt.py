@@ -3,6 +3,7 @@
 See docs/router-modules.md, "page_debt.py": the settings, the answer's JSON contract and the log.
 
 An edit applies only when every old_text occurs exactly once in the page's Current state section.
+[router] page_debt_hour, the start hour of the former daily loop, is read by nothing now: config.notes() says so when a file still has it.
 Stdlib only.
 """
 from __future__ import annotations

@@ -184,7 +184,6 @@ Settings, `[router]` in stackshot.toml (read at each use: a reload applies them)
                      settled; whatever cannot be applied goes to the agent that keeps the page (its own `agent:`, when live),
                      else the project's builder, else its -main agent (a page that lists none: its hub's, else the scope's general one); and the 30-minute relay is
                      no longer sent (the debt waits, marked as moved, for the next audit run's call)
-                     (`page_debt_hour`, the start hour of the former daily loop, is read by nothing now: config.notes() says so when a file still has it)
 ```
 
 The JSON contract of the answer (`parse_proposal`):
