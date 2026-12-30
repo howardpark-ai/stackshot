@@ -4,7 +4,7 @@ server_user = "@SERVER_USER@"       # the account the server's units run as; not
 checkout = "@CHECKOUT@"             # the checkout the server runs from, that account's
 config = "@CONFIG@"                 # that account's STACKSHOT_CONFIG
 repo_url = "https://github.com/howardpark-ai/stackshot.git"
-token_file = "/etc/stackshot-deploy/token"     # a GitHub token that only reads; mode 0600
+token_file = "/etc/stackshot-deploy/token"     # a GitHub token that only reads, mode 0600; an empty file = the public repository is read without one
 board_url = ""                      # the public address, checked after a deploy
 alarm_to = []                       # the two recipients of an alarm (project keys or session names)
 # alarm_cmd = ""                    # a way to tell that needs no board server; run as the server account

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import functools
 import grp
 import hashlib
 import importlib.util
@@ -49,6 +50,17 @@ def beside(name: str):
 du = beside("deploy_unit")
 rg = beside("review_gate")
 
+READS: list[str] = []      # the API reads of this process: what a tick that does not deploy waits for depends on their number
+_github = du.github
+
+
+def counted(path: str, until: float, auth: str):
+    READS.append(path)
+    return _github(path, until, auth)
+
+
+du.github = counted
+
 PROGRAM = ("deploy_timer.py", "deploy_unit.py", "review_gate.py")
 SETTINGS_FILE = "/etc/stackshot-deploy/settings.toml"
 SETTINGS_ENV = "STACKSHOT_DEPLOY_SETTINGS"
@@ -64,22 +76,15 @@ SENDER = "deploy-timer"
 COMMAND = "sudo stackshot-deploy"      # the wrapper tools/deploy_timer_install.sh writes
 LIVE_TIMEOUT = 240
 NOTICE_TIMEOUT = 60
+RETRY = 600      # an allowed commit that was not deployed: GitHub is asked about it again no sooner than this...
+PER_READ = 90      # ...and no sooner than this for each read the last look cost: under 40 reads an hour of the 60 an address has without a token
+COMMENT_PAGES = 5      # of 100 comments each; a pull request with more is refused: anyone can comment on a public one
 DEPLOY_TIMEOUT = 3000
 RELEASED_TIMEOUT = 600      # every `client.py released` of one deploy together
 ROOT_GROUPS = ("root", "sudo", "wheel", "admin", "docker", "lxd", "incus-admin", "disk")
 NO_ADDRESS = ("example.com", "example.org", "example.net")
 SHA = r"[0-9a-f]{40}"
 READER = re.compile(r"^reader: +([A-Za-z0-9][A-Za-z0-9._-]*)[ \t\r]*$", re.M)      # the line of a PASS comment that names the reader's session
-COMMENTS = """query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      author { __typename login ... on Bot { databaseId } ... on User { databaseId } }
-      comments(last: 100) { nodes { createdAt body author { __typename login ... on Bot { databaseId } ... on User { databaseId } } } }
-    }
-  }
-}"""
-
-
 def standin() -> bool:
     return os.environ.get(STANDIN) == "1" and os.geteuid() != 0
 
@@ -319,6 +324,8 @@ def server_side(op: str, a: dict) -> dict:
         if not cmd:
             print("notice: none sent, no [fleet] notice_cmd is set")
             return {"ok": True}
+        if not shutil.which(cmd[0]):      # it will not appear by itself: no tick tries again
+            return {"ok": True, "missing": cmd[0]}
         try:
             return {"ok": subprocess.run([*cmd, a["text"]], capture_output=True, stdin=subprocess.DEVNULL, timeout=NOTICE_TIMEOUT).returncode == 0}
         except (OSError, subprocess.TimeoutExpired):
@@ -404,7 +411,10 @@ def deliver(alarm: dict, cfg: dict) -> bool:
         if mark in alarm["sent"]:
             continue
         try:
-            ok = server(cfg, kind, who=who, text=alarm["text"]).get("ok") is True
+            r = server(cfg, kind, who=who, text=alarm["text"])
+            ok = r.get("ok") is True
+            if r.get("missing"):
+                alarm["missing"] = str(r["missing"])
         except (OSError, ValueError):
             ok = False
         if ok:
@@ -419,6 +429,8 @@ def send(store: Store, cfg: dict) -> None:
     for alarm in list(store.data["alarms"]):
         if deliver(alarm, cfg):
             store.data["alarms"].remove(alarm)
+            if "missing" in alarm:
+                store.alarm(f"nonotice:{alarm['missing']}", f"[fleet] notice_cmd starts with {printable(alarm['missing'])}, which this box does not have: no notice to sessions is sent from here (one was: {alarm['text']})")
         store.save()
 
 
@@ -445,11 +457,9 @@ def token(cfg: dict) -> str:
 def mirror(cfg: dict) -> None:
     """Fetch main into the timer's repository; from here on du's and rg's git run there, never in the checkout."""
     folder = cfg["state"] / "mirror.git"
-    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GH_CONFIG_DIR=str(cfg["state"] / "gh"))
+    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     os.environ.setdefault("HOME", str(cfg["state"]))
-    auth = token(cfg)
-    if auth:
-        os.environ["GH_TOKEN"] = auth      # for the `gh` that reads the comments
+    auth = token(cfg)      # "" = every read is anonymous: the repository is public
     du.token = lambda: auth
     du.HERE = cfg["state"]
     if not (folder / "HEAD").exists():
@@ -580,16 +590,40 @@ def printable(text: str) -> str:
     return "".join(c for c in " ".join(text.split()) if c.isprintable())
 
 
+@functools.lru_cache(maxsize=None)
+def read_pull(pr: int, repo: str) -> dict:
+    """review_gate.read_pull over GitHub's REST API, which answers for a public repository with or without a token. Anyone can write a comment there, so what counts is what GitHub records
+    of its account (type and numeric id), never its text or login; every page is read, so no flood of comments hides a later FAIL."""
+    def get(path: str):
+        return du.github(f"/repos/{repo}/{path}", time.monotonic() + 60, du.token())
+
+    def who(user: dict | None) -> dict | None:
+        return user and {"__typename": user["type"], "databaseId": user["id"], "login": user["login"]}
+
+    try:
+        author = who(get(f"pulls/{int(pr)}")["user"])
+        nodes = []
+        for page in range(1, COMMENT_PAGES + 1):
+            found = get(f"issues/{int(pr)}/comments?per_page=100&page={page}")
+            nodes += [{"databaseId": c["id"], "createdAt": c["created_at"], "body": c["body"], "author": who(c["user"])} for c in found]
+            if len(found) < 100:
+                return {"author": author, "comments": {"nodes": nodes}}
+    except (KeyError, TypeError) as e:
+        raise du.Refused(f"the comments of PR #{pr} could not be read") from e
+    raise du.Refused(f"PR #{pr} has more than {COMMENT_PAGES * 100} comments")
+
+
+rg.read_pull = read_pull
+
+
 def pr_facts(number: int, merge: str, base: str, head: str, entries: list[str], db_paths: list[str]) -> tuple[list[str], bool]:
     """One merged PR: its author, what it touches, and every verify PASS comment that covers its diff, as GitHub records it; and whether one of them names its reader and this exact head."""
-    owner, _, name = repository().partition("/")
-    raw = rg.run(["gh", "api", "graphql", "-f", f"query={COMMENTS}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"])
+    pull = rg.read_pull(number, repository())
     names = changed(base, merge)
     listed = [n for n in names if rg.listed(n, entries)]
     database = [n for n in names if any(fnmatch.fnmatchcase(n, g) for g in db_paths)]
     now = rg.patch_id(head, base)
     try:
-        pull = json.loads(raw)["data"]["repository"]["pullRequest"]
         author, passes, named = rg.who(pull["author"]), [], False
         for c in pull["comments"]["nodes"]:
             by = rg.who(c.get("author"))
@@ -851,6 +885,25 @@ def drop_older(store: Store, sha: str) -> None:
     sync_folder(store.allow)
 
 
+def not_ready(store: Store, base: str, target: str) -> str:
+    """The gates GitHub answers: "" when the runs and the reviews of the allowed commit pass, else why it waits."""
+    short = target[:12]
+    queue = queue_verdict(target)
+    if queue in ("none", "failed"):
+        store.alarm(f"queue:{target}", f"main's commit {short} did not come through the merge queue with its required check passed ({queue}): not deployed.")
+        return f"{short}: merge queue {queue}"
+    full = main_verdict(target) if queue == "passed" else "waiting"
+    if full == "failed":
+        store.alarm(f"red:{target}", f"main's own run failed on {short}: not deployed.")
+    if full != "passed":
+        return f"{short}: its runs are {full}"
+    why = unreviewed(base, target)
+    if why:
+        store.alarm(f"review:{target}:{why[:60]}", f"{short} is not deployed: {why[:400]}. A merged PR needs a standing `verify: PASS`; release it by hand with release.sh.")
+        return f"{short}: no verify PASS ({why})"
+    return ""
+
+
 def step(store: Store, cfg: dict) -> str:
     """One tick's work under the timer's lock; the line says why nothing was deployed, or "" after a deploy."""
     if store.stop.exists():
@@ -895,25 +948,24 @@ def step(store: Store, cfg: dict) -> str:
         return f"{short} was rolled back by hand"
     if any(du.git("cat-file", "-e", f"{target}:{f}", check=False).returncode for f in (ME, du.ME, "tools/review_gate.py")):
         return f"{short} has no {ME}: it is older than the timer"
-    queue = queue_verdict(target)
-    if queue in ("none", "failed"):
-        store.alarm(f"queue:{target}", f"main's commit {short} did not come through the merge queue with its required check passed ({queue}): not deployed.")
-        return f"{short}: merge queue {queue}"
-    full = main_verdict(target) if queue == "passed" else "waiting"
-    if full == "failed":
-        store.alarm(f"red:{target}", f"main's own run failed on {short}: not deployed.")
-    if full != "passed":
-        return f"{short}: its runs are {full}"
-    why = unreviewed(base, target)
-    if why:
-        store.alarm(f"review:{target}:{why[:60]}", f"{short} is not deployed: {why[:400]}. A merged PR needs a standing `verify: PASS`; release it by hand with release.sh.")
-        return f"{short}: no verify PASS ({why})"
     db = db_changes(base, target, cfg["db_paths"])
-    if target not in allowed:
+    if target not in allowed:      # asked from the timer's own git: GitHub is read only for an allowed commit
         listed = guarded(base, target)
         what = f"listed paths: {listing(listed[:5]) or 'none'}; database change: {'yes (' + listing(db[:5]) + '), which a rollback does not undo' if db else 'no'}"
-        store.alarm(f"ask:{target}", f"OWNER TO DECIDE: {target} is green and waits for an allow ({what}). Read it: {COMMAND} facts {target} ; then: {COMMAND} allow {target}")
+        store.alarm(f"ask:{target}", f"OWNER TO DECIDE: {target} is on main and waits for an allow ({what}). Read it: {COMMAND} facts {target} ; then: {COMMAND} allow {target}")
         return f"{short} waits for an allow"
+    stamp = (store.allow / target).stat().st_mtime_ns      # a new allow asks at once
+    last = store.data.get("asked") or {}
+    if last.get("commit") == target and last.get("allow") == stamp and time.time() < last["until"]:
+        return f"{short}: not ready at the last look; GitHub is asked again in {int((last['until'] - time.time()) // 60) + 1} min"
+    count = len(READS)
+    try:
+        why = not_ready(store, base, target)
+    finally:
+        store.data["asked"] = {"commit": target, "allow": stamp, "until": time.time() + max(RETRY, (len(READS) - count) * PER_READ)}
+        store.save()
+    if why:
+        return why
     if store.stop.exists():
         return f"stopped: {read(store.stop).strip()}"
     drop_older(store, target)
@@ -954,8 +1006,9 @@ def tick() -> int:
         send(store, cfg)
         try:
             why = step(store, cfg)
-        except (du.Refused, rg.Refused) as e:
+        except (du.Refused, rg.Refused) as e:      # a rate limit or an outage: nothing passes on it
             why = f"waiting: {e}"
+            store.alarm(f"unread:{read(store.live).strip()}", f"GitHub cannot be read, so nothing is deployed until it can: {str(e)[:300]}")
         finally:
             send(store, cfg)
     if why:
