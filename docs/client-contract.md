@@ -477,6 +477,17 @@ When a fleet's sessions can run on more than one machine, the server keeps one r
 
   `tool-text`: no MCP tool changes. Code: `stackshot/fleet/owners.py`, the route in `stackshot/web/routes/client_api.py`, the verb in `stackshot/fleet/client.py`; test: `tests/owners_scenario.py`.
 
+## A session stays with the machine that first reported it
+
+The server's session rows bind a session's transcript id, name, permanent id and cloud session id to one machine (`stackshot/fleet/claims.py` has the order: the owner record, a release, then a row that still holds them). No client changes.
+
+- **The mode.** `[client] session_claims = "log"` (the default) changes no answer and no row, and writes an access-log line `session_claim_would_refuse` for each claim an enforcing server would refuse; `"off"` writes none; `"enforce"` is not available yet, and a config that sets it does not load. Nothing changes the mode by itself: a person does, after counting the lines.
+- **Counting.** `python3 stackshot/tools/session_claims_report.py [--since YYYY-MM-DD]`, under the board's `STACKSHOT_CONFIG`, counts the lines by reason, session, holding machine and claiming machine.
+- **Telling.** Once the server enforces, each refused claim is also one line to the session `[client] session_claims_tell` names (at most once an hour per claim; unset, the log line alone).
+- **Refused now**, in every mode but `off` also logged as `session_claim_refused`: another machine's live transcript id, a released session, and `seen` for another machine's session.
+- **A move.** An owner record its owner has moved (`set`) or renamed gives the session to the named machine at once, awake or not. Only the owning machine can move a record, so a session on a machine that is switched off is moved by the server's operator (`tools/release_session.py`).
+- **Open: the first report of an unused name.** A name or id no row holds is bound by its first report. Binding it earlier takes one of two things: an owner record claimed when the session is made (with the server refusing names that have none), or a secret issued per session at registration that every client carries through each move and resume. Neither is built.
+
 ## Moving a canvas in
 
 `POST /client/canvas-import`, `Authorization: Bearer <machine token>`, puts one page of another store into the board's [canvases](canvas.md#moving-canvases-in), where the body, the answers and the rerun rules are. It is off unless `[canvas] import = true` (403), takes no key's pass, reads no more than its cap (413) and answers 503 on a standby copy. A client call only: no MCP tool, and no verb of `client.py` yet.

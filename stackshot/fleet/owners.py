@@ -86,6 +86,15 @@ def owner(name: str) -> str:
     return r["machine"] if r and r["state"] == "owned" else ""
 
 
+def moved(name: str) -> bool:
+    """Whether the record of `name` has been changed since its claim (`set` or `rename`, by its owner or the server's operator)."""
+    try:
+        r = _load().get(name)
+    except Unreadable:
+        return False
+    return bool(r) and r["epoch"] > 1
+
+
 def stamp() -> tuple[int, int, int] | None:
     """A cheap value that differs once the records `deliverable` reads were rewritten (inbox.stamp's counterpart for them)."""
     try:
