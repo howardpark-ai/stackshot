@@ -1,24 +1,7 @@
 """states.py — an open item's stored `state` (metadata.state), what each state must carry, and the state derived for an item that has none.
 
-An open item now stores alive or waiting directly (the item model, model.py), and no call sets or clears a state word any more: the inputs state, clear_state, party, chase, end and proof of update are
-retired (retired_inputs.py, which refuses a call that passes one). This module stays as the reader of what older items still store: a stored state word and the fields a state carried, validated, derived and worded
-as before. The only writers left are update(step=...) (stores your-step) and update(supplies=...) (stores blocked); a write that leaves an item unable to stand in its stored state drops the word (mover_steps._state_apply).
-
-The seven words, as an older item stored them:
-
-  doing      next; needs names an agent session. It carries no expected time: an agent's own work shows how long it has run, and a wait on a date is a park (parked)
-  your-call  needs holds decision, and an ask line
-  your-step  step: one line (a summary; what the owner runs is in the lines of next that start with his name, step_commands.py), of the single thing only the owner does
-  outside    needs holds external, party (who, free text) and chase (YYYY-MM-DD, the day to chase)
-  blocked    after names an item, and supplies: one line, what that item's output gives this one
-  parked     on hold with a wake date (a date alone is a wait until it, outside a hand-off, and states no park), and either the owner's recorded words for it (cap_ok) or a wait_basis
-  verifying  proof (one line: what proves it works) and end (YYYY-MM-DD, today to 30 days out, when the checking ends); needs names an agent session.
-             A stored `end` is no date of a wait: the model and the watchers read none
-
-A closed item keeps status completed and its outcome and has no state: a close drops the state and its carry fields. The carry fields the
-states add are step, party, chase, supplies, proof and end (expected_by and expected_reason, which a doing item once carried, stay in CARRY_FIELDS only so that a write drops a stored one); the others (next, ask, after, wake, cap_ok, wait_basis, needs) are
-fields the item already had. Pure functions of an item and a date: no server import, so the server and the renderer
-share one copy."""
+The module note is in docs/model-modules.md. Warnings: no call sets or clears a state word any more; this module reads what older items still store.
+"""
 from __future__ import annotations
 
 import datetime as dt
@@ -29,7 +12,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.waits import waiting as _wt
-from stackshot.core.text import one_line as clean
+from stackshot.core.text import one_line, one_line as clean
 from stackshot.model.item import is_completed, meta_of
 from stackshot.model.schema import NEEDS_KINDS as _KINDS
 
@@ -43,7 +26,7 @@ DAY_S = 86400.0
 VERIFYING_MAX_DAYS = 30
 AGENT_STATES = ("doing", "blocked", "verifying")      # the states whose move is an agent's
 REPARK_MAX = 3                                                   # the third re-park in a row, with nothing else changed, goes to the owner instead
-CLOSE_EXTRA = ("next_stale", "repark", "links", "draft", "draft_head", "draft_closed", "draft_retired", "draft_answered", "step_proof", "step_lines", "item_sync_step", "noted_step")   # bookkeeping of the state checks, the draft and its record (draft.py), the steps' proofs (step_proof.py), the keys of the lines a long step was split into (step_lines, service/update.py) and which open line is a script route's own (owner_steps.ROUTE_KEY), and the reference links of the ask (ref_links.py: they go with the ask a close drops), that go with a close
+CLOSE_EXTRA = ("next_stale", "repark", "links", "draft", "draft_head", "draft_closed", "draft_retired", "draft_answered", "step_proof", "step_lines", "item_sync_step", "owner_step_own", "noted_step")   # bookkeeping of the state checks, the draft and its record (draft.py), the steps' proofs (step_proof.py), the keys of the lines a long step was split into (step_lines, service/update.py) and which open line is a script route's own (owner_steps.ROUTE_KEY), and the reference links of the ask (ref_links.py: they go with the ask a close drops), that go with a close
 LINE_MAX = 300
 STEP_MAX, STEP_LINES, STEP_LINE_MAX = 3000, 20, 500      # a step that is a numbered list or holds a fenced block: this many characters in all, lines in all, characters on a line outside a fenced block
 STANDS_ON = {"doing": ("needs", "next"), "your-call": ("needs", "ask"), "your-step": (), "outside": ("needs",),
@@ -72,7 +55,7 @@ def step_text(v: Any) -> str:
             out.append(s)
         elif s.strip():
             lead = s[:len(s) - len(s.lstrip())]
-            out.append(lead + " ".join(s.split()))
+            out.append(lead + one_line(s))
     return "\n".join(out).strip("\n")
 
 

@@ -4,7 +4,7 @@ Part `items` - Scenario test for `items?key=<session>` of the client API: every 
 
 Covers: a board of 150 open items and a closed history in 6 projects and 24 sessions (Korean text; closed, held, parked, after, needs and default-mover items) read for every session through the old per-read path and the
 shared view, which return the same text for every key (a name, a transcript id, an alias, a cse_ id, an unknown one); 24 reads do one scan (item files opened, one pass) and 24 more open nothing; readers that arrive together
-share one scan; every kind of write between two reads shows in the next read (an item changed in place at the same size, replaced, held, woken, closed, added, removed; the project registry, a session's name, the session
+share one scan (and one stat of the store, also while no view can be kept; one that arrives during a scan is answered by the next look; a scan that fails fails those that waited; two callers of different rights each get their own answer); every kind of write between two reads shows in the next read (an item changed in place at the same size, replaced, held, woken, closed, added, removed; the project registry, a session's name, the session
 registry, anchors, the config object), a clock past the view's age rebuilds, a file written in the last 200 ms is never kept (a store, fleet or registry file), the answers kept per view are bounded, and the route runs the read off the event loop.
 Also: a registry write inside the registry's own one-second look is read as the per-read path reads it, then at the next look; a store reached through a symlinked item file and a symlinked letter folder is stamped by its target; a write
 that lands during a scan is seen at the next read; readers of one view build each row once; a session that is a mover only by an alias; and the answers that move with the clock alone (a wait basis, a hold's wake, a dated wait,
@@ -52,16 +52,8 @@ def _boot(prefix, tweak=None):
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml(), owner=True)
-    toml, n = re.subn(r'(?m)^session_links = ""', f'session_links = "{tmp}/links"', toml); assert n == 1
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root"]', toml); assert n == 1
     if tweak: toml = tweak(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml = _env.write(tmp, toml, prefixes=True, transcripts=("no-such-root",), sessions="links")
     for d in ("store/a", "fleet/a", "links/a", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
     return tmp, T
@@ -202,7 +194,7 @@ def old_items(key):
             continue
         m = it.get("metadata") or {}
         linked = any({ag, _anc.canonical(ag, nm)} & me for ag in _needs_sessions(m))
-        mv_, alive_ = _item_mover_model(dict(it, gid=gid))
+        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
         is_mover = bool(alive_ and mv_ and not _members.is_member(mv_) and ({mv_, _anc.canonical(mv_, nm)} & me))
         th_ = _then_label_raw(dict(it, gid=gid))
         is_then = bool(th_ and ({th_, _anc.canonical(th_, nm)} & me))
@@ -542,7 +534,7 @@ def old_items(key):
         try: clock_case("the end of the day", M)
         finally:
             for i, t_ in was.items(): item_path(i).write_text(t_, encoding="utf-8"); age(item_path(i))
-        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); cr._hooks().queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
+        at_clock(X); _aud._QUEUE_CACHE.update(at=0.0, map={}); _aud._queue_map()      # the queue map as it is read at X: nothing queued, kept by its own cache for 30 s
         at_clock(X + 20); settle(); get_all(DK); before_q = old_all(DK)                       # the view is built from that map
         at_clock(X + 35)                                                                       # the map's cache is 35 s old and read again, the view 15 s old: the mover's first item has been quiet for an hour
         got_q = get_all(DK); orc_q = old_all(DK)
@@ -581,6 +573,75 @@ def old_items(key):
     finally: _rt_client._client_get = _real
     check("the route answers items with the same text as the read", r.status_code == 200 and r.text == cr._client_items("alpha-main")[2] and r.headers["cache-control"] == "no-store", r.text[:200])
     check("…and runs it in a worker thread, so the pages keep answering during a scan", ("items", ) == tuple(w for w, t in seen_threads if "worker" in t.lower() and w == "items") and r2.status_code == 200, seen_threads)
+
+    # ---- 7b. asks that arrive together share one look at the store (its stat and, when it changed, one scan), and each caller still gets its own answer
+    looks = {"stamps": 0, "scans": 0}; _stamp_real, _pass_real = cr._board_stamp, cr._items_pass
+    def counted_stamp(): looks["stamps"] += 1; return _stamp_real()
+    gate, inside = threading.Event(), threading.Event(); gate.set()
+    def counted_pass(*a):
+        looks["scans"] += 1; got = _pass_real(*a); inside.set(); gate.wait(20); return got
+    def together(calls, hold=None):
+        """The calls, all of them arrived while `hold` (the build lock by default) keeps a look from starting -> their answers in order."""
+        out = [None] * len(calls)
+        def run(i): out[i] = calls[i]()
+        ths_ = [threading.Thread(target=run, args=(i,)) for i in range(len(calls))]
+        with cr._VIEW_BUILD:
+            for t in ths_: t.start()
+            time.sleep(1.0)
+        for t in ths_: t.join(30)
+        return out
+    asks = [lambda k=k: cr._client_items(k) for k in NAMES]
+    cr._board_stamp, cr._items_pass = counted_stamp, counted_pass
+    try:
+        settle(); d = jload(i_front); d["subject"] += " fresh"; item_path(i_front).write_text(json.dumps(d, ensure_ascii=False))
+        os.utime(item_path(i_front), ns=(time.time_ns() + 60_000_000_000,) * 2)          # as just written however slow the run is: the view built from it is not kept
+        looks.update(stamps=0, scans=0); got = together(asks); n_look = dict(looks)
+        check(f"24 asks at once on a board written a moment ago (no view of it is kept): one scan and one stat of the store for all, never one each ({n_look})", n_look == {"stamps": 1, "scans": 1}, n_look)
+        check("…each answered as the per-read path answers it", got == [old_items(k) for k in NAMES])
+        age(item_path(i_front)); settle(); cr._VIEW["v"] = None
+        looks.update(stamps=0, scans=0); gate.clear(); inside.clear(); first = []
+        t0_ = threading.Thread(target=lambda: first.append(cr._client_items("alpha-main"))); t0_.start(); inside.wait(20)
+        d = jload(i_front); d["metadata"]["next"] = "alpha-front: written during the scan"; _store._write_item(item_path(i_front), d); age(item_path(i_front))
+        out = [None] * len(NAMES)
+        def late(i): out[i] = cr._client_items(NAMES[i])
+        ths_ = [threading.Thread(target=late, args=(i,)) for i in range(len(NAMES))]
+        for t in ths_: t.start()
+        time.sleep(1.0); gate.set(); t0_.join(30)
+        for t in ths_: t.join(30)
+        n_look = dict(looks)
+        mv_ = d["metadata"]["mover"]
+        check(f"24 asks that arrive during a scan, after a write: they wait for it, then one look between them all sees the write ({n_look})", n_look == {"stamps": 2, "scans": 2}, n_look)
+        check("…and none of them is answered from the scan that began before they asked", out == [old_items(k) for k in NAMES] and mv_ in NAMES and "written during the scan" in out[NAMES.index(mv_)][2], (mv_,))
+        def boom(*a): raise OSError("no store")
+        settle(); cr._VIEW["v"] = None; cr._items_pass = boom
+        def tried():
+            try: return cr._client_items("alpha-main")
+            except OSError: return "raised"
+        check("a scan that fails fails every ask that waited for it, none hangs and none gets an empty board", together([tried] * 6) == ["raised"] * 6)
+        cr._items_pass = counted_pass
+        check("…and the next ask scans again", cr._client_items("alpha-main") == old_items("alpha-main"))
+        # two callers of different rights on one look: the board's own machine (board-held) is answered the narrowed rows, another the whole ones
+        _cfg_was = _cfg.CFG; c_ = dict(_cfg.CFG)
+        c_["vm_github"] = {**(c_.get("vm_github") or {}), "machine": "box-vm"}; c_["web"] = {**(c_.get("web") or {}), "client_api_under_name": True}
+        _cfg.CFG = c_
+        try:
+            HV = {"Authorization": "Bearer " + open(client.mint("box-vm")).read().strip()}
+            put(909, subject="[home] write to someone@example.com", project="projects/alpha", owner="alpha-main", owner_name="alpha-main", mover="alpha-main", next="alpha-main: write")
+            settle(); app = server.mcp.http_app()
+            with TestClient(app) as c:
+                def get(h, k): r_ = c.get("/client/items", params={"key": k}, headers=h); return r_.status_code, r_.text
+                def alone(h, k): cr._VIEW["v"] = None; return get(h, k)
+                keys_ = NAMES[:6]; want = [alone(h, k) for h in (H, HV) for k in keys_]
+                check("the two callers are answered differently alone (the narrowing is real)", "someone@example.com" in want[0][1] and "someone@example.com" not in want[6][1] and keys_[0] == "alpha-main", (want[0][1][:200], want[6][1][:200]))
+                calls = [lambda h=h, k=k: get(h, k) for h in (H, HV) for k in keys_]
+                cr._VIEW["v"] = None; looks.update(scans=0)
+                check("asked together, sharing one scan, each caller gets byte for byte what it gets alone", together(calls) == want and looks["scans"] == 1, looks["scans"])
+                cr._VIEW["v"] = None
+                check("…the board-held caller's scan serving the other too", [get(HV, k) for k in keys_] + [get(H, k) for k in keys_] == want[6:] + want[:6])
+        finally:
+            _cfg.CFG = _cfg_was; drop_ = item_path(909); drop_.unlink(missing_ok=True)
+    finally:
+        gate.set(); cr._board_stamp, cr._items_pass = _stamp_real, _pass_real; cr._VIEW["v"] = None
 
     # ---- 8. a store folder that cannot be listed is a failure of the read, never an empty board
     def answer(fn):

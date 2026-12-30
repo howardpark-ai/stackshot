@@ -47,6 +47,12 @@ See [docs/branch-model.md](docs/branch-model.md).
 
 See [docs/layout.md](docs/layout.md).
 
+## Exit codes
+
+A program exits 0 when done, 1 when refused or when the other side was not reached, and 2 on a usage error. New code holds
+to this. Known exceptions keep their codes, because callers read them: `client.py` exits 1 on a usage error, a program that
+prints its docstring for a wrong call (`rename-page`) exits 1, and `brain_spend status` exits 3 to say stop.
+
 ## Page text: the string table, and no text in another language
 
 See [docs/commit-text.md](docs/commit-text.md).

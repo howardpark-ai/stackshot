@@ -604,7 +604,7 @@ Covers:
         check("the form: the first submit button is the invisible one with no name, so Enter in the box keeps the filters; every chip is a named submit button", re.search(r"<button", form).group(0) and form.index('class="sr"') < form.index('class="se-chip"')
               and re.search(r'<button type="submit" class="sr" tabindex="-1" aria-hidden="true">Search</button>', form) and len(re.findall(r'class="se-chip" name="w"', form)) == 7 and '<input type="hidden" name="f" value="1">' in form, form[:400])
         check("the form: the box holds the query; a change to a box or date submits it (one script, none for the rows)", 'name="q" value="redesign"' in form and "requestSubmit" in t and "<noscript>" in form and t.count("se-form") >= 2)
-        check("the page: titled with the query, the board's header, the h1, the side panel", "<title>redesign · Search · " in t and '<header class="top">' in t and "<h1>Search</h1>" in t and '<aside id="panel"' in t)
+        check("the page: titled with the query, the board's header, the h1, the side panel", "<title>redesign · Search - " in t and '<header class="top">' in t and "<h1>Search</h1>" in t and '<aside id="panel"' in t)
         xs = page("alert", "&w=all")
         check("escaping: an item's markup is text (script tag and img in the subject and description)", "<script>alert(1)</script>" not in xs and "<img src=x" not in xs and "&lt;script&gt;" in xs and all("alert(" not in s_ for s_ in re.findall(r"<script[^>]*>(.*?)</script>", xs, re.S)), xs[xs.find("se-hits"):][:500])
         evil = '"><script>alert(9)</script><b>'

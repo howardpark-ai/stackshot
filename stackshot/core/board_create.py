@@ -34,7 +34,7 @@ and its members are entries of the front door's members file: an address no memb
 The database server sits behind `BrainServer` (stage 3 builds the real cluster; until then a test runs `PsqlServer` against a throwaway server). Its address is
 read from the owner's config, `[board_create.brain_server]`; nothing here names a machine or a port. gbrain's schema needs a superuser (the `vector` extension,
 row-level-security backfills, an event trigger), so the cluster admin login does that part over its own connection: it makes the extension (`BrainServer.prepare`),
-`TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
+`TokenMinter` (`GbrainMinter`) runs `gbrain init`, `gbrain apply-migrations`, `gbrain config set transcripts.archive.enabled off`, `gbrain notices mute entity_page_missing` and `gbrain auth create --scopes read,write` as the admin and starts no server, and
 `BrainServer.hand_over` gives every object the admin made to the board's login. The brain process then runs as that login alone: no superuser, no BYPASSRLS. The spend cap (stage 6, core/brain_spend.py) is written as an unset key (a board with no value has its model steps refused, not unlimited), and the front door's brain entry is printed and not written (it names `board = "<name>"`, and each member is listed on the backend `<name>-brain` as well as on `<name>`).
 """
 from __future__ import annotations
@@ -317,7 +317,11 @@ class GbrainMinter:
         pg_password = extra.get("PGPASSWORD", "")
         out = ""
         try:
-            for args in (init, migrate, *pages, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
+            # gbrain turns its conversation archive on by default on a personal brain: left unset, the board brain's server imports the agent sessions of the login it runs under.
+            archive_off = ("config", "set", "transcripts.archive.enabled", "off")
+            # After a saved fact about something with no page, gbrain has the app offer to make one and speak of Git. A board's member is not asked that. Kept in a file under `gbrain_home`.
+            mute_page_offer = ("notices", "mute", "entity_page_missing")
+            for args in (init, migrate, *pages, archive_off, mute_page_offer, ("auth", "create", f"stackshot-{name}", "--scopes", "read,write")):
                 try:
                     r = _proc.run([self.program, *args], text=True, env=env, timeout=300, stdin=subprocess.DEVNULL, cwd=str(gbrain_home))
                 except FileNotFoundError:
@@ -738,6 +742,30 @@ def _check_agent_names(name: str, own_store: Path) -> None:
             raise CreateError(why)
 
 
+def _check_recorded_kind(s: Settings, req: Request, config: Path) -> None:
+    """CreateError when the board is on record as the other kind than the request asks. Its record is its own config, or, for a board with none yet, a member entry that holds it as `unhosted`
+    (`board-personal --record`, always personal). A repeat that left `--kind` out asks for "shared", which would add a second member to a personal board. A members file that cannot be read
+    is the plan's `members` line, which stops the run."""
+    from stackshot.core import config as core_config
+    from stackshot.core import frontdoor_files as files
+    if config.exists():
+        try:
+            kind, where = core_config.kind_of(_tbl(tomllib.loads(config.read_text(encoding="utf-8")), "board").get("kind")), str(config)
+        except (OSError, ValueError) as e:
+            raise CreateError(f"{config} cannot be read ({type(e).__name__}): fix it first") from None
+    else:
+        try:
+            records = files.read_member_records(s.members_file) if s.members_file else {}
+        except files.FileError:
+            return
+        if not any(req.name in r.unhosted for r in records.values()):
+            return
+        kind, where = "personal", f"recorded and not hosted yet, in {s.members_file}"
+    if kind != req.kind:
+        raise CreateError(f"the board {req.name!r} is a {kind} board ({where}), and this asks for a {req.kind} one (--kind left out means shared): this command does not change a board's kind; "
+                          + ("run it with --kind personal and its own member's address only: a personal board takes no second member" if kind == "personal" else "leave --kind personal out"))
+
+
 def _agents_record_wanted(config: Path, req: Request) -> bool:
     """Whether the board is one whose two agents go on record: a personal board that runs agents. A board that is there is judged by its own config, never by this request."""
     if not config.exists():
@@ -811,6 +839,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         if existing != ("\n[brain_db]" not in text):
             raise CreateError(f"the board {name!r} exists " + ("with a brain of its own" if existing else "attached to an existing brain") + f" ({p['config']}): this command does not change a board; "
                               + ("leave --brain-url out" if existing else "pass its --brain-url again"))
+    _check_recorded_kind(s, req, p["config"])
     lines.append(Line("config", f"{p['config']}  (server port {req.port})", has(p["config"])))
     lines.append(Line("data repository", f"{p['data']}  (git, RULES.md)", PRESENT if (p["data"] / ".git").exists() and (p["data"] / "RULES.md").exists() else NEW))
     records_agents = _agents_record_wanted(p["config"], req)

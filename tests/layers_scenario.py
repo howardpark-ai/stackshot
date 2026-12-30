@@ -21,7 +21,7 @@ structure change that removes it; an entry whose import is gone must be deleted 
 docs/layout.md's first principle must be exactly the ones in LAYERS and UNLAYERED below.
 A literal relative `import_module(".render", "stackshot.web")` is resolved against its literal package argument.
 It also reads the hook tables web/wiring.py fills (`_x.install(_x.Hooks(field=...))`). A table in DOWN_ONLY_TABLES carries only what its module cannot import: every field reaches web/ or a package outside the layers, never
-service/, the domain or core (those are imported and called). A table is added to the list when its last flat field is gone, and never leaves it.
+service/, the domain or core (those are imported and called). A table is added to the list when its last flat field is gone, and never leaves it. FLAT_TODAY names the fields of the others.
 Not seen: an import whose argument is not a literal string (a name, a format), a relative import_module whose package is not a literal, and a name reached by
 attribute from a module that imported it.
 
@@ -45,11 +45,10 @@ UNLAYERED = ("audit", "health", "frontdoor", "tools")   # reports, the front doo
 ROOT_OK = ("stackshot", "stackshot.paths", "stackshot.version")      # the root modules a layer below the surface may import: the package itself, paths.py and version.py (stdlib and paths.py only)
 
 # What points the wrong way today (measured Tue Nov 10th 2026): (importing file, module it imports) → (how many imported names, the structure change
-# that removes it). The two in core/config_notes.py and the one in projects/project_restore.py are lazy imports inside a function.
+# that removes it). The two in core/config_notes.py are lazy imports inside a function.
 ALLOWED_TODAY = {
     ("stackshot/core/config_notes.py", "stackshot.github.ghsync"): (1, "the passes move to service/: stall_item_answers, which reads an item through github/ghsync, leaves core/ with the stall pass for service/stall.py"),
     ("stackshot/core/config_notes.py", "stackshot.waits.stall"): (2, "the passes move to service/: stall_auth and stall_notes, which call waits/stall, leave core/ with the stall pass for service/stall.py"),
-    ("stackshot/projects/project_restore.py", "stackshot.web.whatschanged"): (1, "the domain moves: the day wording (web/whatschanged.day_words) moves down to core/ beside the clock"),
 }
 
 # Cycles already cut: (file, module it must not import again)
@@ -60,7 +59,9 @@ CUT = (("stackshot/web/runners.py", "stackshot.web.hosted"),
        ("stackshot/web/all_boards_view.py", "stackshot.web.ui.render"),
        ("stackshot/web/ui/search.py", "stackshot.web.ui.render"),
        ("stackshot/web/ui/canvas.py", "stackshot.web.routes.my_boards"),
-       ("stackshot/web/ui/brief.py", "stackshot.web.routes.my_boards"))
+       ("stackshot/web/ui/brief.py", "stackshot.web.routes.my_boards"),
+       ("stackshot/web/ui/canvas.py", "stackshot.web.render"),
+       ("stackshot/web/ui/render_text.py", "stackshot.web.render"))
 
 
 def module_map(root):
@@ -179,9 +180,11 @@ check("the checker finds an import of tools/, the command line or audit/ from a 
 check("the checker finds what paths.py imports of the package, the bare package aside", paths_imports(fg) == {"stackshot.web.page"}, paths_imports(fg))
 
 # ---- the hook tables: a converted one holds only what sits above service/
-DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.handoff_hooks")
+DOWN_ONLY_TABLES = ("stackshot.service.runner", "stackshot.service.stall_hooks", "stackshot.service.save_hooks", "stackshot.service.checks_hooks", "stackshot.service.create", "stackshot.service.gates", "stackshot.service.writes", "stackshot.service.handoff_hooks", "stackshot.service.update", "stackshot.service.item_read", "stackshot.service.foryou_hooks", "stackshot.service.wake_hooks", "stackshot.service.passes_hooks")
+# The one table with flat fields left, and exactly which: the telling cannot import these, since each sends through the telling or asks it who is a front agent. A field leaves this list when its cycle is cut; none joins it.
+FLAT_TODAY = {"stackshot.service.telling": ["admission_pick", "handoff_pushed", "handoff_told_text"]}
 def hook_tables(src, mods):
-    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` of a wiring source"""
+    """{the module of each table: {field: the areas of the modules its value names}} for every `alias.install(alias.Hooks(...))` (the save's table is `Steps`) of a wiring source"""
     tree = ast.parse(src)
     alias = {a.asname or a.name: f"{n.module}.{a.name}" for n in tree.body if isinstance(n, ast.ImportFrom) and not n.level for a in n.names if f"{n.module}.{a.name}" in mods}
     # a helper of the wiring that imports a module when a hook runs (`def _x(): from stackshot.audit import y`) reaches that module's area
@@ -193,7 +196,7 @@ def hook_tables(src, mods):
     out = {}
     for n in ast.walk(tree):
         f = getattr(n, "func", None)
-        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr == "Hooks" and getattr(f.value, "id", None) in alias:
+        if isinstance(n, ast.Call) and isinstance(f, ast.Attribute) and f.attr in ("Hooks", "Steps") and getattr(f.value, "id", None) in alias:
             out[alias[f.value.id]] = {k.arg: areas(k.value) for k in n.keywords}
     return out
 
@@ -242,8 +245,27 @@ tables = hook_tables(sources["stackshot.web.wiring"][2], real_mods)
 for t in DOWN_ONLY_TABLES:
     check(f"{t}: its hook table is filled by web/wiring.py and every field reaches above service/ (import what sits lower and call it)", tables.get(t) and not flat_hooks(tables[t]), (sorted(tables), flat_hooks(tables.get(t, {}))))
 
+for t, names in FLAT_TODAY.items():
+    check(f"{t}: its hook table is filled by web/wiring.py, and the fields that reach at or below service/ are exactly the listed ones", tables.get(t) and flat_hooks(tables[t]) == names, flat_hooks(tables.get(t, {})))
+check("every hook table web/wiring.py fills is held by one of the two checks above", set(tables) == set(DOWN_ONLY_TABLES) | set(FLAT_TODAY), sorted(set(tables) ^ (set(DOWN_ONLY_TABLES) | set(FLAT_TODAY))))
+
 back = [(path, line, t) for path, _, line, t, _ in g if (path, t) in CUT]
 check("an import cycle already cut stays cut", not back, back)
+
+# The modules that once imported each other in circles stay one-directional among themselves (imports among them only: a path through another module is not seen).
+ONE_WAY = ("stackshot.model", "stackshot.web.render", "stackshot.web.ui", "stackshot.router.page_debt", "stackshot.github.ghsync")
+def one_way(m): return any(m == r or m.startswith(r + ".") for r in ONE_WAY)
+def in_cycles(edges):
+    """the modules that sit on an import cycle of `edges` (from, to), or lead only into one: what is left after taking away, again and again, each module that imports nothing left"""
+    left = {a: {b for x, b in edges if x == a and b != a} for e in edges for a in e}
+    while leaves := [m for m, to in left.items() if not to & set(left)]:
+        for m in leaves: del left[m]
+    return sorted(left)
+check("a planted cycle is found, a chain is not", in_cycles([("a", "b"), ("b", "c"), ("c", "a")]) == ["a", "b", "c"] and not in_cycles([("a", "b"), ("a", "c"), ("b", "c")]))
+name_of = {path: m for m, (path, _, _) in sources.items()}
+among = [(name_of[path], t) for path, _, _, t, _ in g if one_way(name_of[path]) and one_way(t)]
+check("the named modules import each other (the reader is not empty)", len(among) > 50, len(among))
+check("no import cycle among model/, web/render.py, web/ui/, router/page_debt.py and github/ghsync.py", not in_cycles(among), in_cycles(among))
 
 pi = paths_imports(g)
 check("paths.py, the one root module every layer may import, imports nothing of the package but the bare package", not pi, sorted(pi))

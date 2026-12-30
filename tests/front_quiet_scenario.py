@@ -78,26 +78,18 @@ from stackshot.core import config as _config
 from stackshot.service import store as _service_store
 from stackshot.anchors import anchors as _anc
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import checks as checks_svc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, owner, note, tag="wake", result=None):
-    th = _real_tell(gid, owner, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 def cli_row(who, started=STARTED, status="idle"):
     """The CLI's own registry row of a pane on this box: an interactive pane with its sessionId and when its process started (ms)."""
     (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "startedAt": int(started * 1000),

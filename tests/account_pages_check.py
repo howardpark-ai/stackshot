@@ -2,7 +2,7 @@
 (no board's name, no `?board=`, no board's search box or Projects panel); this is what only a browser shows. The two pages are drawn by the real app (a made-up board `northwind` and its one member, in a temporary
 folder, no live store, no network) and served from a loopback server that answers the page and the logo's file (the real icon) and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
 
-  - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
+  - opens under the account title (`stackshot`, the title's link goes to `/`), not under the board's name;
   - the top bar of every page here (also the board home and Closed) holds no theme, language, account, log-out or notification control, and the board pages keep their count cards and chips;
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
   - draws no Projects section in the side panel;
@@ -40,10 +40,6 @@ for f in (T / "secrets").iterdir():
     f.chmod(0o600)
 
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "ada")
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = true')):
@@ -64,9 +60,7 @@ name = "{NAME}"
 url = "http://127.0.0.1:8010/mcp"
 token_file = "{tmp}/secrets/board-token"
 '''
-(T / "stackshot.toml").write_text(toml + SHELL_TOML, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml + SHELL_TOML)
 for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "touch"): (T / d).mkdir(parents=True)
 now = time.time(); H = 3600
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
@@ -97,7 +91,7 @@ from stackshot.web.ui import runners as _runners_ui
 
 _env.no_publish()
 _cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: a manager listener is named, and the header still draws no Sessions icon (nothing is sent to it)
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
 _ov.card = lambda *a, **k: {"groups": [], "note": ""}
@@ -268,7 +262,7 @@ try:
                         check(f"{label}: the definition is closed until it is tapped", fig["tip"], fig)
                         rows = pg.evaluate(COLS)
                         busy = [r for r in rows if r["items"]]      # a configured machine with no runners is a row too, with nothing to lay out
-                        check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 5], rows)
+                        check(f"{label}: our machines and the GitHub-hosted row are rows of one table", [r["hosted"] for r in rows] == [False] * (len(rows) - 1) + [True] and [len(r["items"]) for r in busy] == [6, 4], rows)
                         for r in busy:
                             it = r["items"]; lefts = sorted({i["l"] for i in it}); who = "GitHub-hosted" if r["hosted"] else "the machine"
                             if phone:

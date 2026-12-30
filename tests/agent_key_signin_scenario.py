@@ -34,6 +34,7 @@ import _scratch, _instance, _env
 
 tmp = _scratch.mkdtemp(prefix="agentkeysignin-"); T = pathlib.Path(tmp)
 for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
+os.environ["STACKSHOT_KEY_MARK"] = "ordinary"      # what a launcher says for a session on a host
 toml = _instance.set_emails(_instance.apply(_instance.base_toml()), ["pat@example.org"])
 # no publish pass during the test: a real write starts one, and it would rebuild the seeded project list from the empty scratch brain
 toml, n = re.subn(r"(?m)^debounce_seconds = \d+", "debounce_seconds = 3600", toml); assert n == 1, "debounce_seconds"
@@ -53,6 +54,7 @@ from stackshot.tools import agent_keys as agent_keys_tool
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.routes import door_verify as dv
 from stackshot.web.tools import invite as _invite
+from stackshot.web.tools import slack_post as _slack_post
 from stackshot.web import middleware as _mw
 from stackshot.frontdoor import provider as fp, signin as fsi, backend as fbackend
 from stackshot.web import page_notes as _page_notes
@@ -88,7 +90,7 @@ def reasons(event, since=0): return [r["reason"] for r in lines(event)[since:]]
 def n_of(event): return len(lines(event))
 
 BOARD = "main"; ks.board_name = lambda: BOARD      # the folder of a scratch state is no board name: the name a board is given is the thing under test where it matters (section 5)
-KEY = ks.issue("home-front"); OTHER = ks.issue("other-bot", board="elsewhere"); BAD = "ssk_" + "x" * 43
+KEY = ks.issue("home-front", mark=ks.ORDINARY); OTHER = ks.issue("other-bot", board="elsewhere", mark=ks.ORDINARY); BAD = "ssk_" + "x" * 43
 SID = lambda: ks.stamp(ks.entry_for_key(KEY))
 set_mode("enforce")
 
@@ -134,9 +136,9 @@ for MODE in ("observe", "enforce"):
     check("a revoked key is refused at the next request, no restart", ak.sign_in(KEY) is None and not ak.still_signed_in("home-front", sid_before))
 
     # ---- 4 reissue
-    OLD = ks.issue("home-front"); old_sid = ks.stamp(ks.entry_for_key(OLD))
+    OLD = ks.issue("home-front", mark=ks.ORDINARY); old_sid = ks.stamp(ks.entry_for_key(OLD))
     time.sleep(0.01)
-    KEY = ks.issue("home-front")
+    KEY = ks.issue("home-front", mark=ks.ORDINARY)
     check("a key issued again: the old key is refused, the new one signs in", ak.sign_in(OLD) is None and ak.sign_in(KEY) is not None)
     check("the new key has another stamp", SID() != old_sid and ks.holds("home-front", BOARD, SID()) and not ks.holds("home-front", BOARD, old_sid))
     check("an agent signed in with the old key is no longer signed in", not ak.still_signed_in("home-front", old_sid) and ak.still_signed_in("home-front", SID()))
@@ -147,11 +149,11 @@ for MODE in ("observe", "enforce"):
     n = n_of(ident.AGENT_REFUSED_EVENT)
     for odd in ("My Board", "Main:x", "x", "a" * 40, "main.v2"):
         BOARD = odd; ks.board_name = lambda odd=odd: odd
-        k = ks.issue("shape-bot", board=odd)
+        k = ks.issue("shape-bot", board=odd, mark=ks.ORDINARY)
         check(f"a board named {odd!r} refuses a valid key, logged", ak.sign_in(k) is None and reasons(ident.AGENT_REFUSED_EVENT, n)[-1:] == ["board-name"], reasons(ident.AGENT_REFUSED_EVENT, n))
         n = n_of(ident.AGENT_REFUSED_EVENT)
     BOARD = "Main"; ks.board_name = lambda: BOARD
-    k = ks.issue("shape-bot", board="main")
+    k = ks.issue("shape-bot", board="main", mark=ks.ORDINARY)
     check("a board's name in another case signs in on the lower-case name", (ak.sign_in(k) or types.SimpleNamespace(board="")).board == "main")
     ks.revoke("shape-bot"); BOARD = "main"; ks.board_name = lambda: BOARD
 
@@ -170,7 +172,7 @@ for MODE in ("observe", "enforce"):
     try:
         r1 = asyncio.run(tok(BAD)); r4 = asyncio.run(tok(OTHER)); set_mode("off"); r2 = asyncio.run(tok(KEY)); set_mode(MODE)
         r6 = asyncio.run(tok("ssk_short")); ks.revoke("home-front"); r3 = asyncio.run(tok(KEY)); nokey = asyncio.run(tok("ya29.google-token"))
-        plain = list(called); called.clear(); KEY = ks.issue("home-front"); n = n_of(ident.AGENT_REFUSED_EVENT)
+        plain = list(called); called.clear(); KEY = ks.issue("home-front", mark=ks.ORDINARY); n = n_of(ident.AGENT_REFUSED_EVENT)
         from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend      # the parser the server runs: what follows `Bearer ` is the token, untrimmed
         heads = {k: "Bearer " + t.replace(BAD, KEY) for k, t in AROUND.items()}
         took = {k: asyncio.run(BearerAuthBackend(provider).authenticate(types.SimpleNamespace(headers={"Authorization": h}))) for k, h in heads.items()}
@@ -181,7 +183,7 @@ for MODE in ("observe", "enforce"):
     finally:
         _g.GoogleProvider.verify_token = orig
     check("an unknown, other-board, off, malformed or revoked key is refused and never reaches Google", all(r is None for r in (r1, r2, r3, r4, r6)) and called == ["ya29.google-token"], called)
-    KEY = ks.issue("home-front")
+    KEY = ks.issue("home-front", mark=ks.ORDINARY)
 
     # ---- 7 verify route and the sign-in service
     def req(auth):
@@ -259,7 +261,7 @@ for MODE in ("observe", "enforce"):
         _dep.get_http_request = lambda: types.SimpleNamespace(scope={_bd.SCOPE_KEY: identity}, headers=types.SimpleNamespace(items=lambda: []))
     def put_claims(claims):
         _dep.get_access_token = lambda: types.SimpleNamespace(claims=claims, client_id="test", scopes=[])
-    KEY = ks.issue("home-front"); AG = ident.agent(BOARD, "home-front", SID()); PERSON = _oauth._members.members()[0].name
+    KEY = ks.issue("home-front", mark=ks.ORDINARY); AG = ident.agent(BOARD, "home-front", SID()); PERSON = _oauth._members.members()[0].name
     # direct path: the board's own sign-in
     claims = claims_of(KEY)
     put_claims(claims)
@@ -277,10 +279,10 @@ for MODE in ("observe", "enforce"):
     check("direct: an agent field on a google claim is nothing", who() == "pat@example.org")
     put_claims({**claims}); ks.revoke("home-front")
     check("direct: a key revoked after the sign-in is refused at the call", "not accepted" in refused(_oauth._who))
-    put_claims(claims_of(ks.issue("home-front"))); set_mode("off")
+    put_claims(claims_of(ks.issue("home-front", mark=ks.ORDINARY))); set_mode("off")
     check("direct: mode off ends the sign-in at the call", "not accepted" in refused(_oauth._who)); set_mode(MODE)
     # front door path: the identity the door signed
-    KEY = ks.issue("home-front"); AG = ident.agent(BOARD, "home-front", SID())
+    KEY = ks.issue("home-front", mark=ks.ORDINARY); AG = ident.agent(BOARD, "home-front", SID())
     _oauth._door_settings.settings = lambda *a: dataclasses.replace(real_set(*a), identity=True)
     try:
         put_door(AG)
@@ -306,7 +308,7 @@ for MODE in ("observe", "enforce"):
         _oauth._door_settings.settings = real_set
 
     # ---- 10 sender
-    KEY = ks.issue("home-front"); set_mode(MODE); n_ref = n_of(ident.AGENT_REFUSED_EVENT)
+    KEY = ks.issue("home-front", mark=ks.ORDINARY); set_mode(MODE); n_ref = n_of(ident.AGENT_REFUSED_EVENT)
     ak.load_world = lambda: ak.World(board="main", board_of={"home-front": "main"}.get, is_person=lambda w: w.casefold() == "sam")
     async def body(context): return None
     def sender_check(tool, **a):
@@ -421,7 +423,7 @@ def as_path(path, signed):
         put_claims(claims_of(KEY) if signed else {"email": "pat@example.org", "via": "google"})
 def world(**homes):
     return lambda: ak.World(board="main", board_of=homes.get, is_person=lambda w: w.casefold() in ("sam", "home-front"))      # a member of the agent's own name does not lift the rule
-KEY = ks.issue("home-front")
+KEY = ks.issue("home-front", mark=ks.ORDINARY)
 for MODE in ("observe", "enforce"):
     set_mode(MODE)
     for path in ("direct", "door"):
@@ -546,7 +548,7 @@ def sent(agent, session):
 try:
     for MODE in ("observe", "enforce"):
         set_mode(MODE)
-        fleet(("team-bot",)); old = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(old))
+        fleet(("team-bot",)); old = ks.issue("team-bot", mark=ks.ORDINARY); sid = ks.stamp(ks.entry_for_key(old))
         check("a key names the session it was issued to", ks.entry_for_key(old).get("session") == FIRST and ak.sign_in(old) is not None and ak.still_signed_in("team-bot", sid))
         fleet(("team-bot-2", "team-bot"))
         check("its session renamed, the name free: the key signs in as before", ak.sign_in(old) is not None and ak.still_signed_in("team-bot", sid))
@@ -554,12 +556,12 @@ try:
         check("another session has the name: the old key signs nobody in", ak.sign_in(old) is None and ks.agent_for_key(old) in (None, ""), ks.agent_for_key(old))
         check("and an agent signed in with it before is out at the next call", not ak.still_signed_in("team-bot", sid))
         check("each logged as key-unknown", reasons(ident.AGENT_REFUSED_EVENT, n) == ["key-unknown", "key-unknown"], reasons(ident.AGENT_REFUSED_EVENT, n))
-        new = ks.issue("team-bot")
+        new = ks.issue("team-bot", mark=ks.ORDINARY)
         check("a key issued to the session that has the name now signs it in", ks.entry_for_key(new).get("session") == SECOND and ak.sign_in(new) is not None and ak.sign_in(old) is None)
-        fleet(); early = ks.issue("team-bot")
+        fleet(); early = ks.issue("team-bot", mark=ks.ORDINARY)
         check("a key issued before the registry knows the session goes by the name", "session" not in ks.entry_for_key(early) and ak.sign_in(early) is not None)
         fleet(second=("team-bot",)); check("and still does once it is known", ak.sign_in(early) is not None)
-        fleet(("team-bot-2", "team-bot")); by_alias = ks.issue("team-bot")
+        fleet(("team-bot-2", "team-bot")); by_alias = ks.issue("team-bot", mark=ks.ORDINARY)
         check("a key issued for an old name of a session is not tied to that session", "session" not in ks.entry_for_key(by_alias))
         fleet(("team-bot",)); ahead = sent("team-bot", SECOND)      # the launcher's new session is not published yet: the registry still shows the earlier one
         check("the key notes the session the launcher sends", ks.entry_for_key(ahead) is not None and ks.entry_for_key(ahead).get("session") == SECOND, (ks._load().get("team-bot") or {}).get("session"))
@@ -579,7 +581,7 @@ try:
                for k, (i, n, *old) in enumerate(spec, 1)}
         REG.write_text(json.dumps({"schema": 1, "machine": "a", "sessions": out}), encoding="utf-8"); _sr.reset()
     def fresh():
-        ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
+        ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot", mark=ks.ORDINARY); return k, ks.stamp(ks.entry_for_key(k))
     def dead(k, stamp): return ak.sign_in(k) is None and not ak.still_signed_in("team-bot", stamp) and ks.agent_for_key(k) is None
     def live(k, stamp): return ak.sign_in(k) is not None and ak.still_signed_in("team-bot", stamp)
     for MODE in ("observe", "enforce"):
@@ -595,7 +597,7 @@ try:
         check("taken and freed with no use of the key in between: refused", dead(key, sid))
         key, sid = fresh(); rows((FIRST, "team-bot"), (SECOND, "team-bot"))
         check("a second live session takes the same name: the key issued before it is refused", dead(key, sid))
-        new = ks.issue("team-bot"); new_sid = ks.stamp(ks.entry_for_key(new))
+        new = ks.issue("team-bot", mark=ks.ORDINARY); new_sid = ks.stamp(ks.entry_for_key(new))
         check("a key issued while two sessions share the name is the newer session's, and the only one", (ks.entry_for_key(new) or {}).get("session") == SECOND and live(new, new_sid) and dead(key, sid), ks.entry_for_key(new))
         rows((FIRST, "front-2", "team-bot"), (SECOND, "other-2", "team-bot"))
         check("and it follows that session through a rename", live(new, new_sid))
@@ -605,14 +607,14 @@ try:
         check("the session renamed, no one else on the name: the key works", live(key, sid))
         rows((FIRST, "team-bot", "team-bot-9"))
         check("renamed back: the key works", live(key, sid))
-        rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot")); ks.revoke("team-bot"); key = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(key))
+        rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot")); ks.revoke("team-bot"); key = ks.issue("team-bot", mark=ks.ORDINARY); sid = ks.stamp(ks.entry_for_key(key))
         rows((SECOND, "other-2", "team-bot"), (FIRST, "team-bot-9", "team-bot"))
         check("a session that had the name before the key was issued stops nothing", live(key, sid))
         rows((SECOND, "team-bot", "other-2"), (FIRST, "team-bot-9", "team-bot"))
         check("until it takes the name again", dead(key, sid))
         # a retired session that still shows the name (the usual state once a name is used again) comes back
         def reused():
-            ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,)); k = ks.issue("team-bot"); return k, ks.stamp(ks.entry_for_key(k))
+            ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,)); k = ks.issue("team-bot", mark=ks.ORDINARY); return k, ks.stamp(ks.entry_for_key(k))
         key, sid = reused()
         check("a retired session still showing the name stops nothing", live(key, sid))
         rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
@@ -620,12 +622,12 @@ try:
         key, sid = reused(); rows((FIRST, "team-bot"), (SECOND, "team-bot"))
         check("it is revived beside the key's session: refused", dead(key, sid))
         # a second live session there at issue: once the key's own session leaves the name, the name is the other's
-        ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot")); key = ks.issue("team-bot"); sid = ks.stamp(ks.entry_for_key(key))
+        ks.revoke("team-bot"); rows((FIRST, "team-bot"), (SECOND, "team-bot")); key = ks.issue("team-bot", mark=ks.ORDINARY); sid = ks.stamp(ks.entry_for_key(key))
         rows((FIRST, "team-bot"), (SECOND, "other-2", "team-bot"))
         check("the key's session leaves the name to the one that shared it: refused", dead(key, sid))
         # an entry written before `others` was kept (a key already issued): it goes on as it did
         def old_entry(spec, **kw):
-            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot"); doc = json.loads((T / "state" / ks.FILE).read_text(encoding="utf-8"))
+            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot", mark=ks.ORDINARY); doc = json.loads((T / "state" / ks.FILE).read_text(encoding="utf-8"))
             doc["keys"]["team-bot"].pop("others", None); (T / "state" / ks.FILE).write_text(json.dumps(doc), encoding="utf-8")
             return k, ks.stamp(ks.entry_for_key(k))
         key, sid = old_entry(((FIRST, "team-bot"), (SECOND, "team-bot"), (THIRD, "third-2", "team-bot")), retired=(FIRST,))
@@ -636,7 +638,7 @@ try:
         check("and stays refused", dead(key, sid))
         # a key issued ahead of the registry: not judged until the registry holds its session, then by the same rule
         def ahead_of():
-            ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot", session=SECOND); return k, ks.stamp(ks.entry_for_key(k))
+            ks.revoke("team-bot"); rows((FIRST, "team-bot")); k = ks.issue("team-bot", session=SECOND, mark=ks.ORDINARY); return k, ks.stamp(ks.entry_for_key(k))
         key, sid = ahead_of()
         check("ahead of the registry, beside the earlier holder: the key works", live(key, sid))
         rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,))
@@ -649,10 +651,10 @@ try:
         check("and stays refused", dead(key, sid))
         rows((FIRST, "team-bot"))
         check("and stays refused when the registry no longer holds its session", dead(key, sid))
-        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
+        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND, mark=ks.ORDINARY); sid = ks.stamp(ks.entry_for_key(key))
         rows((FIRST, "team-bot"), (SECOND, "team-bot"), retired=(FIRST,), at="2026-01-01T00:00:00Z")
         check("an earlier holder, retired before the issue and published late, stops nothing", live(key, sid))
-        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND); sid = ks.stamp(ks.entry_for_key(key))
+        ks.revoke("team-bot"); rows(); key = ks.issue("team-bot", session=SECOND, mark=ks.ORDINARY); sid = ks.stamp(ks.entry_for_key(key))
         rows((THIRD, "team-bot"), (SECOND, "team-bot"), retired=(THIRD,), at="2099-01-01T00:00:00Z")
         check("a session that had the name and was retired after the issue: refused", dead(key, sid))
         # the earlier session was still shown live at issue, so it counts as sharing the name
@@ -672,7 +674,7 @@ try:
         check("for good", dead(key, sid))
         # the key's session is published, but the registry is behind on its name or state: refused until it catches up, never for good
         def behind(of, *spec, **kw):
-            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot", session=of); return k, ks.stamp(ks.entry_for_key(k) or ks._load()["team-bot"])
+            ks.revoke("team-bot"); rows(*spec, **kw); k = ks.issue("team-bot", session=of, mark=ks.ORDINARY); return k, ks.stamp(ks.entry_for_key(k) or ks._load()["team-bot"])
         def stored(): return ks._load()["team-bot"]
         key, sid = behind(SECOND, (FIRST, "team-bot"), (SECOND, "other-2"))      # FIRST retired and SECOND renamed to the name, neither published
         check("renamed to the name, registry behind: refused meanwhile", dead(key, sid))
@@ -789,7 +791,7 @@ def add_as(*urls):
 
 try:
     for MODE in ("observe", "enforce"):
-        set_mode(MODE); KEY = ks.issue("home-front"); claims = claims_of(KEY); signed_door = ident.agent(BOARD, "home-front", SID())
+        set_mode(MODE); KEY = ks.issue("home-front", mark=ks.ORDINARY); claims = claims_of(KEY); signed_door = ident.agent(BOARD, "home-front", SID())
         for path in ("direct", "door"):
             if path == "door":
                 _oauth._door_settings.settings = lambda *a: dataclasses.replace(real_set(*a), identity=True)
@@ -852,8 +854,8 @@ def signed_identity(key):
 
 def key_marked(member):
     """a key of home-front marked as `member`, put in the store past the tool's check (the members file may have changed since an issue)"""
-    try: return ks.issue("home-front", member=member)
-    except TypeError: return ks.issue("home-front")
+    try: return ks.issue("home-front", member=member, mark=ks.ORDINARY)
+    except TypeError: return ks.issue("home-front", mark=ks.ORDINARY)
 
 async def tried(c, name, args):
     """the tool's text, or the refusal it got, marked so a failing check shows it"""
@@ -897,7 +899,7 @@ try:
     lists(pat=["home-front"])
     rc, KEY, err = tool(["issue", "home-front", "--member", "pat"])
     check("member: the tool marks a key for the one member of the board's personal brain", rc == 0 and ak.is_key(KEY) and (ks.entry_for_key(KEY) or {}).get("member") == "pat" and "pat's own agent" in err, (rc, err))
-    MARKED = KEY if rc == 0 else ks.issue("home-front")
+    MARKED = KEY if rc == 0 else ks.issue("home-front", mark=ks.ORDINARY)
     def refused_issue(what, member, *words):
         before = ks._load().get("home-front")
         rc, out, err = tool(["issue", "home-front", "--member", member])
@@ -1008,6 +1010,16 @@ try:
     check("member: a refused switch is a line of the access log, the agent its actor", rows and (rows[0]["actor"], rows[0]["outcome"], rows[0].get("tool")) == ("agent:home-front", "refused", "put_page"), rows[:1])
     asyncio.run(membership())
 
+    put_members(MEMBERS)
+    who = signed_identity(ks.issue("home-front", member="pat", mark=ks.VM_HELD))
+    async def vm_held_agent():
+        check("member: a VM-held key's identity names the member and says it is held", ident.agent_member(who) == "pat" and ident.agent_vm_held(who), who)
+        async with door.client(who) as c:
+            names = {t.name for t in await c.list_tools()}
+            check("member: a VM-held key is offered its board and no brain", "brief" in names and not names & {"get_page", "put_page", "search"}, sorted(names))
+    asyncio.run(vm_held_agent())
+    MARKED = ks.issue("home-front", member="pat", mark=ks.ORDINARY); AGM = signed_identity(MARKED)
+
     # what the member is held to (`[frontdoor.members]`) holds their marked agent too, on top of the agent's own limits
     def held(name, **rule):
         d = FD.Door(tmp, {"pat-brain": (PAT, "main")}, MEMBERS, name=name, boards={"main": BOARDS["main"]}, personal=("pat-brain",), rules={"pat": rule}); doors.append(d)
@@ -1061,7 +1073,11 @@ try:
     rc, KEPT, err = tool(["issue", "home-front"])
     check("member: a key issued again with no --member keeps the mark, and the tool says so", rc == 0 and (ks.entry_for_key(KEPT) or {}).get("member") == "pat" and "keeps" in err and "revoke" in err, (rc, err))
     check("member: the key issued again is the member's agent still", signed_identity(KEPT).endswith(":pat"))
-    odd = ks.issue("home-front", member="p" + chr(0x00e9) + "t")      # vm/keys.py records a member as the members file writes it, whatever the letters
+    asked = []
+    marks = [(ak.sign_in(KEPT, **kw) or types.SimpleNamespace(member=None)).member for kw in
+             ({}, {"owns": lambda m, a: not asked.append((m, a))}, {"owns": lambda m, a: False})]
+    check("member: a sign-in is marked only when the caller's `owns` says the agent is that member's", marks == ["", "pat", ""] and asked == [("pat", "home-front")], (marks, asked))
+    odd = ks.issue("home-front", member="p" + chr(0x00e9) + "t", mark=ks.ORDINARY)      # vm/keys.py records a member as the members file writes it, whatever the letters
     signed = ak.sign_in(odd)
     check("member: a member no identity can carry is kept on the key and marks no identity", bool((ks.entry_for_key(odd) or {}).get("member")) and signed is not None and signed.member == "", (ks.entry_for_key(odd), signed))
     tool(["revoke", "home-front"])
@@ -1095,7 +1111,7 @@ finally:
 
 # ---- 11 logs
 reset_log(); n_ok, n_no = n_of(ident.AGENT_SIGNIN_EVENT), n_of(ident.AGENT_REFUSED_EVENT)
-KEY = ks.issue("home-front")
+KEY = ks.issue("home-front", mark=ks.ORDINARY)
 ak.sign_in(KEY); ak.sign_in(KEY); ak.sign_in(BAD); ak.sign_in("ssk_short"); ak.sign_in(OTHER)
 set_mode("off"); ak.sign_in(KEY); set_mode("observe"); ak.sign_in(KEY); set_mode("enforce")
 ks.revoke("home-front"); ak.sign_in(KEY)
@@ -1137,9 +1153,10 @@ def gaps(tool, params, table):
 params = {n: tools[n].parameters.get("properties") or {} for n in WRITERS}
 bad = [g for n in WRITERS for g in gaps(n, params[n], _acc.ARGS)]
 check("every parameter of every tool that can write is in one class of the table", not bad, bad)
-check("the table holds no tool that is gone (invite is there only on a board that can invite)", set(_acc.ARGS) - set(WRITERS) <= {"invite"}, set(_acc.ARGS) - set(WRITERS))
+check("the table holds no tool that is gone (invite and slack_post are there only on a board that sets them up)", set(_acc.ARGS) - set(WRITERS) <= {"invite", "slack_post"}, set(_acc.ARGS) - set(WRITERS))
 import inspect
 check("invite's parameters are in the table too", not gaps("invite", {k: {} for k in inspect.signature(_invite.stackshot_invite).parameters}, _acc.ARGS), gaps("invite", {k: {} for k in inspect.signature(_invite.stackshot_invite).parameters}, _acc.ARGS))
+check("slack_post's parameters are in the table too", not gaps("slack_post", {k: {} for k in inspect.signature(_slack_post.stackshot_slack_post).parameters}, _acc.ARGS), sorted(inspect.signature(_slack_post.stackshot_slack_post).parameters))
 new = {**params["update"], "written_for": {"type": "string"}, "credit": {"anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "string"}]}}
 check("the walk finds a parameter nobody classified, a structured one too, and a tool that is not listed", [g.split(" ")[0] for g in gaps("update", new, _acc.ARGS)] == ["update.written_for", "update.credit"] and len(gaps("new_tool", {}, _acc.ARGS)) == 1, gaps("update", new, _acc.ARGS))
 check("the walk finds a listed argument the tool no longer has", gaps("confirm", {"sender": {}}, _acc.ARGS) == ["confirm.item_id is no parameter of the tool"], gaps("confirm", {"sender": {}}, _acc.ARGS))
@@ -1161,6 +1178,20 @@ for n in WRITERS:
         check(f"{n}: the keys listed under {u} are the ones its parser reads", listed == KEYS.get(u), (sorted(listed), sorted(KEYS.get(u) or ())))
 check("section 13 names a writer in every way the table knows", {(t, a) for t, a, _, _ in naming("x")} == {(t, a) for t in _acc.ARGS for a in _acc.writer_args(t)}, {(t, a) for t in _acc.ARGS for a in _acc.writer_args(t)} ^ {(t, a) for t, a, _, _ in naming("x")})
 check("a tool that is not listed is held to its sender", _acc.writer_args("new_tool") == ("sender",))
+
+# member_scope imports agent_keys, so agent_keys imports it in no form, at the top or at a call
+import ast
+def imported(source):
+    out = set()
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, ast.Import): out |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            base = ".".join(["stackshot", "service"][:3 - n.level] + ([n.module] if n.module else [])) if n.level else n.module
+            out |= {base} | {f"{base}.{a.name}" for a in n.names}
+    return out
+import_forms = ("from stackshot.service import member_scope", "import stackshot.service.member_scope", "def f():\n    from . import member_scope", "from .member_scope import owns_agent", "from ..service import member_scope")
+check("the walk finds every form of the import", all("stackshot.service.member_scope" in imported(f) for f in import_forms), [sorted(imported(f)) for f in import_forms])
+check("agent_keys does not import member_scope", "stackshot.service.member_scope" not in imported(pathlib.Path(ak.__file__).read_text(encoding="utf-8")))
 
 print(("ok" if not fails else "FAILED") + f": agent key sign-in scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

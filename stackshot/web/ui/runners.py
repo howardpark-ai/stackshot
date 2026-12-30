@@ -13,15 +13,18 @@ import re
 import urllib.parse
 from typing import Any
 
+from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
+from stackshot.core.machine_names import renamed as _renamed
 from stackshot.service import decision_figure as _figure
 from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, since, switch_boxes, switch_enabled, unused, with_since
+from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, retired, shown_names, since, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
 from stackshot.web.ui import asset, explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
+from stackshot.web.ui import slots as _slots        # the test hosts' slots, their own table under the runners' (ui/slots.py)
 from stackshot.web.ui.hosted import _ref_name
 
 # ----------------------------------------------------------------------------- the page
@@ -73,12 +76,14 @@ def _tag(col: str) -> str:
     return _i18n.t("runners.shared", name=col[:-len(ORG_MARK)]) if col.endswith(ORG_MARK) else col
 
 
-def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
+def _li(x: dict[str, Any], now: float, tag: str = "", names: dict[str, str] | None = None) -> str:
     """One runner: a dot, its name, its state word and what goes with it (the job it is on; why it is offline or disabled). `tag` is the repo list it came from, when the page has more than one."""
     st = x["state"]
     if st == "running":
         cls, word = "running", "running"
         tail = _running(x, now) + (f' <span class="rwhy">{_e(_i18n.t("runners.finishes_stops"))}</span>' if x.get("stopping") else "")
+    elif x.get("retired"):
+        cls, word, tail = "off", "disabled", f'<span class="rwhy">{_e(_i18n.t("runners.taken_out"))}</span>'
     elif x.get("disabled"):
         cls, word = "off", "disabled"
         tail = "" if x["reason"].startswith("disabled on ") or not x["reason"] else f'<span class="rwhy switch">{_e(x["reason"])}</span>'      # "disabled on <box>" says what the machine's row says already
@@ -91,7 +96,7 @@ def _li(x: dict[str, Any], now: float, tag: str = "") -> str:
     else:
         cls, word, tail = "idle", "idle", ""
     tg = f' <span class="rtag">{_e(tag)}</span>' if tag else ""
-    return (f'<li class="rn {cls}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e(x["name"])}</b> '
+    return (f'<li class="rn {cls}"><span class="rdot" aria-hidden="true"></span><b class="rname">{_e((names or {}).get(x["name"], x["name"]))}</b> '
             f'<span class="rst">{_e(_i18n.t("runners.st." + word))}</span>{tg}{" " + tail if tail else ""}</li>')
 
 
@@ -119,6 +124,8 @@ def _machine_state(mine: list[dict[str, Any]], sw: dict[str, Any]) -> tuple[str,
     """(html of the machine's state line, class, dimmed) from its runners and its switch."""
     online = [x for x in mine if x["state"] != "offline" or x.get("kind") == "restarting"]      # a runner restarting between jobs counts as online, as on the cards
     busy = sum(1 for x in online if x["state"] == "running")
+    if mine and all(x.get("retired") for x in mine):
+        return f'<span class="offw">{_e(_i18n.t("runners.taken_out"))}</span>', "disabled", True
     if not sw.get("ok"):
         if sw.get("why") == "unreachable":
             return f'<span class="offw">{_e(_i18n.t("runners.m.unreachable"))}</span>', "unreachable", False
@@ -278,25 +285,86 @@ def graph_top(series: dict[str, Any]) -> float:
 
 
 def _graph(days: list[dict[str, Any]], top: float) -> str:
-    """The daily median, one column per day: a line between neighbouring days that have items (a day without any is a gap), a dot per day, and the day's exact figures on hover or tap (`title`)."""
-    path, pen, cols = [], False, []
-    for i, d in enumerate(days):
-        date = f'{int(d["date"][5:7])}/{int(d["date"][8:])}'
+    """The daily median, one column per day: a day without items is a gap."""
+    points = []
+    for d in days:
+        date = _day(d["date"])
         if not d["n"]:
+            points.append((None, _i18n.t("runners.decision.day_none", date=date), ""))
+            continue
+        tip = _i18n.t("runners.decision.day_one" if d["n"] == 1 else "runners.decision.day_many", date=date, median=duration(d["median"]), n=d["n"])
+        cls = " ".join(c for c, on in (("few", d["n"] < GRAPH_FEW), ("clip", d["median"] > top)) if on)
+        points.append((min(d["median"] / top, 1.0), tip, cls))
+    return _plot(points, _day(days[0]["date"]), _i18n.t("runners.decision.graph_top", top=duration(top)), _day(days[-1]["date"]))
+
+
+def _day(date: str) -> str:
+    return f'{int(date[5:7])}/{int(date[8:])}'
+
+
+def _plot(points: list[tuple[float | None, str, str]], first: str, top: str, last: str) -> str:
+    """The graph itself, one column per (height 0..1 or None for a gap, the day's words, the dot's classes): a line between neighbouring days, a dot per day, the day's words on hover or tap (`title`)."""
+    path, pen, cols = [], False, []
+    for i, (h, tip, cls) in enumerate(points):
+        dot = ""
+        if h is None:
             pen = False
-            tip = _i18n.t("runners.decision.day_none", date=date)
-            dot = ""
         else:
-            y = min(d["median"] / top, 1.0) * 100
-            path.append(f'{"L" if pen else "M"}{i * 10 + 5} {100 - y:.1f}')
+            path.append(f'{"L" if pen else "M"}{i * 10 + 5} {100 - h * 100:.1f}')
             pen = True
-            tip = _i18n.t("runners.decision.day_one" if d["n"] == 1 else "runners.decision.day_many", date=date, median=duration(d["median"]), n=d["n"])
-            cls = " ".join(c for c, on in (("few", d["n"] < GRAPH_FEW), ("clip", d["median"] > top)) if on)
-            dot = f'<i class="{cls}" style="bottom:{y:.1f}%"></i>'
+            dot = f'<i class="{cls}" style="bottom:{h * 100:.1f}%"></i>'
         cols.append(f'<div role="img" aria-label="{_e(tip)}" title="{_e(tip)}">{dot}</div>')
-    ends = [f'{int(d["date"][5:7])}/{int(d["date"][8:])}' for d in (days[0], days[-1])]
-    return (f'<div class="dg"><div class="dgx"><i>{_e(ends[0])}</i><i>{_e(_i18n.t("runners.decision.graph_top", top=duration(top)))}</i><i>{_e(ends[1])}</i></div>'
-            f'<div class="dgp"><svg viewBox="0 0 {len(days) * 10} 100" preserveAspectRatio="none" aria-hidden="true"><path d="{"".join(path)}"/></svg><div class="dgc">{"".join(cols)}</div></div></div>')
+    return (f'<div class="dg"><div class="dgx"><i>{_e(first)}</i><i>{_e(top)}</i><i>{_e(last)}</i></div>'
+            f'<div class="dgp"><svg viewBox="0 0 {len(points) * 10} 100" preserveAspectRatio="none" aria-hidden="true"><path d="{"".join(path)}"/></svg><div class="dgc">{"".join(cols)}</div></div></div>')
+
+
+def _pace_card(label: str, dates: list[str], counts: list[int], today: dt.date, note: str = "") -> str:
+    """One count per day for the days ending `today`, which is not over: its dot is hollow and the figure says "so far". `dates` and `counts` are the last hourly count's and can end before `today` (just after
+    midnight): a day it did not reach is a gap, "—", never another day's figure."""
+    known = dict(zip(dates, counts, strict=True))
+    dates = [(today - dt.timedelta(days=i)).isoformat() for i in range(len(dates) - 1, -1, -1)]
+    counts = [known.get(d, "—") for d in dates]
+    top = max([1, *(n for n in counts if n != "—")])
+    points = []
+    for i, (date, n) in enumerate(zip(dates, counts, strict=True)):
+        last = i == len(dates) - 1
+        tip = _i18n.t("runners.pace.day_today" if last else "runners.pace.day", date=_day(date), n=n)
+        points.append((None if n == "—" else n / top, tip, "few" if last else ""))
+    figures = (f'<div class="dnum"><b>{counts[-1]}</b><em class="dvs">{_e(_i18n.t("runners.pace.today"))}</em></div>'
+               f'<span>{_e(_i18n.t("runners.pace.yesterday", n=counts[-2]))}</span>')
+    graph = _plot(points, _day(dates[0]), _i18n.t("runners.decision.graph_top", top=top), _i18n.t("runners.pace.today_end", date=_day(dates[-1])))
+    said = f'<span>{_e(note)}</span>' if note else ""      # under the graph, so the two cards' graphs stay level
+    return f'<div class="rcard"><span>{_e(label)}</span>{figures}{graph}{said}</div>'
+
+
+def pace_html(viewer: str, now: float) -> str:
+    """Merged pull requests and completed items per day, under the decision cards, out of the same kept record (service/decision_figure.py) and over the same boards; nothing is counted here.
+    The "?" says which repositories and boards are counted. "" when the server counts none, or the viewer is on none of the counted boards."""
+    kept = _figure.read()
+    if kept is None:
+        return ""
+    d = _figure.seen_by(kept, viewer)
+    p = d and d.get("pace")
+    if not p:
+        return ""
+    said = [_i18n.t("runners.pace.about_repos", repos=", ".join(p["repos"]))] if p["repos"] else []
+    if p["no_repos"]:
+        said.append(_i18n.t("runners.pace.no_repos", repos=", ".join(p["no_repos"])))
+    if p["boards"]:
+        said.append(_i18n.t("runners.pace.about_boards", boards=", ".join(p["boards"])))
+    if p["unread"]:
+        said.append(_i18n.t("runners.pace.unread", boards=", ".join(p["unread"])))
+    if p["left_out"]:
+        said.append(_i18n.t("runners.decision.left_out", n=p["left_out"]))
+    said.append(_i18n.t("runners.pace.counted_at", when=dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")))
+    title = _i18n.t("runners.pace.heading")
+    head = _xp.head(f'<h2>{_e(title)}</h2>', _xp.explain("runners-pace", " ".join(said), title))
+    if _figure.stale(d, now):
+        head += f'<p class="sub rstale" role="status">{_e(_i18n.t("runners.stale", when=dt.datetime.fromtimestamp(d["generated"], _cfg.tz()).strftime("%Y-%m-%d %H:%M")))}</p>'
+    today = dt.datetime.fromtimestamp(now, _cfg.tz()).date()
+    notes = {"items": _i18n.t("runners.pace.items_rule", time=_when(d["generated"], now))}      # the board's brief lists every completed item as of now: said on the card, so the two are not read as one number
+    cards = [_pace_card(_i18n.t("runners.pace." + k), p["dates"], p[k], today, notes.get(k, "")) for k in ("merged", "items") if p[k] is not None]
+    return head + f'<div class="dcards dpace">{"".join(cards)}</div>'
 
 
 def _versus(median: float | None, week: float | None) -> str:
@@ -358,7 +426,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     """Everything the page swaps when it changes: the decision-to-live cards, the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
     `viewer` is the sign-in address the cards are drawn for; None draws no cards. Escapes everything it draws."""
     now = _now() if now is None else now
-    top = "" if viewer is None else figure_html(viewer, now)
+    top = "" if viewer is None else figure_html(viewer, now) + pace_html(viewer, now)
     note = not_used_html(snap)
     if note:
         return top + note
@@ -378,19 +446,21 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap, now) + recent_html(snap, now))
     failed = snap.get("failed") or []
+    names = shown_names([x["name"] for x in snap["runners"]], _renamed())
     body = []
     for b in boxes:
         mine = sorted((x for x in snap["runners"] if x["box"] == b), key=lambda x: (cols.index(x["repo"]) if x["repo"] in cols else len(cols), _natural(x["name"])))
         sw = swm.get(b) or {"ok": False, "why": "unread"}
         state, scls, dim = _machine_state(mine, sw)
-        lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "") for x in mine]
+        lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "", names) for x in mine]
         for r in cols:                                   # a list GitHub could not give: its runners on this machine are unknown, said once on the row
             if (r in failed or (r.endswith(ORG_MARK) and "org:" + r[:-len(ORG_MARK)] in failed)) and not any(x["repo"] == r for x in mine):
                 lis.append(f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>')
         cell = '<ul class="rl">' + "".join(lis) + "</ul>" if lis else f'<span class="rnone">{_e(_i18n.t("runners.no_runners"))}</span>'
-        body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{_buttons(b, sw, token)}</th><td>{cell}</td></tr>')
+        body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{"" if retired(snap["runners"], b) else _buttons(b, sw, token)}</th><td>{cell}</td></tr>')
     body.append(_hosted.hosted_rows(snap, now))
     out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
+    out.append(_slots.panel_html())
     return "".join(out)
 
 
@@ -441,14 +511,12 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None, viewer: str |
     a server with no shell keeps the board's own header)."""
     from stackshot.web.ui import render as R
     font_css = str(_cfg.get("instance", "font_css") or "")
-    title = _e(_i18n.t("runners.title", site="\x01")).replace("\x01", board.account_site())      # the site slot is filled after the escape: account_site is escaped already
     heading = f'<h1>{_e(_i18n.t("runners.heading"))}</h1>'
     if not not_used_html(snap):      # a board with no runners has the one line of the body and nothing to explain
         about = _i18n.t("runners.sub", org=_org_phrase(snap)) + " " + _i18n.t("runners.live")
         heading = _xp.head(heading, _xp.explain("runners", about, _i18n.t("runners.heading")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{title}</title>'
-            f'<link rel="icon" href="{R.icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
+            f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_i18n.t("runners.heading"))}' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")
             + R._THEME_HEAD + R._FOLD_HEAD + R._APP_HEAD + f'<style>{board._css()}{_CSS}{_hosted_css()}</style></head>{R._frame_open()}{board.account_header()}'
             f'{heading}'
             f'<p id="rn-note" class="rstale-js" role="status"></p><p id="rn-result" role="status" aria-live="polite"></p>'

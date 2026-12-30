@@ -53,16 +53,8 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="scriptpostkindstest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)       # the person the tools speak of
 toml += '\n[[members]]\nname = "Dana"\nagents = ["home-dana-pane"]\n'      # a second member, whose own session (a pane waiting in its terminal) asks her
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, sessions="sala")       # the fixture registry, never the host's sala store
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "sala/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -1264,6 +1256,20 @@ def part_job_alert():
         rc, o, e = run("job-ok", "x.service", "host-a", "2026-12-06T02:00:00Z")
         check("client.py job-ok with the server not reached: exit 1 (the caller sends it again), the reason on stderr", rc == 1 and o == "" and e.strip() != "", (rc, o, e))
         down["on"] = False
+
+    # ---- a renamed machine: one item for the unit, whichever of the machine's names reports
+    table = T / "renamed-names.tsv"
+    had = _cfg.CFG["paths"].get("fleet_names")
+    try:
+        st, was = failed(unit="moved.service", host="host-a", time_="2026-12-07T02:00:00Z")
+        table.write_text("lab-a\tlab-a\ta\t\t\tid-1\thost-a\n")
+        _cfg.CFG["paths"]["fleet_names"] = str(table)
+        st2, now_ = failed(unit="moved.service", host="lab-a", time_="2026-12-07T03:00:00Z")
+        check("renamed: a failure under the new name is added to the item the old name opened", (st, st2) == (200, 200) and now_["item"] == was["item"] and now_["failures"] == 2, (was, now_))
+        st3, done = ok(unit="moved.service", host="lab-a", time_="2026-12-07T04:00:00Z")
+        check("renamed: the next success under the new name finds that item too", st3 == 200 and done["closed"] == [was["item"]], (st3, done))
+    finally:
+        _cfg.CFG["paths"]["fleet_names"] = had
     settle()
 
 # ======== part 4: the grace period of a failed run, and the lead the item goes to ========

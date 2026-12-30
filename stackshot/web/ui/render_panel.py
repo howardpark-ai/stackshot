@@ -12,6 +12,7 @@ from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _o
 from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
+from stackshot.fleet import fleet as _fleet
 from stackshot.web.ui.render_state import _fact_time, machine_alerts, machine_columns, n_apart, one_read, proj_key, receiver_state, receiver_type, shown
 from stackshot.github import ghsync as _gh
 from stackshot.service import machines_panel as _mpanel
@@ -19,6 +20,7 @@ from stackshot.projects import pages as _pgs, projects as _prj
 from stackshot.anchors import receiver_health as _rh
 from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
+from stackshot.web import page_title as _pt
 from stackshot.web.ui import canvas as _ui_canvas, item_words as _words
 from stackshot.service import canvas as _canvas, translate as _translate
 from stackshot.model.ids import _norm_id
@@ -115,7 +117,7 @@ class PanelMixin:
         mirror = self.proj_mirror(k)       # the project's gbrain page on its GitHub mirror
         summary = " · ".join([_t("routing.in", n=c["in"])] + ([f"{c[r]} {r}" for r in _routing.RULINGS if c[r]] if pilot else [])) + (" · " + _t("routing.pending", n=c["pending"]) if c["pending"] else "")      # the ruling words are the router's own vocabulary
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
-                f'<title>{esc(name)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
+                f'{_pt.head(name, _pt.board_name())}' + (f'<link rel="stylesheet" href="{esc(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}' + self.page_header(chips=chips) +
                 f'<p class="pjback"><a href="{_view("/projects")}">{_t("routing.back")}</a></p><h1>{esc(name)}</h1>' + (f'<p class="sub pjgroup">{esc(self.landed_scope(self.row_of(k) or k)[0])}</p>' if len(_prj.scopes()) > 1 and not self.label_scope(k) else "") + (f'<p class="sub"><a href="{esc(mirror)}" target="_blank" rel="noopener">{_t("routing.gbrain_page")}</a></p>' if mirror else "")
                 + f'<p class="sub">{_t("routing.sub", summary=esc(summary))}' + ("" if pilot else f' · {_t("routing.no_rulings")}')      # a page the router never rules says so; why is behind the "?"
@@ -129,7 +131,7 @@ class PanelMixin:
     def canvas_row(self, rec) -> str:
         """One canvas on the list page: number, title and last update, then the item it belongs to; the whole card opens the canvas (kit.py `.cvrow`)."""
         n = rec["number"]
-        title = _translate.canvas_title(n, rec["title"]) if _i18n.current() == _translate.LANG else rec["title"]
+        title = _translate.canvas_title(n, rec["title"], _i18n.current())
         item = ""
         if rec["item"]:
             try:
@@ -155,8 +157,7 @@ class PanelMixin:
         lis = [self.canvas_row(rec) for rec in _canvas.listing()]
         body = _ui.rows(lis) if lis else f'<p class="empty">{_t("canvas.list_empty")}</p>'
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("canvas.list_title")} · {e(self.title)}</title>'
-                f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_t("canvas.list_title"), _pt.board_name())}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_frame_open()}{self.page_header(chips=chips)}'
                 f'<h1>{_t("canvas.list_title")}</h1><section id="canvases">{body}</section></main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
@@ -168,8 +169,7 @@ class PanelMixin:
         e = esc
         font_css = str(_cfg.get("instance", "font_css") or "")
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("projects.title")} · {e(self.title)}</title>'
-                f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_t("projects.title"), _pt.board_name())}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_frame_open()}{self.page_header(chips=chips)}'
                 f'{_xp.head("<h1>" + _t("projects.title") + "</h1>", _xp.explain("projects", _t("projects.note"), _t("projects.title")))}<section id="by-project">{self.projects_table()}</section></main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
@@ -202,8 +202,7 @@ class PanelMixin:
                 else f'<p class="empty">{e(_t(cur.empty))}</p>')
         font_css = str(_cfg.get("instance", "font_css") or "")
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("open.title")} · {e(self.title)}</title>'
-                f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_t("open.title"), _pt.board_name())}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}{_open.CSS}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_frame_open()}{self.page_header(chips=chips)}'
                 f'<h1>{_t("open.title")}</h1><nav class="otabs" id="open-tabs" aria-label="{e(_t("open.title"))}">{tabs}</nav><section id="open-list" data-state="{cur.key}">{body}</section>'
                 + f'<script>(function(){{{_TICK_JS}\n{_LACT_JS if "data-at=" in body else ""}}})();</script></main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle()
@@ -304,8 +303,7 @@ class PanelMixin:
         runs_head = _xp.head(f'<h2>{_t("audit.runs")}</h2>', _xp.explain("audit-runs", starts, _t("audit.runs")))
         font_css = str(_cfg.get("instance", "font_css") or "")
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("audit.title")} · {self.account_site()}</title>'
-                f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_t("audit.title"))}' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>'
                 + _frame_open('id="top" class="audits-page"') + f'{self.account_header()}'
                 f'<div class="atop"><h1>{_t("audit.title")}</h1>{btn}</div><p class="asub">{e(sub)}{off_tip}</p><div class="apaces">{paces_html}</div>'
@@ -329,16 +327,11 @@ class PanelMixin:
         return (f'{css}<header class="top">\n{_panel_btn()}\n<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def account_header(self) -> str:
-        """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
+        """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
         from stackshot.web.routes import my_boards_links as _mbl      # at the call: the links module reads the sign-in
         on = _mbl.enabled()
         self.no_board = on      # the page belongs to no board: no search box over one board, no Projects panel of one board's
         return self.page_header(counts="" if on else None, account=on)
-
-    def account_site(self) -> str:
-        """What an account page's tab title names, already escaped: where the `/` shell is offered the account's title as the all-boards page's tab has it, `stackshot: <name>` (the name slot is filled per request, `with_account`), else the board's title."""
-        from stackshot.web.routes import my_boards_links as _mbl
-        return f"stackshot: {_mbl.acct_slot()}" if _mbl.enabled() else esc(self.title)
 
     def panel_tail(self, blocks: dict | None = None) -> str:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
@@ -529,7 +522,9 @@ class PanelMixin:
             # The join is two passes: every entry claims by its NAME first (the fleet's name); only an entry whose name found nothing may then try its hostname; by then every listed name has its machine, so
             # a hostname only ever takes a machine no listed entry names. An entry that reaches a fleet machine another entry already has gets the one `offline` line, never that machine's readings twice.
             _fname = dict(zip(_COLS, _fleet_cards))
-            _by_name = {n.casefold(): L for L, n in _fname.items()}
+            _ren = _fleet.renamed()          # the list may still write a machine under a former name
+            _now = lambda n: _fleet.current_name(n, _ren).casefold()
+            _by_name = {_now(n): L for L, n in _fname.items()}
             _used_L, _seen, _ents = set(), set(), []
             for m in _lv["machines"]:
                 name = m["name"].strip()
@@ -540,9 +535,9 @@ class PanelMixin:
                 if L is None: return
                 e[2] = mcard(e[0], [r for _, r in list_rows({}, False)]) if L in _used_L else fleet_card(L, e[3])
                 _used_L.add(L)
-            for e in _ents: _claim(e, e[0].casefold())
+            for e in _ents: _claim(e, _now(e[0]))
             for e in _ents:
-                if e[2] is None and e[1]: _claim(e, e[1])
+                if e[2] is None and e[1]: _claim(e, _now(e[1]))
             _cols = [e[2] or list_card(e[0], e[3]) for e in _ents]
             _orphans = [c for L in sorted(self.mfacts) if L not in _used_L for c in orphan_alert_cards(L)]
             matrix_html = '<div class="matrix">' + "".join(f'<div class="mcol">{c}</div>' for c in _cols) + (f'<div class="mcol">{"".join(_orphans)}</div>' if _orphans else "") + '</div>'

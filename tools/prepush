@@ -3,12 +3,12 @@
 
     tools/prepush [--body-file F] [--title T]   the quick checks of HEAD against origin/main: seconds, and no test suite
     tools/prepush --suites [...]                the same, then the suites that scan whole trees, each sent to the test runner
-    tools/prepush --hook                        the part .githooks/pre-push runs: the retired-terms lint of the checked-out tree
+    tools/prepush --hook                        the part .githooks/pre-push runs: the retired-terms lint and the lint ratchet
 
 Every check is an existing tool or suite run as a command; none of their logic is here. Quick checks: the branch name, commit
 messages and PR text (tools/clean_text.py); retired wording (tools/retired_terms.py); tool code changed without the tool-text
-snapshot or the PR body's line (tools/tool_text.py touched); a generated file edited by hand (tools/single_writer.py, CI's
-single-writer job); no new ruff finding (tools/lint_ratchet.py through `uv run`, as CI's step "no new lint finding" runs it, with the
+snapshot or the PR body's line (tools/tool_text.py touched); a generated file deleted or renamed (tools/single_writer.py
+--static; CI's single-writer job judges the edits); no new ruff finding (tools/lint_ratchet.py through `uv run`, as CI's step "no new lint finding" runs it, with the
 ruff version uv.lock pins: without `uv` on PATH it fails and says where to get it); for a change of stackshot/model, no new
 pyright error there (tools/type_ratchet.py, CI's step "no new type error"); the suite pick (tests/suitemap.py select). The output ends with what
 ran and what is left to you. A --title with no Conventional prefix also prints one `warn title:` line (tools/title_check.py); it is
@@ -81,18 +81,27 @@ class Report:
         self.result(name, rc == 0, out + err if rc is not None else f"could not run: {err}")
 
 
-def lint_ratchet(report, ref):
+def lint_ratchet(report, ref, hook=False):
     """CI's step "no new lint finding", by its own command: `uv run` brings the ruff version uv.lock pins. CI passes HEAD^1, the main
-    tip its merge commit sits on; here `ref` is what the branch is compared with, and the tool takes the merge base of it and HEAD."""
+    tip its merge commit sits on; here `ref` is what the branch is compared with, and the tool takes the merge base of it and HEAD.
+    In the hook (`hook=True`) only a finding fails: a ratchet that cannot run prints one `warn` line and is left to CI."""
     name = "lint ratchet"
     if not (ROOT / "tools/lint_ratchet.py").is_file():
-        report.result(name, False, "could not run: tools/lint_ratchet.py is not in this checkout")
+        why = "tools/lint_ratchet.py is not in this checkout"
     elif not shutil.which("uv"):
-        report.result(name, False, "could not run: uv is not on PATH, and it is what brings the ruff version uv.lock pins; "
-                      "install it (https://docs.astral.sh/uv/getting-started/installation/) and rerun")
+        why = ("uv is not on PATH, and it is what brings the ruff version uv.lock pins; "
+               "install it (https://docs.astral.sh/uv/getting-started/installation/) and rerun")
     else:
         rc, out, err = call(["uv", "run", "--locked", "--only-group", "tests", "python", "tools/lint_ratchet.py", "check", "--base", ref])
-        report.result(name, rc == 0, out if rc == 0 else out + err if rc is not None else f"could not run: {err}")
+        found = rc == 1 and any(line.startswith(f"{name}: ") for line in out.splitlines())   # uv exits 1 too, saying nothing on stdout
+        if not hook or rc == 0 or found:
+            report.result(name, rc == 0, out if rc == 0 else out + err if rc is not None else f"could not run: {err}")
+            return
+        why = ([line for line in (out + err).splitlines() if line.strip()] or [f"exit {rc}"])[-1]
+    if hook:
+        print(f"warn {name}: not run, CI runs it: {why}", flush=True)
+    else:
+        report.result(name, False, f"could not run: {why}")
 
 
 def type_ratchet(report, ref):
@@ -201,7 +210,7 @@ def main(argv=None):
     ap.add_argument("--title", help="the PR title: its text is checked")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--suites", action="store_true", help="also run the whole-tree suites, each through the test runner (refused on a machine named in STACKSHOT_NO_TEST_HOSTS, unless under the runner)")
-    mode.add_argument("--hook", action="store_true", help="the pre-push hook's part: the retired-terms lint only")
+    mode.add_argument("--hook", action="store_true", help="the pre-push hook's part: the retired-terms lint and the lint ratchet")
     a = ap.parse_args(argv)
     if a.suites and (said := refusal()):
         print(said, file=sys.stderr)
@@ -211,7 +220,8 @@ def main(argv=None):
     lint = ("retired terms", "tools/retired_terms.py", "--root", ROOT, "--config", ROOT / "tests/retired_terms.toml")
     if a.hook:
         report.script(*lint)
-        print("prepush: --hook runs the retired-terms lint only; `tools/prepush --body-file <f>` runs the other checks", flush=True)
+        lint_ratchet(report, a.base, hook=True)
+        print("prepush: --hook runs the retired-terms lint and the lint ratchet only; `tools/prepush --body-file <f>` runs the other checks", flush=True)
         return 1 if report.bad else 0
 
     base = git("merge-base", a.base, "HEAD")
@@ -240,7 +250,7 @@ def main(argv=None):
     report.script(*lint)
     report.script("tool text", "tools/tool_text.py", "touched", "--base", base, "--head", "HEAD", "--repo", ROOT,
                 *(["--body-file", body] if body else []))
-    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT)
+    report.script("single writer", "tools/single_writer.py", "--base", base, "--head", "HEAD", "--repo", ROOT, "--static")
     lint_ratchet(report, base)
     type_ratchet(report, base)
     if a.title is not None:

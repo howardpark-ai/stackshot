@@ -384,20 +384,18 @@ would read differently with the name in its place keeps the line and is listed.
         if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-    from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route      # noqa: F401  — the server's import installs the hooks
     from stackshot.waits import watchers as WK_, stall as STALL, members_pass as PP; from stackshot.model import model as _model, nextlines as _nl, steps as _steps
     from stackshot.core import members as _members
     from stackshot.tools import members_migrate as PM; from stackshot.tools import stamp_phase as SP
-    from stackshot.service import stamp as stamp_svc
-    from stackshot.service import retire_passes as retire_svc
-    HOST = stamp_svc.PassHost(server, stamp_svc, retire_svc, wiring.PASS_NAMES)   # the `S` of the pass: the server module, then the stamp and retire modules that own the names it reads
+    from stackshot.service import migrations as migsvc
+    HOST = migsvc.pass_host()   # the `S` the server hands the pass (service/migrations.py)
     from stackshot.web.routes import client_api as _rt_client
     import stackshot.core.config as _cfg_
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     sent = []
     _env.notices(lambda gid, owner, note, tag="wake": sent.append((gid, owner, note)))
     telling.front_sender = lambda who: False
@@ -1056,11 +1054,11 @@ sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.path.join(os.getcwd(), "t
 import _env
 from fastmcp.exceptions import ToolError
 from stackshot.core import members
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts, server
+from stackshot.web import publish as _web_publish, server
 from stackshot.web.tools import anchors as _wa, route as _wr, update as _wu, create as _wc, text as _text
 from stackshot.service import telling
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _env.notices()
 ASK = "Decide: whether to ship it now · Recommend: ship · Stakes: a day either way · By: no date"
 OPTS = [{"label": "Wait", "line": "Wait for the next release", "recommended": False}, {"label": "Ship", "line": "Ship it now as it is", "recommended": True}]

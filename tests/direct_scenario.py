@@ -28,7 +28,7 @@ every channel; someone else's post is delivered as before.
 import sys, os, re, json, pathlib, shutil, subprocess, tempfile, types, logging
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 _made = []      # the scratch folder of the part this process runs, removed in the finally of _run_part (and by _scratch at exit, whatever ends the process)
 
 
@@ -37,14 +37,10 @@ def _setup(prefix, optin, *, direct=False):
     and the Slack tokens of the fixture, the environment the anchor hub reads. Returns tmp."""
     tmp = _scratch.mkdtemp(prefix=prefix); _made.append(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-    toml, n1 = re.subn(r'(?m)^state = "[^"]*"', f'state = "{tmp}/state"', toml); toml, n2 = re.subn(r'(?m)^secrets = "[^"]*"', f'secrets = "{tmp}/secrets"', toml)
-    toml, n3 = re.subn(r'(?m)^timezone = "[^"]*"', 'timezone = "Asia/Dubai"', toml)
     toml, n4 = re.subn(r'(?m)^slack_allow_self_channels = .*$', f'slack_allow_self_channels = ["{optin}"]', toml)
     toml, n5 = re.subn(r'(?m)^direct = \{\}', 'direct = { "slack:CDIRECT" = "plover-briefing" }', toml) if direct else (toml, 1)
-    assert (n1, n2, n3, n4, n5) == (1, 1, 1, 1, 1), (n1, n2, n3, n4, n5)
-    pathlib.Path(tmp, "stackshot.toml").write_text(toml, encoding="utf-8"); os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
-    if direct: os.environ["STACKSHOT_FLEET_DIR"] = f"{tmp}/fleet"           # no live fleet: a session name stays a name (anchors.canonical)
+    assert (n4, n5) == (1, 1), (n4, n5)
+    _env.write(tmp, toml)
     os.environ.pop("ANCHOR_HUB_ALLOW_SELF", None)
     os.makedirs(f"{tmp}/state/anchor-hub"); os.makedirs(f"{tmp}/secrets/anchor-hub")
     pathlib.Path(tmp, "secrets/anchor-hub/env").write_text("SLACK_USER_TOKEN=xoxp-fixture\nSLACK_APP_TOKEN=xapp-fixture\n")
@@ -114,7 +110,8 @@ def part_direct():
     core.time = types.SimpleNamespace(time=lambda: clock.t, sleep=lambda s: None)
     slack.threading = types.SimpleNamespace(Thread=lambda **k: types.SimpleNamespace(start=lambda: None))   # no watch loop
     hub = core.Hub(); out: list[tuple] = []
-    hub.deliver = lambda anchor, session, text: out.append((anchor, session, text)); hub.write_status = lambda: None
+    kinds: list[str] = []      # the push kind of each delivery, beside `out`
+    hub.deliver = lambda anchor, session, text, board="", kind="": (kinds.append(kind), out.append((anchor, session, text))); hub.write_status = lambda: None
     # both channels belong to a project in the pilot: the keeper would get every notice, tagged with its id
     PROJECT = "ops/sala"
     ROUTES = {a: [{"project": PROJECT, "session": "plover-main", "target": "project-wide", "pilot": True, "filter": ""}] for a in ("slack:CDIRECT", "slack:COTHER")}
@@ -133,6 +130,7 @@ def part_direct():
           [(x[0], x[1]) for x in a + b] == [("slack:CDIRECT", "plover-briefing")] * 2, a + b)
     check("the first notice: header with ts and the permalink, then the text",
           a and a[0][2] == f"[anchor] Slack #team-briefing: new message from Oliver Quinn (ts 1790780400.000100) → {URL}1790780400.000100\nfirst", a)
+    check("a direct notice is pushed with the exempt kind, so a waiting batch of them is never filed as fyi lines", kinds == ["exempt", "exempt"], kinds)
     check("nothing is held for a follow-up", not any(k[0] == "slack:CDIRECT" for k in hub.pending), hub.pending)
     out.clear(); clock.t += 120; hub.tick()
     check("no follow-up comes later", out == [], out)
@@ -249,6 +247,7 @@ def part_direct():
           len(got) == 1 and got[0][1] == "plover-main" and got[0][2].startswith('[anchor] Slack #general: new message from Dana: "hi there" → ') and "· notice " in got[0][2], got)
     clock.t += 10; a = post({"channel": "COTHER", "user": DANA, "text": "z" * 200, "ts": "1790784010.000100"})
     clock.t += 10; b = post({"channel": "COTHER", "user": DANA, "text": "third", "ts": "1790784020.000100"})
+    check("a non-direct notice is pushed with no kind, as before", kinds[-1:] == [""], kinds)
     check("a non-direct anchor holds the later events for the follow-up", a + b == [] and hub.pending.get(("slack:COTHER", "plover-main"), {}).get("count") == 2, (a + b, hub.pending))
     out.clear(); clock.t += 60; hub.tick()
     check("…and sends one follow-up after the debounce, to the keeper, with its notice id",
@@ -307,6 +306,19 @@ def part_direct():
           got.endswith("\nanswer with: sala dm my-app --as bot -\nto reply in the thread: sala dm my-app --thread 1790785040.000100 --as bot -"), got)
     got = unit("  sala dm my-app -  ", {"ts": "1790785040.000100"})
     check("the command's surrounding spaces are ignored", got.endswith("\nanswer with: sala dm my-app -\nto reply in the thread: sala dm my-app --thread 1790785040.000100 -"), got)
+    # `slack_post <channel name>`: printed as the tool's call, for a session with no sala
+    POST = '\nhi\nanswer with: slack_post(channel="team-briefing", text="...")'
+    got = unit("slack_post team-briefing", {"ts": "1790785040.000100"})
+    check("a slack_post command is printed as the tool's call, with the thread line carrying the message's ts",
+          got.endswith(POST + '\nto reply in the thread: slack_post(channel="team-briefing", thread_ts="1790785040.000100", text="...")'), got)
+    got = unit("  slack_post team-briefing ", {"ts": "1790785040.000100", "thread_ts": "1790780300.000100"})
+    check("a reply in a thread: the slack_post thread line carries thread_ts", got.endswith('thread_ts="1790780300.000100", text="...")'), got)
+    for label, meta in (("no ts", {"caught_up": True}), ("a ts of another shape", {"ts": '1790785040.000100", text="x'}), ("a ts that is not ASCII digits", {"ts": "\u0661.\u0662"})):
+        got = unit("slack_post team-briefing", meta)
+        check(f"slack_post, {label}: the answer line alone", got.endswith(POST), got)
+    for other in ('slack_post a"b', "slack_post a b", "slack_post -x", "slack_post #general", "slack_post", "slack_post a\\"):
+        got = unit(other, {"ts": "1790785040.000100"})
+        check(f"not of the slack_post form ({other}): printed as configured, no thread line", got.endswith(f"\nhi\nanswer with: {other}"), got)
     got = unit(CMD, {}, full="")
     check("an event with neither text nor ids (the one-line notice) gets the answer line after it, no thread line",
           got == core.notice(core.Event(**EV)) + "\nanswer with: sala dm my-app -", got)

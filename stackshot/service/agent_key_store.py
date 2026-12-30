@@ -4,11 +4,15 @@ The only reader on a request path is service/agent_keys.py: `verify` (the header
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
-    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>", "side": "front" | "back"}}}
+    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>", "side": "front" | "back", "mark": "ordinary" | "vm-held"}}}
+
+`mark` is what the issuing side says the key is (`issue` refuses without it): "vm-held" is a key held inside a VM, which the server limits (service/vm_held.py). Only `issue` writes it, so the key's holder cannot change it.
+Keys issued before the mark existed carry none: an unmarked entry counts as ordinary only when its `created` is earlier than the time in `agent-keys-marks-since`, a file beside the store written once by the first code that reads it
+(were it lost, it is written again no later than the earliest marked key). Every other entry, and one whose `mark` is no known word, is refused (`mark_of`), so a mark that a rewrite or a restore dropped never turns a key into an old one.
 
 `member` marks the key as that member's own agent (vm/keys.py, or `tools/agent_keys.py issue AGENT --member`): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions, and at the front door
 it also reaches the personal brain of its board whose one member that is, while the agent is still theirs (agent_keys `sign_in`). An issue that names no member keeps it; only `revoke` drops it.
-`side` marks a member's VM key as the key of that member's cos front or cos back (vm/keys.py alone writes it): service/member_scope.py `vm_pair` lets the two write to each other. An issue that names none drops it.
+`side` marks a member's VM key as the key of that member's cos front or cos back (vm/keys.py alone writes it): service/member_scope.py `vm_pair` lets the two write to each other and `own_back` lets the member write to the back one. An issue that names none drops it.
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
@@ -31,6 +35,7 @@ import fcntl
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -48,6 +53,9 @@ FILE = "agent-keys.json"      # in <paths.state>
 SCHEMA = 1
 PREFIX = "ssk_"               # a key starts with this: a leaked one is found by a scan for it
 SIDES = ("front", "back")
+ORDINARY, VM_HELD = "ordinary", "vm-held"      # what an issue says a key is
+MARKS = (ORDINARY, VM_HELD)
+SINCE_FILE = "agent-keys-marks-since"      # beside the store: the time (epoch seconds) from which every key carries a mark
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,60}")     # the shape of a session name (an agent's written name)
 _LOCK = threading.Lock()
 _SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")      # a permanent session id
@@ -73,12 +81,61 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0
+
+
+def _since(keys: dict[str, dict[str, Any]] | None = None) -> float | None:
+    """The time from which every key carries a mark; None when it cannot be read or made. With `keys` (a store just loaded) a missing file is written, once: it takes the time now, or that of the earliest marked key when
+    that is earlier, and it is never written over."""
+    p = path().with_name(SINCE_FILE)
+    try:
+        try:
+            raw = p.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            if keys is None:
+                return None
+            times = [e["created"] for e in keys.values() if "mark" in e and _number(e.get("created"))]
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_name(f".{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.unlink(missing_ok=True)
+            try:
+                tmp.write_text(f"{math.floor(min([time.time(), *times]) * 1000) / 1000}\n", encoding="utf-8")
+                try:
+                    os.link(tmp, p)      # whole or not at all, and never over one another process made
+                except FileExistsError:
+                    pass
+            finally:
+                tmp.unlink(missing_ok=True)
+            raw = p.read_text(encoding="utf-8")
+        since = float(raw.strip())
+        return since if _number(since) else None
+    except (OSError, ValueError):
+        return None
+
+
+def mark_of(entry: Any) -> str:
+    """ORDINARY or VM_HELD for the key of a store entry; "" for one whose mark cannot be read, which is refused: a word that is neither, or no mark on a key that is not from before the marks."""
+    if not isinstance(entry, dict):
+        return ""
+    if "mark" in entry:
+        return entry["mark"] if entry["mark"] in MARKS else ""
+    since, created = _since(), entry.get("created")
+    return ORDINARY if since is not None and _number(created) and created < since else ""
+
+
+def mark_of_agent(agent: str) -> str:
+    """`mark_of` the key `agent` holds; "" for no key. Raises StoreError."""
+    return mark_of(_load_cached().get(agent.strip().casefold()))
+
+
 def _load() -> dict[str, dict[str, Any]]:
     """The entries by case-folded name; {} when no file exists. Raises StoreError for a file that cannot be read or is not the store's shape."""
     p = path()
     try:
         raw = p.read_text(encoding="utf-8")
     except FileNotFoundError:
+        _since({})
         return {}
     except OSError as e:
         raise StoreError(f"the key store cannot be read ({e.__class__.__name__})") from None
@@ -92,6 +149,7 @@ def _load() -> dict[str, dict[str, Any]]:
                 raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError):
         raise StoreError("the key store is not in the expected form; it is left as it is") from None
+    _since(keys)
     return keys
 
 
@@ -104,6 +162,7 @@ def _load_cached() -> dict[str, dict[str, Any]]:
     try:
         st = path().stat()
     except FileNotFoundError:
+        _since({})
         return {}
     except OSError as e:
         raise StoreError(f"the key store cannot be read ({e.__class__.__name__})") from None
@@ -198,9 +257,19 @@ def _mark(entry: dict[str, Any], change: dict[str, Any], drop: tuple[str, ...] =
         print(f"agent keys: the state of a key of {entry['agent']} is not written: {e}", file=sys.stderr, flush=True)
 
 
+def _vm_token_gone(entry: dict[str, Any]) -> bool:
+    """Whether the key is a VM's (`vm_token`, vm/keys.py) and the token it was issued beside is no longer the one on record for that machine: revoked, rotated, or in a record that cannot be read."""
+    if "vm_token" not in entry:
+        return False
+    try:
+        return json.loads(Path(_cfg.secrets("clients.json")).read_text(encoding="utf-8"))[entry["machine"]]["sha256"] != entry["vm_token"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def _stopped(entry: dict[str, Any]) -> bool:
     """Whether the key of the entry is refused. For good once it says `stopped`, or the name was taken from a session the registry has shown under it, which is then written into it; an entry still `waiting` for that is refused without it. A write that fails still answers the same."""
-    if "stopped" in entry:
+    if "stopped" in entry or _vm_token_gone(entry):
         return True
     if entry.get("waiting"):
         if _sr.carriers(entry["agent"]).get(entry.get("session")):
@@ -218,12 +287,21 @@ def _stopped(entry: dict[str, Any]) -> bool:
     return True
 
 
-def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None, side: str | None = None) -> str:
-    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `member` marks the key as that
-    member's own agent (None: the mark the earlier key had is kept); whether the board's personal brain is that member's is checked by the front door at each call. `side` ("front" or "back", vm/keys.py) is recorded as given and never kept from the earlier key. Raises StoreError."""
+def issue(agent: str, *, board: str | None = None, machine: str | None = None, session: str | None = None, member: str | None = None, side: str | None = None, mark: str | None = None, vm_token: str | None = None) -> str:
+    """A new key for `agent`, returned once; only its hash is stored. Any earlier key of the agent stops working. `session` is the permanent id of the session it is for; a text that is none is ignored. `vm_token` (vm/keys.py) is the sha256 of the VM's machine token: the key works only while that token is on record; left out, the earlier key's tie and machine are kept, and a tie to a token no longer on record is a StoreError. `member` marks the key as that
+    member's own agent (None: the member the earlier key recorded is kept); whether the board's personal brain is that member's is checked by the front door at each call. `side` ("front" or "back", vm/keys.py) is recorded as given and never kept from the earlier key.
+    `mark` (ORDINARY or VM_HELD) must be given: it is never taken from the earlier key. Raises StoreError."""
     name = _check_name(agent)
+    if mark not in MARKS:
+        raise StoreError(f"no key issued: say which kind of key this is, {ORDINARY} or {VM_HELD}")
+    with _Locked():
+        _load()
+    if _since() is None:      # before `created` is taken, so a key issued now is never older than the marks
+        raise StoreError(f"no key issued: {SINCE_FILE} beside the key store cannot be read or written")
     key = PREFIX + secrets.token_urlsafe(32)
-    entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key)}
+    entry = {"agent": name, "board": board or board_name(), "created": round(time.time(), 3), "machine": machine or socket.gethostname(), "sha256": hash_key(key), "mark": mark}
+    if vm_token:
+        entry["vm_token"] = vm_token
     sent = (session or "").strip().lower()
     if sid := sent if _SESSION.fullmatch(sent) else _sr.newest_live(name):
         entry["session"] = sid
@@ -233,8 +311,13 @@ def issue(agent: str, *, board: str | None = None, machine: str | None = None, s
             entry["waiting"] = True
     with _Locked():
         keys = _load()
-        if kept := member or (keys.get(name.casefold()) or {}).get("member"):
+        earlier = keys.get(name.casefold()) or {}
+        if kept := member or earlier.get("member"):
             entry["member"] = kept
+        if not vm_token and "vm_token" in earlier:      # a VM's key issued again by hand stays tied to the VM's token
+            if _vm_token_gone(earlier):
+                raise StoreError(f"the key of {name} is tied to a token of the VM {earlier.get('machine')} that is not on record: revoke the key first")
+            entry.update(machine=earlier["machine"], vm_token=earlier["vm_token"])
         if side in SIDES:
             entry["side"] = side
         keys[name.casefold()] = entry
@@ -261,7 +344,7 @@ def member_of(agent: str) -> str:
 def live_entry(agent: str) -> dict[str, Any] | None:
     """The entry of the key `agent` holds for this board that still works, or None. Raises StoreError."""
     e = _load_cached().get(agent.strip().casefold())
-    if not e or str(e.get("board") or "").casefold() != board_name().casefold() or _stopped(e):
+    if not e or str(e.get("board") or "").casefold() != board_name().casefold() or not mark_of(e) or _stopped(e):
         return None
     return e
 
@@ -280,7 +363,7 @@ def match_key(key: Any) -> tuple[dict[str, Any] | None, bool]:
     for e in keys.values():
         if hmac.compare_digest(probe, e["sha256"].encode("utf-8", "surrogatepass")):
             found = e
-    return found, bool(found) and _stopped(found)
+    return found, bool(found) and (not mark_of(found) or _stopped(found))
 
 
 def entry_for_key(key: Any) -> dict[str, Any] | None:
@@ -314,7 +397,7 @@ def holds(agent: Any, board: str, sid: str) -> bool:
         e = _load_cached().get(agent.strip().casefold())
     except StoreError:
         return False
-    return bool(e) and isinstance(e.get("board"), str) and e["board"].casefold() == str(board).casefold() and stamp(e) == sid and not _stopped(e)
+    return bool(e) and isinstance(e.get("board"), str) and e["board"].casefold() == str(board).casefold() and stamp(e) == sid and bool(mark_of(e)) and not _stopped(e)
 
 
 def listing() -> list[dict[str, Any]]:

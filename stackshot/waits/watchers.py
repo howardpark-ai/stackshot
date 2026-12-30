@@ -268,7 +268,7 @@ def event_of(meta: dict[str, Any]) -> str:
 
 def _event_line(text: str) -> str:
     """An event as a question carries it: one line with no middle dot (the ask's own separator), cut at a whole word within EVENT_CLIP and never inside a link."""
-    t = " ".join(str(text).replace("\u00b7", "-").split())
+    t = one_line(str(text).replace("\u00b7", "-"))
     return t if len(t) <= EVENT_CLIP else _bt.cut_words(t, EVENT_CLIP) or t[:EVENT_CLIP - 1].rstrip() + "…"
 
 
@@ -466,8 +466,8 @@ def apply_refresh(meta: dict[str, Any], today: dt.date | None = None) -> bool:
     meta["watch"] = w
     if renamed:
         rec = meta.get(_ask_leaves.REC)
-        if isinstance(rec, dict) and one_line(rec.get("text")) == " ".join(old_ask.split()):
-            meta[_ask_leaves.REC] = {**rec, "text": " ".join(new[0].split())}      # the same question since the same moment
+        if isinstance(rec, dict) and one_line(rec.get("text")) == one_line(old_ask):
+            meta[_ask_leaves.REC] = {**rec, "text": one_line(new[0])}      # the same question since the same moment
         _owner_steps.reword(meta, _forms.decide_of(new[0]), str(meta.get("owner") or ""))
         woke = meta.get("woke")
         m = re.fullmatch(r".* is due: (its ask-by day \S+ came)", str(woke.get("what") or ""), re.S) if isinstance(woke, dict) else None
@@ -715,7 +715,7 @@ def _relative_date(low: str, today: dt.date, base: dt.date | None) -> dt.date | 
     several phrases the first in the text counts. None when no phrase passes."""
     found = [(m.start(), m.end(), d) for rx, fn in _REL_TABLE for m in rx.finditer(low) if (d := fn(m, today, base))]
     for start, end, d in sorted(found):
-        lead = " ".join(re.sub(r"[^\w\s']", " ", low[:start]).split())
+        lead = one_line(re.sub(r"[^\w\s']", " ", low[:start]))
         filler = re.fullmatch(r"(?:" + _REL_FILLER + r"\s*)*", lead) is not None
         cued = re.search(r"(?:^|\s)" + _REL_CUES + r"$", lead) is not None      # a cue word right before the phrase, whatever came before it ("in N units" has no cue of its own: it stands where any phrase may)
         if not (filler or cued):

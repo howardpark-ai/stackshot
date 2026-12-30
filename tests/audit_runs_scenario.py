@@ -329,7 +329,7 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
     check("9 filing.json beside the run records is no run: runs, last and status are what they were", (audit.runs(), audit.last(), audit.status(T0)) == before)
     check("9 …nor a run in progress: that is told from the run records alone (the filing record is never running)", audit.running(T0) == running_before and not any(r.get("date") == "filing" for r in audit.runs()))
     check("9 the daily run's check names are importable from audit_run and are audit_checks' own", all(getattr(audit_run, n) is getattr(audit_checks, n) for n in ("field_findings", "check_stale", "check_ask_missing", "check_stuck_elsewhere", "idle_pass", "FIX", "CHECKS_CODE")))
-    check("9 the filing categories (the minute wait-loop walk's included) all have a fix line, as every finding needs one", all(audit_checks.FIX.get(c) for c in ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread")) and audit_checks.CHECKS_FILING == ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread"))
+    check("9 the filing categories (the minute wait-loop walk's included) all have a fix line, as every finding needs one", all(audit_checks.FIX.get(c) for c in ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread", "owner-english")) and audit_checks.CHECKS_FILING == ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread", "owner-english"))
     check("9 the board report has no silence kind any more (idle-on-agent is gone; the quiet-time audits are the hourly line and the idle hand-over) and the filing kinds are its kinds", "idle-on-agent" not in audit_checks.FILING_KINDS and "idle-on-agent" not in __import__("stackshot.tools.board_report", fromlist=["_"]).KINDS and set(audit_checks.FILING_KINDS) <= set(__import__("stackshot.tools.board_report", fromlist=["_"]).KINDS))
     (D / "filing.json").unlink()
 
@@ -474,7 +474,6 @@ store, no network, no model call, no message really sent. The timelines run the 
     from stackshot.core import config as _cfg
     from stackshot.web.tools import text as _web_tools_text
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import retire_passes as retire_svc
@@ -494,8 +493,8 @@ store, no network, no model call, no message really sent. The timelines run the 
     from stackshot.model import last_activity as LA
     from stackshot.tools import next_report as NR
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.PUSH = [sys.executable, "-c", "pass"]
+    _env.no_owing_note()
+    _env.no_push()
     class _Clock:
         """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
         t = None

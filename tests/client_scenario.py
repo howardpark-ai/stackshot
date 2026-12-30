@@ -50,7 +50,7 @@ PARTS = ("client", "caller_keys")
 
 # ================================================================ part client: the client API, step (a) of the client contract
 def part_client():
-    import hashlib, json, os, re, socket, stat, sys, pathlib, tempfile, logging, time
+    import hashlib, json, os, re, socket, stat, sys, pathlib, tempfile, logging, threading, time
     import _scratch, _instance, _stored_roles
     sys.path.insert(0, STACK)
     tmp = _scratch.mkdtemp(prefix="clienttest-"); T = pathlib.Path(tmp)
@@ -185,6 +185,29 @@ def part_client():
         return [x for f in client._cfg.state("access").glob("*.jsonl") for x in map(json.loads, f.read_text().splitlines()) if x["event"] == event and x["actor"] == "cli" and x.get("detail", {}).get(key) == name]
     rc, out = _cli("mint", "box-first")
     check("a first command-line mint is logged, not as a rotate", rc == 0 and [x["detail"]["rotated"] for x in _logged("client_token_minted", "name", "box-first")] == [False], (rc, out))
+    # a renamed machine: a former name takes no new token, and a token already held under it is still re-minted
+    client.mint("box-old")
+    (T / "renamed.tsv").write_text("lab-new\tlab-new\tn\t\t\tid-9\tbox-old,box-never\n")
+    _had = client._cfg.CFG["paths"].get("fleet_names")
+    client._cfg.CFG["paths"]["fleet_names"] = str(T / "renamed.tsv")
+    try:
+        _before = _kept()
+        rc, out = _cli("mint", "box-never")
+        check("a first mint of a former name is refused, naming the current one, and changes nothing", rc == 1 and "lab-new" in out and _kept() == _before, (rc, out))
+        check("...and logged once", [x["reason"] for x in _logged("client_access_refused", "name", "box-never")] == ["former_name"], _logged("client_access_refused", "name", "box-never"))
+        r = _sp.run([sys.executable, "-c", "import sys; from stackshot.fleet import client; from stackshot.core import config; config.CFG['paths']['fleet_names'] = sys.argv[1]; client.setup_mint('box-never', '0', '', '', '0')",
+                     str(T / "renamed.tsv")], capture_output=True, text=True, timeout=60, cwd=str(pathlib.Path(__file__).resolve().parents[1]))
+        check("stackshot client mint refuses it the same way", r.returncode == 1 and "lab-new" in r.stderr and _kept() == _before, (r.returncode, r.stdout, r.stderr))
+        rc, out = _cli("mint", "box-old", "--rotate")
+        check("a token held under a former name is re-minted", rc == 0 and _kept() != _before, (rc, out))
+        rc, out = _cli("mint", "lab-new")
+        check("the current name is minted", rc == 0, (rc, out))
+        _me = socket.gethostname()
+        (T / "renamed.tsv").write_text(f"{_me}\tlab-server\ts\t\t\tid-8\n")
+        client.revoke(_me)
+        check("the server box still mints the token of its own hostname", pathlib.Path(client.mint(_me)).is_file())
+    finally:
+        client._cfg.CFG["paths"]["fleet_names"] = _had
     rc, out = _cli("revoke", "box-first"); rc2, out2 = _cli("revoke", "box-first")
     check("a command-line revoke is logged once, and a revoke of no token is not", rc == 0 and rc2 == 0 and len(_logged("client_token_revoked", "machine", "box-first")) == 1, (rc, out, rc2, out2))
     # a token a flag once became can still be removed
@@ -976,6 +999,20 @@ def part_client():
         finally:
             cr._ask_named._client_asks_named = _real_an
         check("http: asks-named is answered from the threadpool, not the event loop (it reads the message log and the board)", r.status_code == 200 and _loop_seen == [False], (r.status_code, r.text[:100], _loop_seen))
+        # a slow read holds only its own reply. The stand-in blocks until the second read has its answer (5 s at most): a read run on the event loop keeps that answer back until then
+        _real_ir = cr._client_item_record; _entered, _release, _left = threading.Event(), threading.Event(), threading.Event()
+        def _slow_ir(k):
+            _entered.set(); _release.wait(5); _left.set()
+            return _real_ir(k)
+        cr._client_item_record = _slow_ir
+        _slow_got = []
+        _slow = threading.Thread(target=lambda: _slow_got.append(c.get("/client/item-record", params={"key": "a2"}, headers=H)))
+        try:
+            _slow.start(); _entered.wait(5)
+            r = c.get("/client/roster", headers=H); _held_back = _left.is_set()
+        finally:
+            _release.set(); _slow.join(30); cr._client_item_record = _real_ir
+        check("http: a slow read does not delay another reply", r.status_code == 200 and not _held_back and [x.status_code for x in _slow_got] == [200], (r.status_code, _held_back, [x.status_code for x in _slow_got]))
         r = c.get("/client/open-records", params={"key": "a\nb"}, headers=H); check("http: open-records with a bad key → 400", r.status_code == 400, (r.status_code, r.text[:100]))
         r = c.get("/client/item-record", headers=H); check("http: item-record with no key → 400", r.status_code == 400, (r.status_code, r.text[:100]))
         other = open(client.mint("box-other")).read().strip()
@@ -1361,17 +1398,15 @@ def part_caller_keys():
     from stackshot.web.routes import client_api as _client_api_mod
     from stackshot.service import projects as _projects_svc
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    from stackshot.service import telling
     from starlette.testclient import TestClient
     from stackshot.web.colorcombos import WEB_LABEL as WL
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives import serialization
     # client_api imports `_publish` by name, so it needs the stub too: the real one starts a 5-second timer that rebuilds store/projects.json from the brain pages, and the rows this part wrote by hand change under its later checks
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda *a, **k: None
+    _env.no_owing_note()
+    _env.notices()
 
     _src_tag = lambda a: CP._source_tag(a)
     CLOCK = [1_800_000_000.0]
@@ -1537,6 +1572,50 @@ def part_caller_keys():
             check("10 enrolls in 10 minutes from one address, then 429 with Retry-After (a refused one counts too)", codes == [400] * 10 + [429, 429] and r.status_code == 429 and int(r.headers["retry-after"]) >= 1 and r.json()["retry_after"] >= 1, (codes, r.headers))
             CLOCK[0] += 601
             check("…and the window moves on", post("/keys/enroll", {"public_key": "bad", "label": "x", "sender": "x"}, rate=True).status_code == 400)
+            # ---- 6b. a board of several members: the item asks whose machine holds the key, and no bare Approve approves it
+            from stackshot.core import members as _mem
+            from stackshot.service import answer as _answer_svc
+            members_was = _cfg.CFG.get("members")
+            boss = _mem.first()
+            own = {"name": boss.name, "emails": list(boss.emails)}
+            def people(*names): _cfg.CFG["members"] = [own, *({"name": n} for n in names)]
+            def item_of(k): return next(((g, it) for g, it in open_items() if it["metadata"]["caller_key"] == k.fp), (None, None))
+            def labels(k): return [o["label"] for o in ((item_of(k)[1] or {}).get("metadata") or {}).get("options", [])]
+            mine, robins, sams = f"{boss.name}'s machine", "Robin's machine", "Sam's machine"
+            def filed():
+                wipe(); k = Caller(); enroll(k); return k
+            try:
+                people("Robin")
+                k = filed()
+                check("several members: the item offers one choice per member and Reject, never a bare Approve", labels(k) == [mine, robins, "Reject"] and "--member" in item_of(k)[1]["description"], labels(k))
+                _answer_svc._answer(item_of(k)[0], f"B \u00b7 {robins}", "", "")
+                trade(k.claim())
+                check("…the member he picks on the card is recorded with the approval", (K.approved().get(k.fp) or {}).get("member") == "Robin", K.approved().get(k.fp))
+                k = filed(); answer(item_of(k)[0], mine); trade(k.claim())
+                check("…and his own choice records him", (K.approved().get(k.fp) or {}).get("member") == boss.name, K.approved().get(k.fp))
+                people()
+                k = filed()
+                check("a board of one member still offers Approve and Reject", labels(k) == ["Approve", "Reject"], labels(k))
+                old = item_of(k)[0]; people("Robin"); answer(old, "Approve"); trade(k.claim())
+                check("an item filed with Approve, answered on a board that now has several members, approves nothing and is asked again", k.fp not in K.approved() and k.fp in K.pending() and labels(k) == [mine, robins, "Reject"], (labels(k), K.approved().get(k.fp)))
+                people("Robin", "Sam")
+                k = filed(); picked = item_of(k)[0]; people("Robin"); answer(picked, sams); trade(k.claim())
+                check("a member removed between filing and answering: nothing is approved and the question is asked again", k.fp not in K.approved() and k.fp in K.pending() and labels(k) == [mine, robins, "Reject"], (labels(k), K.approved().get(k.fp)))
+                people("Robin", "Sam", "Kim", "Lee", "Max")
+                k = filed(); got_ = item_of(k)
+                check("more members than the card holds: no Approve, and the item gives the server command with --member", labels(k) == ["Approve on the server", "Reject"] and "--member" in got_[1]["description"], (labels(k), got_[1] and got_[1]["description"]))
+                answer(got_[0], "Approve on the server"); trade(k.claim())
+                check("…picking the server choice approves nothing and keeps the item", k.fp not in K.approved() and item_of(k)[0] == got_[0], K.approved().get(k.fp))
+                out = cli_keys("approve", k.fp[:16])
+                check("keys approve with no --member on a board of several members approves nothing", k.fp not in K.approved() and "--member" in out, out)
+                cli_keys("approve", k.fp[:16], "--member", "Lee")
+                check("…and with --member it approves and records them", (K.approved().get(k.fp) or {}).get("member") == "Lee", K.approved().get(k.fp))
+            finally:
+                if members_was is None: _cfg.CFG.pop("members", None)
+                else: _cfg.CFG["members"] = members_was
+                for g_, it_ in open_items(): CP._close(g_, it_["metadata"]["caller_key"], "dropped", "the members check is done")
+                wipe()
+
             wipe()
             _cfg.CFG["caller_keys"] = {"item_project": ""}
             n0 = len(items()); d = Caller(); r = enroll(d)
@@ -1549,6 +1628,29 @@ def part_caller_keys():
             try: stand = (enroll(Caller()).status_code, trade(d.claim()).status_code)
             finally: _ro._reload_for_test(False)
             check("a standby copy answers enroll and pass 503", stand == (503, 503), stand)
+
+            try:
+                people("Robin")
+                for sender in ("robin-box", "r" * 80, "sala", "sala-" + "r" * 75, "sala-web", "sala-web-" + "r" * 71):
+                    wipe(); k = Caller(); r = enroll(k, sender=sender)
+                    ask = ((item_of(k)[1] or {}).get("metadata") or {}).get("ask", "")
+                    check(f"several members: a sender of {len(sender)} characters ({sender[:9]}) still gets its item, the ask inside 240", bool(r.json()["item"]) and 0 < len(ask) <= 240, (r.text, len(ask), ask))
+                k = filed(); old = item_of(k)[0]
+                _cfg.CFG["caller_keys"] = {"item_project": "projects/none-such"}
+                answer(old, "Approve"); trade(k.claim())
+                check("an answer that approves nothing leaves its item open when no new one can be filed", k.fp not in K.approved() and (item_of(k)[0], K.pending()[k.fp]["item_id"]) == (old, old), (old, item_of(k)[0]))
+                _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
+                trade(k.claim())
+                check("…and once one can, it is filed and the old one is closed", item_of(k)[0] not in (None, old) and [g for g, it in open_items() if it["metadata"]["caller_key"] == k.fp] == [item_of(k)[0]], (old, item_of(k)[0]))
+                one, two = "R" * 29 + " One", "R" * 29 + " Two"
+                people(one)
+                k = filed()
+                check("a member name too long for a label gets no choice on the card, only the server command", labels(k) == ["Approve on the server", "Reject"] and "--member" in item_of(k)[1]["description"], labels(k))
+                answer(item_of(k)[0], "R" * 29 + "\u2026's machine"); people(two); trade(k.claim())
+                check("…so a member who shares its first characters is never recorded by a shortened choice", k.fp not in K.approved(), K.approved().get(k.fp))
+            finally:
+                _cfg.CFG["members"] = members_was
+                _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
 
             # ---- 7. the claim
             wipe(); k = Caller(); enroll(k); K.approve(k.fp[:16])
@@ -1735,9 +1837,9 @@ def part_caller_keys():
 
             # ---- 11. what a request may make the server read
             wipe(); reset_limits(); _cfg.CFG["caller_keys"] = {"item_project": "projects/alpha"}
-            scans = [0]; real_files = CP._item_files
-            def counting(): scans[0] += 1; return real_files()
-            CP._item_files = counting
+            scans = [0]; real_scan = CP._all_open
+            def counting(): scans[0] += 1; return real_scan()
+            CP._all_open = counting
             try:
                 w = Caller(); enroll(w); fp_w = w.fp; n0 = scans[0]
                 for _ in range(20): enroll(w)                                   # the same pending key again and again, inside the minute
@@ -1758,7 +1860,7 @@ def part_caller_keys():
                 for _ in range(5): CP.enroll({"public_key": "bad", "label": "x", "sender": "x"}, "192.0.2.99")
                 check("a junk enroll of a bad body scans the store 0 times", scans[0] == n4, scans[0] - n4)
             finally:
-                CP._item_files = real_files
+                CP._all_open = real_scan
 
             # ---- 12. the lows
             # a pass reaches only the form's branch of project-agent

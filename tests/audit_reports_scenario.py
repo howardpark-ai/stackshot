@@ -36,30 +36,18 @@ open items on a key no project owns (a key a project owns as a sub-page or a for
 cannot be read (sala, the page store, the items) skips only its checks and says so. The CLI in a subprocess, `--line`, `--json` and the listing agree. The audit's run has its section in tests/audit_run_scenario.py.
 
     tests/run-suite audit_reports        -> exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
+import hashlib, os, pathlib, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 
 
 # ================================================================ the set-up the parts share
-def _boot(prefix, tweak=None):
-    """A temporary config: the base config pointed into a scratch folder (`tweak(toml, tmp)` may change it before it is written), STACKSHOT_CONFIG and auth off, the checkout's stackshot and tools folders on sys.path.
-    Returns (tmp, T)."""
-    import _scratch, _instance, _stored_roles
+def _boot(prefix, **settings):
+    """A temporary config: the base config pointed into a scratch folder (`settings` go to `_env.write`), the checkout's stackshot and tools folders on sys.path. Returns (tmp, T)."""
+    import _scratch, _instance, _env, _stored_roles
     tmp = _scratch.mkdtemp(prefix=prefix); T = pathlib.Path(tmp)
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
-    toml = _instance.apply(_instance.base_toml())
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    if tweak: toml = tweak(toml, tmp)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off")
+    _env.write(tmp, _instance.apply(_instance.base_toml()), **settings)
     return tmp, T
-
-
-def _person(toml, tmp):
-    import _instance
-    return _instance.set_person(toml)
 
 
 def _checker(limit):
@@ -82,7 +70,7 @@ def _run(*a):
 def part_next_report():
     import hashlib, json, os, pathlib, re, subprocess, sys, time
 
-    tmp, T = _boot("nrtest-", _person)
+    tmp, T = _boot("nrtest-", person=True)
     (T / "store/a").mkdir(parents=True)
 
     from stackshot.tools import next_report as NR
@@ -192,6 +180,13 @@ def part_next_report():
     check("N6: an open item with no open step, and a held one with the parked-item words",
           rule(7) == ["N6"] and rule(8) == ["N6"] and rule(15) == ["N2"] and any(f["id"] == "board#8" and "wake" in f["detail"] for f in rep["findings"]) and any(f["id"] == "board#7" and "no open step" in f["detail"] for f in rep["findings"]), rep["findings"])
     check("N7: a step that reads as a report", "N7" in rule(9) and "N7" in rule(4), by)
+    def n7(line):
+        return [r for r, _ in NR.check_item({"status": "open", "metadata": {"owner": OWNER, "project": "projects/alpha", "needs": ["home-agent"], "next": line}}) if r == "N7"]
+    for line in ("home-agent: deliver 1a2b3c4d to the release branch", "home-agent: fix the two faults in 1a2b3c4d and 5e6f7a8b", "home-agent: confirm the [site] texts written since 15:00 read right",
+                 "home-agent: fix 3 tests", "home-agent: get PR 12 live"):
+        check(f"N7: an action the write takes is no finding: {line!r}", not n7(line), n7(line))
+    for line in ("home-agent: merged at 1a2b3c4d", "home-agent: 12 tests passed", "home-agent: the export is merged", "home-agent: watch the deploy, at work since 23:28"):
+        check(f"N7: what the write refuses is a finding: {line!r}", n7(line) == ["N7"], n7(line))
     check("a closed item is left as it is", "board#11" not in by, by)
     check("the counts: 19 open, 1 closed, 11 items break a rule", rep["open"] == 19 and rep["closed"] == 1 and rep["items"] == 11, (rep["open"], rep["closed"], rep["items"]))
     check("a finding carries id, project, mover, category and rule", all(set(f) >= {"id", "project", "mover", "category", "rule", "detail"} and f["category"] == "next rules" and f["project"] == "projects/alpha" for f in rep["findings"]), rep["findings"][:2])
@@ -216,7 +211,7 @@ def part_next_report():
 def part_board_report():
     import hashlib, json, os, pathlib, re, subprocess, sys, time
 
-    tmp, T = _boot("brtest-", _person)
+    tmp, T = _boot("brtest-", person=True)
     (T / "store/a").mkdir(parents=True); (T / "store2/a").mkdir(parents=True)
 
     from stackshot.tools import board_report as BR
@@ -362,10 +357,7 @@ def part_board_report():
 def part_page_agent_report():
     import json, os, pathlib, re, subprocess, sys
 
-    def links(toml, tmp):
-        toml, n = re.subn(r'(?m)^session_links = "[^"]*"', f'session_links = "{tmp}/fleet"', toml); assert n == 1
-        return toml
-    tmp, T = _boot("partest-", links)
+    tmp, T = _boot("partest-", sessions="fleet")
     (T / "store").mkdir(); (T / "fleet").mkdir(); (T / "home").mkdir()
 
     # ---- a fake `sala`: prints the sessions file it is given, or fails, or prints nothing useful
@@ -657,14 +649,8 @@ def part_page_agent_report():
 def part_registry_report():
     import _stored_roles
     import hashlib, json, logging, os, pathlib, re, subprocess, sys
-    def quiet(toml, tmp):
-        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
-        toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-        return toml
-    tmp, T = _boot("rgreport-", quiet)
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    tmp, T = _boot("rgreport-", prefixes=True, home=True)
     (T / "home").mkdir()
-    os.environ.update(STACKSHOT_FLEET_DIR=f"{tmp}/fleet", HOME=str(T / "home")); os.environ.pop("STACKSHOT_URL", None)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/ops", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))

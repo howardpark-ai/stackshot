@@ -48,7 +48,6 @@ page("projects/chief/notes")                                                    
 KEYS = ("projects/chief", "projects/chief/notes", "projects/delta", "projects/inn", "projects/lodge", "projects/annex", "projects/void")
 
 push_log = T / "push.log"
-(T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n", encoding="utf-8")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -57,7 +56,7 @@ def check(name, cond, got=None):
 
 from fastmcp.exceptions import ToolError
 from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
-from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create
 from stackshot.anchors import anchors
 from stackshot.audit import audit_run
@@ -73,9 +72,10 @@ from stackshot.service import agents, fleet_events, handoff as handoff_svc, item
 from stackshot.tools import board_report
 from stackshot.waits import handoff as H
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-handoff_svc.CLI_SESSIONS = T / "cli"
+_env.no_owing_note()
+pushed = _env.push_log(T)
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 _stored_roles.follow(pages, T / "store", T / "brain")
 pages.cmd_registry(quiet=True)
 _stored_roles.backfill(T / "store")
@@ -92,7 +92,7 @@ def settle(until=30):
     while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()): time.sleep(0.02)
 def pushes():
     settle()
-    return [json.loads(x) for x in push_log.read_text(encoding="utf-8").splitlines()] if push_log.exists() else []
+    return pushed()
 def fresh(): settle(); push_log.unlink(missing_ok=True)
 def to(name): return [p for p in pushes() if p[0] in (name, ID[name])]
 def front(agent, back=BACK):

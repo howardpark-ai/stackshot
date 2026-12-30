@@ -51,10 +51,13 @@ from stackshot.core import call_log as _cl  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core import datewords as _datewords  # noqa: E402
 from stackshot.core.lines import newline_lines  # noqa: E402
+from stackshot.core.text import one_line
+from stackshot.core import atomic as _atomic  # noqa: E402
+from stackshot.core import statefile as _statefile  # noqa: E402
 
 SENDER = "stackshot refusal report"
 HEADLINE = ("create", "update")          # the calls the share is measured on
-TOP_DEFAULT = 6
+TOP_DEFAULT = _cfg.REFUSAL_REPORT_TOP.default
 SENDERS_TOP = 5
 STREAK_WINDOW = 15 * 60                  # seconds: a refusal joins a streak when the writer's last refusal on the same call was no more than this long before it
 STREAK_MIN = 3                           # a streak is this many refusals or more: a writer refused again and again on one call has hit a gap in its instructions (the tool text)
@@ -69,12 +72,11 @@ NO_KIND = "not recorded"                 # a refused message of a week before ki
 def settings() -> dict[str, Any]:
     """[refusal_report] from the instance config, defaults filled in."""
     c = _cfg.get("refusal_report") or {}
-    top = c.get("top")
     return {
-        "enabled": c.get("enabled") is True or str(c.get("enabled")).strip().lower() in ("true", "1", "yes"),
-        "to": str(c.get("to") or "").strip() or _cfg.audit_summary_to(),
-        "top": top if isinstance(top, int) and 1 <= top <= 20 else TOP_DEFAULT,
-        "sender": str(c.get("sender") or "").strip() or SENDER,
+        "enabled": _cfg.REFUSAL_REPORT_ENABLED.of(c),
+        "to": _cfg.REFUSAL_REPORT_TO.of(c) or _cfg.audit_summary_to(),
+        "top": _cfg.REFUSAL_REPORT_TOP.of(c),
+        "sender": _cfg.REFUSAL_REPORT_SENDER.of(c) or SENDER,
     }
 
 
@@ -148,7 +150,7 @@ def _runs(got: list[dict[str, Any]], window: float, minimum: int) -> list[list[d
 
 
 def _fold(text: Any) -> str:
-    return " ".join(str(text or "").casefold().split())
+    return one_line(str(text or "").casefold())
 
 
 def similar(a: Any, b: Any) -> bool:
@@ -359,18 +361,14 @@ def collect(monday: dt.date) -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _read_sent(p: Path) -> dict[str, Any]:
-    try:
-        d = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"weeks": []}
-    return d if isinstance(d, dict) and isinstance(d.get("weeks"), list) else {"weeks": []}
+    d = _statefile.read_object(p)
+    return d if d and isinstance(d.get("weeks"), list) else {"weeks": []}
 
 
 def _write_sent(p: Path, d: dict[str, Any]) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1), encoding="utf-8")
-    os.replace(tmp, p)
+    _atomic.write_text(p, json.dumps(d, indent=1), tmp=tmp)
 
 
 # ---------------------------------------------------------------------------------------------------------------- the daily analysis
@@ -391,9 +389,10 @@ HINTS: dict[str, str] = {
     "an outcome_text bullet over its limit": "keep each outcome_text bullet within its limit: the server splits a longer one only while the text stays within its line limit, so shorten bullets or cut facts.",
     "a description over its line limit": "cut the description to its line limit; move detail to the item's pages or its history.",
     "a description that does not open with its goal": "open the description with its goal as the first bullet.",
-    "a changelog word in a description": "describe what the item is and where it lives, not what changed; changes belong in the status line.",
+    "a changelog word in a description": "describe what the item is and where it lives, not what changed (what finished looks like is a `- Done when:` bullet); changes belong in the status line.",
     "next sent as a list": "send next as ONE string, one step per line, the lines separated by a newline, each line starting with who takes it and a colon; never a list.",
     "a line of next over its limit": "keep each line of next within its limit; one step per line.",
+    "a line of next that reads like a report": "write each line of next as the action to take; put results and test counts on the project page.",
     "a subject over its limit": "reword the subject as a whole short title within its limit; put detail in the description.",
     "a subject that ends cut": "write the whole title short from the start, never ending in \"...\" or an ellipsis; put the rest in the description.",
     "a wait with no end date": "give a wait on another item, an anchor, an event or news the user relays an end date: until=YYYY-MM-DD.",
@@ -420,6 +419,8 @@ HINTS: dict[str, str] = {
     "a wait_basis the rule does not take": "write wait_basis as one line saying what happens, with its date as YYYY-MM-DD, on the day the wait ends or within 30 days after it; leave it out where the refusal says it is not needed.",
     "needs naming more than one mover": "name one mover in needs; who takes the item after an answer or a step goes in then=<session>.",
     "a reword of another session's step": "reword only a step your own session wrote; mark another's done or dropped, or ask its writer.",
+    "a step marked done or dropped that next still lists": "leave a step you mark done or dropped out of next, and list every other open step of yours.",
+    "a step changed over the brief written for the earlier one": "when a call changes the step or a next line of the user's on an item with a brief, pass the new brief= (or clear_brief=true) in that same call.",
     "an open item left with no open step": "keep one open step in next, opening with who takes it, or close the item.",
     "a close with a part missing": "send outcome, reason and outcome_text together in the closing call.",
     "a close reason over its limit": "keep the close reason to at most 120 characters, one line; put the detail in outcome_text (the refusal names your own reason cut at the limit when it can).",
@@ -446,7 +447,7 @@ HINTS: dict[str, str] = {
     "an argument the tool does not take": "send only the arguments the refusal lists after \"it takes only:\" and drop the one it names, whatever the tool: a close's summary goes in complete's outcome_text (with outcome and reason; the complete tool takes no done marks, those go on update's done=[n]), an item's title is its subject, and a canvas is named by number=<its number>, with no id (the refusal says \"did you mean\" for id, title, canvas_id and step).",
     "a canvas page that is empty": "pass the whole page as page=\"<html>…\" on canvas add and update; read the canvas first (action=\"read\", number=<n>) when you only mean to change part of it.",
     "a decision put to the user with no brief": "add brief=<text> and happened=<one sentence> to the same call, the brief as labeled lines Question, Recommendation, Next, and Risk when there is a real one (it is the item's own field, not the brief tool); or, to put nothing to the user, clear the step or the decision in the same call.",
-    "a decision put to the user with no search of his earlier decisions": "add a Searched: line to the brief in the same call, naming where his earlier decisions were searched (items, search, a page or a timeline) and what was found, or \"none found\"; if an earlier decision settles the question, raise no new ask.",
+    "a decision or step put to the user with no search of his earlier answers": "add a Searched: line to the brief in the same call: what was searched in the user's earlier answers and orders (items, search, a page or a timeline), what was found and why none of it settles the matter; if one does settle it, put nothing to the user and act on it.",
     "a decision put to the user with no timeline sentence": "add happened=<one sentence on what happened and why, at most 160 characters> to the same call that puts the decision or step to the user.",
     "a timeline sentence over its limit": "send happened= as one sentence of at most 160 characters; the detail belongs in the description or the brief.",
     "an argument of the wrong type": "send each argument in the type the tool's parameter list gives it (a string as a string, a list as a list, a number as a number, true or false as a boolean) and leave out one you do not mean to set.",
@@ -470,7 +471,7 @@ HINTS: dict[str, str] = {
     "message: question-with-fyi": "send question=true or fyi=true, never both.",
     "message: bad-reply-to": "pass reply_to as the id of the message you answer: m- and 8 lowercase hex characters, from the ` · id m-…` end of its header.",
     "message: no-session": "address a running pane by the name the sessions listing shows, a cloud session by its cse_ id, or a project page as projects/<slug>.",
-    "message: member-no-message": "put it on a board item: a member's message reaches no session.",
+    "message: member-no-message": "put it on a board item: a member's message reaches no session but their own cos back.",
     "message: not-own-session": "a message on this connection goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
     "message: not-own-sender": "a message on this connection is sent under your own name or an agent listed as yours.",
     "message: no-board-keeper": "write to one of this board's own sessions (the sessions listing shows them): no agent of this board keeps the page named.",
@@ -766,7 +767,8 @@ def main_daily(dry: bool, force: bool) -> int:
     return 0 if res["sent"] or res["why"] in ("dry run", "already sent", "no refusals in the last 24 hours") or res["why"].startswith("not enabled") else 1
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -804,4 +806,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

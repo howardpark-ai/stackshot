@@ -6,7 +6,8 @@ The rules of the Next design this module serves (N1, N3, N6 and N7; N2, N4 and N
   N3  nothing leaves the list: a step is marked done or dropped, or kept; a reworded open step drops the old and adds the new, so the text is never rewritten to carry progress
       (the old text plus added words is refused: that is the rewrite)
   N6  an open item has an open step: a session write that leaves no open step on an item that stays open is refused (his server-made step counts; a close is exempt)
-  N7  a step is an action, never a status: results, commit hashes, test counts and "at work since" stamps are noted, never refused (web/tools/notes._report_note carries the matcher)
+  N7  a step is an action, never a status: a new step that quotes a commit hash as a result (field_gates.next_hash_faults) or reads as a report, a test count, a past-tense status or an "at work since" stamp (field_gates.next_report_faults), is refused.
+      The daily audit flags the same lines and no others (step_report); the rest of what reads like a report is only noted (web/tools/notes._report_note)
 
 Pure text functions, no server import. Only a session's write through the create and update tools is judged (the `session_next` mark of `service/writes.py`); a script's, the router's and the server's own writes are not,
 and a line already stored is read as it is (a line naming no one still counts as his in steps.is_his): no data is changed here."""
@@ -126,8 +127,10 @@ RX_PAST = re.compile(rf"^(?:[\w.@-]+:\s*)?{_PAST}|\bPR\s*#?\d+\s*(?:\([^)]*\))?\
 # A stamp of when work began ("since 09:30", "at work since"), and a status word in the middle of a line ("PR #12 is live", "it was merged", "already deployed"). A status word after a word that makes it a condition or a thing
 # to look for (once, when, until, after, if, wait, check, verify …) is quiet: that line is an action on the state to come, not the state. "release PR #123" and "merge PR #12 after green CI" carry no status.
 RX_STAMP = re.compile(r"\b(?:at work |working |in progress )?since \d{1,2}[:.]\d{2}\b|\bat work since\b", re.I)
-RX_STATUS = re.compile(r"\b(?:(?:is|was|now|already|got|been)\s+(?:now\s+|already\s+)?(?:live|merged|deployed|released)\b|PR\s*#?\d+\s+(?:is\s+)?(?:merged|live|deployed|released)\b)", re.I)
-RX_COND = re.compile(r"\b(?:once|when|whenever|until|till|after|before|if|unless|wait|waits|waiting|check|verify|confirm|whether|that|so)\b", re.I)
+_STATUS_VERB = r"(?:is|was|now|already|got|been)\s+(?:now\s+|already\s+)?(?:live|merged|deployed|released)\b"
+RX_STATUS_VERB = re.compile(rf"\b{_STATUS_VERB}", re.I)
+RX_STATUS = re.compile(rf"\b(?:{_STATUS_VERB}|PR\s*#?\d+\s+(?:is\s+)?(?:merged|live|deployed|released)\b)", re.I)
+RX_COND = re.compile(r"\b(?:as soon as|once|when|whenever|until|till|after|before|if|unless|wait|waits|waiting|check|verify|confirm|make sure|whether|that|so)\b", re.I)
 
 
 def _status_hit(ln: str) -> "re.Match[str] | None":
@@ -176,6 +179,58 @@ def _hash_hit(ln: str) -> "re.Match[str] | None":
 def link_free(ln: str) -> str:
     """A line with its markdown links cut to their text and its naked URLs removed, as the report note reads it."""
     return _RX_NAKED.sub("", RX_LINK_URL.sub(r"\1", ln))
+
+
+# What the write check refuses is narrower than what the note above reads: a commit id right after a word that reports a result. An order or session id, a date tag, a command in backticks and a link's words all pass.
+_RX_CODE = re.compile(r"`([^`]*)`")
+_RX_DATE_TAG = re.compile(r"20\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[a-z]?")
+RX_HASH_RESULT = re.compile(r"(?:\b(?:merged?|landed|pushed|committed|shipped|deployed|released|reviewed|reverts?|reverted|fixed)(?:\s+(?:at|in|as|on|to\s+[\w./-]+[,:]?))?"
+                            r"|\bat|\b(?:head|tip)(?:\s+is)?|\bfix\s+is)\s*[:=]?\s+(?:(?:commit|revision)\s+)?[`(*]*$", re.I)
+
+
+def quoted_result_hash(ln: str) -> str:
+    """The first commit id a line of next quotes as a result, "" when there is none. `ln` is the line as written: its links and its backticked commands (a span with a space) are cut here."""
+    ln = _RX_NAKED.sub("", RX_LINK_URL.sub("link", ln))
+    ln = _RX_CODE.sub(lambda m: "command" if " " in m.group(1).strip() else m.group(0), ln)
+    for m in RX_HASH.finditer(ln):
+        if not _RX_DATE_TAG.fullmatch(m.group(0)) and RX_HASH_RESULT.search(ln[:m.start()]):
+            return m.group(0)
+    return ""
+
+
+# A count is a result only with a result word on it: "231 passed", "12 tests failed", "all checks green", "12/12 tests"; "fix 3 tests" is work to do.
+_RX_RESULT_IN = re.compile(r"\b(?:passed|passing|pass|green)\b", re.I)
+_RX_RESULT_AFTER = re.compile(r"^\s*[,:]?\s*(?:(?:are|were|all|now|still|have|has)\s+)*(?:passed|pass|failed|fail|green|red)\b", re.I)
+_RX_RESULT_BEFORE = re.compile(r"(?:\b(?:passed|failed|green|red)\s*[:,]?\s*|\b\d+/)$", re.I)
+_RX_ACTOR = re.compile(r"^[\w.@-]+(?: \([^)]*\))?:\s*")      # "my-check: ..." is a name, never a condition word
+_RX_PR_BEFORE = re.compile(r"(?:\bPR |#)$", re.I)      # the number that names a pull request or an issue ("fix the PR 12 test") is no count
+
+
+RX_AT_WORK = re.compile(r"\bat work since\b(?: \d{1,2}[:.]\d{2})?", re.I)      # when work began; a bare "since 15:00" scopes an action and is no report
+
+
+def refused_report(ln: str) -> tuple[str, str] | None:
+    """What makes a line of next a report the write check refuses, as (kind, the matched words, 40 characters at most), None for none: a test count with a result word on it (passed, failed, green, red, "12/12"), a past-tense
+    report, "is/was/now/… live, merged, deployed, released", none of the three with a condition word earlier in the line; or an "at work since" stamp, wherever it stands. Narrower than report_signals: a bare "PR N live", a hash and a bare since-time are not
+    refused here. `ln` is the line as written: its markdown links (words and all), naked URLs, backticked commands (a span with a space), list marker and bold marks are cut here."""
+    ln = _RX_NAKED.sub("", RX_LINK_URL.sub("link", ln))
+    ln = _RX_CODE.sub(lambda m: "command" if " " in m.group(1).strip() else m.group(0), ln)
+    ln = _MARKER.sub("", ln.replace("**", "")).strip()
+    count = next((m for m in RX_COUNT.finditer(ln) if not _RX_PR_BEFORE.search(ln[:m.start()])
+                  and (_RX_RESULT_IN.search(m.group(0)) or _RX_RESULT_AFTER.search(ln[m.end():]) or _RX_RESULT_BEFORE.search(ln[:m.start()]))), None)
+    actor = _RX_ACTOR.match(ln)
+    for kind, m in (("a test count", count), ("a past-tense report", RX_PAST.search(ln) or RX_STATUS_VERB.search(ln))):
+        if m and not RX_COND.search(ln[actor.end() if actor else 0:m.start()]):
+            return kind, m.group(0).strip()[:40]
+    m = RX_AT_WORK.search(ln)      # no condition word quiets it: "wait for CI (builder at work since 09:30)" is progress on a wait
+    return ("a since-time stamp", m.group(0)) if m else None
+
+
+def step_report(ln: str) -> tuple[str, str] | None:
+    """N7 as the daily audit judges a step's first line, as written: (kind, the matched words) for a commit hash quoted as a result (quoted_result_hash) or a report (refused_report), None for an action.
+    The write checks refuse by those same two matchers, each with its own message (field_gates.next_hash_faults, next_report_faults), so the audit flags no line a write would take. A commit a step acts on ("deliver <hash>") and a time that scopes it ("written since 15:00") are none."""
+    found = quoted_result_hash(ln)
+    return ("a commit hash", found) if found else refused_report(ln)
 
 
 def report_signals(ln: str) -> dict[str, str]:

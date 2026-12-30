@@ -1,4 +1,5 @@
-"""tests/_refusal_cases_gates.py: made-up inputs for the refusals worded in stackshot/service/gates.py, the write gates of create, update and complete (tests/refusal_golden_scenario.py)."""
+"""tests/_refusal_cases_gates.py: made-up inputs for the refusals worded in stackshot/service/gates.py, the write gates of create, update and complete, and for those of the options gate (service/wait_gates.py)
+(tests/refusal_golden_scenario.py)."""
 from __future__ import annotations
 
 import json
@@ -152,6 +153,15 @@ def _waits(env) -> None:
     case("gates/waits-mode-with-clear", lambda: waits([], "all"))
     case("gates/waits-mode-unknown", lambda: waits([relay, time_line(3)], "some"))
     case("gates/waits-time-shape", lambda: waits([{"kind": "time", "until": "soon"}, relay]), near=True)
+    def past_the_parser():
+        from stackshot.waits import wait_list_write as wlw
+        was, wlw.parse = wlw.parse, lambda spec: [dict(line) for line in spec]      # the list's parser refuses a bad date first, so the gate's own words are reached only past it
+        try:
+            waits([{"kind": "time", "until": "soon"}, relay])
+        finally:
+            wlw.parse = was
+
+    case("gates/waits-time-shape-at-gate", past_the_parser, near=True)
     case("gates/waits-time-past", lambda: waits([{"kind": "time", "until": "2020-01-01"}, relay]), near=True)
     case("gates/waits-repeat", lambda: waits([relay, dict(relay)]), near=True)
     case("gates/waits-one-line", lambda: waits([relay]), near=True)
@@ -222,6 +232,15 @@ def _dates(env) -> None:
     case("gates/basis-short", lambda: g.gate_wait_basis({"status": "open"}, "soon", env.day(40)), near=True)
     case("gates/basis-no-date", lambda: g.gate_wait_basis({"status": "open"}, "the vendor ships the fix", env.day(40)), near=True)
     case("gates/basis-wrong-date", lambda: g.gate_wait_basis({"status": "open"}, "the vendor ships the fix 2020-01-01", env.day(40)), near=True)
+    case("gates/cap-past-wake", lambda: g.gate_cap({"metadata": {}}, [], "wake", env.day(45), time.time() + 45.4 * 86400), near=True)
+    case("gates/basis-held-too-far", lambda: g.gate_wait_basis({"status": "open"}, line, env.day(400), held=True), near=True)
+    case("gates/basis-long", lambda: g.gate_wait_basis({"status": "open"}, "x" * 301, env.day(40)), near=True)
+    case("gates/basis-no-date-long", lambda: g.gate_wait_basis({"status": "open"}, "the vendor ships " + "x" * 280, env.day(40)), near=True)
+    def cap_off():
+        with setting("waiting", "cap_needs_owner", False):
+            return g.gate_wait_basis({"status": "open"}, line, env.day(400))
+
+    case("gates/basis-not-needed-cap-off", cap_off, near=True)
 
     def repark(state, key):
         meta = {"state": state, "repark": 9, "mover": "home-front"}
@@ -418,8 +437,38 @@ def _quotes(env) -> None:
     case("gates/said-not-a-list", lambda: g.gate_said(5, "home-front", "home-front", dry=True))
 
 
+# ------------------------------------------------------------------------------------------------------------ the options of a decision (service/wait_gates.py)
+def _options(env) -> None:
+    from stackshot.service import wait_gates as w
+    case = env.case
+
+    def option(label="Now", line="Ship it now.", recommended=True, **more):
+        return {"label": label, "line": line, "recommended": recommended, **more}
+
+    def later(**more):
+        return option(**{"label": "Later", "line": "Wait a week.", "recommended": False, **more})
+
+    case("gates/options-not-json", lambda: w._gate_options("two ways"))
+    case("gates/options-not-a-list", lambda: w._gate_options(5))
+    case("gates/options-one-entry", lambda: w._gate_options([option()]))
+    case("gates/options-too-many", lambda: w._gate_options([option(f"Way {n}", recommended=n == 0) for n in range(9)]))
+    case("gates/options-not-an-object", lambda: w._gate_options([option(), "later"]))
+    case("gates/options-no-label", lambda: w._gate_options([option(), later(label="")]))
+    case("gates/options-no-line-one-other-key", lambda: w._gate_options([option(), later(line="", note="x")]))
+    case("gates/options-empty-other-keys", lambda: w._gate_options([option(), {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5, "a-key-longer-than-thirty-characters": 6}]))
+    case("gates/options-link", lambda: w._gate_options([option(), later(line=f"Wait for {LINK}")]))
+    case("gates/options-two-lines", lambda: w._gate_options([option(), later(line="Wait.\nThen ship.")]))
+    case("gates/options-lone-letter", lambda: w._gate_options([option(), later(label="B: later")]))
+    case("gates/options-label-long", lambda: w._gate_options([option(), later(label="x" * 200)]))
+    case("gates/options-line-long", lambda: w._gate_options([option(), later(line="x" * 400)]))
+    case("gates/options-same-label", lambda: w._gate_options([option(), later(label="now")]))
+    case("gates/options-none-recommended", lambda: w._gate_options([option(recommended=False), later()]))
+    case("gates/options-two-recommended", lambda: w._gate_options([option(), later(recommended="yes")]))
+    case("gates/options-several-faults", lambda: w._gate_options([later(label=""), "later"]))
+
+
 def run(env) -> None:
-    for group in (_sessions, _arguments, _waits, _close, _dates, _left, _brief, _metadata, _quotes):
+    for group in (_sessions, _arguments, _waits, _close, _dates, _left, _brief, _metadata, _quotes, _options):
         try:
             group(env)
         except Exception as e:  # noqa: BLE001  — a case whose setup broke must not hide the others

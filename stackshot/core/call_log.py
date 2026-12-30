@@ -56,7 +56,8 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core.lines import MSG_MAX, newline_lines
 from stackshot.core import atomic as _atomic
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
+from stackshot.core import statefile as _statefile
 
 COUNTED = ("create", "update", "complete", "confirm", "message")      # the write tools whose calls get a correction pass and are counted in the weekly report (every other tool's calls are logged too: see `record`)
 TOOL_MAX = 30                                                         # characters of a tool's name kept
@@ -76,6 +77,7 @@ _LOCK = threading.Lock()
 OPEN_WINDOW = 3600.0            # a fix is open to a bounce-back for this long: the writer's next move on the item (a later write after it is no reaction to the fix)
 OPEN_KEEP = 100                 # fixes kept open for one writer at once (that writer's oldest go first: another writer's fixes never push one out)
 OPEN_TOTAL = 2000               # fixes kept open in all (the oldest go first): the bound of the file, however many writers there are
+NO_RESEND |= {"wake", "next-relisted"}      # a time read into the stored form is read the same when sent again (another moment is another value); a marked step's line left out of next is left out again
 NO_RESEND |= {"status-closed", "work-waiting", "row-text"}      # two words read as the one the tool takes (a close's status, a status line's state): sent again they are read the same, and no later write tells a send-back
 
 
@@ -169,7 +171,7 @@ def handled_of(fixes: list[tuple[str, str]] | None) -> tuple[str, str]:
 
 # ---------------------------------------------------------------------------------------------------------------- bounce-backs: the writer undoes or redoes what the server did
 # A bounce-back is the writer reacting to a fix it was told about: a later write by the same writer, on the same item, within OPEN_WINDOW, that undoes the fix or writes the fixed field again as it wants it.
-# A plain retry after a refusal is none (nothing was fixed). The middleware keeps each fix that has a check open (`remember`) and asks of each later write by that writer on that item whether it undid one (`bounces`).
+# A plain retry after a refusal is none (nothing was fixed), and neither is a later write the server puts right the same way again (the writer wrote in the same form, it took nothing back; web/middleware.py). The middleware keeps each fix that has a check open (`remember`) and asks of each later write by that writer on that item whether it undid one (`bounces`).
 # The check per kind is cheap and reads only the later call's arguments against what the fix left:
 #   wake, subject-prefix, description-bullet, outcome-bullet, bullet-wrap, outcome-wrap, description-url   the later call writes the same field with a value other than the one the server stored and the one the writer sent first (the same text again is no send-back)
 #   wake_park                                  the later call sends clear_hold or clear_wake, or a wake other than the parked one
@@ -183,8 +185,7 @@ CHECKED = ("wake", "subject-prefix", "description-bullet", "outcome-bullet", "bu
 
 
 def _arg(a: dict[str, Any], k: str) -> str:
-    v = a.get(k)
-    return v.strip() if isinstance(v, str) else ""
+    return text_or_empty(a.get(k))
 
 
 def undone(kind: str, d: dict[str, Any], a: dict[str, Any]) -> bool:
@@ -210,11 +211,7 @@ def _open_file() -> Path:
 
 
 def _read_open() -> dict[str, list[dict[str, Any]]]:
-    try:
-        d = json.loads(_open_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return d if isinstance(d, dict) else {}
+    return _statefile.read_object(_open_file()) or {}
 
 
 def _trim(d: dict[str, list[dict[str, Any]]], limit: int, group: Any) -> dict[str, list[dict[str, Any]]]:
@@ -279,7 +276,7 @@ def bounces(item: str, sender: str, args: dict[str, Any], now: float | None = No
         return []
 
 
-_FIELD_OF = {"wake": "the wake", "subject-prefix": "the subject", "item-id": "the item id"}      # what a fix put right, in the words of the line that tells how to keep it as written
+_FIELD_OF = {"subject-prefix": "the subject", "item-id": "the item id"}      # what a fix put right, in the words of the line that tells how to keep it as written
 
 
 def reply_note(fixes: list[tuple[str, str]]) -> str:
@@ -333,7 +330,7 @@ def record(tool: str, ok: bool, *, item: str = "", sender: str = "", why: str = 
         if told:
             row["note"] = told
     h_kind, h_how = handled_of(fixes) if ok and tool == "message" else ("", "")
-    one_item, one_sender = re.sub(r"\s+", " ", str(item or "")).strip()[:40], re.sub(r"\s+", " ", str(sender or "")).strip()[:80]
+    one_item, one_sender = one_line(item)[:40], one_line(sender)[:80]
     if not ok or fixes:
         row["item"], row["sender"] = one_item, one_sender
     elif req >= 0:
@@ -344,21 +341,21 @@ def record(tool: str, ok: bool, *, item: str = "", sender: str = "", why: str = 
     if req >= 0:
         row["req"] = int(req)
         if ok and tool == "message" and to and not h_kind:          # a message that went through names its target too: the retry of a refused message is matched on it
-            row["to"] = re.sub(r"\s+", " ", str(to)).strip()[:TO_MAX]
+            row["to"] = one_line(str(to))[:TO_MAX]
     if h_kind:          # a message the relay handled where it once refused: the refusal site's kind, the target and what was done, so the weekly count can show it as handled
-        row["to"] = re.sub(r"\s+", " ", str(to or "")).strip()[:TO_MAX]
+        row["to"] = one_line(to)[:TO_MAX]
         row["kind"] = re.sub(r"[^a-z0-9-]+", "-", h_kind.lower()).strip("-")[:40]
         row["outcome"] = "handled"
         row["how"] = re.sub(r"[^a-z0-9-]+", "-", h_how.lower()).strip("-")[:HOW_MAX]
     if not ok:
         if call and not row["item"]:
             row["call"] = re.sub(r"\s+", "", str(call))[:16]
-        why = re.sub(r"\s+", " ", str(why or "")).strip()
+        why = one_line(why)
         row["why"] = why if len(why) <= WHY_MAX else why[:WHY_MAX - 1].rstrip() + "…"
         if rlen >= 0:
             row["rlen"] = int(rlen)
         if to:
-            row["to"] = re.sub(r"\s+", " ", str(to)).strip()[:TO_MAX]
+            row["to"] = one_line(str(to))[:TO_MAX]
         if kind:
             row["kind"] = re.sub(r"[^a-z0-9-]+", "-", str(kind).lower()).strip("-")[:40]
         if text and str(text).strip():
@@ -437,6 +434,7 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"the description must open with its goal", "a description that does not open with its goal"),
     (r"description contains '", "a changelog word in a description"),
     (r"a line of next is \d+ characters", "a line of next over its limit"),
+    (r"a line of next reads like a report", "a line of next that reads like a report"),
     (r"the subject is \d+ characters", "a subject over its limit"),
     (r"the subject ends in \"\.\.\.\" or an ellipsis", "a subject that ends cut"),
     (r"ask must read|needs an ask line", "an ask in the wrong form"),
@@ -456,6 +454,8 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"bad item id", "an item id in the wrong form"),
     (r"needs names more than one mover", "needs naming more than one mover"),
     (r"reword: step", "a reword of another session's step"),
+    (r"next still lists ", "a step marked done or dropped that next still lists"),
+    (r"brief was written for an earlier step", "a step changed over the brief written for the earlier one"),
     (r"leaves .* open with no open step|new item has no open step", "an open item left with no open step"),
     (r"this update hands ", "a hand-off with no check or date"),          # before the front agent kind: that refusal names the sessions handed to, none is a front agent
     (r"contact=\S+ is not a front agent", "a contact that is not a front agent"),      # before the next: that refusal says "user-facing agent" too, and asks for the opposite
@@ -490,7 +490,7 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"the page is empty: pass page=", "a canvas page that is empty"),
     (r"needs a brief, and this write leaves none", "a decision put to the user with no brief"),
     (r"needs happened=, and this call passes none", "a decision put to the user with no timeline sentence"),
-    (r"needs a Searched: line in the brief", "a decision put to the user with no search of his earlier decisions"),
+    (r"needs a Searched: line in the brief", "a decision or step put to the user with no search of his earlier answers"),
     (r"happened is one sentence of at most", "a timeline sentence over its limit"),
     (r"^ValidationError$", "an argument of the wrong type"),          # a pydantic error that is no ToolError is logged under its class name (web/middleware.py)
 )

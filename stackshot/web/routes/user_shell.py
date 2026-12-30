@@ -1,5 +1,6 @@
 """user_shell.py (web/routes): a person's shell on their own virtual machine, and on nothing else.
 
+    GET /shell?arg=<session>        on the board's address, with [sessions_proxy] chat_at_root: the instance owner's terminal page (routes/sessions_proxy.py)
     GET /shell                      on the board's address: for a signed-in person with a record in `[user_vms]` (core/user_vm_config.py), a page that hands them over to their own shell address
     POST /shell/enter               on the person's shell address: takes the one-time ticket of that page and starts a shell session for this address
     HTTP and WebSocket /shell/...   on the person's shell address: passed on to the listener of their own machine
@@ -12,12 +13,12 @@ The machine's pages are its owner's to change, so they are served from an addres
 address is answered here (`install`), and no board page, API or MCP route is served on it.
 
 Tickets and shell sessions live in this process's memory: a ticket is good once and for TICKET_SECONDS, a session for SESSION_SECONDS and never longer than the board sign-in it was opened with, which is
-asked again on every use (`_signed_in`). A sign-in that ends, by a sign-out or by another person's in its place (`signin.SIGNED_OUT`), ends all sessions of its person at once, and so does a restart. An open
+asked again on every use (`_signed_in`). Both hold the machine record they were opened under and are refused once it differs. A sign-in that ends, by a sign-out or by another person's in its place (`signin.SIGNED_OUT`), ends all sessions of its person at once, and so does a restart. An open
 socket or answer is closed with its session, and within RECHECK_SECONDS when the sign-in runs out, the record changes or the account is removed.
 
 Each session and socket opened and each refusal is a line of the access log (`_log`), with whose shell it is and who asked, never a ticket, a session or a cookie.
 
-To the machine go two headers it trusts, `X-Forwarded-User` and `X-Stackshot-Proxy-Key` (that machine's own key), with `X-Forwarded-Prefix: /shell`; the browser's cookie, authorization and any
+To the machine go the headers it trusts, the signed-in person's address (`X-Auth-Request-Email`, which a machine set up by salamander's member install reads, and `X-Forwarded-User`) and `X-Stackshot-Proxy-Key` (that machine's own key), with `X-Forwarded-Prefix: /shell`; the browser's cookie, authorization and any
 identity or key header it sent never go, and the certificate must be the record's `cert_file`.
 """
 from __future__ import annotations
@@ -41,6 +42,7 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.websockets import WebSocket
 
+from stackshot.web import page_title as _pt
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_members as _door_members
 from stackshot.core import config as _cfg
@@ -57,6 +59,7 @@ from stackshot.web.routes import sessions_proxy as _sp
 from stackshot.web.ui import member_menu as _menu
 
 PREFIX = "/shell"
+EMAIL_HEADER = "X-Auth-Request-Email"      # the identity header a machine's sign-in check reads (salamander contrib/member/install.sh, SALA_OWNER_IDENTITY_HEADER)
 ENTER = PREFIX + "/enter"
 COOKIE = "__Host-stackshot_shell"
 TICKET_SECONDS = 60
@@ -72,7 +75,7 @@ _DROP_ANSWER = _sp._DROP_ANSWER | {"clear-site-data", "strict-transport-security
 @dataclass(frozen=True)
 class Grant:
     who: str
-    origin: str      # the shell address it is good for
+    vm: _conf.VM    # the machine record it was opened under: any change of it ends what it holds
     until: float
     signin: str = field(repr=False)      # the board cookie it was opened with: the sign-in it lasts no longer than
     gone: asyncio.Event = field(default_factory=asyncio.Event, repr=False, compare=False)      # set when its sign-in ended: what it holds open closes at once
@@ -152,8 +155,10 @@ def _why_not(grant: Grant | None, vm: _conf.VM, none: str) -> str:
     """Why this ticket or session does not open the shell of `vm`, "" when it does; `none`: the word for one that is not there."""
     if grant is None:
         return none
-    if grant.who != vm.address or grant.origin != vm.origin:
+    if grant.who != vm.address:
         return "not_theirs"
+    if grant.vm != vm:
+        return "record_changed"
     stands = _stands(grant)
     return "" if stands else "cannot_check" if stands is None else "no_access" if _signed_in(grant.who, grant.signin) else "sign_in_ended"
 
@@ -175,14 +180,19 @@ def _label() -> str:
 
 
 def _page(body: str, status: int = 200) -> Response:
-    page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(_label())}</title></head>'
+    page = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{_pt.head(_label())}</head>'
             f"<body>{body}</body></html>")
     # `origin`: the browser then sends the board's origin with the form, which `_enter` asks for (with `no-referrer` it would send `null`)
     return HTMLResponse(page, status_code=status, headers={**_NO_STORE, "Referrer-Policy": "origin"})
 
 
 async def shell(request: Request) -> Response:
-    """`GET /shell` on the board's address."""
+    """`GET /shell` on the board's address. With `?arg=` while the sessions manager's pages are at the root it is the instance owner's terminal page, passed on with every check of
+    `/sessions/terminal` (routes/sessions_proxy.py root_page); this way takes no query of its own."""
+    if "arg" in request.query_params:
+        from stackshot.web.routes import sessions_proxy as _sessions      # here, not at the top: it is that module's page
+        if _sessions.chat_at_root():
+            return await _sessions.root_page(request)
     if _off() or request.scope.get("board_own_address"):
         return _text(404, "not found")
     who, signin = _signin._ui_signed_address(request), request.cookies.get(_signin._UI_COOKIE, "")
@@ -203,7 +213,7 @@ async def shell(request: Request) -> Response:
     vm = _conf.table().vms.get(who)
     if vm is None:
         return refuse("no_machine", 404, "not found")
-    grant = Grant(who, vm.origin, _now() + TICKET_SECONDS, signin)
+    grant = Grant(who, vm, _now() + TICKET_SECONDS, signin)
     if why := _why_not(grant, vm, ""):
         return refuse(why, 404, "not found")
     if _ro.is_read_only():
@@ -267,7 +277,7 @@ async def _enter(request: Request, vm: _conf.VM) -> Response:
     why = _why_not(grant, vm, "bad_ticket")
     if grant is None or why:
         return refuse(why, 403, "forbidden", grant.who if grant else "")
-    sid = _put(_sessions, Grant(grant.who, grant.origin, _now() + SESSION_SECONDS, grant.signin))
+    sid = _put(_sessions, Grant(grant.who, vm, _now() + SESSION_SECONDS, grant.signin))
     # a page of this address that goes on by itself, not a redirect: a redirect keeps the board's page as the one asking (`Sec-Fetch-Site` not same-origin), so a front page that redirects would be refused
     answer = _page(f'<meta http-equiv="refresh" content="0;url={PREFIX}/"><p><a href="{PREFIX}/">{html.escape(_label())}</a></p>')
     answer.set_cookie(COOKIE, sid, max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="lax")
@@ -339,7 +349,7 @@ class _Open:
 
 def _upstream_headers(conn: HTTPConnection, who: str, key: str) -> dict[str, str]:
     """What the machine is told about the caller, ours only: none of these is in the list of the browser's headers that go on."""
-    return {_sp.USER_HEADER: who, _sp.KEY_HEADER: key, _sp.PREFIX_HEADER: PREFIX, **dict(_sp.forwarded_for(conn))}
+    return {EMAIL_HEADER: who, _sp.USER_HEADER: who, _sp.KEY_HEADER: key, _sp.PREFIX_HEADER: PREFIX, **dict(_sp.forwarded_for(conn))}
 
 
 async def _pass_on(request: Request, vm: _conf.VM, token: str, grant: Grant, path: str) -> Response:

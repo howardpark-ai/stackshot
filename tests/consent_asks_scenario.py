@@ -82,13 +82,12 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     from stackshot.service import telling, consent_ask as CA
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update, create as _wt_create
     from stackshot.model import consent as K
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.no_owing_note()
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
@@ -212,7 +211,10 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     # ---- 5. the member record
     ms = {p.name: p for p in _members.build({"members": TWO})}
     check("the member record keeps personal_board, empty when the config writes none", getattr(ms["member-a"], "personal_board", None) == "member-a-home" and getattr(ms["member-b"], "personal_board", None) == "" and getattr(_members.Person("x"), "personal_board", None) == "")
-    check("the tool text (the members note, said only with several members) says who files such a wait", "only by that member or an agent in their" in (pathlib.Path(STACK) / "stackshot/web/tools/text.py").read_text(encoding="utf-8"))
+    import importlib
+    from stackshot.web.tools import text as _wt_text
+    _cfg.CFG["members"] = TWO
+    check("the tool text (the members note, said only with several members) says who files such a wait", "only by that member or an agent in their" in importlib.reload(_wt_text)._MEMBERS_NOTE)
 
     print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
@@ -239,14 +241,7 @@ A shared board never reads a person's own account, so an item on it that waits o
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="consent-record-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    toml = _instance.set_person(toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    toml = _env.write(tmp, toml, prefixes=True, person=True, rulebook=False, timezone=None)
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
     now = time.time(); DAY = 86400.0
     (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -477,14 +472,13 @@ consent record (state asked) and a `<member>:` line on the checklist, drawn in t
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
     from stackshot.web.ui import render as ui_render
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []      # (item, the line, how it was sent)
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append((gid, note, "woken"))
+    _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, note, "woken")))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": told.append((gid, note, "turn"))
     telling.tell_own_move = lambda gid, owner, note, **k: told.append((gid, note, "own-move"))
     telling.gate_result = lambda: ("", "")
@@ -723,7 +717,6 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     from stackshot.web import publish as _web_publish
     from stackshot.web import i18n as _i18n
     from stackshot.web import client_item as _client_item
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.ui import render as ui_render
     from stackshot.web.ui import answer_frame as frame
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update, get as _wt_get
@@ -732,8 +725,8 @@ service/answer.py `_consent_answer`) — made-up data, a temp folder, the routes
     from stackshot.model import consent_step as CS
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
+    _env.no_owing_note()
+    _env.notices()
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: None
     telling.gate_result = lambda: ("", "")
@@ -958,15 +951,14 @@ A shared board of two members; member-a has a personal board, member-b has none.
     from stackshot.web import answers as _web_answers
     from stackshot.web import board_home
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, update as _wt_update
     from stackshot.web.auth import signin as _signin
     from stackshot.fleet import client
 
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told = []
-    telling.tell_woken = lambda gid, owner, note, tag="wake": told.append(gid)
+    _env.notices(lambda gid, owner, note, tag="wake": told.append(gid))
     telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
     telling.tell_own_move = lambda gid, owner, note, **k: told.append(gid)
     telling.gate_result = lambda: ("", "")

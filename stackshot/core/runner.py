@@ -1,38 +1,9 @@
 """runner.py: the minute set's one thread and one lock.
 
-The clocks that end waits and move work along run in one thread, the server's `Runner`, which `server._start_background` always starts. They used to run in two
-threads of their own, a wake loop (the watchers' pass and the anchor pass, each at its minute) and a 20-second fleet watch; those shared nothing but the board and
-ran in no order the code could state: a done check could run before the event wait that would have ended it, and a hand-off tick before the pull-request wait it
-depends on. The ticks run in this order, each in its own try so that one that raises never stops the next:
+See docs/core-modules.md, "runner.py": the tick order, the pace and the ten-minute set.
 
-  1. settle   the events that end a wait: the watchers' pass, the anchor pass, the phase sweep (the stored phase and waits_on brought up to the clock), the event waits, the done check, the step proof
-  2. handoff  the hand-off tick
-  3. answers  a decision answer nobody acted on goes to its keeper
-  4. fleet    the fleet's clocks (registry sync, clients, pilot fallback, stall, hand-back), the wait-loop walk (items that wait on each other), then the publish
-              when the fleet files changed
-  5. tenmin   the ten-minute set, right after the minute set in the same round: the filing pass (is each item filed in the right state?), the dates pass
-              (the For you list's due-date look, and items whose wake has passed with no write since), the wake catch-up (the watchers' pass without its due-wake gate) and the audit tick
-              (the hourly audit line, then the idle hand-over)
-
-A tick is the existing server function, called as it is; its own interval gate (the done check's minute, the stall pass's `every_seconds`, the for-you
-list's five minutes) is still its own, so what a tick does is unchanged. What the runner owns is the order, the one thread, the one lock and the record of
-what ran.
-
-The pace is one minute. A tick is either `paced` (the fleet's clocks: one round every `PACE` seconds, the pause measured from the end of the last paced
-round) or `event` (the watchers' and the anchor pass: a round when the wake event is set, when the wake wait ended (until the
-earliest wake, at most 60 s), or in every paced round). The last part is what keeps the order whole at the minute: a paced round always starts with the
-watchers' and anchor passes, so the done check, the step proof and the hand-off tick never look at the board before the passes that end a wait have. A wake
-event or a wake that falls due between two minutes runs the two event ticks alone, so a wake still fires at its minute. The loop wakes at the earliest of the two.
-`PACE` is the runner's only cadence knob.
-The ten-minute set runs in the first paced round after the start (so a restart never delays it), then in the first paced round after each tenth minute (`TEN_PACE`), right after the minute set in that round; a late round runs the set once and the next one is the next tenth minute, so the set never drifts and never runs twice to catch up.
-
-`stalled(now)` says whether the last completed round is older than `STALL_AFTER` (3 minutes): the server's watchdog thread asks it every minute and tells the builder once per stall. `current` names the tick running now.
-
-Two files let a runner in another process work the same way (core/runner_files.py): the wake file (`wake_stamp`: the loop waits in slices of `SIGNAL_POLL` and a change of what the callable returns ends the wait, as the event does) and the status file (`beat`: called with
-the runner's record at the top of each loop iteration, at the start of each tick and at the end of each round, so the heartbeat is at most one tick old). Both are optional and injected: a runner built without them is the runner it was.
-
-Pure standard library (and `core/passmemo.py`, which is too: each tick runs inside a pass memo, so what it works out once for all its items is not worked out again per item); the server builds the tick table (it owns the functions) and passes in what the runner must ask it: whether the board is held by the
-migration's pass (`holding`) and how long the runner may sleep between event rounds (`wake_wait`)."""
+The order of the ticks matters: the events that end a wait are settled before anything reads the board.
+"""
 from __future__ import annotations
 
 import os

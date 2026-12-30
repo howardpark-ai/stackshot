@@ -31,7 +31,9 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
+from stackshot.fleet.client import TOKEN_SHAPE as _TOKEN_SHAPE
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
@@ -54,7 +56,7 @@ from stackshot.service import decision_figure as _decision_figure
 from stackshot.service import canvas_migrate as _canvas_migrate
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
-from stackshot.web import member_reach as _reach, stopping as _stopping
+from stackshot.web import member_reach as _reach, slots as _slots, stopping as _stopping
 from stackshot.service import foryou as _fy
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_open as _item_open
@@ -71,6 +73,7 @@ from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
 from stackshot.service import bare_id_write as _bare_id_write
 from stackshot.service import owner_words as _owner_words
+from stackshot.service import rebullet_write as _rebullet_svc
 from stackshot.service import page_debt as _pdsvc
 from stackshot.service import project_activity as _project_activity
 from stackshot.service import proofs as _proofs
@@ -81,6 +84,7 @@ from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
 from stackshot.service import vm_github as _vm_github
+from stackshot.service import vm_reads as _vm_reads
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
@@ -102,13 +106,19 @@ _Handler = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 _CLIENTS = _cfg.secrets("clients.json")     # {machine: {"sha256": <hex of its token>, "created": <iso>}}, written by client.py mint
 
 
+def _presented(authorization: str) -> str:
+    """The client token a header presents, "" when it presents none: a `Bearer` value of at least 32 characters."""
+    tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
+    return tok if len(tok) >= 32 else ""
+
+
 def _client_machine(authorization: str, request: Any = None) -> str:
     """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job`, `jobs` and `decision-time`: on every other route, and with no request, it is nobody's.
     A token that names a member (`mint --member`) is nobody's too while that member does not have this board (member_scope.has_board; a member registry that cannot be read refuses every such token), with a line in the access log."""
     import hashlib
     import hmac
-    tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
-    if len(tok) < 32:
+    tok = _presented(authorization)
+    if not tok:
         return ""
     h = hashlib.sha256(tok.encode()).hexdigest()
     try:
@@ -129,6 +139,19 @@ def _client_machine(authorization: str, request: Any = None) -> str:
     if hit and request is not None:
         _requestlog.note(request, caller=hit)
     return hit
+
+
+def _token_gone(authorization: str) -> bool:
+    """Whether a token of the shape `client.py mint` makes was presented and the token record was read and holds no such token. A header with no such token (a proxy dropped, cut, added to or replaced it), a record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    import hashlib
+    tok = _presented(authorization)
+    if not _TOKEN_SHAPE.fullmatch(tok):
+        return False
+    h = hashlib.sha256(tok.encode()).hexdigest()
+    try:
+        return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
@@ -272,6 +295,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
     tool's messages are (service/messaging.py)."""
     if not _holds_machine(machine):
         return None
+    if what == _agent_state_svc.VERB and _agent_state_svc.admits_held(machine):      # the one token a board's own machine entry names posts that board's agents
+        return None
     verb = _VERBS.get(what) or _Verb(None)
     if verb.fleet_wide or (what == "orphan-handover" and body.get("apply") is True):      # the apply moves items whoever held them; its dry run writes nothing
         return 403, {"error": f"{what} is the whole fleet's to write"}
@@ -297,7 +322,8 @@ def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tu
             return 403, {"error": "machine = the machine of this token"}
         body.pop("text", None)        # free words that the wake would hand the waiting session: the server's own line about the event goes instead
         body.pop("result", None)
-    if verb.own_host and str(body.get("host") or "").strip().split(".")[0].lower() != machine.split(".")[0].lower():
+    host = str(body.get("host") or "").strip()
+    if verb.own_host and (host.split(".")[0].lower() != machine.split(".")[0].lower() or _scope._board_only(who) and host.lower() != machine.lower()):      # an alert item is marked with the host as written
         return 403, {"error": "host = the machine of this token"}
     if what == "seen" and str(body.get("uuid") or "").lower() not in _clients.sessions_on(machine):
         return 200, {"ok": False}      # as for a session the server does not know
@@ -629,7 +655,7 @@ _VERBS: dict[str, _Verb] = {
     "stale-wait-close": _Verb(lambda m, b: _stale_wait_close.close_post(m, b), fleet_wide=True),      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
     "cap-words": _Verb(_tool(_cap_words), fleet_wide=True),
     "state": _Verb(_tool(lambda m, b: _owner_words._state_write(b, m))),         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
-    "rebullet": _Verb(_tool(lambda m, b: _owner_words._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
+    "rebullet": _Verb(_tool(lambda m, b: _rebullet_svc._rebullet_write(b, m))),      # tools/rebullet_descriptions.py: an open item's description rewritten as short bullets, checked for loss, through the normal write path
     "bare-board-id": _Verb(_tool(lambda m, b: _bare_id_write.write(b, m))),   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
     "migrate": _Verb(_migrate),
     "register": _Verb(_register),
@@ -669,6 +695,16 @@ def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, 
         items = functools.cache(_scope.held_names)      # the open items are read once a poll, and only when a session needs them
         sessions = [x for x in sessions if _scope.may_report(who, str(x.get("uuid") or x.get("sessionId") or "").strip().lower(), str(x.get("name") or "").strip(), items)]
     return [_scope.as_reported(who, x, held) for x in sessions]
+
+
+def _may_sleep(machine: str, sleeping: Any) -> Any:
+    """A poll's `sleeping` as the server takes it: all of it, or for a token held to its own, the marks on rows whose lines it may take (`member_scope.may_take`)."""
+    who = _scope.MACHINE + machine
+    if not isinstance(sleeping, dict) or not _scope.restricted(who):
+        return sleeping
+    rows = _clients.sessions_on(machine)
+    marks = {str(u).strip().lower(): t for u, t in sleeping.items()}
+    return {u: t for u, t in marks.items() if u in rows and _scope.may_take(who, u, str(rows[u].get("name") or ""))}
 
 
 _BODY_CUT = "the body ended before it was complete"
@@ -785,7 +821,11 @@ async def client_write(request: Request):
         except Exception:
             wait = 0.0
         sessions = await run_in_threadpool(_may_report, machine, sessions)
-        await run_in_threadpool(_clients.checkin, machine, sessions, body.get("facts") if isinstance(body.get("facts"), dict) else {}, bool(body.get("partial")))
+        facts = body.get("facts") if isinstance(body.get("facts"), dict) else {}
+        sleeping = await run_in_threadpool(_may_sleep, machine, body.get("sleeping"))
+        await run_in_threadpool(_clients.checkin, machine, sessions, facts, bool(body.get("partial")), sleeping=sleeping)
+        if "test_slots" in facts and not await run_in_threadpool(_scope.restricted, _scope.MACHINE + machine):     # a held token's word is not the board's
+            _slots.receive(machine, facts["test_slots"])
         current = await run_in_threadpool(_clients.current, machine)        # what is current, so a box behind it updates itself when idle (puller 9)
         live = {str(x.get("uuid") or x.get("sessionId") or "").lower(): str(x.get("name") or "") for x in sessions}
         mine = await run_in_threadpool(_clients.sessions_on, machine)        # only what the server holds for THIS machine is served
@@ -904,6 +944,9 @@ async def client_canvas(request: Request):
 async def client_api(request: Request):
     machine = _client_machine(request.headers.get("authorization", ""), request)
     if not machine:
+        # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
+        if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
+            return PlainTextResponse("not accepted: no token was presented, or the token record cannot be read or still holds it", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
@@ -919,6 +962,15 @@ async def client_api(request: Request):
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):
         _requestlog.note(request, route="/client/" + what)          # a verb a branch took is a route of its own; a guess stays `/client/{other}` in the request log
     return resp
+
+
+def _client_read(what: str, params: dict[str, str]):
+    """`_client_get` in a worker thread. `item-facts` looks at the same files again for every item it is asked about (about 1800 stats for 20 items), and in a thread each stat hands the interpreter to
+    another read and waits for it back: it runs as a page draw does, looking at each of them once (core/passmemo.py `drawing`; it writes nothing)."""
+    if what != "item-facts":
+        return _client_get(what, params)
+    with _passmemo.drawing():
+        return _client_get(what, params)
 
 
 async def _client_api_read(request: Request, machine: str, what: str):
@@ -969,16 +1021,16 @@ async def _client_api_read(request: Request, machine: str, what: str):
             return JSONResponse(await run_in_threadpool(_project_activity.payload), headers={"Cache-Control": "no-store"})
         except _project_activity.Unreadable as e:   # a record it needs cannot be read: an error with the reason, never a smaller answer
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
-    if what in ("items", "involved", "open-records", "inbox-holds", "inbox-waiting", "your-move", "page-ts", "asks-named", "requests", "consents", "project-fields", "agent-listed"):   # a scan of the board, a read of the hold files, a walk of the inbox, a render of the board and a page's time (git, and a few seconds' wait for a fetch): off the event loop, so the pages keep answering while it runs
-        from starlette.concurrency import run_in_threadpool
-        status, ctype, body = await run_in_threadpool(_client_get, what, dict(request.query_params))
-    else:
-        status, ctype, body = _client_get(what, dict(request.query_params))
+    from starlette.concurrency import run_in_threadpool
+    # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
+    status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
+    if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
+        status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
 async def client_vm_github(request: Request):
-    """`POST /client/vm-github-tokens`: the GitHub tokens of the one VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    """`POST /client/vm-github-tokens`: the GitHub tokens for a VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
     from starlette.concurrency import run_in_threadpool
     status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})

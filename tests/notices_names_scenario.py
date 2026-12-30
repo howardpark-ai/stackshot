@@ -93,10 +93,10 @@ duplicate in any letter case, or a second member writing the first member's `[gi
     import contextlib, io
     from stackshot.service import answer as answer_svc
     told: list[tuple[str, str]] = []
-    _kf, _tk, _tw = telling.front_keeper, telling.tell_kind, telling.tell_woken
+    _kf, _tk = telling.front_keeper, telling.tell_kind
     telling.front_keeper = lambda who, project="": (True, "home-keeper")
     telling.tell_kind = lambda kind, gid, sid, text, tag="", **kw: told.append((sid, text))
-    telling.tell_woken = lambda gid, sid, text, tag="", **kw: told.append((sid, text))
+    restore_notices = _env.notices(lambda gid, sid, text, tag="", **kw: told.append((sid, text)))
     try:
         told.clear(); answer_svc._answer_deliver("a9", _load("a9"), {"kind": "decision", "choice": "Yes", "by": "Dana"})
         check("an answer told to a second member's front agent carries that member's mark", told and told[0][1].startswith("[for Dana] [stackshot] Dana answered "), told)
@@ -107,22 +107,19 @@ duplicate in any letter case, or a second member writing the first member's `[gi
         told.clear(); telling.tell_decided("a1", _load("a1"), ["builder-x"], "writer-w")
         check("...and the first member's item names the first member", told and "Oliver has decided" in told[0][1], told)
     finally:
-        telling.front_keeper, telling.tell_kind, telling.tell_woken = _kf, _tk, _tw
+        telling.front_keeper, telling.tell_kind = _kf, _tk
+        restore_notices()
 
     # a line telling and the tool notes write about one item names the item's member (a front agent: the member it acts as), never the first member
     from stackshot.web.tools import notes as wtnotes
     _ask, _pres, _tu = telling._front_turn.asked, telling.presence_here, telling._sessions_index
-    _hk = telling._hooks
-    class _Hooks:      # the hooks, with a pane that is on this box (the hooks object is frozen)
-        def __init__(self, real): self._real = real
-        def __getattr__(self, name): return getattr(self._real, name)
-        def handoff_pane_row(self, who, idx=None): return ("p", {"sessionId": "sid", "startedAt": 1})
+    _row = telling._hread.handoff_pane_row
     telling._front_turn.asked = lambda *a, **k: False; telling.presence_here = lambda *a, **k: False
-    telling._sessions_index = lambda *a, **k: {}; telling._hooks = lambda: _Hooks(_hk())
+    telling._sessions_index = lambda *a, **k: {}; telling._hread.handoff_pane_row = lambda who, idx=None: ("p", {"sessionId": "sid", "startedAt": 1})      # a pane that is on this box
     try:
         v_dana, v_oli = telling.front_verdict("a4", "dana-main", "progress"), telling.front_verdict("a5", "oliver-front", "progress")
     finally:
-        telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hooks = _ask, _pres, _tu, _hk
+        telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hread.handoff_pane_row = _ask, _pres, _tu, _row
     check("a front agent that acts as the second member: the hold names her, not the first member", v_dana[0] == "hold" and v_dana[1].startswith("Dana is not there for its pane") and "Oliver" not in v_dana[1], v_dana)
     check("...a front agent in no member's agents: the first member's, as ever", v_oli[0] == "hold" and v_oli[1].startswith("Oliver is not there for its pane"), v_oli)
     logged: list[str] = []
@@ -278,17 +275,13 @@ reads exactly as it did when it named the first member, whoever the front agent 
     check("one member", [p.name for p in M.members()] == ["Oliver"])
 
     # telling: a front agent's hold, the held line's reason and the For you row line
-    _ask, _pres, _tu, _hk, _fs = telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hooks, telling.front_sender
-    class _Hooks:      # the hooks, with a pane that is on this box (the hooks object is frozen)
-        def __init__(self, real): self._real = real
-        def __getattr__(self, name): return getattr(self._real, name)
-        def handoff_pane_row(self, who, idx=None): return ("p", {"sessionId": "sid", "startedAt": 1})
+    _ask, _pres, _tu, _row, _fs = telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hread.handoff_pane_row, telling.front_sender
     telling._front_turn.asked = lambda *a, **k: False; telling.presence_here = lambda *a, **k: False
-    telling._sessions_index = lambda *a, **k: {}; telling._hooks = lambda: _Hooks(_hk())
+    telling._sessions_index = lambda *a, **k: {}; telling._hread.handoff_pane_row = lambda who, idx=None: ("p", {"sessionId": "sid", "startedAt": 1})      # a pane that is on this box
     try:
         verdict = telling.front_verdict("a8", "oliver-front", "progress")
     finally:
-        telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hooks = _ask, _pres, _tu, _hk
+        telling._front_turn.asked, telling.presence_here, telling._sessions_index, telling._hread.handoff_pane_row = _ask, _pres, _tu, _row
     check("the hold for a front agent whose person is away reads as it always did", verdict == ("hold", f"Oliver is not there for its pane ({telling.presence_minutes():g} min)"), verdict)
     logged: list[str] = []
     _vf, _fh, _hc, _ha, _fl = telling.front_verdict, telling._front_held_log, telling._held.can_fetch, telling._held.add, telling._front_board_line

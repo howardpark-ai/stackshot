@@ -18,6 +18,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core import invites as _invites
 from stackshot.core import members as _members
+from stackshot.web import page_title as _pt
 from stackshot.web.auth import app_accounts as _apps
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_is_board_client
@@ -94,10 +95,11 @@ def _auth():
             if _keys.is_key(token):
                 # An agent key (`ssk_...`): signed in by the board's own key store (service/agent_keys.py `sign_in`) and by nothing else, and only with `[agent_keys] mode` observe or enforce; otherwise (and for a key the
                 # store does not hold) it is refused, never passed on to the Google check below and never taken for the machine token or the owner: a key is nobody's Google token and does not leave the board.
-                got = _keys.sign_in(token, others=_asked_among_others())
+                from stackshot.service import member_scope as _scope      # at the call, as the key store above
+                got = _keys.sign_in(token, owns=_scope.owns_agent, others=_asked_among_others())
                 if got is None:
                     return None
-                marked = {"member": got.member} if got.member else {}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not
+                marked = {**({"member": got.member} if got.member else {}), **({"vm_held": True} if got.vm_held else {})}      # for the front door only (web/routes/door_verify.py): on this board the agent is the agent, marked or not
                 return AccessToken(token=token, client_id="agent-key", scopes=scopes, expires_at=None,
                                    claims={"via": _ident.KEY_VIA, "agent": got.agent, "board": got.board, "sid": got.sid, **marked})
             # compared as bytes: compare_digest raises TypeError on text with a non-ASCII character, which any client can send, and the app answered 500 instead of 401
@@ -144,6 +146,14 @@ def _auth():
             if key:
                 await self._upstream_token_store.delete(key=key)
             return None
+
+        def get_routes(self, *args, **kwargs):
+            """The library's sign-in routes, with the pages it draws itself (the Allow page, its error pages) titled and iconed as every other page (web/page_title.py)."""
+            routes = super().get_routes(*args, **kwargs)
+            for route in routes:
+                if getattr(route, "app", None) is not None:
+                    route.app = _pt.restamped(route.app)
+            return routes
 
         async def _handle_idp_callback(self, request):
             """Google's answer. An app outside the full-access hosts gets its code only under an account that is held for it, from a page that names the account (app_accounts.py)."""

@@ -6,7 +6,7 @@ only counts, so the owner and the audit can see what the guards would refuse on 
 waiting.py, and the session registry, the fleet heartbeats and the project registry through the same modules the server uses), so the server, tools/model_guard_report.py and
 the tests share one copy.
 
-The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers, work_wait and the ASKED rows of the decision gates, rows too, are not in GUARDS: the report does not count them):
+The guards, each a key of GUARDS (a guard's finder and refusal sentences are its row of `rules`; next_defers, work_wait and the CALLED rows of the gates, rows too, are not in GUARDS: the report does not count them):
   mover          an alive item names a mover who is the owner, a live session or the project's background agent (model.derive's defaults fill an unnamed one)
   wait_input     a wait names its input: a time its wake, an anchor the anchor and the event, an item the items it waits after, a relay the event, an event wait the fleet event (event_waits.py)
   post_wake      …and a post-wake mover who passes the same test as a mover (defaults count)
@@ -875,6 +875,9 @@ def has_wait_words(quote: Any) -> bool:
     return bool(q.strip()) and (_wt.park_words(q) or bool(_words_rx().search(q)))
 
 
+elsewhere: Callable[[str], str] = lambda _who: ""      # service/gates.py sets it: what a refusal says of a session that works on another board this server serves
+
+
 # ---------------------------------------------------------------------------------------------------------------- who can move an item
 class Ctx:
     """What a judgement reads that is not in the item: the clock, the shown form of an id and of a session, and a snapshot of the sessions and project pages (read once, on first
@@ -977,6 +980,8 @@ class Ctx:
         st = self.session_state(w)
         if st in ("live", "cloud", "blind"):
             return ""
+        if there := elsewhere(w):
+            return there
         return {"retired": "is a retired session", "gone": "is a session whose pane is gone", "unknown": "is no session the registry or the fleet knows"}.get(st, "is not a live session")
 
 
@@ -1002,8 +1007,8 @@ def _owner_display(meta: "dict[str, Any] | None" = None) -> str:
 # ---------------------------------------------------------------------------------------------------------------- the write rules: one table
 # `rules` is the one list of the rules, in the order a write meets them: each row holds the rule's key, the function that finds what breaks it and the sentence that refuses it. A finding
 # names no wording of its own beyond the values the sentence's {slots} take. First the text rules, which judge the words a write sets; then the state rules, the invariants of the
-# item as the write leaves it. Last the decision gates' sentences, which no `check` runs: their finders are in decision_gates, which raises each when a create or an update calls it (asked_refusal). This module does not import decision_gates: the
-# client reads this table with the standard library alone. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
+# item as the write leaves it. Last the sentences of the gates a create or an update calls by name, which no `check` runs: their finders are in decision_gates, field_gates and member_gates, which raise each (gate_refusal). This module does not import them: the
+# client reads this table with the standard library alone. The wait gates of the service (service/wait_gates.py and update_waits.py) have CALLED rows too, as has the options gate there. So have the cap on a wait's date and wait_basis (service/gates.py gate_cap and gate_wait_basis), the wait on a list (gate_waits and its helpers there, beside the update tool's own), and there the checks of what a create, update or complete call passes, the close and after. Rule.on says which items a state rule judges, and those run only when the write creates the item or sets a field of its state or wait, and the item's reading did not fail.
 @dataclass
 class Write:
     """One write as the rules read it: `check`'s arguments under the same meanings, the judged item's `meta`, `next_` (the lines of next this write is judged on), `needs`, `held`,
@@ -1047,21 +1052,26 @@ class Found(NamedTuple):
 
 class Rule(NamedTuple):
     key: str
-    find: "Callable[[Write], Iterator[Found]] | None"      # one Found per thing broken; None in an ASKED row, whose finder is its gate's, in decision_gates
+    find: "Callable[[Write], Iterator[Found]] | None"      # one Found per thing broken; None in a CALLED row, whose finder is its gate's
     say: "str | dict[str, str]"      # the refusal, a str.format template; a dict holds one per Found.variant
-    on: str = ""                     # "" a text rule; ASKED a decision gate; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
+    on: str = ""                     # "" a text rule; CALLED a gate's row; else a state rule, which reads Write.model and judges "any" item, only an alive one or only a waiting one
 
 
-ASKED = "asked"
+CALLED = "called"
 
 
 def _sentence(rule: Rule, slots: dict[str, Any], variant: str) -> str:
     return (rule.say[variant] if variant else rule.say).format(**slots)
 
 
-def asked_refusal(key: str, slots: dict[str, Any], variant: str) -> str:
-    """The refusal of the ASKED row `key`, its sentence filled with what the gate found."""
-    return "Refused: " + _sentence(next(r for r in rules() if r.key == key), slots, variant)
+def gate_words(key: str, slots: dict[str, Any], variant: str = "") -> str:
+    """The sentence of the CALLED row `key`, filled with what the gate found."""
+    return _sentence(next(r for r in rules() if r.key == key), slots, variant)
+
+
+def gate_refusal(key: str, slots: dict[str, Any], variant: str = "") -> str:
+    """The refusal of the CALLED row `key`: its sentence after "Refused: "."""
+    return "Refused: " + gate_words(key, slots, variant)
 
 
 def _sets(w: Write, *names: str) -> bool:
@@ -1393,6 +1403,264 @@ _SAY_OWN_ACTION = {
 }
 
 
+# the shape of options=[...] (service/wait_gates.py _gate_options)
+_SAY_OPTION_GAP = "option {i} has no {lacks}."
+_SAY_OPTION_FORM = (" Each option is one object with a label and a line: {form}. An example that passes: "
+                    'options=[{{"label": "Approve", "line": "Ship it now.", "recommended": true}}, {{"label": "Decline", "line": "Keep it as it is.", "recommended": false}}]')
+_SAY_OPTIONS = {
+    "not_list": "options must be a list: {form}",
+    "count": "options takes {least} to {most} entries, got {n}: {form}",
+    "not_object": "option {i} is not an object: {form}",
+    "gap": _SAY_OPTION_GAP + _SAY_OPTION_FORM,
+    "gap_keys": _SAY_OPTION_GAP + " It carries the key{s} {keys}; the form takes label, line and recommended only." + _SAY_OPTION_FORM,
+    "link": ("option {i} ({label}) carries a link ({hit}). An option is a clickable card that selects or unselects, so a link in it shows as raw text and can take the select click: "
+             "take the link out of the option and put it in the ask's Decide part, where a mockup goes as {mockup}; the option's line says in words what it is."),
+    "two_lines": "option {i} ({label}): its label and line are one line each",
+    "lone_letter": ("option {i} ({label}) opens with a lone letter ({lead}). The board letters the options itself (A, B, C by place in the list you give), so a letter in a label can cross its own: "
+                    "the same option could read as A on the card and B in the label. Name each design of a mockup by name, and use the same words in the mockup and in the options: label=\"One-line strip\", not \"B: one-line strip\"."),
+    "label_long": "option {i}'s label is longer than {most} characters; put the detail in its line",
+    "line_long": "option {i} ({label}): its line is longer than {most} characters; one sentence",
+    "same_label": "two options are labelled {label}",
+    "recommended": "exactly one option is recommended (recommended: true), got {n}",
+}
+
+
+# ---------------------------------------------------------------------------------------------------------------- the field and member gates' sentences
+_SAY_SUBJECT = {
+    "empty": "the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words.",
+    "long": ("the subject is {n} characters and the limit is {limit}. Reword it short (a title names the work in a few words, not a clipped sentence): "
+             "the detail goes in the description bullets (and the project page's timeline)."),
+    "cut": "the subject ends in \"...\" or an ellipsis, so it reads as cut. Reword it as a whole short title{at_most}; the rest of the thought goes in the description bullets.",
+}
+_SAY_RECYCLE_ITEM = ("a recycle is not an item. Flag the item whose change needs it: update(<item>, recycle=true), with the "
+                     "after-recycle check as its next; when no item covers the change, {when_idle}")
+_DESC_FIX = ("write short `- ` bullets, one fact each (at most {max_lines} lines of {line_max} characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); "
+             "details go on the project page")
+_DESC_LONG = "{field} bullet is {n} characters, the limit is {line_max} (a link's URL does not count): \"{line}\"; the server splits a long bullet "
+_SAY_DESCRIPTION_FORM = {
+    "lines": ("{field} has {n} lines, the limit is {max_lines}: cut {over} (merge related facts into one bullet, or move detail to the project page); "
+              "accepted form: `- Goal: <the result you want>` then short `- ` bullets, one fact each, at most {line_max} characters, {max_lines} lines in all, nested ones counted"),
+    "marker": "{field} line is not a `- ` bullet: \"{line}\"; " + _DESC_FIX,
+    "long_past_cap": (_DESC_LONG + "by itself while the result stays within "
+                      "{max_lines} lines, and here it would make {made}: cut {cut} line{s} (merge or drop facts, shorten the long bullets, or move detail to the project page) and send the call again; "
+                      "the longest: {longest}: shorten, merge or cut these first; " + _DESC_FIX),
+    "long": (_DESC_LONG + "at a sentence end or a space by itself, "
+             "and could not split this one (no ordinary space to cut at within a line: a word or link longer than a line, or text spaced only with non-breaking or wide spaces; a bullet with lines indented under it, "
+             "or more than {max_lines} lines once split); " + _DESC_FIX),
+}
+_SAY_DESCRIPTION_TOKEN = ("description contains {token!r} — a description is the live state, never a changelog, so {token!r} may not appear anywhere in it, in any case, even inside a longer word: \"{line}\". "
+                          "Write the state instead, e.g. `- PR 12 is merged and live`, not `- Done: PR 12 merged`")
+_GOAL = "the description must open with its goal, and {saw}."
+_GOAL_FORM = (" The subject names the work that closes the item and the first bullet the finished outcome it reaches: `- Goal: <the result you want, in a sentence>`; "
+              "a symptom, a cause or a trigger goes in a later bullet that opens `Problem:`. "
+              "Example: the symptom title “X fails when Y” becomes the task title “Make X work when Y”, with `- Goal: X works when Y` as the first bullet "
+              "and `- Problem: X fails when Y` as the second. `Goal:` is case-sensitive and sits right after the dash.{retry}")
+_SAY_GOAL = {
+    "plain": _GOAL + _GOAL_FORM,
+    "example": (_GOAL + " Send the description again with that bullet as the goal:\n{example}\n"
+                "If that bullet names a symptom, a cause or a trigger, write the finished outcome as the goal and move the bullet to a later bullet that opens `Problem:`." + _GOAL_FORM),
+}
+_SAY_BARE_URL = ("{field} has a bare URL ({url}) and the page may not draw it as a link. Write it as `[words](url)`, the words saying what the link opens "
+                 "(a URL in a code span or a fenced block is fine)")
+_SAY_BARE_BOARD_ID = ("{field} writes the item as {bad}, the old single-board id form, which does not say which board it means. Write {board}#{num} for an item of this board"
+                      "{this_item}, or the other board's name and number for an item of another board, and send it again")
+_SAY_NEXT_COMMAND = ("a next line is only a command: \"{line}\"{more}"
+                     ". A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`")
+_SAY_NEXT_NAMELESS = ("a line of next names no one: \"{line}\"{more}{hint}. One step is one action with one named actor: {fix}. "
+                      "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
+_SAY_NEXT_HASH = ("a line of next carries the commit hash {hash}: \"{line}\"{more}. A step says what to do next, never where the work stands: put the hash and the results on the project page "
+                  "(Current state or a timeline line) and write the action without them; a commit the step acts on follows its verb (`deliver <hash>`), and when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes")
+_SAY_NEXT_REPORT = ("a line of next reads like a report, {kind} (\"{words}\"): \"{line}\"{more}. A step says what to do next, never where the work stands: put the results on the project page "
+                    "(Current state or a timeline line) and write the action only, e.g. `my-x: release PR 12`; a step that waits on a state says its condition first "
+                    "(`my-x: tell the reviewer once PR 12 is live`)")
+_SAY_NEXT_LONG = {
+    "after_prefix": ("a line of next is {n} characters after its `<actor>: ` prefix, the limit is {limit} (a link's URL does not count): \"{line}\"; "
+                     "cut it by {over} character{s}: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; "
+                     "results and detail go on the project page (Current state or a timeline line)"),
+    "whole": ("a line of next is {n} characters in all, the limit for the whole line is {cap} (the {limit} counts after its `<actor>: ` prefix, which has {room} characters of room; "
+              "a link's URL does not count): \"{line}\"; next is one short line per next action, each naming who takes it, with a short name; results and detail go on the project page (Current state or a timeline line)"),
+}
+_SAY_MEMBER = {
+    "you_line": "the line `{line}` opens with `you:`, which names no member, and this board has several ({names}). Open it with the member's name, `{name}: …`",
+    "unnamed": ("this item waits on a member ({what}) and names none, and this board has several ({names}). Name the member: mover=<one of {names}>, or open the step's line "
+                "or a line of next with the member's name (`<member>: …`)"),
+    "two": ("the ask and the step of this item are for different members ({members}). An ask beside a step names the same member: "
+            "set mover=<one member> and open the step's line with that name"),
+}
+
+
+# the gates of a wait (service/wait_gates.py, update_waits.py): one row for each, a variant for each refusal
+_SAY_BOX_ONLINE = {
+    "restricted": "a box_online wait reads the state of a machine, which only a caller who runs the instance is given. Wait on a date or on another event",
+    "unknown": "box_online names a machine of the fleet and {machine!r} is not one; the machines are {known}",
+    "none_known": "box_online names a machine of the fleet and {machine!r} is not one; the server knows no machine yet",
+    "online": ("{fleet} is online now (its puller last checked in at {seen}), so there is nothing to wait for. If it is really down, the same write is accepted once {mins:g} minutes have passed since that "
+               "check-in, that is after {until}; otherwise hand the item to the step that follows, or wait for something that has not happened"),
+}
+
+# The argument gates of create, update and complete, and the close and after gates (service/gates.py): a variant that does not stand alone is a part another variant of its row takes in a slot.
+_SAY_NEEDS = {
+    "not_list": "needs is a list of decision, external and session names (or one comma-separated string)",
+    "kind": "needs {name!r} is not allowed here; the kinds are {kinds}",
+}
+
+_SAY_OBSERVERS = {
+    "not_list": "observers is a list of session names (or one comma-separated string)",
+    "unknown": "observer {name!r} names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists",
+}
+
+_SAY_TELL_HIM = (
+    "tell_him records that {member} asked a front agent to tell him about this item, so the write carries his own words: said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}], "
+    "checked against the transcript (an unchecked one is not enough). Without it nothing is recorded; tell_him=\"none\" takes an ask back without it.")
+
+_SAY_WORK_WRITER = (
+    "the status of a step on {item} is written by its mover ({owner}) or a session named in its needs ({named}); "
+    "{writer} is neither. Have its mover name you in needs (needs=[…, {writer!r}]), or pass the step to it.")
+
+_SAY_DRAFT_ARGS = {
+    "not_string": "draft is a string, the text exactly as {member} is to paste it",
+    "with_clear": "clear_draft drops the draft; it does not go with a new one",
+    "long": "draft is at most {max} characters (got {got}); a longer text goes in a document, and the step links it",
+}
+
+_SAY_DRAFT_HEAD = {
+    "no_draft": "draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out",
+    "no_gmail_link": "draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it",
+}
+
+_SAY_BRIEF_ARGS = {
+    "not_string": "brief is a string, the item's brief written as lines: Question, Recommendation, Next, Risk when there is a real one",
+    "with_clear": "clear_brief drops the item's brief; it does not go with a new one",
+    "long": "brief is at most {max} characters (got {got}); say less, and link a document for the rest",
+}
+
+_SAY_HAPPENED_ARGS = {
+    "not_string": "happened is a string, one sentence on what happened and why",
+    "long": "happened is one sentence of at most {max} characters (got {got}); say what happened and why in fewer words",
+}
+
+_SAY_STATE_ARGS = {
+    "withdraw_with_supplies": 'step="none" withdraws the step and supplies sets a wait on another item: pass one of them',
+    "step_form": "{why}{unsplit}",      # why is states.step_problem's
+    "unsplit": " (the server did not split it into lines of next: {note})",
+    "long": "{field} is one line of at most {max} characters — got {got}",
+    "step_and_supplies": "step is a step for the person it names and supplies says what another item gives this one (a wait on that item): pass one of them",
+}
+
+_SAY_MODEL_ARGS = {
+    "clear_clash": "clear_{flag} drops {dropped}; it does not go with a new {given}{instead}",
+    "kind_replaces": ". The new wait_kind takes the place of the stored kind: send this call again without clear_wait",
+    "kept": ", and for {stays}, which the item stores and would keep beside the new kind, send the new wait's own value or {nones} to drop {them}",
+}
+
+_SAY_AFTER = {
+    "not_list": "after is a list of item ids (or one comma-separated string)",
+    "missing": "after names {name}, which does not exist",
+    "self": "{item} cannot wait on itself",
+    "closed": "{other} is already {status}{outcome}; after names open items that must close first",
+    "loop": "a loop: {other} itself waits on {item}{after}, so {item} cannot wait on {other}{take}",
+    "loop_take": "; take {other} out of waits[{line}] or end its wait on {item} first",
+}
+
+_SAY_UNTIL = {
+    "ask_by_past": ("on a relay or event wait {param} is its ask-by day, YYYY-MM-DD with no time of day, and a day falls due at 00:00 of that day: {final} is already past (got {got!r}); "
+                    "give tomorrow at the earliest, {param}={tomorrow}"),
+    "shape": "until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({tz}), a real date (got {got!r})",
+    "past": "until must be in the future ({tz})",
+}
+
+_SAY_CLOSE = {
+    "missing": "closing {item} needs {missing}; {form}.{tail}",
+    "form": ('accepted form: complete(item_id="{item}", sender="my-x", outcome="done", reason="<one line: the end state and why it closes>", outcome_text="- <how it ended>"); '
+             'outcome is done | dropped | superseded, and superseded takes superseded_by="<board name>#M" too'),
+    "no_default": " {text}.",
+    "state_marked": " {item} is marked `State handling:`, so its outcome_text also needs the live data read: {hint}.",
+    "unrecorded": "outcome unrecorded means the item closed before the model with no outcome in its record; only the migration writes it. A close says how it ended: {outcomes}",
+    "outcome": "outcome must be one of {outcomes} — got {got!r}",
+    "reason_lines": "reason is one line: the end state reached and why the item closed",
+    "reason_long": ("the reason is {got} characters and the limit is {max}. Shorten it to the end state reached and why the item closed; "
+                    "the detail goes in the outcome_text bullets (and the project page's timeline).{cut}"),
+    "superseded_outcome": "superseded_by goes with outcome=superseded, not {outcome}",
+    "superseded_self": "{item} cannot be superseded by itself",
+    "superseded_missing": "superseded_by names {name}, which does not exist; name the item that replaces {item}",
+}
+
+_SAY_CLOSE_STEPS = (
+    "{item} is not closed and nothing is ticked. To close it now, mark {those} in the closing call itself: "
+    "update(item_id=..., status=\"completed\", outcome=..., reason=..., outcome_text=..., sender=..., dropped={n}) "
+    "(done={n} when {their} work was done; the complete tool takes no marks). Otherwise leave the item open: ask the session that owes {them} to finish, or mark your own steps with update (done=[n]). "
+    "A close ticks only the steps you wrote or that open with your name, and a step another session still owes stays open. Still open and not yours: {lines}{more}.")
+
+_SAY_WAIT_CAP = (
+    "a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
+    "A longer one needs {member}'s words behind it: ask {member} to answer on the item (his answer there counts until the item moves again); "
+    "or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
+    "(checked against the transcript, a message from the last {cap:g} days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
+    "pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
+
+_SAY_WAIT_BASIS = {
+    "completed": "a completed item waits for nothing; wait_basis goes with an open item's wake",
+    "no_wake": ("wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
+                "give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {member}'s words give) and the basis with it"),
+    "not_needed": ("wait_basis is not needed: this wake ({wake}) is {days:.0f} days out, within the {cap:g} days a wait may run "
+                   "([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none"),
+    "too_far": ("wait_basis stands for a wake at most {most} days from now, and this wake ({wake}) is {days:.0f} days out. "
+                "A wait that long is not a basis for the cap but a date to set again nearer the time"),
+    "length": "wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got {got}",
+    "date": ("wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day ({day}) to "
+             "{window} days after it: {why}. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; "
+             "a date years off, or one that is not on the calendar, is a way around the rule. "
+             "The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". "
+             "Send the same call again with wait_basis={example}, the date being the day the wait ends"),
+}
+
+_SAY_ITEM_ANSWERED = {
+    "missing": "item_answered names {item}, which does not exist",
+    "own": "{item} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)",
+    "closed": "{item} is already {status}, so no answer will come; nothing to wait for",
+    "no_decision": "item_answered names {item}, which asks no decision now (needs is {needs}), so no answer would come. Wait on its close with after=[{shown}], or name the item that asks it",
+}
+
+_SAY_EVENT_WAIT = {
+    "past_backstop": ("{field} {value} is not after now, so the event wait would end the moment it is stored. A day falls due at 00:00 of that day in the instance timezone, so today's date is already past: "
+                      "give a later day (tomorrow at the earliest) or a time later today"),
+    "foreign_release": "pr_released is release.sh's event and release.sh releases only {own}'s pull requests and those of [released.repos] ({why}); wait for {repo}#{n} with pr_merged {repo}#{n}",
+    "live": "PR #{n} is already merged and live, so there is nothing to wait for. Hand the item to the step that follows it, or wait for something that has not happened",
+    "merged": "{pr} is already merged, so there is nothing to wait for. Hand the item to the step that follows it",
+    "dead": "{pr} {dead}, so it will never merge",
+}
+
+_UNLISTED = "wait_anchor {url} is not on {whose}'s anchors list, so nothing watches it and the wait would end only at its backstop. Add the anchor first: "
+_SAY_ANCHOR_WAIT = {
+    "not_served": "wait_anchor {url} is never read for this board: {why}. {way}",
+    "no_hub": "wait_anchor {url} would never end this wait: this board runs no agent and no anchor-hub reads it. Set wait_kind to time with a date to look again.",
+    "shape": ("wait_anchor {url!r} is not an anchor shape the anchors tool accepts, so it can never be on the list ({shapes}). "
+              "Set wait_anchor to a link of one of those shapes, add it to the anchors list, then set the wait"),
+    "gmail": "wait_anchor {url!r} is a Gmail query the matcher cannot evaluate ({problem}), so it can never be on the list. {terms}",
+    "own_account": "wait_anchor {url} reads a person's own account or a channel directly, which a shared board never watches. {way}",
+    "unlisted_create": _UNLISTED + ("add it project-wide first: anchors(project=\"{project}\", add=[\"{url}\"]); or create the item without the wait, "
+                                    "then anchors(project=\"{project}\", add=[\"{url}\"], items=[<its id>]), then set the wait"),
+    "unlisted_update": _UNLISTED + "anchors(project=\"{project}\", add=[\"{url}\"], items=[\"{shown}\"]), then set the wait again",
+}
+
+_SAY_WAIT_LIST = {
+    "completed": "a completed item waits on nothing; waits goes with an open item",
+    "no_backstop": "a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait",
+    "later_day": ("waits=[] ends the list, and until={new} beside it would be a later day than the list's backstop day {old}: moving a date out is not progress. Send waits=[] alone to end the wait "
+                  "(or until={old} or earlier to wait on that date alone)"),
+    "single_waits": ("waits is a wait on a list and does not go with {names}: put each thing waited on in a line of waits and the backstop day in until ({form}); "
+                     "clear_wait=true ends a wait on its own"),
+    "mode_without_waits": "wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)",
+    "mode_with_clear": "wait_mode does not go with a clear of the list (waits=[])",
+    "line": "waits[{i}]: {why}",
+    "time_form": "waits[{i}]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({tz}), a real date (got {got!r})",
+    "time_past": "waits[{i}]: a time line's until must be in the future ({tz})",
+    "repeat": "waits[{again}] repeats waits[{first}] (the same {kind} line twice); give each wait once",
+    "no_backstop_day": "a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits",
+    "after_backstop": "waits[{i}] is a date ({until}) later than the backstop day {backstop}, so it could never arrive before the item comes back: give an earlier date or a later until",
+}
+
+
 def rules() -> tuple[Rule, ...]:
     """The table. A function and not a constant, so that the mutation run (tests/_refusal_mutants.py) follows the call from `check` into each rule."""
     return (
@@ -1451,14 +1719,49 @@ def rules() -> tuple[Rule, ...]:
         Rule("no_end", _wait_without_end, {
             "relay": _NO_END + ".{drop}",
             "other": _NO_END + " (a backstop date does the same).{drop}"}, on=_model.WAITING),
-        Rule("alternatives", None, _SAY_ALTERNATIVES, on=ASKED),
-        Rule("open_question", None, _SAY_OPEN_QUESTION, on=ASKED),
-        Rule("recommend_stance", None, _SAY_RECOMMEND_STANCE, on=ASKED),
-        Rule("mockup", None, _SAY_MOCKUP, on=ASKED),
-        Rule("long_link", None, _SAY_LONG_LINK, on=ASKED),
-        Rule("one_decision", None, _SAY_ONE_DECISION, on=ASKED),
-        Rule("design_link", None, _SAY_DESIGN_LINK, on=ASKED),
-        Rule("own_action", None, _SAY_OWN_ACTION, on=ASKED),
+        Rule("alternatives", None, _SAY_ALTERNATIVES, on=CALLED),
+        Rule("open_question", None, _SAY_OPEN_QUESTION, on=CALLED),
+        Rule("recommend_stance", None, _SAY_RECOMMEND_STANCE, on=CALLED),
+        Rule("mockup", None, _SAY_MOCKUP, on=CALLED),
+        Rule("long_link", None, _SAY_LONG_LINK, on=CALLED),
+        Rule("one_decision", None, _SAY_ONE_DECISION, on=CALLED),
+        Rule("design_link", None, _SAY_DESIGN_LINK, on=CALLED),
+        Rule("own_action", None, _SAY_OWN_ACTION, on=CALLED),
+        Rule("options", None, _SAY_OPTIONS, on=CALLED),
+        Rule("subject", None, _SAY_SUBJECT, on=CALLED),
+        Rule("recycle_item", None, _SAY_RECYCLE_ITEM, on=CALLED),
+        Rule("description_form", None, _SAY_DESCRIPTION_FORM, on=CALLED),
+        Rule("description_token", None, _SAY_DESCRIPTION_TOKEN, on=CALLED),
+        Rule("goal", None, _SAY_GOAL, on=CALLED),
+        Rule("bare_url", None, _SAY_BARE_URL, on=CALLED),
+        Rule("bare_board_id", None, _SAY_BARE_BOARD_ID, on=CALLED),
+        Rule("next_command", None, _SAY_NEXT_COMMAND, on=CALLED),
+        Rule("next_nameless", None, _SAY_NEXT_NAMELESS, on=CALLED),
+        Rule("next_long", None, _SAY_NEXT_LONG, on=CALLED),
+        Rule("next_hash", None, _SAY_NEXT_HASH, on=CALLED),
+        Rule("next_report", None, _SAY_NEXT_REPORT, on=CALLED),
+        Rule("member", None, _SAY_MEMBER, on=CALLED),
+        Rule("box_online", None, _SAY_BOX_ONLINE, on=CALLED),
+        Rule("item_answered", None, _SAY_ITEM_ANSWERED, on=CALLED),
+        Rule("event_wait", None, _SAY_EVENT_WAIT, on=CALLED),
+        Rule("anchor_wait", None, _SAY_ANCHOR_WAIT, on=CALLED),
+        Rule("wait_list", None, _SAY_WAIT_LIST, on=CALLED),
+        Rule("wait_cap", None, _SAY_WAIT_CAP, on=CALLED),
+        Rule("wait_basis", None, _SAY_WAIT_BASIS, on=CALLED),
+        Rule("needs", None, _SAY_NEEDS, on=CALLED),
+        Rule("observers", None, _SAY_OBSERVERS, on=CALLED),
+        Rule("tell_him", None, _SAY_TELL_HIM, on=CALLED),
+        Rule("work_writer", None, _SAY_WORK_WRITER, on=CALLED),
+        Rule("draft_args", None, _SAY_DRAFT_ARGS, on=CALLED),
+        Rule("draft_head", None, _SAY_DRAFT_HEAD, on=CALLED),
+        Rule("brief_args", None, _SAY_BRIEF_ARGS, on=CALLED),
+        Rule("happened_args", None, _SAY_HAPPENED_ARGS, on=CALLED),
+        Rule("state_args", None, _SAY_STATE_ARGS, on=CALLED),
+        Rule("model_args", None, _SAY_MODEL_ARGS, on=CALLED),
+        Rule("after", None, _SAY_AFTER, on=CALLED),
+        Rule("until", None, _SAY_UNTIL, on=CALLED),
+        Rule("close", None, _SAY_CLOSE, on=CALLED),
+        Rule("close_steps", None, _SAY_CLOSE_STEPS, on=CALLED),
     )
 
 

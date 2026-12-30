@@ -44,7 +44,6 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import fleet_events as fleetev
 from stackshot.fleet import inbox
 from stackshot.core import config as cfg
-from stackshot.service import telling
 from stackshot.web import publish as _web_publish
 from fastmcp.exceptions import ToolError
 _env.no_publish()
@@ -141,8 +140,7 @@ page = lambda name, sess, **kw: {"title": name, "name": name, "org": "home", "ta
 _stored_roles.backfill(T / "store")
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 _sr.TTL = 0
-(T / "fakepush.py").write_text("import sys\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nprint('delivered → ' + a[0])\n")
-telling.PUSH = [sys.executable, str(T / "fakepush.py")]
+_env.push_log(T)
 HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME
 push.SRC, push.Q = "msg", str(Q)
@@ -431,5 +429,80 @@ cl.checkin("host-b", [rec5(WAKE)], now=t6 + 10)
 check("…and once the mark is gone it is a running session of b: no `sleeping`, not gone, never on d", "sleeping" not in vw("b")[WAKE] and "gone" not in vw("b")[WAKE] and LV.idle_live(vw("b")[WAKE]) and WAKE not in vw("d"), (vw("b")[WAKE], sorted(vw("d"))))
 links5({SLA: iso(t5 + 10)}); cl.tick(now=t6 + 20)
 check("a sleeper whose mark goes before any report is no sleeper: the attribution ends at once, its row is back on the retired letter (with the normal rules from there)", SLP in vw("d") and SLP not in vw("b") and "sleeping" not in vw("d")[SLP], (sorted(vw("d")), sorted(vw("b"))))
+
+# ---- 6. a machine whose store the server does not read (a user's VM): its puller says who sleeps, over the real poll route
+from starlette.testclient import TestClient
+from stackshot.fleet import client, puller
+NAP_VM, UP_VM = uid(60), uid(61)
+marks, registry = T / "vm-sleeping", T / "vm-registry"
+for d in (marks, registry): d.mkdir()
+def live(*ids):
+    for f in registry.glob("*.json"): f.unlink()
+    for u in ids:
+        (registry / f"{u}.json").write_text(json.dumps({"sessionId": u, "name": f"work-vm-{u[-2:]}", "nameSource": "user", "pid": os.getpid(), "messagingSocketPath": "/dev/null"}))
+os.environ["SALA_SLEEP_DIR"] = str(marks)
+puller.cli_version = lambda recs: ""; puller.gbrain_version = lambda: ""; puller.head = lambda: ""; puller.slot_facts = dict
+HB = {"Authorization": "Bearer " + open(client.mint("host-v")).read().strip()}
+with TestClient(server.mcp.http_app()) as web:
+    def post(path, body, timeout=0):
+        r = web.post("/client/" + path, json=body, headers=HB)
+        return r.status_code, r.json()
+    client.post = post
+    live(NAP_VM, UP_VM); puller.once(str(registry), None, 0)
+    since = iso(NOW0 - 60)
+    (marks / NAP_VM).write_text(f"{since} work-vm-60\n"); (marks / ".mark.half").write_text("x"); (marks / uid(62)).write_text(f"{since} a-session-the-server-never-saw\n")
+    live(); puller.once(str(registry), None, 0)
+    letter = cl.load()["machines"]["host-v"]["letter"]
+    vm = lambda: json.loads((cl.VIEW / letter / "sessions.json").read_text())
+    check("a puller's mark: its sleeper is not gone and the row carries the time; a session neither live nor marked is gone", vm()[NAP_VM].get("sleeping") == since and "gone" not in vm()[NAP_VM] and vm()[UP_VM].get("gone"), vm())
+    check("a mark for a session the server does not hold makes no row", uid(62) not in st(), sorted(st()))
+    cl.tick(now=time.time() + 40 * DAY)
+    check("…and it is never expired: past dead_after and the horizon it is still there, asleep and not dead", vm()[NAP_VM].get("sleeping") == since and LV.gone_for(vm()[NAP_VM], time.time() + 40 * DAY) == 0, vm().get(NAP_VM))
+    tok_other = {"Authorization": "Bearer " + open(client.mint("host-w")).read().strip()}
+    web.post("/client/poll", json={"sessions": [], "sleeping": {NAP_VM: iso(NOW0), UP_VM: iso(NOW0)}, "wait": 0}, headers=tok_other)
+    check("another machine's token marks nothing on these rows", st()[NAP_VM]["sleeping"] == since and "sleeping" not in st().get(UP_VM, {}), (st()[NAP_VM], st().get(UP_VM)))
+    puller.once(str(registry), ["nobody"], 0)
+    check("a partial poll that does not list the sleeper leaves its mark", st()[NAP_VM].get("sleeping") == since, st()[NAP_VM])
+    (marks / NAP_VM).unlink(); live(NAP_VM); puller.once(str(registry), None, 0)
+    check("woken: the live report ends the mark", "sleeping" not in st()[NAP_VM] and "sleeping" not in vm()[NAP_VM] and "gone" not in vm()[NAP_VM], (st()[NAP_VM], vm()[NAP_VM]))
+    (marks / NAP_VM).write_text(f"{since} work-vm-60\n"); live(); puller.once(str(registry), None, 0)
+    (marks / NAP_VM).unlink(); puller.once(str(registry), None, 0)
+    check("a mark removed with no session behind it: gone from that poll, at the first check-in", "sleeping" not in vm()[NAP_VM] and vm()[NAP_VM].get("gone"), vm()[NAP_VM])
+
+# ---- 7. a session moved from the server's box to another machine: what the old one still says of it is not believed
+from stackshot.service import agent_state as _snap
+from stackshot.fleet import owners as _owners
+MV, MVN = uid(70), "work-moved"
+mv = {"uuid": MV, "name": MVN, "name_source": "user"}
+def old_marks(at=""):
+    (T / "links/a/sessions.json").write_text(json.dumps({MV: {"name": MVN, "url": "", "sleeping": at}} if at else {}))
+    os.utime(T / "links/a/sessions.json", ns=(time.time_ns() + links.n * 10**9,) * 2); links.n += 1
+def snapshot(pane="sleeping", why=""):
+    got = _snap.post(HOST, {"schema": 1, "written": time.time(), "agents": {MVN: {"state": "unknown" if why else "idle", "pane": pane, "why": why, "read": not why}}})
+    assert got[0] == 200, got
+row = lambda m: json.loads((cl.VIEW / cl.load()["machines"][m]["letter"] / "sessions.json").read_text()).get(MV)
+t7 = time.time()
+old_marks(); cl.checkin(HOST, [mv], now=t7)
+old_marks(iso(t7 - 30)); cl.checkin(HOST, [], now=t7)
+cl.checkin("host-n", [mv], now=t7 + 1)
+check("moved: with no ownership record, another machine's claim on a sleeper is still refused", row("host-n") is None and row(HOST).get("sleeping"), (row("host-n"), row(HOST)))
+_owners._save({MVN: {"machine": "host-n", "epoch": 1, "state": "owned", "at": 0}})
+check("moved: before the move, asleep on the server's box", fleetev.awake(MVN)[0] is False and row(HOST).get("sleeping"), (fleetev.awake(MVN), row(HOST)))
+cl.checkin("host-n", [mv], now=t7 + 1); cl.tick(now=t7 + 2)
+check("moved: reported by its new machine, the old box's mark on it is not read", "sleeping" not in row("host-n") and MV not in cl.sleeping_sessions(), (row("host-n"), cl.sleeping_sessions().get(MV)))
+check("…and it is awake", fleetev.awake(MVN) == (True, ""), fleetev.awake(MVN))
+snapshot()
+check("moved: the old box's agent-state saying its pane sleeps is not believed either", fleetev.awake(MVN) == (True, ""), fleetev.awake(MVN))
+snapshot(pane="", why="no live pane of this session on this box")
+check("…nor its saying it has no pane there", fleetev.awake(MVN) == (True, ""), fleetev.awake(MVN))
+snapshot(); cl.checkin("host-n", [], now=t7 + 3, sleeping={MV: iso(t7 + 3)})
+check("moved: asleep on the new machine, by that machine's word, it is asleep", fleetev.awake(MVN) == (False, f"its pane is asleep (since {iso(t7 + 3)})"), fleetev.awake(MVN))
+cl.checkin("host-n", [mv], now=t7 + 4)
+old_marks(); cl.tick(now=t7 + 5); old_marks(iso(t7 + 5)); cl.tick(now=t7 + 6)
+check("moved: a mark the old box makes only after the move is not read either", "sleeping" not in row("host-n"), row("host-n"))
+old_marks(); cl.checkin("host-n", [], now=t7 + 7); cl.checkin(HOST, [mv], now=t7 + 7); snapshot()
+check("moved back: the server box's agent-state speaks for it again", fleetev.awake(MVN) == (False, "its pane is asleep"), fleetev.awake(MVN))
+old_marks(iso(t7 + 8)); cl.checkin(HOST, [], now=t7 + 8)
+check("…and so does its mark", row(HOST).get("sleeping") == iso(t7 + 8) and fleetev.awake(MVN)[0] is False, (row(HOST), fleetev.awake(MVN)))
 
 print(("ok" if not fails else "FAILED") + f": sleeping scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -233,7 +233,7 @@ def with_history(meta: dict[str, Any], plan: dict[str, Any], now: float) -> dict
         return {**plan, "history": "", "dropped": []}
     old = _stall.log_of(meta)
     line = history_line(plan)
-    log = (old + [{"at": now, "text": " ".join(line.split())[:240]}])[-_up.LOG_KEEP:]
+    log = (old + [{"at": now, "text": one_line(line)[:240]}])[-_up.LOG_KEEP:]
     stall = dict(meta["stall"]) if isinstance(meta.get("stall"), dict) else {}
     stall["log"] = log
     dropped = [x for x in old if x not in log]
@@ -270,7 +270,7 @@ RENAMED_OPS = {"people": "members", "unpeople": "unmembers"}
 
 
 # ---------------------------------------------------------------------------------------------------------------- the server's side: the ops `members` and `unmembers` of the migration route (the first names of the two, `people` and `unpeople`, are read as these for one release: RENAMED_OPS)
-# Every function takes `S`, the server module (the running server passes `stamp.PassHost`): the item lock, the file helpers and the refusal shape are the migration route's own. One item at a time under its
+# Every function takes `S` (the running server passes service/migrations.py `pass_host()`): the item lock, the file helpers and the refusal shape are the migration route's own. One item at a time under its
 # lock, the file read and replaced whole with only the keys above (and the History log) changed (stamp._stamp_write), the file's times kept (a closed item is dated by its file), a sha256 check so a writer
 # that takes no lock is never overwritten, and an undo that puts back only what the pass left.
 def one(S: Any, gid: str, dry: bool = False) -> dict[str, Any]:

@@ -299,6 +299,18 @@
  "next-faults/unnamed": [
   "Refused: a line of next names no one: \"fix it\" (and 1 more). One step is one action with one named actor: open the line with who takes it: `<session>:`, `Oliver:` or the outside party's name. A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next"
  ],
+ "next-hash/one": [
+  "Refused: a line of next carries the commit hash dc35e3b: \"home-front: review head dc35e3b\". A step says what to do next, never where the work stands: put the hash and the results on the project page (Current state or a timeline line) and write the action without them; a commit the step acts on follows its verb (`deliver <hash>`), and when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes"
+ ],
+ "next-hash/two": [
+  "Refused: a line of next carries the commit hash dc35e3b: \"home-front: review head dc35e3b\" (and 1 more). A step says what to do next, never where the work stands: put the hash and the results on the project page (Current state or a timeline line) and write the action without them; a commit the step acts on follows its verb (`deliver <hash>`), and when the action needs that commit, make the words that name it a link ([that fix](<commit URL>)), which passes"
+ ],
+ "next-report/one": [
+  "Refused: a line of next reads like a report, a test count (\"12 tests\"): \"home-front: 12 tests passed\". A step says what to do next, never where the work stands: put the results on the project page (Current state or a timeline line) and write the action only, e.g. `my-x: release PR 12`; a step that waits on a state says its condition first (`my-x: tell the reviewer once PR 12 is live`)"
+ ],
+ "next-report/two": [
+  "Refused: a line of next reads like a report, a past-tense report (\"is merged\"): \"home-front: the fix is merged and live; tell the reviewer\" (and 1 more). A step says what to do next, never where the work stands: put the results on the project page (Current state or a timeline line) and write the action only, e.g. `my-x: release PR 12`; a step that waits on a state says its condition first (`my-x: tell the reviewer once PR 12 is live`)"
+ ],
  "nextlines/indented-first": [
   "NextFormError: next must start with a line naming who takes the step, not an indented, parenthesised or fenced line: written after another session's line it would read as part of that line"
  ],

@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
@@ -470,9 +471,14 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         tokens = []
     try:
         records = json.loads(_read(secrets / "clients.json")) if tokens else {}
-        tokens = [t for t in tokens if not (records.get(t.stem) or {}).get("jobs_only")]   # a jobs-only token is refused on whoami
+        tokens = [t for t in tokens if not (records.get(t.stem) or {}).get("jobs_only")]   # a jobs-only token is refused on whoami (401)
     except (OSError, ValueError, AttributeError):
         pass                        # no readable record: probe with the first file, as for any token
+    minted = bool(tokens)           # a machine token is there, so leaving it out below is no reason to ask for one
+    # one the server holds as a VM's board token is refused on whoami too (403), so it can say nothing about the route
+    prefix = _config.path_prefix(cfg)
+    by_name = bool(prefix) and urllib.parse.urlsplit(url).path.rstrip("/") == prefix and _config.WEB_CLIENT_API_UNDER_NAME.read(_get(cfg, "web", "client_api_under_name"), False)
+    tokens = [] if by_name else [t for t in tokens if not _config.vm_token_held(t.stem, cfg)]
     token = ""
     if tokens:
         try:
@@ -484,6 +490,10 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         pass                        # no machine polls this board: nothing to route or to hear from
     elif not url:
         out.append(("route /client/*", "[client] url is empty, so the route through the front door cannot be probed (and no puller knows where to poll)", "set [client] url to the board's own address"))
+    elif by_name and minted:
+        skips.append(f"{SKIP_HERE}: {PROBES[0]}: [client] url is the board's own name ({prefix}), where the server holds every machine token and refuses it /client/whoami, so the route was not probed")
+    elif not tokens and minted:
+        skips.append(f"{SKIP_HERE}: {PROBES[0]}: every machine token under client-tokens/ is a VM's board token ([vm_github] machine), which the server refuses on /client/whoami, so the route was not probed")
     elif not tokens:
         if not any(w == "route /client/*" for w, _, _ in out):
             out.append(("route /client/*", f"no client-tokens/*.token file under {secrets / 'client-tokens' if secrets else '[paths] secrets'}, so the route cannot be probed with the board's own token",
@@ -537,8 +547,11 @@ def skipped(skips: list[str]) -> list[str]:
 
 
 def on_two_boards(boards: list[_boards.Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
-    """{agent name: [(board name, project label), ...]} for each agent on the `agents` map of more than one distinct board of `boards` (`boards.agent_boards`; `unreadable` as there). Reads only."""
-    return {a: where for a, where in _boards.agent_boards(boards, unreadable).items() if len({b for b, _ in where}) > 1}
+    """{agent name: [(board name, project label), ...]} for each agent on the `agents` map of more than one distinct board of `boards` (`boards.agent_boards`; `unreadable` as there). A personal board's
+    user agent (`boards.user_agents`) acts across boards and is left out. Reads only."""
+    two = {a: where for a, where in _boards.agent_boards(boards, unreadable).items() if len({b for b, _ in where}) > 1}
+    users = _boards.user_agents(boards) if two else set()
+    return {a: where for a, where in two.items() if a.casefold() not in users}
 
 
 def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str, Any] | None) -> tuple[list[tuple[str, str, str]], list[str]]:
@@ -546,12 +559,12 @@ def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str,
     when it is known), each readable folder of its `[board_create] boards_dir` (the default one when `main` is not known) and this board itself. Reads only. The same agent twice inside one board is not this piece's concern."""
     boards: list[_boards.Board] = []
     if main is not None and (ms := _path(_get(main, "paths", "store"))) is not None:
-        boards.append(_boards.Board(_boards.MAIN, "", ms, _path(_get(main, "paths", "state")), ""))
+        boards.append(_boards.Board(_boards.MAIN, "", ms, _path(_get(main, "paths", "state")), "", _config.board_kind(main)))
     found, _ = _boards.readable_in(_boards.boards_dir_of(main or {}))
     boards += found
     own = _path(_get(cfg, "paths", "store"))
     if own is not None and not any(b.store and _real(b.store) == _real(own) for b in boards):
-        boards.append(_boards.Board(name or config.parent.name, str(config), own, _path(_get(cfg, "paths", "state")), str(config)))
+        boards.append(_boards.Board(name or config.parent.name, str(config), own, _path(_get(cfg, "paths", "state")), str(config), _config.board_kind(cfg)))
     seen: set[str] = set()
     boards = [b for b in boards if b.store is not None and not (_real(b.store) in seen or seen.add(_real(b.store)))]
     unreadable: list[tuple[str, str]] = []

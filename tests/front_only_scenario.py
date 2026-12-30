@@ -339,12 +339,10 @@ def part_ladder():
     from stackshot.anchors import anchors as _anc
     from stackshot.core import config as _cfg
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import handoff as handoff_svc
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
     from stackshot.web.tools import get as _wt_get
-    from stackshot.service import telling
     _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save
@@ -357,21 +355,10 @@ def part_ladder():
         if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
         return out
     writes.save = _save_inv
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     pushes = _env.push_log(T)
-    THREADS = []
-    _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while Oliver is away, so its checks read this
-    def _tell(gid, owner, note, tag="wake"):
-        TOLD.append([owner, note])
-        th = _real_tell(gid, owner, note, tag)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        while THREADS: THREADS.pop(0).join(30)
-        while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-        while THREADS: THREADS.pop(0).join(30)
+    drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
     def set_stall(**kw):
@@ -398,7 +385,8 @@ def part_ladder():
         """The CLI's own registry row of a pane on this box: an interactive pane, status busy | idle and when it changed (ms)."""
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))
     def no_row(who): (T / f"cli/{os.getpid()}-{who}.json").unlink(missing_ok=True)
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     OWN = _own_members.first_name()
     FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))
     ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
@@ -606,27 +594,15 @@ def part_project():
     from stackshot.core import members as _own_members
     from stackshot.router import routing as _routing, router as _router
     from stackshot.anchors import anchors as _anc
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.model import ids as _model_ids
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     OWN = _own_members.first_name()
     # every push to a session the server would make goes to a recorder: [session id, text]
     pushes = _env.push_log(T)
-    THREADS = []
-    _real_tell = telling.tell_woken
     TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while nobody is there, so its checks read this
-    def _tell(gid, owner, note, tag="wake", **kw):
-        TOLD.append([owner, note])
-        th = _real_tell(gid, owner, note, tag, **kw)
-        if th: THREADS.append(th)
-        return th
-    telling.tell_woken = _tell
-    def drain():
-        from stackshot.service import handoff_cold as hcold_svc
-        while THREADS: THREADS.pop(0).join(30)
-        while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-        while THREADS: THREADS.pop(0).join(30)
+    drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
     def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
     def texts(who, gid=None): return [p[1] for p in pushes_to(who, gid)]
     _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}
@@ -635,7 +611,8 @@ def part_project():
     _cfg.CFG["model"] = {"cold_call": False}
     def cli_row(who, status, at):
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     for w in (FM, FD, FS, BM, BD, BB, NM, ND): cli_row(w, "busy", now0)
     WAKE = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400))
     ASK = "Decide: a or b - Recommend: a - Stakes: none - By: no date"

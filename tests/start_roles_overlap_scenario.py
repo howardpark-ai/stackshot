@@ -112,7 +112,7 @@ stopped, took = run_start()
 names = [e[0] for e in events]
 check("6: the start itself runs neither the close marks nor the nested steps pass", "_close_marks_pass" not in names and "_nested_steps_pass" not in names, names)
 check("6: the hand-off repair still runs in the start, before the wake pass", "handoff_repair_pass" in names and names.index("handoff_repair_pass") < names.index("wake_pass"), names)
-check("6: two callbacks wait for the server to answer: the late passes and the first draw", len(server._stopping.AFTER_START) == 2 and server._stopping.AFTER_START[-1] is first_draw_stub, server._stopping.AFTER_START)
+check("6: three callbacks wait for the server to answer: the late passes, the purge of the saved rows and the first draw", len(server._stopping.AFTER_START) == 3 and server._stopping.AFTER_START[1] is server._kept_rows.start and server._stopping.AFTER_START[-1] is first_draw_stub, server._stopping.AFTER_START)
 late = []
 def late_pass(name, boom=False):
     def f(*a, **k):

@@ -39,7 +39,8 @@ database, GitHub issue/PR, …/releases or a repo root
 the item's checklist: one step per line, in order, opening with who takes it (`<session>:`, `{{OWNER}}:` or the
 outside party's name; a role may follow the name, `my-x (builder):`; a space follows the colon); a line naming no one
 (`Status:`) is refused, and a `- ` line under a named step belongs to it. {{OWNER}}'s steps are made by the server
-from the ask and the step and ticked by his answer: never write or mark them. Mark your step done=[n] when it is done
+from the ask and the step and ticked by his answer: never write them, and mark one only when his note on it finishes
+it. Mark your step done=[n] when it is done
 and dropped=[n] when it is no longer wanted; never reword an open step to add progress, and a parked item still has
 the open step its date leads to. Results, PRs, commit ids and test counts go on the project page, never in next. A job of several stages has its plan on the
 project page under a `Plan` heading, one list line per stage that names the stage's own item as `<board name>#N` (one item per stage,
@@ -54,9 +55,16 @@ left unmarked): keep the step as it is, mark it done=[n] when the work is finish
 new line (a step marked dropped=[n] may be replaced by a longer one); progress goes on the project page, never in a
 step (to give an open step other words, pass reword={n: "<new text>"}); (3) a write that leaves an item that stays
 open with no open step in next: name who takes the next step, keep one open step (a parked item's is the one its date
-leads to), or close the item with complete, which is exempt; {{OWNER}}'s server-made step counts. A step with a commit
-id, a test count, a merged, live or deployed status or a "since 09:30" stamp is written all the same and the reply
-notes it.
+leads to), or close the item with complete, which is exempt; {{OWNER}}'s server-made step counts; (4) a new or reworded step
+that quotes a commit id as a result (right after "merged", "pushed", "head", "at" and the like): put it on the project
+page, or link the words that name the commit. A hash the step waits on passes when the wait word is right before it
+("once <hash> reaches main"), and only the step's first line is read, not the indented lines under it; (5) a new or reworded step
+whose first line reads as a report: a test count with a result word on it ("12 tests passed", "3 tests failed", "12/12 tests"; "fix 3
+tests" passes, and the number in "PR 12" is no count), a past-tense report ("merged", "PR 12 deployed"), or "is/was/now/already/got/been
+live, merged, deployed or released"; none of these with a condition word before it (once, when, after, if, as soon as, check, confirm,
+verify, make sure ...); and an "at work since" stamp, with or without a condition word: write the action, and put the result on
+the project page. A step that work= makes is judged the same way by (4) and (5). A step with a bare
+"PR 12 live" or a bare "since 09:30" is written all the same and the reply notes it.
 
 ## text ITEM_FORM
 subject (a create's, or one an update sets): the work that closes the item, read at a glance as a task (an English
@@ -83,9 +91,9 @@ button. The command goes inside the line of the step that runs it, with words th
 looks like (restart the sync, `the command`; good: it prints ok); a line
 that is only a command shows as a step of its own and is refused. A command does not count to the line limit. A value he pastes, types or sends (a URL, a URI, an id, a name or message with spaces, or a command) stands alone in
 backticks and shows as a copy box (`paste `https://…``); one with spaces follows the word that hands it over (enter the
-name `…`, send `…`), so that it is not read as a command (a line that names a shell reads it as one), which alone names the machine it runs on; a name he clicks is written without backticks or in bold and stays inline, never a box. A line that starts
+name `…`, send `…`), so that it is not read as a command (a line that names a shell reads it as one), which alone names the machine it runs on; a name he clicks is written without backticks or in bold and stays inline, never a box. A web address he opens is written [name](url), never in backticks (a chrome:// one goes in backticks, since the board draws no link for it). A line that starts
 `{{OWNER}}:` and tells him to paste, enter or type a URL, path or id outside backticks is refused as `next line: …`: put the
-value alone in backticks so it shows as a copy box. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
+value alone in backticks so it shows as a copy box. A URL he only opens is no value to paste: write it `[words](url)`, a link, never in backticks. A next line that starts `{{OWNER}}:`{{ALIAS_PAREN}} and asks him to run something (an imperative run cue such
 as run, type, execute, enter, or a place phrase such as {{P_EX}}; a line where someone else runs it, "say go and I
 will run …", is not a cue) gets the command check{{P_CHK}} on create and update, refused as `next line: …`, and only
 for the lines the call sets: the command goes in backticks or a fence{{P_RUN}}. A line that only mentions a command,
@@ -164,7 +172,7 @@ against your transcript as before. (2) Proof he did a step {kind: "acted", quote
 session} with no tag: a message he sends while your session is working is an attachment entry (type queued_command,
 origin human): msg is that entry's uuid, quote a piece of its attachment.prompt verbatim; any other entry is refused.
 It is stored as Done-by, kind acted, and counts only as proof of steps he did within 24 hours after its date, never as
-his words or his decision.
+his words or his decision. An agent key marked VM-held is refused said, of either kind: the member answers on the board. Such a key may, with `update`, write again an open decision it raised itself and still holds: send ask, happened (one sentence on what changed) and options (when it has them) together with what changed (draft, draft_head, links), and nothing else; no part of the question can be emptied, the member is asked again and an answer to the old text is not taken.
 
 ## text CHECK_FORM trail
 check: what closes this item once the work handed to another session is done, a check the server runs itself every
@@ -283,7 +291,7 @@ The item's title, as a task, one short whole line of at most {{SUBJECT_MAX}} cha
 ## param DESCRIPTION
 The item's background as `- ` bullets, at most {{DESC_MAX_LINES}} lines, every line `- ` included at most
 {{DESC_LINE_MAX}} characters, live state only (never steps or commands): description="- Goal: the export finishes in
-under a minute\n- Problem: the nightly run takes 9 minutes". The first bullet opens `Goal:`, a
+under a minute\n- Problem: the nightly run takes 9 minutes". What finished looks like goes in a `- Done when: …` bullet: `Done:` and `Resolved:` read as a changelog and are refused. The first bullet opens `Goal:`, a
 symptom or cause goes in a later `Problem:` bullet, {{OWNER}}'s words go in a bullet such as `- {{OWNER}}: …`, and
 parallel bullets go under one parent bullet, indented two spaces. A longer bullet is split onto further lines, which
 count toward the {{DESC_MAX_LINES}}. Wording that must reach a reader as written (a post, an email or a message to send) goes between `{keep}` and `{/keep}`: the Korean copy leaves it untouched and no page shows the markers.
@@ -376,9 +384,9 @@ A close, or an answer that takes the ask off his move, drops them.
 brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text the mover writes when it asks for {{OWNER}}'s call or hands him a step, so he
 can decide or act from the item's panel without reading the item. Write it as these labeled lines, each on its own line: Question: (what he is asked to decide or do),
 Recommendation: (what you advise and why), Next: (what happens once he answers, as one real scenario with real names and numbers, never a description of the change),
-Risk: (what could go wrong and how likely; only when there is a real one), and, on a decision, Searched: (where you searched his earlier decisions, by the word items, search, page or timeline, and what you found, or "none found", and the number of each closed decision whose question matches this one, which the server finds itself and refuses the write without; if one already settles the question, raise no new ask). The panel still reads an older brief's Now, How to check and First said and folds them away; a
+Risk: (what could go wrong and how likely; only when there is a real one), and, on a decision or a step, Searched: (what you searched in his earlier answers and orders, by the word items, search, page or timeline, what you found and why none of it settles this, a bare "none found" is refused; on a decision also name each closed decision with a matching question, which the server finds; if something already settles it, ask nothing and act on it). The panel still reads an older brief's Now, How to check and First said and folds them away; a
 write that uses them is accepted, and the reply says so. His note on the item is answered in one more part, Answer: (your reply to his latest question or request, in a line or a few; a new answer replaces it, and a write that leaves it alone does not settle his note); a brief that holds only this part is fine on an item that has none. At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
-that puts the decision or step to him (needs="decision", with or without an ask; or step=, which makes the item his step). A create that puts a decision to him, or an update that leaves a decision put to him or a step for him, with no brief is refused, and the refusal says to add brief= to the same call; a write that creates a decision or changes its ask or options is also refused without a Searched: line, in the same refusal; one that clears the decision or step in the same write (needs="none", step="none"), a done or dropped step and an item that waits on no one of his are not. An update that leaves an
+that puts the decision or step to him (needs="decision", with or without an ask; or step=, which makes the item his step). A create that puts a decision to him, or an update that leaves a decision put to him or a step for him, with no brief is refused, and the refusal says to add brief= to the same call; a write that newly puts a decision or a step to him, or changes its ask, options or step text, is also refused without a Searched: line, in the same refusal, and so is one that adds or rewords a `{{OWNER}}:` next line on an item already on his move; one that clears the decision or step in the same write (needs="none", step="none"), a done or dropped step and an item that waits on no one of his are not. An update that leaves an
 already open decision's ask and options or step alone is not refused (an old decision or step gets its brief when it next changes; until then a write to a decision returns a hint line). Later writes that do not
 pass brief keep it; brief="none" (or update clear_brief=true) removes it. The panel on his home page shows the brief under the item's canvas (when it has one) and no longer repeats the
 home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision or step keeps no brief until a write that changes it gives one. An update that changes the step text (or his `{{OWNER}}:` next line) of an item that holds a brief, and passes no brief and no clear, is refused: the brief was written for the earlier step, and he would read the new step over it; write a brief for the new step in the same call (brief=), or clear the old one (clear_brief=true); a write that leaves the step as it is is not judged. Write the step, his next lines and the brief in the one language he reads: when they differ (Korean or English, read from the text outside backticks, links, names and ids) the reply carries a note saying which differ, and nothing is refused.

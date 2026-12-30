@@ -61,7 +61,8 @@ from stackshot.projects import keeper as _kp      # the keeper as a mark on one 
 from stackshot.model import item_project as _iproj      # an item's project by its permanent id: the page key read through the id
 from stackshot.core import boards as _boards      # the other boards' projects-own.json
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
-from stackshot.core import store as _cstore      # is_test: a test item is no recent item of a project
+from stackshot.core import store as _cstore      # read_items: the recent items of a project
+from stackshot.core.text import one_line
 
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
@@ -539,7 +540,7 @@ _RECENT: dict = {}                     # (store, 30-second bucket) → the recen
 
 
 def scopes() -> list:
-    return [str(x) for x in (_cfg.get("project_scopes", "order") or _SCOPES)]
+    return [str(x) for x in (_cfg.SCOPE_ORDER.raw() or _SCOPES)]
 
 
 _RETIRED_KEPT: tuple = ((), frozenset())        # (the setting and the defaults the words were made from, the words): made again only when either changed
@@ -549,7 +550,7 @@ def retired_statuses() -> set:
     """The page `status:` words that retire a project (lowercase): [project_scopes] retired_statuses, else _RETIRED. Asked tens of thousands of times in a pass, so the words are made once per value of the setting
     (a reload or a test that changes it is seen at the next call) and each caller gets its own set."""
     global _RETIRED_KEPT
-    v = _cfg.get("project_scopes", "retired_statuses")
+    v = _cfg.SCOPE_RETIRED_STATUSES.raw()
     key = (tuple(v) if isinstance(v, list) else None, tuple(_RETIRED))
     kept = _RETIRED_KEPT
     if kept[0] != key:
@@ -564,7 +565,7 @@ def page_status(entry: dict) -> str:
 
 
 def default_scope() -> str:
-    d = str(_cfg.get("project_scopes", "default") or "")
+    d = str(_cfg.SCOPE_DEFAULT.raw() or "")
     return d if d in scopes() else scopes()[0]
 
 
@@ -574,7 +575,7 @@ def _own_scope(e: dict) -> str:
     if org in sc: return org
     tags = e.get("tags") or []
     if isinstance(tags, str): tags = [tags]
-    by_tag = _cfg.get("project_scopes", "by_tag") or _BY_TAG
+    by_tag = _cfg.SCOPE_BY_TAG.raw() or _BY_TAG
     for t in tags:
         s = by_tag.get(str(t).strip().lower())
         if s in sc: return s
@@ -611,7 +612,7 @@ def derive_scope(key: str, entry: dict, reg: dict) -> str:
     (`_entry_scope`), then the same for the page its `hub:` line names and for the nearest page above it in the registry; else the default."""
     sc = scopes()
     if str(entry.get("scope") or "") in sc: return str(entry["scope"])     # the project record's entry names it
-    for pre, s in (_cfg.get("project_scopes", "by_prefix") or _BY_PREFIX).items():
+    for pre, s in (_cfg.SCOPE_BY_PREFIX.raw() or _BY_PREFIX).items():
         if key.startswith(pre) and s in sc: return s
     s = _entry_scope(entry)
     if s: return s
@@ -689,11 +690,6 @@ def name_line(entry: dict) -> str:
     return s if s and not SESSION_ID_RX.match(s) else ""
 
 
-def _own_names(key: str, entry: dict, reg: dict, name: str) -> list:
-    """The project names that are this page's own: its slug, and the project name of its agents (`_name_prefixes`, without the name line's own value, which is the very session being asked about)."""
-    return [key.rsplit("/", 1)[-1]] + [p for p in _name_prefixes(key, entry, reg) if p != name]
-
-
 def agent_gap(key: str, entry: dict, reg: dict) -> dict | None:
     """Is this page a project with no one to take its items: `type: project`, active, no sub-page, and no front agent on its `agents:` map (agent_records)? → None when it has one, or when it is something else. Otherwise
     {"kind": "no-agents-map" | "no-front-agent"}: a project lists its agents, a one-session project lists its one session as its one front agent, and a page with none has no one to take its items. Sub-pages are the registry's:
@@ -745,7 +741,7 @@ def with_made(reg: dict, marks_: dict | None = None) -> dict:
 
 def recent_items(reg: dict, now: float | None = None, days: int = LISTED_DAYS) -> dict:
     """key → how many board items (open or completed) were touched within `days` days (`updated` or `state_updated`), for the project the item
-    names and for every page above it in the registry (so a sub-page's items count for its project). Read from the item files of the store."""
+    names and for every page above it in the registry (so a sub-page's items count for its project). Read through the store's cached reader."""
     import time
     now = time.time() if now is None else now
     ck = (str(_store()), int(now // 30), days, len(reg))
@@ -754,28 +750,21 @@ def recent_items(reg: dict, now: float | None = None, days: int = LISTED_DAYS) -
         return dict(hit)
     first = (_cfg.page_dirs() or ["projects"])[0]
     out: dict = {}
-    try: dirs = sorted(d for d in _store().iterdir() if d.is_dir() and len(d.name) == 1 and d.name.isalpha())
-    except OSError: dirs = []
-    for d in dirs:
-        for p in d.glob("*.json"):
-            if p.name.startswith(".") or not p.stem.isdigit(): continue
-            try: it = json.loads(p.read_text(encoding="utf-8"))
-            except Exception: continue
-            if not isinstance(it, dict) or _cstore.is_test(it): continue      # a test item is no recent item of a project
-            try:
-                ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
-                if now - ts > days * 86400: continue
-                v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # metadata may be anything in a file written by hand; read through the item's project id
-            except (TypeError, ValueError, AttributeError): continue
-            if v.endswith(".md"): v = v[:-3]
-            if not v or _pr.is_id(v): continue         # a project with no page is stored by its id: no page above it to count for
-            if "/" not in v: v = first + "/" + v
-            parts = v.split("/")
-            ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
-            for k in list(ks):          # a page with a hub: line counts for its hub too (it is not a project of its own)
-                h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
-                if h and h in reg and h not in ks: ks.append(h)
-            for k in ks: out[k] = out.get(k, 0) + 1
+    for it in _cstore.read_items(_store()).values():      # no test item: it is no recent item of a project
+        try:
+            ts = max(float(it.get("updated") or 0), float(it.get("state_updated") or 0))
+            if now - ts > days * 86400: continue
+            v = str(_iproj.key_of(it.get("metadata") or {}) or "").strip().strip("/")      # metadata may be anything in a file written by hand; read through the item's project id
+        except (TypeError, ValueError, AttributeError): continue
+        if v.endswith(".md"): v = v[:-3]
+        if not v or _pr.is_id(v): continue         # a project with no page is stored by its id: no page above it to count for
+        if "/" not in v: v = first + "/" + v
+        parts = v.split("/")
+        ks = [v] + [k for k in ("/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)) if k in reg]
+        for k in list(ks):          # a page with a hub: line counts for its hub too (it is not a project of its own)
+            h = str((reg.get(k) or {}).get("hub") or "").strip() if isinstance(reg.get(k), dict) else ""
+            if h and h in reg and h not in ks: ks.append(h)
+        for k in ks: out[k] = out.get(k, 0) + 1
     _RECENT.clear(); _RECENT[ck] = dict(out)
     return out
 
@@ -839,7 +828,7 @@ def display_name_for(key: str, scope: str = "") -> str:
     alone: `<scope>-<slug>`, except that a slug already starting with `<scope>-` is its own name (projects/team-alpha with scope team → team-alpha; infra/hub with
     scope infra → infra-hub; projects/bar with scope lab → lab-bar). With no scope given, the scope [project_scopes.by_prefix] maps the key's prefix to, else the default scope."""
     slug = key.rpartition("/")[2]
-    scope = scope or next((s for pre, s in (_cfg.get("project_scopes", "by_prefix") or _BY_PREFIX).items() if key.startswith(pre) and s in scopes()), default_scope())
+    scope = scope or next((s for pre, s in (_cfg.SCOPE_BY_PREFIX.raw() or _BY_PREFIX).items() if key.startswith(pre) and s in scopes()), default_scope())
     return slug if slug.startswith(scope + "-") else f"{scope}-{slug}"
 
 
@@ -860,7 +849,7 @@ def _yaml_scalar(v: str) -> str:
     string. Quoted: anything with a colon, hash, quote or backslash, one starting with a character YAML gives a meaning (-, ?, [, !, &, *, …),
     an empty one, and a plain one YAML would read as a bool or null (yes/no/true/false/on/off/y/n/null/~, any case), a number (integer, float,
     hex, octal, binary) or a date/timestamp (YYYY-MM-DD…)."""
-    v = " ".join(str(v).split())
+    v = one_line(str(v))
     plain = re.fullmatch(r"[A-Za-z0-9][^:#\"'\\]*", v) and not _YAML_NOT_A_STRING.fullmatch(v)
     return v if plain else json.dumps(v, ensure_ascii=False)
 
@@ -890,10 +879,10 @@ def page_front(key: str, title: str, scope: str, now: float | None = None) -> di
     to the scope), status, created, display-name."""
     import time
     now = time.time() if now is None else now
-    orgs = _cfg.get("project_scopes", "orgs")
+    orgs = _cfg.SCOPE_ORGS.raw()
     orgs = [str(o) for o in orgs] if isinstance(orgs, list) else scopes()          # [project_scopes] orgs: the scopes a page names as its `org:` (every scope by default)
     org = scope if scope in orgs else default_scope()
-    tags = [t for t, s in (_cfg.get("project_scopes", "by_tag") or _BY_TAG).items() if s == scope and s != org][:1]   # a scope that is no org: the default's org + the tag that maps to the scope
+    tags = [t for t, s in (_cfg.SCOPE_BY_TAG.raw() or _BY_TAG).items() if s == scope and s != org][:1]   # a scope that is no org: the default's org + the tag that maps to the scope
     return {"title": title, "name": title, "org": org, "tags": tags,
             "display_name": display_name_for(key, scope),
             "created": datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
@@ -909,12 +898,12 @@ def new_page(key: str, title: str, scope: str, now: float | None = None) -> str:
     local = datetime.datetime.fromtimestamp(now, _cfg.tz())
     iso, pretty = local.strftime("%Y-%m-%d"), _pretty_date(local)
     mirror = str(_cfg.get("gbrain", "mirror_url") or "https://github.com/example/brain/blob/main/{key}.md")
-    tpage = str(_cfg.get("pages", "template_page") or "").strip().strip("/")              # [pages] template_page: the page holding the project template ("" = none named)
+    tpage = str(_cfg.PAGES_TEMPLATE_PAGE.raw() or "").strip().strip("/")              # [pages] template_page: the page holding the project template ("" = none named)
     from stackshot.projects import brains as _brains                                                               # the template page may sit in a second brain ([[brains]]): its own mirror
     tb = _brains.for_key(tpage) if tpage else None
     tlink = mirror.format(key=tpage) if tb is not None and tb.default else (_brains.mirror(tpage) if tb is not None else "")   # a second brain with no mirror: no link, never the default brain's
     stack = ("[[" + tpage + "]]" + (" ([GitHub](" + tlink + "))" if tlink else "")) if tpage else ""
-    rules = str(_cfg.get("pages", "rules_line") or "").strip()                           # [pages] rules_line: the bullet that links the rules ("" = none)
+    rules = str(_cfg.PAGES_RULES_LINE.raw() or "").strip()                           # [pages] rules_line: the bullet that links the rules ("" = none)
     where = "\n".join(x for x in [rules, ("- Page template: Part 2 of " + stack + ".") if stack else ""] if x) or "- Not written yet."
     made_from = f"from the project template of {stack}" if stack else "from the project template"
     y = lambda v: json.dumps(v, ensure_ascii=False)       # a JSON string is a valid double-quoted YAML scalar
@@ -1290,8 +1279,9 @@ def _server_fields(x: str | None) -> tuple[int, object]:
     return 2, f"the server did not give the project record ([{status}] {body[:300]}); this box's copy may be behind it, so it is not read"
 
 
-def main(a: list) -> int:
+def main(argv: list[str] | None = None) -> int:
     """`projects rename <old> <new>`: a page was moved, its project id follows (rename_page.py does this itself). `projects fields <project> | --all`: the read-through."""
+    a = sys.argv[1:] if argv is None else argv
     if a[:1] in (["-h"], ["--help"]):
         print(USAGE); return 0
     if len(a) == 3 and a[0] == "rename":
@@ -1312,4 +1302,4 @@ def main(a: list) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -1,11 +1,11 @@
 """checks.py: the done check, an item's `metadata.check`, and the pass that reads it.
 
 A check is one of a fixed list the server reads itself on its minute pass (a pull request merged, an item closed, a session on a lane, a systemd user unit active): when it passes the server closes the
-item, when it can no longer pass (a pull request closed unmerged) it records the wait as failed and tells the keeper at once. This module holds the forms and their parse (`parse_check`, `check_label`, `check_changed`), the readers
+item, when it can no longer pass (a pull request closed unmerged) it records the wait as failed and tells the keeper at once. This module holds the forms and their parse (`parse_check`, `check_label`; whether a write changed a check is core/lanes.py `check_changed`), the readers
 of each kind (`pr_merged`, `unit_active`, `lane_on`), the pass's own state in <state>/checks.json (`checks_load`) and the pass itself (`check_tick`, with `check_close`, `check_fail` and `check_wait`). The readers of
 a pull request's merged state are shared with the step proofs (service/proofs.py) and the event waits (service/event_waits.py): one record per pull request, one GitHub read.
 
-What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py, looked up when it runs, so a suite that replaces one on its owner module is the one called. A suite that replaces a function or a
+What it still reaches in web/ (the page publish, the session ids and the renderer's answer for whose move it is) comes through `Hooks` in service/checks_hooks.py, looked up when it runs, so a suite that replaces one on its owner module is the one called. A suite that replaces a function or a
 clock of this module sets it here (and `time` here, since this module reads its own).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -31,6 +31,7 @@ from stackshot.core import members as _members
 from stackshot.core import proc as _proc
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
+from stackshot.core.text import one_line
 from stackshot.github import ghsync as _gh
 from stackshot.github import pr_state as _prs
 from stackshot.model import activity as _activity
@@ -48,6 +49,7 @@ from stackshot.service.checks_hooks import hooks as _hooks
 from stackshot.service.store import _load, _load_open, _path
 from stackshot.waits import watchers as _watch
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core import atomic as _atomic
 
 
 # ----------------------------------------------------------------------------- the done check
@@ -121,18 +123,6 @@ def lane_codes_hint() -> str:
     return "; lanes such as " + ", ".join(_lanes.FALLBACK_CODES)
 
 
-def check_changed(new: Any, old: Any) -> bool:
-    """A write changed an item's check: the two stored strings differ once each lane word is read by its code (a re-sent old word over a stored one is no change)."""
-    return check_lane_shown(new or "") != check_lane_shown(old or "")
-
-
-def check_lane_shown(check: str) -> str:
-    """A stored lane check with its lane name in the current word (an old code in `lane box-a <old>` reads as the current one); any
-    other text as it is."""
-    parts = str(check or "").split(" ")
-    if len(parts) == 3 and parts[0] in ("lane", "sala_lane"):
-        parts[2] = lane_name(parts[2])
-    return " ".join(parts)
 # A unit name starts with a letter or a digit: one starting with "-" would read as an option to systemctl (-Hhost.service reaches
 # another host), and the argv puts "--" before it besides (the review of the first cut).
 DELIVERED_RX = re.compile(r"^m-[0-9a-f]{8}$")          # the id a message to a peer returns (sala chat delivered takes no other shape)
@@ -150,7 +140,7 @@ CHECK_GH: dict[str, Any] = {}       # "<api> <owner/repo>" → the ghsync client
 def parse_check(text: str, gid: str = "") -> str:
     """A done check as a session writes it → its stored form (the kind, then its argument, normalised); refused, with the valid
     forms, when it is none of them. `gid` = the item it is written on (item_closed may not name the item itself)."""
-    s = " ".join(str(text or "").split())
+    s = one_line(text)
     kind, _, arg = s.partition(" ")
     kind = kind.lower()
     bad = lambda why: ToolError(f"Refused: check {text!r}: {why}. check is {CHECK_HOW}")
@@ -201,7 +191,7 @@ def parse_check(text: str, gid: str = "") -> str:
 def check_label(check: str) -> str:
     """A stored check as a session reads it: an item_closed's id as shown (never the store id)."""
     kind, _, arg = str(check or "").partition(" ")
-    return f"item_closed {_gh.shown(arg)}" if kind == "item_closed" and arg else check_lane_shown(check)
+    return f"item_closed {_gh.shown(arg)}" if kind == "item_closed" and arg else _lanes.check_lane_shown(check)
 
 
 def check_shown(check: str) -> str:
@@ -442,7 +432,7 @@ def check_words(gid: str, item: dict[str, Any] | None = None) -> str:
     """The item's check line's tail for get and the replies: what the pass found last."""
     rec = checks_load()["items"].get(gid) or {}
     err = str(rec.get("err") or "")
-    cur = " ".join(str((meta_of(item or {})).get("check") or "").split())      # the note is true only of the check now on the item, while his decision is still open
+    cur = one_line((meta_of(item or {})).get("check"))      # the note is true only of the check now on the item, while his decision is still open
     met = f"; met, and waiting for {_mgates.asked_word((meta_of(item)) if item else None)}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
     seen = f"; the reply read as {rec['state']} at the last pass" if rec.get("state") and cur.startswith("delivered ") else ""
     return " (the server closes the item when it passes" + met + seen + (f"; not readable at the last pass: {err}" if err else "") + ")"
@@ -593,7 +583,7 @@ def check_tick(now: float | None = None) -> list[str]:
         if it is None:
             continue
         meta = meta_of(it)
-        check = " ".join(str(meta.get("check") or "").split())
+        check = one_line(meta.get("check"))
         if not check:
             continue
         keep = {"met": check} if (st["items"].get(gid) or {}).get("met") == check else {}     # the waiting note was written for this check: a pass that cannot tell (an error, a race) keeps the record, only a clean "not met" resets it
@@ -660,7 +650,7 @@ def check_tick(now: float | None = None) -> list[str]:
     st["github"] = {k: v for k, v in st["github"].items() if k in seen_refs}
     try:
         p = checks_path(); p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp"); tmp.write_text(json.dumps(st, indent=1) + "\n", encoding="utf-8"); os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps(st, indent=1) + "\n", tmp=p.with_suffix(".tmp"))
     except Exception as e:
         print(f"check: state not saved: {e}", file=sys.stderr, flush=True)
     if closed or failed:

@@ -242,12 +242,21 @@ A click in the canvas picks on the form (tests/decision_blocks_scenario.py) and 
         check("pick: the window answers from the carried form it holds", "canvasDecisionForm" in _uicv.FIT_JS and "canvasDecisionHello" in _uicv.FIT_JS)
 
         # ---------------------------------------------------------------- no adopted block: the item's own answer form shows
-        hide = [y for x in re.findall(r"([^{}]+)\{display:none!important\}", _uicv.CARRIED_CSS) for y in x.split(",")]
+        from stackshot.web.ui import render_css as _rcss
+        hide = [y for x in re.findall(r"([^{}]+)\{display:none!important\}", _rcss.CARRIED_CSS) for y in x.split(",")]
         check("fallback: the form's cards are hidden only after the script adopted a block (class cvadopted)", bool(hide) and all("cvcarried.cvadopted" in x for x in hide), hide)
         check("composer: the adopted form keeps its note box and Send", not any(x.endswith((".abox", ".abtns-send", "label", ".bfoot")) for x in hide), hide)
         check("fallback: the server never draws the adopted class, so the form shows until a block is adopted", not re.search(r'class="[^"]*cvadopted', r1.text + b1.text), "cvadopted")
         check("fallback: the window marks the form adopted only when a block asked and the form can answer", "if(has){F.classList.add('cvadopted')" in _uicv.FIT_JS)
         check("fallback: a block whose options the script does not count the same sends no hello, so nothing is adopted", script.index("opts.length!==st.labels.length)return") < script.index("canvasDecisionHello"), "order")
+
+        from stackshot.web.ui import render_brief as _rbrief      # the module that puts the card sheet on every page
+        check("fallback: the pages' card sheet ends with that rule", _rbrief._CARDS_CSS.endswith("\nform.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}\n"), _rbrief._CARDS_CSS[-300:])
+
+        import ast
+        tree = ast.parse(pathlib.Path(_rcss.__file__).read_text(encoding="utf-8"))
+        found = sorted(f"{n.module}.{a.name}" if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names)
+        check("render_css.py imports of the package only the asset reader, so it is on no import cycle", [n for n in found if n.startswith("stackshot")] == ["stackshot.web.ui.asset"], found)
 
         # ---------------------------------------------------------------- a decided item
         r5 = get("/items/5")

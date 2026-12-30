@@ -1,18 +1,6 @@
 """frontdoor_config.py: the `[frontdoor]` table, read and judged in one place.
 
-The front door (`stackshot/frontdoor/`) is a separate program: one MCP endpoint over several boards and a brain, behind a reverse proxy that
-tells it who is calling. Its settings live in the instance's config file, in the table `[frontdoor]` and one `[[frontdoor.backends]]` table per
-board or brain. Nothing else reads them, and an instance that does not run the front door has no such table and is told nothing.
-
-    settings, problems = parse(cfg)
-
-`settings` is what the front door runs with (always a value: a key that is missing or wrong reads as its default, or as empty when it has none),
-`problems` is one line for each thing a person should fix. The same lines are the front door's config notes (`notes`, which the start and
-`doctor` print with every other note) and what it says when it refuses to start (`blocking`): a front door without an identity header, a members
-file or a usable backend serves nobody, so it does not start; a backend entry that is wrong is left out and the others are served.
-
-The values are text and numbers only: this module opens no file and no network connection (the files are read by `stackshot/frontdoor/config.py`),
-and imports nothing but the config module, so the server and the clients that load the config do not import the front door.
+See docs/core-modules.md, "frontdoor_config.py": what `parse` returns and which problems block a start.
 """
 from __future__ import annotations
 
@@ -41,6 +29,16 @@ HEADER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")        # an HTTP header name, a
 NOT_AN_IDENTITY = frozenset({"authorization", "proxy-authorization", "cookie", "x-api-key", "host", "content-type", "content-length", "connection",
                              "transfer-encoding", "upgrade", "te", "keep-alive", "expect", "accept", "mcp-session-id"})
 _LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
+# What a member who is no admin is not offered unless `[frontdoor] member_withheld_tools` says otherwise: the tools that overwrite or delete with no history, can plant standing
+# instructions or approvals, or change settings others share.
+MEMBER_WITHHELD = frozenset((
+    "delete_page", "forget", "forget_fact", "learned_undo", "remove_link", "put_raw_data", "takes_update", "takes_resolve",
+    "put_skill", "delete_skill", "set_skill_policy", "correct", "memory_write", "memory_propose", "confirm_memory", "propose_decide", "action_propose",
+    "join_brain", "leave_brain", "sync_brain_skills", "household_add", "household_mark", "accept_wakeshift_terms", "onboarding_off", "set_memory_writeback",
+    "log_ingest", "bump_versions",
+))
 
 
 @dataclass(frozen=True)
@@ -93,6 +91,7 @@ class Settings:
     socket: str = ""              # the Unix socket the front door listens on in place of its port, "" = TCP
     members: dict[str, MemberRule] = dataclasses.field(default_factory=dict)      # {member: what the member is held to}
     member_faults: tuple[str, ...] = ()      # why `[frontdoor.members]` cannot be applied as written: the front door does not start with any
+    member_withheld: frozenset[str] = MEMBER_WITHHELD      # not offered to any member who is no admin, on top of their own table
 
     def boards(self) -> tuple[Backend, ...]:
         return tuple(b for b in self.backends if b.kind == "board")
@@ -383,7 +382,13 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
         if raw and not backends:
             out.append("[frontdoor] has no usable backend, so the front door does not start")
     rules, faults = _members(t.get("members"), backends)
-    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket), rules, tuple(faults)), out + faults
+    held = t.get("member_withheld_tools")
+    if held is None:
+        held = MEMBER_WITHHELD
+    elif not isinstance(held, list) or not all(isinstance(x, str) and _TOOL.fullmatch(x) for x in held):
+        faults.append("[frontdoor] member_withheld_tools is not a list of tool names")
+        held = MEMBER_WITHHELD
+    return Settings(True, host, port, ident_header, secret_file, members_file, float(hc), float(bt), pre.strip(), tuple(backends), _local.path_of(raw_socket), rules, tuple(faults), frozenset(held)), out + faults
 
 
 def blocking(settings: Settings) -> list[str]:

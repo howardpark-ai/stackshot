@@ -35,6 +35,7 @@ import tomllib
 from pathlib import Path
 
 from stackshot.core import proc as _proc
+from stackshot.core.text import one_line
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -98,7 +99,7 @@ def point_at_copy(store: str) -> Path:
 
 def short(text: str, n: int = 80) -> str:
     """A description on one line, cut to n characters with an ellipsis."""
-    t = " ".join(str(text or "").split())
+    t = one_line(text)
     return t if len(t) <= n else t[: n - 1].rstrip() + "…"
 
 

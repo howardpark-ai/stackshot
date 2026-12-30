@@ -1,27 +1,9 @@
 """lanes.py — the names of the fleet tool's lanes, read from the tool's own setting and never spelled in stackshot.
 
-The fleet tool (sala) names each lane by a code (`subscription-1`, `api`, `aws-platform`) and shows it by a display name; it renames a lane by
-changing the display name or by giving the lane a new code and keeping the old code as an alias. stackshot never writes either the plan name of a
-lane or its display name in its own text: it reads them from the tool's lane-names file, so a rename on the tool's side reaches the board with no change here.
+See docs/core-modules.md, "lanes.py": the lane-names file and each function.
 
-The file (written atomically by the tool; the same text comes from `sala lane names --json`, which stackshot never runs on a request path):
-
-    ~/.local/state/salamander/lane-names.json       (STACKSHOT_LANE_NAMES in the environment names another file)
-    {"lanes": [{"code": "<code>", "display": "<display name>", "aliases": ["<an old code>"]}, {"code": "api", "display": "<display name>", "aliases": []}, ...]}
-
-Every lane is listed, `aliases` is [] for a lane with none. The file is read again when its modification time or size changes, never otherwise (no
-read per call). A file that is missing, not JSON or not that shape is no data: a lane word is then taken as the code it is (after the fixed words
-below), a display name is the code, and one line on standard error says so, once for each state (a file that becomes readable and breaks again says so again).
-
-`code(word)` is the one comparison: the lane's code for a word that is its code or one of its aliases, else the word as written. Every comparison of
-two lane words goes through it, so an old word and the new one are one lane. `display_name(word)` is the name to show. `shown(word)` is the code with
-its display name beside it, for a line that names the lane to a reader who may not know the code.
-
-FIXED_ALIASES is a floor of old lane words, and it is read BEFORE the file: each old word with the code it became. So a stored lane check or a lane record written before a rename reads right while the file is missing (the
-tool's release and its file arrive separately) or older than the rename, and a file that still lists an old code as a lane does not split one lane in two: that row is
-read as the lane the floor names (listed under the new code, its display name kept). The floor holds codes only, never a display name; the file alone says what a lane is
-called. A word the floor does not name is the file's to resolve (its codes and aliases), else it is the word as written. FALLBACK_CODES is the floor's codes and the plain
-codes the tool has always had, for a message that must name valid lanes while the file is missing. Pure of the server and the store."""
+Never spell a lane's plan name or display name in stackshot's text; compare two lane words through `code`.
+"""
 from __future__ import annotations
 
 import json
@@ -131,6 +113,20 @@ def code(word: Any) -> str:
     low = s.lower()
     _, alias = _read()
     return FIXED_ALIASES.get(low) or alias.get(low) or s
+
+
+def check_changed(new: Any, old: Any) -> bool:
+    """A write changed an item's check: the two stored strings differ once each lane word is read by its code (a re-sent old word over a stored one is no change)."""
+    return check_lane_shown(new or "") != check_lane_shown(old or "")
+
+
+def check_lane_shown(check: str) -> str:
+    """A stored lane check with its lane name in the current word (an old code in `lane box-a <old>` reads as the current one); any
+    other text as it is."""
+    parts = str(check or "").split(" ")
+    if len(parts) == 3 and parts[0] in ("lane", "sala_lane"):
+        parts[2] = code(parts[2])
+    return " ".join(parts)
 
 
 def display_name(word: Any) -> str:

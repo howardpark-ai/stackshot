@@ -100,14 +100,13 @@ from stackshot.service import store as _service_store
 from stackshot.fleet import clients as _clients
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import wakes as wakes_svc
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import message as _wt_message
 from stackshot.service import telling
-from stackshot.service import handoff as handoff_svc
-handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
 def pane(who, uuid):
     """The CLI's own registry row of a pane on this box (the front agent's), and the prompt hook's stamp of the person's last message to it: `stamp(uuid, minutes_ago)`."""
     (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": uuid, "name": who, "status": "idle", "startedAt": int((time.time() - 7200) * 1000),
@@ -115,7 +114,7 @@ def pane(who, uuid):
 def stamp(uuid, minutes_ago):
     p = T / "state/prompts" / uuid; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{time.time() - minutes_ago * 60:.0f}\n")
 _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"
 MACH = "home-test"

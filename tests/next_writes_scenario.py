@@ -89,7 +89,6 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     from stackshot.web import render as _rmod
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import wakes as wakes_svc
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
@@ -104,7 +103,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         if m_.get("next", "").startswith("home-agent:"):
             m_["next_by"] = [[AGENT, NL.key_of(m_["next"])]]; p_.write_text(json.dumps(j_))
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     told = []
     _env.notices(lambda gid, owner, note, tag="wake": told.append((gid, owner, note, tag)))
     def refused(name, f, *want, i=None):
@@ -222,8 +221,8 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     r = upd(7, next="home-agent: run the migration by hand", dropped=[1])
     check("N3: a genuine rewording that is not the old text plus words passes (the old drops, the new is added)", [s for s, _ in st(7)][-2:] == ["dropped", "open"] and OPEN("home-agent: run the migration by hand") in st(7), (r, st(7)))
     # the board item part 3 (reviewer note d): the step marked dropped stays on the list, so the extended line that replaces it loses nothing
-    r = upd(55, next="home-agent: write the docs, builder at work since 23:28", dropped=[1])
-    check("N3 (d): the old step marked dropped and the extended line written passes: the old stays as dropped, the extended one is open", st(55) == [("dropped", "home-agent: write the docs"), OPEN("home-agent: write the docs, builder at work since 23:28")], (r, st(55)))
+    r = upd(55, next="home-agent: write the docs, then the examples", dropped=[1])
+    check("N3 (d): the old step marked dropped and the extended line written passes: the old stays as dropped, the extended one is open", st(55) == [("dropped", "home-agent: write the docs"), OPEN("home-agent: write the docs, then the examples")], (r, st(55)))
     r = upd(56, next="home-agent: write the docs and then merge it", done=[1])
     check("N3 (d): the old step marked done and the extended line written passes", st(56) == [("done", "home-agent: write the docs"), OPEN("home-agent: write the docs and then merge it")], (r, st(56)))
     refused("N3 (d): the extended line with the old step left unmarked is still refused, and the refusal says the old step carries no mark", lambda: upd(57, next="home-agent: write the docs (green on 3 of 4 jobs)"), "with words added", "left without a mark", "dropped=[1]", i=57)
@@ -268,7 +267,7 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     r = upd(17, done=[1])
     check("N6: his server-made open step counts: marking the session's last own step done on an item that asks him passes", ("done", "home-agent: build it") in st(17) and any(s == "open" and t.startswith("Oliver:") for s, t in st(17)), (r, st(17)))
 
-    # ---- N7: a step is an action, never a status (a note, never a refusal)
+    # ---- N7: a step is an action, never a status (a commit hash in a new line is refused; the rest are notes)
     ids = iter(range(18, 39))
     def n7(name, text, quiet=False, *want):
         i = next(ids)
@@ -279,14 +278,20 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
         note = "next reads like a report" in r
         ok = (not note) if quiet else (note and all(w in r for w in want))
         check(name, ok and f"home-agent: {text}" in mt(i)["next"], r)
-    n7("N7: a commit id is noted, naming the line, and the write goes through", "merge 015cc0de01 after the checks", False, "a commit hash", '"home-agent: merge 015cc0de01 after the checks"')
-    n7("N7: a test count is noted", "rerun the suite, 12 tests passed so far", False, "a test count")
-    n7("N7: a past-tense status at a line's start is noted", "merged to main", False, "a past-tense report")
-    n7("N7: `PR #12 merged` is noted", "PR #12 merged, release it", False, "a past-tense report")
-    n7("N7: a since-time stamp is noted", "watch the deploy, at work since 23:28", False, "a since-time stamp", "since 23:28")
-    n7("N7: `since 23:28` alone is noted", "review the run since 23:28", False, "a since-time stamp")
-    n7("N7: `at work since` is noted", "builder at work since the PR went up", False, "a since-time stamp")
-    n7("N7: a status word in the middle of a line is noted (`is live`)", "tell Oliver PR #12 is live", False, "a past-tense report")
+    hj = next(ids)
+    refused("N7: a commit id in a new line is refused, naming the hash, the line and the fix", lambda: upd(hj, next="home-agent: merge 015cc0de01 after the checks", dropped=[1]),
+            "the commit hash 015cc0de01", '"home-agent: merge 015cc0de01 after the checks"', "project page", "a link", i=hj)
+    for text, kind in (("rerun the suite, 12 tests passed so far", "a test count"), ("merged to main", "a past-tense report"), ("PR #12 merged, release it", "a past-tense report"),
+                       ("the export is merged and live; tell the reviewer", "a past-tense report")):
+        refused(f"N7: a new line that reads as a report is refused: {text!r}", lambda t=text: upd(hj, next=f"home-agent: {t}", dropped=[1]), "reads like a report", kind, "project page", i=hj)
+    wk = next(ids)
+    for text in ("watch the deploy, at work since 23:28", "builder at work since the PR went up"):
+        refused(f"N7: an `at work since` stamp is refused: {text!r}", lambda t=text: upd(wk, next=f"home-agent: {t}", dropped=[1]), "reads like a report", "a since-time stamp", i=wk)
+    wm = next(ids)
+    _update_svc._update(f"a{wm}", next="ops-check: watch it", dropped=[1], sender="ops-check")      # the sender of the next call has no open step, so its work status makes one
+    refused("N7: a step made from a work status is held to the same rule", lambda: upd(wm, work="12 tests passed"), "reads like a report", "a test count", i=wm)
+    n7("N7: `since 23:28` alone is noted, not refused (it scopes the action)", "review the run since 23:28", False, "a since-time stamp")
+    n7("N7: a bare `PR #12 live` is noted, not refused", "tell Oliver PR #12 live", False, "a past-tense report")
     n7("N7: `release PR #16` is an action and stays quiet (the PR number false positive)", "release PR #16", True)
     n7("N7: `merge PR #12 after green CI` is an action and stays quiet", "merge PR #12 after green CI", True)
     n7("N7: a condition before a status word is quiet (`once PR #12 is live`)", "tell Oliver once PR #12 is live", True)
@@ -297,8 +302,35 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     n7("N7: a hash that is the object of a wait is quiet (`when GitHub removes commit <hash>`)",
        "when GitHub removes commit 0201c0d (or support replies), trim the comment and close", True)
     n7("N7: a hash after `once` is quiet", "once 0202c0d reaches main, tag the release", True)
-    n7("N7: a hash that reports a merge is noted (`merge at <hash>`), a later `after` in another clause changes nothing",
-       "PR #7 re-checked, merge at 0202c0d; release after #5", False, "a commit hash", "0202c0d")
+    refused("N7: a hash that reports a merge is refused (`merge at <hash>`), a later `after` in another clause changes nothing",
+            lambda: upd(hj, next="home-agent: PR #7 re-checked, merge at 0202c0d; release after #5", dropped=[1]), "0202c0d", i=hj)
+    refused("N7: a status sub-line with a hash is refused", lambda: upd(hj, next="home-agent: cover the gaps\n- at b900d16: 4 covered in code, 2 not", dropped=[1]), "b900d16", "at b900d16: 4 covered", i=hj)
+    refused("N7: two lines with a hash are one refusal that counts the second", lambda: upd(hj, next="home-agent: fix the faults (head dc35e3b)\n- based on head d041fc0cc; lines are still long", dropped=[1]), "dc35e3b", "(and 1 more)", i=hj)
+    refused("N7: a reword that adds a hash is refused", lambda: upd(hj, reword={1: "home-agent: fix the faults (head dc35e3b)"}), "dc35e3b", i=hj)
+    _update_svc._update(f"a{hj}", next="home-agent: review head dc35e3b", dropped=[1], sender="home-agent")      # a line stored before the check (a server's write is not judged)
+    r = upd(hj, next="home-agent: review head dc35e3b\nhome-agent: tell the reviewer")
+    check("N7: a stored line with a hash sent back unchanged is not refused", ("open", "home-agent: review head dc35e3b") in st(hj) and ("open", "home-agent: tell the reviewer") in st(hj), (r, st(hj)))
+    r = upd(hj, reword={2: "home-agent: review the fix"})
+    check("N7: a reword that takes the hash out passes", ("open", "home-agent: review the fix") in st(hj), (r, st(hj)))
+    def passes(name, f, has):
+        try:
+            r = f(); check(name, has(), r)
+        except ToolError as e:
+            check(name, False, str(e))
+    kj, old = next(ids), "home-agent: review head dc35e3b"
+    _update_svc._update(f"a{kj}", next=f"{old}\n  (waiting on CI)\nhome-agent: tell the reviewer", dropped=[1], sender="home-agent")      # stored before the check
+    noted = f"{old}\n  (CI is back)"
+    passes("N7: a stored step with a hash reworded with a changed note passes", lambda: upd(kj, reword={2: noted}), lambda: ("open", noted) in st(kj))
+    passes("N7: a stored step with a hash reworded to the same first line passes", lambda: upd(kj, reword={2: old}), lambda: ("open", old) in st(kj))
+    upd(kj, done=[2])
+    passes("N7: a done step with a hash sent again in a later next passes", lambda: upd(kj, next=f"{old}\nhome-agent: tell the reviewer"), lambda: ("open", old) in st(kj))
+    from stackshot.model import field_gates as _fg7
+    for text in ("cancel order 3f2a9c1e", "resume session 3f2a9c1e", "install the build released 20261228a", "run `git show 015cc0de01` on the server",
+                 "read [015cc0de01](https://github.com/o/r/commit/015cc0de01)", "once 0202c0d reaches main, tag the release"):
+        got = _fg7.next_hash_faults(f"home-agent: {text}", set())
+        check(f"N7: a hex string that is no quoted result is not refused: {text!r}", not got, got)
+    for text in ("review head `dc35e3b`", "pushed dc35e3b, wait for CI", "merged to main, 015cc0de01"):
+        check(f"N7: a commit id quoted as a result is refused: {text!r}", _fg7.next_hash_faults(f"home-agent: {text}", set()), text)
     from stackshot.model import next_rules as _nr7
     for ln, quiet in (("lane-example: when GitHub removes commit 0201c0d (or support replies), trim the comment and close", True),
                       ("lane-example: wait until 0203c0d is gone from the fork, then close", True),
@@ -317,10 +349,26 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
                       ("lane-example: until the 0204c0d is gone, hold", True)):
         hit = "a commit hash" in _nr7.report_signals(ln)
         check(f"N7: {'a hash that is waited on is quiet' if quiet else 'a hash that reports finished work is noted'}: {ln!r}", hit != quiet, _nr7.report_signals(ln))
+    for text in ("turn the export on as soon as PR #12 is live", "tell the reviewer once the export is live", "fix the PR 12 test", "rerun PR #12 checks",
+                 "review [the fix](https://github.com/o/r/commit/015cc0de01)", "merge [the branch with 12 tests](https://github.com/o/r/pull/12)", "run `grep -c '12 tests' run.log` on the server",
+                 "fix 3 tests", "re-check the 12 tests", "after PR 12 deployed, check it", "make sure it is live", "check whether PR 12 deployed", "confirm it is merged", "merge once all checks are green"):
+        got = _fg7.next_report_faults(f"home-agent: {text}", set(), "a create")
+        check(f"N7: an action is not refused as a report: {text!r}", not got, got)
+    for line in ("home-agent: 3 tests failed, look", "home-agent: all tests green", "home-agent: 12/12 tests, ship it", "ops-check: PR 12 deployed"):
+        got = _fg7.next_report_faults(line, set(), "a create")
+        check(f"N7: a report is refused: {line!r}", bool(got), got)
+    rj, past = next(ids), "home-agent: the export is merged"
+    _update_svc._update(f"a{rj}", next=past, dropped=[1], sender="home-agent")      # stored before the check
+    passes("N7: a stored report line sent back unchanged is not refused", lambda: upd(rj, next=f"{past}\nhome-agent: tell the reviewer"), lambda: ("open", past) in st(rj))
+    refused("N7: a reword into a report is refused", lambda: upd(rj, reword={2: "home-agent: 12 tests passed"}), "a test count", i=rj)
     i = next(ids)
-    r = upd(i, next="home-agent: build it\nOliver: merged to main, run `uptime` to confirm")
+    r = upd(i, next="home-agent: build it\nOliver: merged 015cc0de01 to main, run `uptime` to confirm")
     check("N7: a `Oliver:` line is exempt from the signals", "next reads like a report" not in r and "Oliver: merged" in mt(i)["next"], r)
-    r = mk(next="home-agent: merged to main, 015cc0de01")
+    before = files()
+    refused("N7: a create with a commit hash is refused", lambda: mk(next="home-agent: merged to main, 015cc0de01"), "015cc0de01")
+    check("…and nothing is created", files() == before, files())
+    refused("N7: a create with a past-tense report is refused", lambda: mk(next="home-agent: merged to main"), "reads like a report")
+    r = mk(next="home-agent: PR #12 live, release it")
     check("N7: a create notes it too and still creates", r.startswith("created") and "next reads like a report" in r, r)
     check("N7: the note says a step is an action and sends results to the project page", "project page" in _notes_tool._report_note("home-agent: merged to main") and "never a status" in _notes_tool._report_note("home-agent: merged to main"), None)
 
@@ -366,8 +414,6 @@ Internal writers (_update in service/update.py, _wt_create._create, create_item,
     check("a hold through the tool keeps the step it had (an item on hold has the step its wake leads to)", hd_(mt(48)) and st(48) == [OPEN("home-agent: build it")], (r, st(48)))
     wakes_svc.wake_pass(_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=10))
     check("the wake pass over the held item raises no refusal and leaves its step", not hd_(mt(48)) and st(48) == [OPEN("home-agent: build it")], (mt(48), st(48)))
-    check("the router never calls the two tools (they write through the server's own functions)",
-          not re.search(r"\bstackshot_(update|create)\(", pathlib.Path(STACK, "stackshot/router/router.py").read_text() + pathlib.Path(STACK, "stackshot/router/router_live.py").read_text()), None)
 
     print(("ok" if not fails else "FAILED") + f": next_rules scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 
@@ -421,7 +467,6 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     from stackshot.core import members as _own_members
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.service import migrations as migsvc
     from stackshot.service import handoff as handoff_svc
     from stackshot.web.tools import complete as _wt_complete
@@ -431,7 +476,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     from stackshot.service import telling
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture sessions the guards would judge; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
     def create(next, sender=MAIN, **kw):
@@ -679,8 +724,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
 
     # the owner-change notice: the line set, or that lines were removed, never someone else's head line
     told = []
-    _tw = telling.tell_woken
-    telling.tell_woken = lambda gid, to, line, tag="wake": told.append((to, line))
+    put_back = _env.notices(lambda gid, to, line, tag="wake": told.append((to, line)))
     gn = create(f"{ENG}: keeper line", sender=GEN)
     upd(gn, GEN, mover=ENG)      # the notice goes to the item's mover alone
     upd(gn, MAIN, next=f"{MAIN}: my line")
@@ -691,7 +735,7 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     told.clear(); telling.OWNER_HEARD.clear()      # one notice per item per window
     upd(gn, MAIN, next=f"{ENG}: keeper line")
     check("notice: setting a line identical to another session's says nothing about next", not any("set next:" in l for _, l in told), told)
-    telling.tell_woken = _tw
+    put_back()
 
     # the migration's own write: a nameless line given a name keeps its writer
     gm = _model_ids._norm_id(_wt_create._create(subject="[home] a thing", description=DESC, project=STK, owner=MAIN, next="nameless line").split()[1])     # a line stored before N1: only the server's own write can make one now

@@ -2,7 +2,7 @@
 
 The same idea as merge_log.py (a file of the hub's own, one small line per event, nothing for a session to receive, no read of GitHub of its own), for the other events that are visible activity
 on a pull request: a CI result (a failure, or a new head that passes, after a failure or after a green head: what the hub already reports), a comment by a person, a review (a review or a review comment), a merge, a commit (a new head commit of the pull request) and a verification verdict. `Hub.emit`, the
-funnel every event passes, appends the line (and `Hub.record`, for a merge the receiver finds out late: an anchor first read on a pull request that merged within the last day). The merge log stays as it is and keeps its own readers; this is a second file, `events.jsonl`, so a server that predates it never reads a line of
+funnel every event passes, appends the line (and `Hub.record`, for a merge the receiver finds out late: an anchor first read on a pull request that merged within the last day; that first read also records, unless the log holds them, the head's finished CI result and the pull request's verification verdicts of the last day, each at its own time). The merge log stays as it is and keeps its own readers; this is a second file, `events.jsonl`, so a server that predates it never reads a line of
 another kind as a merge. Each other board's server reads its own state folder, so the hub copies there the events of the pull requests that board anchors (`share`), and no other.
 
 One line per kind of event: {"ts": when the hub saw it, "repo": "owner/repo" as the anchor names it, "n": the pull request's number, "kind": ci_failed | ci_passed | comment | review | merged | opened | commit | verdict | verdict_fail,
@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
 from collections.abc import Iterable
 from datetime import datetime
@@ -50,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.anchors import merge_log as _ml
+from stackshot.core import atomic as _atomic
 from stackshot.core import config as _cfg
 
 # The hub's event types (core.GH_TYPES) that are activity, and the kind each is filed as.
@@ -238,9 +238,7 @@ def save_offset(offset: int) -> bool:
     try:
         p = offset_path()
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"offset": int(offset)}) + "\n", encoding="utf-8")
-        os.replace(tmp, p)
+        _atomic.write_text(p, json.dumps({"offset": int(offset)}) + "\n", tmp=p.with_suffix(".tmp"))
         return True
     except Exception:  # noqa: BLE001
         return False

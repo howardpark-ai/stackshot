@@ -62,7 +62,6 @@ def check(name, cond, got=None):
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import server
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -70,7 +69,7 @@ from stackshot.core import runner as _runner
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.projects import projects as _prj
-from stackshot.service import handoff as handoff_svc, handoff_cold as hcold_svc, stall as stall_svc, stall_tick as stalltick_svc, telling
+from stackshot.service import handoff as handoff_svc, handoff_cold as hcold_svc, stall as stall_svc, stall_tick as stalltick_svc
 from stackshot.service import store as _service_store
 try:
     from stackshot.core import passmemo as PM
@@ -78,8 +77,9 @@ try:
 except ImportError:                                  # before the change: every check that needs them fails, by name
     PM = FC = None
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-handoff_svc.CLI_SESSIONS = T / "cli"
+_env.no_owing_note()
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 PASS_OVER = threading.Event(); PASS_OVER.set()
 def _cold_stub(msg):
     """A cold call answers only after the pass that made it is over, as a real one does. One call runs at a time and a further one waits for the next pass, so a stub that answers at once would let the speed of its
@@ -89,17 +89,7 @@ def _cold_stub(msg):
 hcold_svc.COLD_RUNNER = _cold_stub
 PUSHLOG = T / "push.log"
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
-def _tell(gid, who, note, tag="wake"):
-    th = _real_tell(gid, who, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
-    while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices()
 
 # ---- counters on what a pass should do once
 COUNT = {"roles": 0, "unreadable": 0, "opens": {}}

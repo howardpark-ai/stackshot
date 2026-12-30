@@ -170,14 +170,14 @@ from stackshot.core import config as _cfg
 from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{PORT}", "host": NAME, "key_file": str(KEYF)}
 _cfg.CFG["sala_app"] = {}
 app = server.mcp.http_app()
 CLOCK = [0.0]
 _real_now = _signin._ui_now
-_signin._ui_now = lambda: _real_now() + CLOCK[0]
+_env.clock(lambda: _real_now() + CLOCK[0], "signin")
 PAGE = (("accept", "text/html"), ("sec-fetch-mode", "navigate"))
 
 

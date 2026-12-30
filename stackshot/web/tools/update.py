@@ -1,7 +1,8 @@
 """update.py: the `update` tool: the change of an existing item, its text, parameters and form pieces."""
 from __future__ import annotations
 
-from typing import Annotated, Any
+import dataclasses
+from typing import Annotated, Any, NamedTuple
 
 from fastmcp.exceptions import ToolError
 from pydantic import Field
@@ -20,7 +21,7 @@ from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.model.field_gates import _fleet_tool, _when_idle
 from stackshot.web.tools.notes import _off_map_note_item, _owner_param, _sender_required
-from stackshot.web.tools.text import _SEVERAL, _AFTER_PARAM, _ALIASES, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _HAPPENED_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text, _CHANGES
+from stackshot.web.tools.text import _SEVERAL, _AFTER_PARAM, _ALIASES, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _HAPPENED_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text, _CHANGES
 
 _ask_after_write = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -205,65 +206,87 @@ def stackshot_update(
     _sender_not_owner(sender)
     subject, description, gloss_note = _glossary.apply(subject, description)      # a retired role word with one term is rewritten; one with several is saved as written and the reply names its terms
     note = _owner_param("update", owner)           # step 4b: owner is accepted with a note until [model] owner_param_until, then refused
-    fixes: list[tuple[str, str, str]] = []; fix_note = ""
+    fixes: list[tuple[str, str, str]] = []
     status = _close_status(status, outcome, reason, outcome_text, superseded_by)      # before every gate that reads status
     _telling.HO_STATE.handback = set()      # the front agents this write's gate keeps as a hand-back (gates.fix_front_mover); the hand-off notice reads them
     try:
-        if _model.clean(mover) or _model.clean(then):
-            try:
-                item_ = _load(_norm_id(item_id, bare=True))
-                meta_ = (item_.get("metadata") or {})
-            except Exception:  # noqa: BLE001
-                item_, meta_ = None, {}      # an unknown item is _update's to refuse
-            proj_ = project or str(meta_.get("project") or "")
-            vals = {"mover": mover, "then": then}
-            words_ = _gates.lazy_said(said, sender)
-            _marked, _ends = _gates.step_marks(meta_, done, dropped, reword, work, sender), bool(clear_next) or str(status or "").strip().lower() not in ("", "open")      # a write that ticks, drops or rewords the holder's step (any form the tool reads), closes the item or clears next leaves no step for a hand-back to reach
-            for f_, v_ in list(vals.items()):
-                vals[f_], n_, fx_ = _gates.fix_front_mover(f_, v_, sender, proj_, str(meta_.get(f_) or ""), meta_, words_, item=item_, marked=_marked, ends=_ends)    # a front agent gets no hand-off notice: another session's value becomes the project's builder and the reply says so; the value the item already holds changes nothing; the same value sent again is kept as sent; a sibling front agent of the project, with the owner's words in said, is kept as sent and told
-                fix_note += n_; fixes += fx_
-            mover, then = vals["mover"], vals["then"]
-        list_in = _wlw.passed(waits) and not _wlw.clearing(waits)      # a wait on a list: its date is the backstop, read as an anchor or item wait's is, and it names its blockers (the lines)
-        if list_in:
-            old_ = [n for n, v in (("wake", wake), ("ask_by", ask_by), ("hold", hold)) if v and str(v).strip().lower() not in _ASK_NONE]
-            if old_:
-                raise _gates.waits_clash(old_)
-        wake, ask_by, until_wait, alias_used, alias_date = _gates.until_in(item_id, status, until, wake, ask_by, hold, "list" if list_in else wait_kind)     # the date as the gates below read it; wake, ask_by and hold are aliases of until
-        alias_ends = _wait_fixes._wait_alias_gate(alias_used)
-        try:
-            _stored_browser = _browser_wait.stored_texts(_load(_norm_id(item_id, bare=True)).get("metadata") or {})      # a reason the item stores and the call sends again is no new one (the service reads the same)
-        except Exception:  # noqa: BLE001
-            _stored_browser = []      # an unknown item is _update's to refuse
-        _why_browser = _browser_wait.refusal([wait_reason, wait_basis, wait_event, step], sets_wait=bool(wake or ask_by or hold or after or until_wait or list_in or wait_kind.strip() or wait_event.strip() or wait_basis.strip())
-                                             and str(status or "").strip().lower() not in ("completed", "closed", "done"), skip=_stored_browser)      # before the self-wait check asks a model: the service's own check (service/update.py) is the one every other route reaches
-        if _why_browser:
-            raise ToolError(_why_browser)
-        _gates.gate_self_wait(_norm_id(item_id, bare=True), sender, next_text=next, wake=wake, mover=mover, needs=needs, after=after or "", wait_kind=_wlw.judged_as(waits) if list_in else wait_kind, hold=hold, wait_basis=wait_basis, state="your-step" if step.strip() else "blocked" if supplies.strip() else "",
-                        status=status, wait_reason=wait_reason, clear_next=clear_next, clear_wake=clear_wake, clear_needs=clear_needs, clear_after=clear_after, clear_wait=clear_wait, clear_hold=clear_hold)   # before the item lock: it may ask a model
+        call, fix_note, park_note, alias_used, alias_date, alias_ends = _prepare(UpdateArgs.from_names(locals()), until)
         gid_ = _norm_id(item_id, bare=True)
-        live_ = (lambda g_, who_: _busy_live(g_, who_)) if _busy_live is not None else None
-        _gates.gate_busy_hold(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=needs, after=after or "",
-                              mover=mover, next_text=next, status=status, done=done, clear_hold=clear_hold, clear_wake=clear_wake, clear_wait=clear_wait, clear_needs=clear_needs, clear_after=clear_after,
-                              clear_next=clear_next, live=live_, read_at=_busy_read)      # before the item lock: an item its mover is moving is not paused
-        park_ = _gates.park_to_step(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=needs, after=after or "", mover=mover, next_text=next, status=status,
-                                   done=done, clear_hold=clear_hold, clear_wake=clear_wake, clear_wait=clear_wait, clear_needs=clear_needs, clear_after=clear_after, clear_next=clear_next, waits=waits, wait_basis=wait_basis, wait_event=wait_event, said=said, reason=wait_reason)      # before the item lock: a park never sits on a step its mover could start
-        park_note = ""
-        if park_ is not None:
-            next, park_note = park_["next"], park_["note"]      # the wait goes to a step of its own; the item stays alive on the build steps
-            hold, wait_kind, ask_by, wait_event, until_wait, wake, wait_basis = False, "", "", "", "", "", ""
-            _park_step.set_pending(park_["line"])
-        busy_note = _gates.busy_note_answer(gid_, hold=hold, next_text=next, reword=reword, mover=mover, live=live_)      # …and the proof for the reply note of a doing item whose next reads as a wait, read here, never under the item lock
         ask_pre = _gates.ask_pre(item_id)      # the ask that stands before this write, for its tail (the reminder, the ask-time check, an ask the author calls wrong)
         with _writes.session_write():
-            out = _update(UpdateArgs.from_names(locals())) + fix_note + gloss_note
+            out = _update(call) + fix_note + gloss_note
             out += park_note
             out += _wait_fixes._dated_step_after(gid_, bool(clear_wait or clear_hold or clear_wake or until.strip().lower() in _ASK_NONE))      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
             if alias_used:
-                out += _uw.alias_note(alias_used, _model.clean(alias_date), alias_ends, _backstop_field(item_id, status))
-            return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work) + _ask_page_note.note(gid_) + (_canvas_words_note.note(gid_) if (ask or options) else "") + _elsewhere_address_note.note(gid_) + (_page_marks_note.for_item(gid_) if options else "")
+                out += _uw.alias_note(alias_used, _model.clean(alias_date), alias_ends, _backstop_field(item_id, call.status))
+            return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(call.named()), work=work) + _ask_page_note.note(gid_) + (_canvas_words_note.note(gid_) if (ask or options) else "") + _elsewhere_address_note.note(gid_) + (_page_marks_note.for_item(gid_) if options else "")
     finally:
         _park_step.take_pending()      # a line the write did not take is not left for the next write of this thread
         _telling.HO_STATE.handback = set()      # the flag is this write's: a later write on this thread starts without it
+
+
+class Prepared(NamedTuple):
+    """The call the update tool hands the write, and what the reply says of how it was changed."""
+    call: UpdateArgs
+    fix_note: str                  # a mover or then that named a front agent
+    park_note: str                 # a park that went to a step of its own
+    alias_used: str                # the older name of until= the call used ("" when none), its date, and whether that name is ending
+    alias_date: Any
+    alias_ends: Any
+
+
+def _prepare(call: UpdateArgs, until: str) -> Prepared:
+    """The update tool's gates before the item lock, in their order: each refuses, or changes what the call passes on. `until` is the tool's parameter the write does not take. A park leaves its line for this thread's write (park_step.set_pending): the caller takes it back if the write does not."""
+    item_id, sender, status = call.item_id, call.sender, call.status
+    mover, then, wake, ask_by, hold, wait_kind, waits = call.mover, call.then, call.wake, call.ask_by, call.hold, call.wait_kind, call.waits
+    fix_note = ""
+    if _model.clean(mover) or _model.clean(then):
+        try:
+            item_ = _load(_norm_id(item_id, bare=True))
+            meta_ = (item_.get("metadata") or {})
+        except Exception:  # noqa: BLE001
+            item_, meta_ = None, {}      # an unknown item is the write's to refuse
+        proj_ = call.project or str(meta_.get("project") or "")
+        vals = {"mover": mover, "then": then}
+        words_ = _gates.lazy_said(call.said, sender)
+        _marked, _ends = _gates.step_marks(meta_, call.done, call.dropped, call.reword, call.work, sender), bool(call.clear_next) or str(status or "").strip().lower() not in ("", "open")      # a write that ticks, drops or rewords the holder's step (any form the tool reads), closes the item or clears next leaves no step for a hand-back to reach
+        for f_, v_ in list(vals.items()):
+            vals[f_], n_, fx_ = _gates.fix_front_mover(f_, v_, sender, proj_, str(meta_.get(f_) or ""), meta_, words_, item=item_, marked=_marked, ends=_ends)    # a front agent gets no hand-off notice: another session's value becomes the project's builder and the reply says so; the value the item already holds changes nothing; the same value sent again is kept as sent; a sibling front agent of the project, with the owner's words in said, is kept as sent and told
+            fix_note += n_; call.fixes.extend(fx_)
+        mover, then = vals["mover"], vals["then"]
+    list_in = _wlw.passed(waits) and not _wlw.clearing(waits)      # a wait on a list: its date is the backstop, read as an anchor or item wait's is, and it names its blockers (the lines)
+    if list_in:
+        old_ = [n for n, v in (("wake", wake), ("ask_by", ask_by), ("hold", hold)) if v and str(v).strip().lower() not in _ASK_NONE]
+        if old_:
+            raise _gates.waits_clash(old_)
+    wake, ask_by, until_wait, alias_used, alias_date = _gates.until_in(item_id, status, until, wake, ask_by, hold, "list" if list_in else wait_kind)     # the date as the gates below read it; wake, ask_by and hold are aliases of until
+    alias_ends = _wait_fixes._wait_alias_gate(alias_used)
+    try:
+        _stored_browser = _browser_wait.stored_texts(_load(_norm_id(item_id, bare=True)).get("metadata") or {})      # a reason the item stores and the call sends again is no new one (the service reads the same)
+    except Exception:  # noqa: BLE001
+        _stored_browser = []      # an unknown item is the write's to refuse
+    _why_browser = _browser_wait.refusal([call.wait_reason, call.wait_basis, call.wait_event, call.step], sets_wait=bool(wake or ask_by or hold or call.after or until_wait or list_in or wait_kind.strip() or call.wait_event.strip() or call.wait_basis.strip())
+                                         and str(status or "").strip().lower() not in ("completed", "closed", "done"), skip=_stored_browser)      # before the self-wait check asks a model: the service's own check (service/update.py) is the one every other route reaches
+    if _why_browser:
+        raise ToolError(_why_browser)
+    _gates.gate_self_wait(_norm_id(item_id, bare=True), sender, next_text=call.next, wake=wake, mover=mover, needs=call.needs, after=call.after or "", wait_kind=_wlw.judged_as(waits) if list_in else wait_kind, hold=hold, wait_basis=call.wait_basis, state="your-step" if call.step.strip() else "blocked" if call.supplies.strip() else "",
+                          status=status, wait_reason=call.wait_reason, clear_next=call.clear_next, clear_wake=call.clear_wake, clear_needs=call.clear_needs, clear_after=call.clear_after, clear_wait=call.clear_wait, clear_hold=call.clear_hold)   # before the item lock: it may ask a model
+    gid_ = _norm_id(item_id, bare=True)
+    live_ = (lambda g_, who_: _busy_live(g_, who_)) if _busy_live is not None else None
+    _gates.gate_busy_hold(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=call.needs, after=call.after or "",
+                          mover=mover, next_text=call.next, status=status, done=call.done, clear_hold=call.clear_hold, clear_wake=call.clear_wake, clear_wait=call.clear_wait, clear_needs=call.clear_needs, clear_after=call.clear_after,
+                          clear_next=call.clear_next, live=live_, read_at=_busy_read)      # before the item lock: an item its mover is moving is not paused
+    park_ = _gates.park_to_step(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=call.needs, after=call.after or "", mover=mover, next_text=call.next, status=status,
+                               done=call.done, clear_hold=call.clear_hold, clear_wake=call.clear_wake, clear_wait=call.clear_wait, clear_needs=call.clear_needs, clear_after=call.clear_after, clear_next=call.clear_next, waits=waits, wait_basis=call.wait_basis, wait_event=call.wait_event, said=call.said, reason=call.wait_reason)      # before the item lock: a park never sits on a step its mover could start
+    park_note = ""
+    next_, wait_event, wait_basis = call.next, call.wait_event, call.wait_basis
+    if park_ is not None:
+        next_, park_note = park_["next"], park_["note"]      # the wait goes to a step of its own; the item stays alive on the build steps
+        hold, wait_kind, ask_by, wait_event, until_wait, wake, wait_basis = False, "", "", "", "", "", ""
+        _park_step.set_pending(park_["line"])
+    busy_note = _gates.busy_note_answer(gid_, hold=hold, next_text=next_, reword=call.reword, mover=mover, live=live_)      # …and the proof for the reply note of a doing item whose next reads as a wait, read here, never under the item lock
+    call = dataclasses.replace(call, mover=mover, then=then, wake=wake, ask_by=ask_by, hold=hold, wait_kind=wait_kind, next=next_, wait_event=wait_event, wait_basis=wait_basis, until_wait=until_wait, busy_note=busy_note)
+    return Prepared(call, fix_note, park_note, alias_used, alias_date, alias_ends)
 
 
 def _close_status(status: str, *close_parts: str) -> str:

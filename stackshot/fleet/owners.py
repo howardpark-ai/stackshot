@@ -77,6 +77,15 @@ def _name(value: Any) -> str:
     return value if isinstance(value, str) and 0 < len(value) <= NAME_MAX and value == value.strip() and value.isprintable() else ""
 
 
+def owner(name: str) -> str:
+    """The machine that owns the session `name` (a record in state "owned"), "" for none or records that cannot be read."""
+    try:
+        r = _load().get(name)
+    except Unreadable:
+        return ""
+    return r["machine"] if r and r["state"] == "owned" else ""
+
+
 def deliverable(machine: str, live: dict[str, str]) -> dict[str, str]:
     """Of the sessions a machine reports (uuid → name), those whose lines it may be handed: a name with no record, or one this machine owns in state "owned". Records that cannot be read: none."""
     try:
@@ -143,3 +152,22 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str]) -> tup
         owners[new] = {**rec, "at": int(time.time())}
         _save(owners)
         return 200, {"ok": True, "name": new, "record": owners[new]}
+
+
+def check() -> None:
+    """Raises Unreadable when the records file is there and cannot be read."""
+    _load()
+
+
+def reassign(name: str, to: str) -> str:
+    """The server operator's move of a record to `to`, whoever owns it (tools/release_session.py): the epoch rises as on every change. → the machine it named
+    before; "" when there is no record or it names `to` already, and nothing is written. Raises Unreadable."""
+    with _locked():
+        owners = _load()
+        rec = owners.get(name)
+        if rec is None or rec["machine"] == to:
+            return ""
+        was = rec["machine"]
+        owners[name] = {"machine": to, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time())}
+        _save(owners)
+    return was

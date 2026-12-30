@@ -142,3 +142,15 @@ A job of `tests.yml` runs on GitHub's hosted runners (`ubuntu-latest`) unless a 
 The gate jobs (`changes`, `fast-check`, `proof`, `suites`) share one `runs-on:` expression: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event (a pull request, a `queue/**` push, a manual run on any branch) is hosted. While QUEUE_RUNNER names our runners, a job that follows it waits for a free queue runner, not for a GitHub-hosted one. Runners that go offline after the run read the variable leave it waiting, as they do the shards.
 A step that makes sense only on a hosted runner (it installs what a machine set up by hand would already have) is gated on `runner.environment == 'github-hosted'`, which is true
 exactly where the job runs on one. CONTRIBUTING.md, "Where CI runs", has the whole account.
+
+## VM builders' branches
+
+A builder in a VM makes branches that are pushed as `vm/<vm-name>/<branch>`. Their code never runs on a self-hosted runner: not on the pull request, and not in any merge-queue entry that holds it, its own or a later one stacked on it.
+
+- `.github/workflows/route.yml` decides once a run. It is hosted, checks out nothing and answers `self_hosted`. Every job whose `runs-on:` names a repository variable needs it (`needs: route`) and starts the expression with `needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' ||`. A job added without that fails `tests/vm_runner_scenario.py`.
+- A `route` job that fails or times out skips nothing: every job below it has a status function in its `if:`, reads no answer and is hosted.
+- A pull request: the head branch's name. A push or a manual run: hosted on `vm/**` and `queue/**`. `vm/` is matched in any letter case.
+- A merge-queue entry names no member's branch, so the decision walks the entry's merge commits from its head down to the default branch and reads the head branch of the pull request behind each one's second parent. A failed lookup, a commit that is not such a merge (another merge method), or a comparison longer than one reply is hosted.
+- What this rests on, outside these files: the delivery of a VM's branch refuses any change under `.github/` (a pull request runs its own copy of the workflows); every branch that carries a VM's commits is pushed under `vm/`, since the name is all GitHub sees; and no self-hosted runner carries the label `ubuntu-latest` or `windows-latest`.
+- So this holds only while the branch's workflows are unedited: a commit that reaches a `vm/` branch by another way and changes them can name any runner, and only a check on the runner itself holds against that.
+- Once reviewed and merged, the code is main's, and main's runs use the self-hosted runners as before.

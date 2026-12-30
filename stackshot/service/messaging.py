@@ -47,6 +47,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
 from stackshot.model import key_card as _key_card
+from stackshot.service import owner_ok as _owner_ok
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
 from stackshot.projects import projects as _prj
@@ -63,6 +64,7 @@ from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
+from stackshot.service import other_board as _other_board
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -71,6 +73,7 @@ from stackshot.waits import held as _held
 from stackshot.waits import quiet as _quiet
 from stackshot.waits import reports as _reports
 from stackshot.model.item import is_completed, is_open, meta_of
+from stackshot.core.text import one_line
 
 _FOR_OWNER = _members.for_mark()      # the first member's mark; a refusal aimed at one front agent names the member that agent acts as (`_front_member(name)`) and carries that member's mark (`_members.for_mark(...)`)
 def _marks_said() -> str:
@@ -333,18 +336,26 @@ def _dead_recipient(to: str, cands: list[dict[str, Any]], idx: dict[str, dict[st
         if not all(whys):
             return
         why = whys[0]
+    board = _other_board.works_on(name)
+    if board:
+        why = f"it works on the {board} board"
     if name and idx.get(to) is cands[0] and any(r.get("name") == name and r is not cands[0] and _lv.running(r) for r in idx.values()):
         raise Refused("session-id-use-name", f"Refused: the session with id {to!r} cannot receive this ({why}), but a pane named {name!r} is running under another id: address it by name, to={name!r}.")
     proj = _project_of_name(name, roles, idx)
     if proj:
         refused = (f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive. "
                    f"Send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
+        if board:
+            refused = (f"Refused: {name!r} {_other_board.works_there(name, board)}. "
+                       f"On this board, send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
         if _rr.takes_other(proj, name):
             raise _Retired(refused, name, proj, why)      # the router can pass it to another agent of the page: `_message` sends it there
         raise Refused("no-receiver", refused)                          # the page's only agent is this one: no receiver, the refusal goes back to the sender
     live = sorted({str(r.get("name")) for r in idx.values() if r.get("name") and _lv.present(r)})
     near = difflib.get_close_matches(name, live, n=3, cutoff=0.6)
-    raise Refused("dead-recipient", f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive, and no project page that reaches someone else could be told for it "
+    lead = (f"{name!r} {_other_board.works_there(name, board)}. On this board, no project page" if board
+            else f"{name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive, and no project page")
+    raise Refused("dead-recipient", f"Refused: {lead} that reaches someone else could be told for it "
                     f"(a project is addressed as to=projects/<slug>). " + (f"Did you mean {', '.join(near)}? " if near else "") + f"Panes right now: {', '.join(live) or 'none'}.")
 
 
@@ -373,8 +384,8 @@ def _answered_dir() -> Path:
 def _history(head: str, body: str) -> tuple[str, bool]:
     """One History line and whether its words were cut: `head` (who said it, to whom), a colon and the message's words, so that the whole line fits what an item keeps of one (quiet.CLIP), with an ellipsis where the words were cut
     (the ellipsis is inside the limit: `_clip_line` is asked for two characters less than the room, since it adds ` …` after the words it keeps, and `quiet.note` would otherwise cut the line again and drop it)."""
-    head = " ".join(str(head).split()) + ": "
-    words = " ".join(str(body).split())
+    head = one_line(str(head)) + ": "
+    words = one_line(str(body))
     room = max(20, _quiet.CLIP - len(head))
     if len(words) <= room:
         return head + words, False
@@ -394,7 +405,7 @@ def _note_onto(target: str, gids: list[str], text: str, kind: str) -> list[str]:
         try:
             with _writes.ITEM_LOCK:
                 it = _svcstore._load(gid)
-                if not is_open(it) or _key_card.asks_about(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
+                if not is_open(it) or _key_card.asks_about(it) or _owner_ok.record(it):      # the item about a caller's key shows no session's words (writes.key_item_guard)
                     continue
                 meta = dict(meta_of(it))
                 if _quiet.note(meta, time.time(), text):
@@ -418,7 +429,7 @@ def _keep_result_on_items(front: str, sender: str, raw: str, idx: dict[str, dict
         body = re.sub(r"\A\s*\[for [^\]\n]{1,40}\]\s*", "", raw)
         line, _cut = _history(f"{sname} sent {front} the result of work {front} handed over", body)
         kind = _activity.AUDIT if _activity.audit_writer([sender, sname], _writes.audit_writer_names()) else _activity.MESSAGE
-        _note_onto(front, gids, " ".join(str(line).split()), kind)
+        _note_onto(front, gids, one_line(str(line)), kind)
     except Exception as e:  # noqa: BLE001  — the line is an extra: the turn was delivered
         print(f"result turn: message to {front} not kept on its items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
@@ -437,7 +448,7 @@ def _write_on_items(target: str, sname: str, sender: str, raw: str, body: str, g
             done = ""
         return f"Not delivered: written onto {done or ', '.join(_gh.shown(g) for g in gids)} as a History line from {sname}, " + because
     kind = _activity.AUDIT if _activity.audit_writer([sender, sname], _writes.audit_writer_names()) else _activity.MESSAGE      # a background agent's report written onto the item is a message about the work, unless the audit sent it
-    text = " ".join(str(line).split())
+    text = one_line(str(line))
     stands = _note_onto(target, gids, text, kind)
     if not stands:
         return ""
@@ -997,7 +1008,7 @@ def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bo
     if origin or auth == "server" or fyi or question or reply_to.strip() or not raw or len(raw) > _hooks().msg_max():
         return none
     try:
-        board = _request_item_svc.asker_board(sender)
+        board = _other_board.asker_board(sender)
         if not board or not _hands_off_unrecorded(raw, _anc.session_roles()) or _only_informs(raw):
             return none
         idx = _sr._sessions_index()
@@ -1330,7 +1341,7 @@ def _written_before(shown: str, text: str) -> bool:
                 continue
             if at < floor:
                 break
-            if d.get("outcome") == outcome and " ".join(str(d.get("text") or "").split()) == want:
+            if d.get("outcome") == outcome and one_line(d.get("text")) == want:
                 return True
         return False
     except Exception:  # noqa: BLE001
@@ -1529,8 +1540,9 @@ _FORWARDING: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_fo
 def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth: str, origin: str, fyi: bool) -> str:
     """A message to a retired session (or a name no pane has) goes to the project it belongs to, as a message to the page key (the router rules it); the sender's reply says so in front of the usual
     answer ("held for the router — the router rules notice <id> …"), so it knows the receiver is retired and where the message went."""
+    board = _other_board.works_on(name)
     if _NO_REDIRECT.get():
-        raise Refused("reroute-to-retired", f"Refused: {name!r} is retired ({why})")
+        raise Refused("reroute-to-retired", f"Refused: {name!r} {_other_board.works_there(name, board)}" if board else f"Refused: {name!r} is retired ({why})")
     token = _FORWARDING.set(True)
     try:
         got = _message(project, raw, sender, auth, origin, fyi)
@@ -1539,7 +1551,8 @@ def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth
     seen = _REDIRECTED.get()
     if seen is not None:
         seen.append(name)          # a pass-on in progress (`_message_body`) learns that its agent was retired
-    return f"{name!r} is retired ({why}), so this went to its project {project!r} instead — {got}"
+    gone = f"{name!r} works on the {board} board" if board else f"{name!r} is retired ({why})"      # it went to the page: no words that ask for a second send
+    return f"{gone}, so this went to its project {project!r} instead — {got}"
 
 
 def _page_fold(key: str) -> str:
@@ -1660,9 +1673,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record), marked or not, whether or not the person is there, at most `[front] result_turn_cap_per_hour` times an hour per sender; `fyi` never is. The row of such a message carries `"result_turn": true`."""
     # g7 → for what is delivered and logged only: the gates, the length cap and the handover's naming
     # read the text as the sender wrote it (`raw`), so a message is refused, passed and names items exactly as it did before
-    pair = False
-    if _scope.held_member(auth) and not (pair := _scope.vm_pair(auth, sender.strip(), to.strip())):      # a member who is no admin of the instance, by any door (member_scope.py): no session takes their words, whatever `to`, `sender` or `reply_to` say
-        raise Refused("member-no-message", "Refused: a member's message reaches no session. Put it on a board item instead: the one it concerns, or a new one.")
+    direct = False      # `to` is the exact name of an agent a held member may write to
+    if _scope.held_member(auth) and not (direct := _scope.vm_pair(auth, sender.strip(), to.strip()) or _scope.own_back(auth, to.strip())):      # a member who is no admin of the instance, by any door (member_scope.py): no other session takes their words, whatever `to`, `sender` or `reply_to` say
+        raise Refused("member-no-message", "Refused: a member's message reaches no session but their own cos back. Put it on a board item instead: the one it concerns, or a new one.")
     to, raw, sender = to.strip(), text.strip(), sender.strip()
     to = _prj.to_key(to)                            # phase A: a project's id addresses it as its key does (an unknown id stays as written and is refused below)
     ref = to                                        # the target as the sender wrote it; push.py hands it to the inbox, which stores the permanent id it resolves to on the line
@@ -1692,7 +1705,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                           + _alone_or(f"{_members.first_name()}'s", "a member's") + " own messages carry no such mark")
         if fyi:
             raise Refused("question-with-fyi", "Refused: question=true and fyi=true together: a question asks something and an fyi asks nothing; send it with one of them")
-    fixed_to = to if pair else _resolve_page_key(to)      # a paired agent's name is never read as a page. Else a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
+    fixed_to = to if direct else _resolve_page_key(to)      # such an agent's name is never read as a page. Else a page key spelled another way (case, `projects/` for the directory, `-` for `/`) is the page it reads like, when only one does: counted as a correction, told in the reply
     if fixed_to != to:
         _calls.fixed("page-key", "")
         _tell(f"`{to}` is `{fixed_to}`; sent there")

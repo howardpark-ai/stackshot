@@ -75,7 +75,7 @@ hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
 ab_ = lambda m: _WT.stored_until(m) or m.get("ask_by")
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 telling.front_sender = lambda who: False
 BACK = "team-back"
 def bupd(i, **kw): return _update_svc._update(f"a{i}", sender=BACK, **kw)

@@ -67,12 +67,12 @@ from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import MSG_MAX  # noqa: E402,F401  — the message tool's cap
 from stackshot.core import atomic as _atomic
 from stackshot.core import proc as _proc
+from stackshot.core import flock as _flock
 from stackshot.core.datewords import ordinal as _ordinal
 from stackshot.core.text import one_line as _one_line
 
 KEEPER = "my-keeper"
 NO_FILES_NOTE = "no [[rulebook_scan.files]] table in [rulebook_scan]: nothing is scanned"
-DEFAULT_HELP_VERBS = ["op"]
 SALA_LIB = "~/salamander/lib"          # sala's code: lib/<verb>.sh holds each verb; a flag found there is a help-text gap, not a stale mention
 SALA_KEEPER = "my-sala-keeper"
 SENDER = "stackshot rulebook scan"
@@ -102,22 +102,20 @@ class Finding:
 def settings() -> dict[str, Any]:
     """[rulebook_scan] from the instance config, defaults filled in."""
     c = _cfg.get("rulebook_scan") or {}
-    files = [f for f in (c.get("files") or []) if isinstance(f, dict) and str(f.get("glob") or "").strip()]      # no table: no files, nothing is scanned (scan_all says so)
-    keeper = str(c.get("keeper") or "").strip() or KEEPER
-    terms = str(c.get("terms") or "").strip() or "tests/retired_terms.toml"
-    server = str(c.get("server") or "").strip() or "stackshot/web/server.py"
+    files = [f for f in (_cfg.RULEBOOK_FILES.of(c) or []) if isinstance(f, dict) and str(f.get("glob") or "").strip()]      # no table: no files, nothing is scanned (scan_all says so)
+    keeper = _cfg.RULEBOOK_KEEPER.of(c) or KEEPER
+    server = _cfg.RULEBOOK_SERVER.of(c)
     if server == "server.py":      # an instance config written before the package: server.py at the root only forwards, the tools are defined in the package's server
-        server = "stackshot/web/server.py"
-    hv = c.get("help_verbs")
+        server = _cfg.RULEBOOK_SERVER.default
     return {
-        "enabled": c.get("enabled") is True or str(c.get("enabled")).strip().lower() in ("true", "1", "yes"),
+        "enabled": _cfg.RULEBOOK_ENABLED.of(c),
         "files": [{"glob": str(f["glob"]).strip(), "keeper": str(f.get("keeper") or keeper).strip()} for f in files],
-        "terms": _rel(terms), "server": _rel(server),
-        "sala": str(c.get("sala") or "").strip() or "sala",
-        "help_verbs": [str(v) for v in hv] if isinstance(hv, list) else DEFAULT_HELP_VERBS,
-        "sender": str(c.get("sender") or "").strip() or SENDER,
-        "sala_lib": Path(os.path.expanduser(str(c.get("sala_lib") or "").strip() or SALA_LIB)),
-        "sala_keeper": str(c.get("sala_keeper") or "").strip() or SALA_KEEPER,
+        "terms": _rel(_cfg.RULEBOOK_TERMS.of(c)), "server": _rel(server),
+        "sala": _cfg.RULEBOOK_SALA.of(c),
+        "help_verbs": _cfg.RULEBOOK_HELP_VERBS.of(c),
+        "sender": _cfg.RULEBOOK_SENDER.of(c) or SENDER,
+        "sala_lib": Path(os.path.expanduser(_cfg.RULEBOOK_SALA_LIB.of(c) or SALA_LIB)),
+        "sala_keeper": _cfg.RULEBOOK_SALA_KEEPER.of(c) or SALA_KEEPER,
     }
 
 
@@ -700,12 +698,10 @@ def this_week(now=None) -> str:
 def run_weekly(cfg: dict[str, Any] | None = None, *, week: str = "", wfile: Path | None = None, **kw: Any) -> dict[str, Any] | None:
     """run(), but only when no scan has finished in this week; → None when this week's scan is already done. A lock on the week file's folder makes two
     runs started together scan once (the second waits, then sees the week recorded). A scan with a note held does not record the week; nor does one blind to a sala that exists, but a machine with no sala command does record it."""
-    import fcntl  # noqa: PLC0415
     wf = wfile or week_file()
     wk = week or this_week()
     wf.parent.mkdir(parents=True, exist_ok=True)
-    with open(wf.parent / ".weekly.lock", "a+") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with _flock.held(wf.parent / ".weekly.lock", mode="a+"):
         try:
             done = json.loads(wf.read_text(encoding="utf-8")).get("week", "") if wf.is_file() else ""
         except Exception:  # noqa: BLE001
@@ -735,7 +731,8 @@ def report(res: dict[str, Any], dry: bool) -> str:
     return "\n".join(out)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     a = list(argv)
     if a and a[0] == "run":
         a = a[1:]
@@ -766,4 +763,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import atomic as _atomic
 from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
@@ -694,12 +695,8 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
             return False
         gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ROLES.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ROLES.with_name(".roles.json.tmp")
-        tmp.write_text(json.dumps({"generated": gen, "sessions": sessions, **({"ids": ids} if ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, ROLES)
-        tmp = ROLES_OWN.with_name(".roles-own.json.tmp")      # written with the merged file, so its age is the merged file's: a board whose server stopped leaves a file the others stop reading
-        tmp.write_text(json.dumps({"generated": gen, "sessions": own_sessions, **({"ids": own_ids} if own_ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, ROLES_OWN)
+        _atomic.write_text(ROLES, json.dumps({"generated": gen, "sessions": sessions, **({"ids": ids} if ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), tmp=ROLES.with_name(".roles.json.tmp"))
+        _atomic.write_text(ROLES_OWN, json.dumps({"generated": gen, "sessions": own_sessions, **({"ids": own_ids} if own_ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), tmp=ROLES_OWN.with_name(".roles-own.json.tmp"))      # written with the merged file, so its age is the merged file's: a board whose server stopped leaves a file the others stop reading
     return True
 
 
@@ -796,13 +793,7 @@ def _roster_sync(now: float | None = None) -> bool:
             return False
         gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ROSTER.parent.mkdir(parents=True, exist_ok=True)
-        tmp = ROSTER.with_name(".roster.json.tmp")
-        try:
-            tmp.write_text(json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-            os.replace(tmp, ROSTER)
-        except BaseException:
-            tmp.unlink(missing_ok=True)      # a failed write leaves the old file whole and no temp file beside it
-            raise
+        _atomic.write_text(ROSTER, json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), tmp=ROSTER.with_name(".roster.json.tmp"), unlink_on_error=True)      # a failed write leaves the old file whole and no temp file beside it
     return True
 
 

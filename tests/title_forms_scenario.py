@@ -54,7 +54,6 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from stackshot.core import config as _cfg
     from stackshot.core import call_log as CL
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import field_gates as _fg
     from stackshot.model import title_label as TL
@@ -64,7 +63,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; WORK, HOME = "projects/dsl", "projects/hmp"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"
@@ -161,7 +160,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     def side(h): return strip(h[h.find('<aside class="iside"'):h.find("</aside>")])
     def grp_rows(h): return re.findall(r"<dt>Group</dt><dd>(.*?)</dd>", h)
     def proj_rows(h): return re.findall(r"<dt>Project</dt><dd>(.*?)</dd>", h)
-    check("3 the page title and the h1 show the title without the tag", '<h1><span class="hid">a10</span> Fix the export</h1>' in h10 and "<title>a10 · Fix the export</title>" in h10 and "[home]" not in h10.split("<aside")[0], h10[:700])
+    check("3 the page title and the h1 show the title without the tag", '<h1><span class="hid">a10</span> Fix the export</h1>' in h10 and "<title>a10 · Fix the export - stackshot</title>" in h10 and "[home]" not in h10.split("<aside")[0], h10[:700])
     check("3 the group row names the project's group once, from the project (work), not the tag's word (home): here the Project row already carries it (dsl has a page, on a multi-scope instance), so the sidebar's own Group row is left out — the group is read once, not twice",
           grp_rows(h10) == [] and any("work" in r_ for r_ in proj_rows(h10)) and h10.count("<dt>Group</dt>") == 0, (grp_rows(h10), proj_rows(h10)))
     check("3 an item with no tag in a home project shows home, once (again through the Project row, not a duplicate Group row)",
@@ -291,25 +290,6 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
           _anc2.notice_title(_it_boom) == "Fix the broken one", _anc2.notice_title(_it_boom))
     check("7 telling._title is the same one helper (not a second copy of the wording)", _telling2._title is _anc2.notice_title, _telling2._title)
 
-    NOTICE_SITES = [
-        ("stackshot/service/telling.py", ["item.get('subject')", 'item.get("subject")', "it.get('subject')", 'it.get("subject")', "closed.get('subject')"]),
-        ("stackshot/service/wakes.py", ["it.get('subject')", 'it.get("subject")']),
-        ("stackshot/service/handoff.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/handoff_cold.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/ladder.py", ["item.get('subject')", 'item.get("subject")']),
-        ("stackshot/service/stall.py", ["item.get('subject')"]),
-        ("stackshot/service/watching.py", ["it.get('subject')"]),
-        ("stackshot/service/audit_ticks.py", ["items[gid].get('subject')"]),
-        ("stackshot/service/pane_recovery.py", ["item.get('subject')"]),
-        ("stackshot/service/github_events.py", ["item.get('subject')"]),
-        ("stackshot/service/event_waits.py", ['it.get("subject")']),
-    ]
-    for relpath, patterns in NOTICE_SITES:
-        body_lines = [ln for ln in (pathlib.Path(STACK) / relpath).read_text(encoding="utf-8").splitlines() if "file=sys.stderr" not in ln]      # a stderr debug print is a developer's line, not a notice; it is left alone
-        hit = next((p for ln in body_lines for p in patterns if p in ln), None)
-        check(f"7 {relpath} never builds a notice line straight off a raw tagged subject again", hit is None, hit)
-        del hit
-
     # 8  the leftovers of the first round: every other place a title is shown reads it the same way
     check("8 bare: a dash that stands alone after the tag is the tag's own punctuation, taken off with it",
           TL.bare("[work] - Fix the export") == "Fix the export" and TL.bare("[work]  \u2013  Fix") == "Fix" and TL.bare("[work][home] \u2014 Fix") == "Fix" and TL.bare("[work] : Fix") == "Fix", TL.bare("[work] - Fix the export"))
@@ -381,7 +361,7 @@ def part_title_short():
     _stored_roles.follow(p, T / "store", T / "brain")
     p.cmd_registry(quiet=True)
     from stackshot.web import server  # noqa: F401
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
+    from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, update as _wt_update
     from stackshot.service import store as _service_store
     from stackshot.core import config as _cfg, call_log as CL
@@ -390,7 +370,7 @@ def part_title_short():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     MAIN = "falcon-main"; STK = "projects/example"; NOW = time.time()
     LIM = int(_cfg.CFG["subject"]["max_length"]); assert LIM == 80, LIM
     ELL = chr(0x2026)

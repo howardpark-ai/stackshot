@@ -9,8 +9,14 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
 
     _env.no_publish()      a write publishes nothing, whichever module asks (web.publish.PUBLISHER); it imports the web package, so it comes after write()
     _env.notices(take)     `take` gets every item notice (service.telling.tell_woken) and none is pushed, with no `take` they are dropped; returns the call that puts the earlier one back
+    _env.follow_notices(see)  every notice still goes through tell_woken, `see(gid, owner, note, tag)` reading it first; returns drain(), which waits for the sending threads and the hand-off cold starts
+    _env.publishes(call)   `call` takes every publish, whichever module asks (web.publish.PUBLISHER); returns the call that puts the earlier one back
     _env.push_log(T)       the delivery script (service.telling.PUSH) becomes a fake that records each push in `T/push.log` and reports it delivered; returns the reader of the recorded pushes
+    _env.no_push()         the delivery script (service.telling.PUSH) does nothing and reports nothing; returns the call that puts the earlier one back
+    _env.no_owing_note()   a write's reply says nothing of a page debt (web.page_debts._owing_note); returns the call that puts the earlier one back
+    _env.clock(read, "runners")  the clocks of the named areas (CLOCKS: runners, signin, access_log) answer `read()`, epoch seconds; returns the call that puts the earlier ones back
     _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
+    _env.client_id()       the board's sign-in client is "test-client" (web.auth.signin._ui_client_id) and nothing is registered at the server; `read()` answers in its place; returns the call that puts the earlier one back
 
     prefixes=True          prefixes = ["[work] ", "[home] "]
     transcripts=("a", "b") transcripts = ["tmp/a", "tmp/b"]
@@ -26,6 +32,12 @@ import os, pathlib, re
 import _instance
 
 RULEBOOK = "# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20
+
+
+# area -> (the modules whose clock it is, the name each holds it under)
+CLOCKS = {"runners": (("stackshot.web.runners", "stackshot.web.ui.runners", "stackshot.web.hosted", "stackshot.web.ui.hosted"), "_now"),
+          "signin": (("stackshot.web.auth.signin",), "_ui_now"),
+          "access_log": (("stackshot.core.access_log",), "_now")}
 
 
 def _sub(toml, pattern, line):
@@ -44,6 +56,33 @@ def push_log(tmp):
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
+def no_push():
+    import sys
+    from stackshot.service import telling
+    was = telling.PUSH
+    telling.PUSH = [sys.executable, "-c", "pass"]
+    return lambda: setattr(telling, "PUSH", was)
+
+
+def no_owing_note():
+    from stackshot.web import page_debts
+    was = page_debts._owing_note
+    page_debts._owing_note = lambda debtor: ""
+    return lambda: setattr(page_debts, "_owing_note", was)
+
+
+def clock(read, *areas):
+    import importlib
+    assert areas, "name the clock's area"
+    was = []
+    for area in areas:
+        modules, name = CLOCKS[area]
+        for module in map(importlib.import_module, modules):
+            was.append((module, name, getattr(module, name)))
+            setattr(module, name, read)
+    return lambda: [setattr(*held) for held in was] and None
+
+
 def no_publish():
     from stackshot.web import publish
     publish.PUBLISHER = lambda: None
@@ -56,11 +95,46 @@ def notices(take=lambda *a, **k: None):
     return lambda: setattr(telling, "NOTICE_STAND_IN", was)
 
 
+def follow_notices(see=None):
+    from stackshot.service import handoff_cold, telling
+    real, sending = telling.tell_woken, []
+
+    def tell(gid, owner, note, tag="wake", result=None):
+        if see:
+            see(gid, owner, note, tag)
+        thread = real(gid, owner, note, tag, result)
+        if thread:
+            sending.append(thread)
+        return thread
+
+    def drain():
+        for threads in (sending, handoff_cold.HO_COLD_THREADS, sending):      # a cold start sends notices of its own
+            while threads:
+                threads.pop(0).join(30)
+
+    telling.tell_woken = tell
+    return drain
+
+
+def publishes(call):
+    from stackshot.web import publish
+    was = publish.PUBLISHER
+    publish.PUBLISHER = call
+    return lambda: setattr(publish, "PUBLISHER", was)
+
+
 def sign_in(mode):
     from stackshot.web.auth import signin
     was = signin._auth_mode
     signin._auth_mode = lambda: mode
     return lambda: setattr(signin, "_auth_mode", was)
+
+
+def client_id(read=lambda: "test-client"):
+    from stackshot.web.auth import signin
+    was = signin._ui_client_id
+    signin._ui_client_id = read
+    return lambda: setattr(signin, "_ui_client_id", was)
 
 
 def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False, timezone="Asia/Dubai", rules=True, sessions=None):

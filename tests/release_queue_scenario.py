@@ -1260,7 +1260,7 @@ check("...and a group run older than that entry (an earlier entry's) is still no
 
 # ---- 20. jobs of the merge group waiting for a runner (RELEASE_RUNNER_WAIT, 20 min by default): said once, in the log, and nothing else
 # GitHub's Free plan runs 20 jobs at once, so a group's jobs can sit `queued` for most of an hour while the entry looks like a slow test run. The look is one read of the check runs of the group's head (status=queued), made
-# only on a cycle that read the PR in the queue, once the entry is RELEASE_RUNNER_WAIT s old and until it is told; a job's wait is its started_at. A failed read says nothing and stops nothing.
+# only on a cycle that read the PR in the queue, once the entry is RELEASE_RUNNER_WAIT s old and then every 5 min until it is told; a job's wait is its started_at. A failed read says nothing and stops nothing.
 def qreads(s): return [l for l in oc(s) if l.startswith("queued-check-runs")]
 def runner_lines(s): return [l for l in s["log"].splitlines() if "waiting for a runner" in l]
 RW = {"RELEASE_RUNNER_WAIT": "300"}
@@ -1278,13 +1278,13 @@ GQ25 = ",".join(["queued"] * 25) + ",merged"
 s = scenario("runner-wait-default", merge="ok", gq=GQ25, qjobs=json.dumps([{"name": "suites", "age": 0}]))
 check("the default cap is 20 min: the entry is read for 25 polls of 60 s, nothing is read before it is 1200 s old, and the line says 20 min", s["rc"] == 0 and len(runner_lines(s)) == 1 and "20 min" in runner_lines(s)[0] and len(qreads(s)) == 1, (runner_lines(s), qreads(s)))
 s = scenario("runner-wait-running", merge="ok", gq=GQ10, qjobs="[]", extra=RW)
-check("no job waits (they run): no line; the check runs are read at most once per 60 s poll, until the merge", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [] and 1 <= len(qreads(s)) <= 11, (runner_lines(s), len(qreads(s))))
+check("no job waits (they run): no line; the check runs are read every 5 min, not at every 60 s poll, until the merge", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [] and 1 <= len(qreads(s)) <= 2, (runner_lines(s), len(qreads(s))))
 s = scenario("runner-wait-readfail", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), qjobs_err="read", extra=RW)
 check("the read of the check runs fails every time: no line, nothing fails, the release merges and deploys", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [] and len(qreads(s)) >= 1 and len(enqueues(s)) == 1, (s["rc"], s["msg"], s["log"][-800:]))
 s = scenario("runner-wait-nonjson", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), qjobs_err="garbage", extra=RW)
 check("an answer that is not what GitHub gives: no line, nothing fails, the release merges and deploys", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [], (s["rc"], s["msg"], s["log"][-800:]))
-s = scenario("runner-wait-readfail-then-ok", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), qjobs_err="once", extra=RW)
-check("the first read fails, the next one works: the line comes then, once", s["rc"] == 0 and len(runner_lines(s)) == 1 and len(qreads(s)) == 2, (runner_lines(s), qreads(s)))
+s = scenario("runner-wait-readfail-then-ok", merge="ok", gq=GQ25, qjobs=json.dumps(QJ), qjobs_err="once", extra=RW)
+check("the first read fails, the next one, 5 min later, works: the line comes then, once", s["rc"] == 0 and len(runner_lines(s)) == 1 and len(qreads(s)) == 2, (runner_lines(s), qreads(s)))
 
 
 # ---- the second review holds for a queued PR and for a group (the harness's stand-in of tools/review_gate.py)

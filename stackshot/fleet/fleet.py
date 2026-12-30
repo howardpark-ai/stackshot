@@ -19,6 +19,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.core import filecache as _fc
+from stackshot.core.machine_names import current_name, renamed
 from stackshot.fleet import liveness as _lv
 
 FLEET_DIR: Path = _cfg.fleet_dir()
@@ -108,7 +109,8 @@ def names() -> dict[str, str]:
         if n:
             out[L] = n
     gone = not_drawn()                                       # a retired box is named by neither the folder nor a row of the names table
-    return {L: n for L, n in out.items() if L not in gone}
+    table = renamed()
+    return {L: current_name(n, table) for L, n in out.items() if L not in gone}
 
 
 # ---------------------------------------------------------------- the box that runs this server
@@ -148,9 +150,12 @@ def own_names() -> set[str]:
     if not me:
         return set()
     out = {me}
+    table = renamed()
+    now = _hkey(current_name(me, table))
     for h, f, _l in _names_rows() or []:
-        if me in (_hkey(h), _hkey(f)):
+        if me in (_hkey(h), _hkey(f)) or now == _hkey(f):
             out.update((_hkey(h), _hkey(f)))
+    out.update(_hkey(k) for k, v in table.items() if _hkey(v) == now)
     return out
 
 

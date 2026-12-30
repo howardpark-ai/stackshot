@@ -332,8 +332,8 @@ check("old transcript owner: item-facts says it is mine and gives the name", fa[
 
 # ---- 6. delivery
 # a message marked for him starts a front agent's turn only while he is talking with it (service/front_turn.py): stage that, the CLI's registry row of the pane and the stamp of his last prompt
-from stackshot.service import handoff as _handoff
-(T / "cli").mkdir(exist_ok=True); _handoff.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+(T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"
 (T / f"cli/{os.getpid()}-home-sparrow-main.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": S["main"], "name": "home-sparrow-main", "status": "idle", "startedAt": int((time.time() - 7200) * 1000)}))
 (T / f"cli/{os.getpid()}-home-sparrow-docs.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": S["docs"], "name": "home-sparrow-docs", "status": "idle", "startedAt": int((time.time() - 7200) * 1000)}))
 (T / "state/prompts").mkdir(parents=True, exist_ok=True)

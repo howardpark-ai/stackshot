@@ -9,7 +9,8 @@ from typing import Any
 
 from fastmcp import FastMCP
 from mcp_types import Icon as _Icon
-from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from starlette.routing import Match
 
 from stackshot import version as _version
 from stackshot.core import android_link as _android, config as _cfg, instance as _inst, invites as _invites, members as _members, readonly as _ro, readonly_standby as _standby, store as _store
@@ -23,6 +24,7 @@ from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _sign
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.ui import search as _ui_search
+from stackshot.web import home_rows as _home_rows
 from stackshot.web.board_home import _board_home_drop, use_links_open as _use_links_open, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
@@ -41,7 +43,8 @@ from stackshot.web.tools import rules as _tool_rules
 from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
-from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
+from stackshot.web.tools import slack_post as _tool_slack_post
+from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
@@ -215,23 +218,6 @@ def _member_menu(request, resp):
     return _routes_member_menu.put(request, resp, _request_lang(request))
 
 
-def _board_menu(request, resp):
-    """A page's HTML answer with the signed-in person's name in its account slots (my_boards.with_account); any other answer, and a page that cannot be changed, as it is."""
-    try:
-        if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200
-                or not str(resp.media_type or "").startswith("text/html")):
-            return resp
-        page = bytes(resp.body).decode("utf-8")
-        who = _signin._ui_person(request)
-        out = _routes_my_boards.with_account(page, who)
-        if out != page:
-            resp.body = out.encode("utf-8")
-            resp.headers["content-length"] = str(len(resp.body))
-    except Exception as e:  # noqa: BLE001  — a name that cannot be filled is the neutral word, never a refused page
-        print(f"account name not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-    return resp
-
-
 def _android_links(request, resp):
     """A page's HTML answer to an Android request with its session links plain (core/android_link.py: no target, so the installed app opens the sala app); any other answer, request or link as it is."""
     try:
@@ -277,7 +263,7 @@ async def _held_request(request) -> bool:
     if (email := _signin._ui_email(request)) and _scope.restricted(email):
         return True
     auth = request.headers.get("authorization", "")
-    if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.restricted(_scope.MACHINE + machine):
+    if auth and (machine := _routes_client_api._client_machine(auth) or _caller_pass.pass_machine(auth)) and _scope.closed_out(_scope.MACHINE + machine):
         return True
     signed = request.headers.get(_ident.HEADER)
     if signed and (who := _door.check(signed).who) and _scope.restricted(who):
@@ -296,6 +282,22 @@ async def _member_refusal(request, route: str):
     print(f"member refused: {request.method} {route}", file=sys.stderr, flush=True)
     words = _admin.REFUSED if route == "/audit/now" else "not open to members"      # an admin route keeps the admin guard's sentence
     return PlainTextResponse(words, status_code=403, headers={"Cache-Control": "no-store"})
+
+
+def _vm_token_refusal(request, route: str):
+    """The 403 for a board-held machine token on a /client route not named for it (web/member_reach.py `VM_TOKEN_ROUTES`), else None. A pass of a key is not one: it opens its own verbs."""
+    if not route.startswith("/client/"):
+        return None
+    machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
+    if not machine or not _scope._board_only(_scope.MACHINE + machine):
+        return None
+    what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
+    method = "GET" if request.method == "HEAD" else request.method
+    if (method, what) in _reach.VM_TOKEN_ROUTES:
+        return None
+    said = what if route != "/client/{what}" or what in _reach.CLIENT_READS | _reach.CLIENT_WRITES else "{other}"      # a guessed name is the caller's words
+    _reach.log_client_refusal(_scope.MACHINE + machine, method.lower(), said)
+    return JSONResponse({"error": _reach.VM_TOKEN_CLOSED}, status_code=403, headers={"Cache-Control": "no-store"})
 
 
 async def _log_member_403(request, route: str, resp) -> None:
@@ -320,9 +322,12 @@ def _custom_route_ro(path, methods, **kw):
 
         @functools.wraps(fn)
         async def guarded(request):
+            if refused := _vm_token_refusal(request, route):
+                return refused
             if refused := await _member_refusal(request, route):
                 return refused
             path = request.url.path
+            persons = request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report")      # a write from a page of the board
             _timing.page(fn.__name__)
             if not _ro.is_read_only():
                 grant = await _app_root.grant_for(request)      # None for nearly every request: the sala app's cookie at the root, for the owner (web/app_root_session.py)
@@ -334,9 +339,11 @@ def _custom_route_ro(path, methods, **kw):
                         await _log_member_403(request, route, resp)
                 finally:
                     _i18n.reset_current(tok)
+                    if persons:      # the person's next read of the rows shows it, so none drawn before is served (web/home_rows.py); however the handler ended
+                        _home_rows.clear()
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
-                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp))))))), request, grant, cookie)))
-                if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
+                    resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
+                if persons:      # the home is drawn again on its next read
                     _board_home_drop()
                 return resp
             if request.method not in ("GET", "HEAD", "OPTIONS") or path in _RO_REFUSED_PATHS:
@@ -350,7 +357,7 @@ def _custom_route_ro(path, methods, **kw):
                     await _log_member_403(request, route, resp)
             finally:
                 _i18n.reset_current(tok)
-            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp)))))))))
+            return _gzipped(request, _page_assets.externalize(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _member_menu(request, _panel_ordered(request, _fragment(request, resp))))))))
         deco(guarded)
         return fn
     return wrap
@@ -360,7 +367,7 @@ def _custom_route_ro(path, methods, **kw):
 # With [web] path_prefix set (ui.PREFIX = "/<name>"), the board's pages are also served at /<name>/..., and every other first path segment that is no route of the server is the
 # address of some other board, which this server answers the way it answers a board it does not have. One pure ASGI wrapper does both, around the plain app (so the layers outside it, the
 # frame guard and the request log, treat an answer from here and an answer from a route alike). With the key empty the wrapper is not installed: nothing is served differently.
-_MACHINE_PATHS = frozenset({"api", "app-signin", "app-update", "mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name
+_MACHINE_PATHS = frozenset({"api", "app-signin", "app-update", "mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name (but for the board's own /<name>/client/... where [web] client_api_under_name is true)
 
 
 class BoardAddress:
@@ -370,7 +377,8 @@ class BoardAddress:
     Anyone else, a path with a trick in it ("//", ".", "..", an encoded slash or backslash, other case) and every other first segment is one case: "no such board". Not signed in at all, a browser
     is sent to the sign-in with the address it asked for, a script gets the 401 the sign-in guard gives it; signed in, a person who is no member of this board, a board this server does not have and a
     path the board lacks all get the one 404 (the same status, headers and body: `my_boards.refused`, a page for a browser opening one, the plain `_not_found` for anything else). Root routes (the first segment is a route of the server, a page directory or a file name), the
-    machines' routes and the sign-in are served as before, at the root address only."""
+    machines' routes and the sign-in are served as before, at the root address only. The one exception, off by default ([web] client_api_under_name): a request the router would hand to a declared
+    `/client/...` route is also served under this board's own name, by the same route and its same token check."""
 
     def __init__(self, app: Any, prefix: str, aliases: tuple[str, ...] = ()):
         self.app = app
@@ -400,7 +408,8 @@ class BoardAddress:
 
     def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
         """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's.
-        ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names."""
+        ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names.
+        ("client", "/client/...") is a call of this board's client API under its own name, only with [web] client_api_under_name true."""
         path = str(scope.get("path") or "/")
         raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
         if path == "/" or not path.startswith("/"):
@@ -418,7 +427,18 @@ class BoardAddress:
         rest = path[len(first) + 1:] or "/"
         if rest == "/join" and first == self.prefix[1:] and _invites.settings().on:
             return "join", rest
+        if first == self.prefix[1:] and _cfg.web_client_api_under_name() and self._client_route(scope, rest):
+            return "client", rest
         return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("alias" if alias else "own", rest)
+
+    def _client_route(self, scope: dict[str, Any], rest: str) -> str:
+        """The pattern of the `/client/...` route the router would hand `rest` to, "" when it would hand it to none or to another route (so nothing but a declared client route is reached this way)."""
+        inner = {**scope, "path": rest, "raw_path": rest.encode("utf-8")}
+        for route in self.app.routes:
+            if route.matches(inner)[0] == Match.FULL:
+                pattern = str(getattr(route, "path", ""))
+                return pattern if pattern.startswith("/client/") else ""
+        return ""
 
     @staticmethod
     async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
@@ -488,6 +508,14 @@ class BoardAddress:
         where, rest = self._address(scope)
         if where == "join":      # ahead of the sign-in and member check: the reader is not signed in yet
             await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
+            return
+        if where == "client":      # ahead of the sign-in and member check too: a machine has no sign-in, and the route asks for its token as it does at the root
+            _requestlog.note(scope, route=self._client_route(scope, rest).replace("{what}", "{other}"))      # the request log names the route as at the root; a handler that takes the verb names it
+            named = _scope.BY_NAME.set(True)      # held to this board's own sessions (member_scope._board_only)
+            try:
+                await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
+            finally:
+                _scope.BY_NAME.reset(named)
             return
         if where != "none" and scope.get("method") in ("GET", "HEAD"):      # the sala app's session (web/app_root_session.py), asked ahead of every check below that sends a browser to the sign-in
             from starlette.requests import Request
@@ -575,6 +603,8 @@ def install_board_address(mcp: Any) -> None:
     if not prefix:
         return
     plain = mcp.http_app
+    if _cfg.web_client_api_under_name():
+        print(f"board address: the client API is also served at {prefix}/client/... ([web] client_api_under_name), with the token checks of /client", file=sys.stderr, flush=True)
 
     from stackshot.core import board_names as _bn, behind_door_settings as _door
     try:
@@ -644,6 +674,7 @@ def build(
     mcp.add_middleware(_MemberSources())      # innermost: what a member who is no admin may name on a shared board (service/member_sources.py)
     _routes_sessions_proxy.install_framed_open(mcp)      # an item, canvas, Closed or Projects opened as a whole page goes to the manager's frame (chat_at_root)
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
+    _one_answer.install(mcp)      # a request is answered once: what the app sends after a complete answer is dropped (web/one_answer.py). Inside every wrapper below, so the request log records the answer sent
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
     _routes_user_shell.install(mcp)      # a request for a person's shell address ([user_vms]) is answered by web/routes/user_shell.py alone, never by a board route. Outside the board's address check; inside the frame guard
     _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
@@ -671,6 +702,7 @@ def build(
     _tool_invite.register(mcp)      # the `invite` tool, only on a board whose [invites] names an admin (web/tools/invite.py)
     _tool_autonomy.register(mcp)      # the `autonomy` tool: a person's row of the autonomy profile, read only (web/tools/autonomy.py)
     _tool_start.register(mcp)      # the `start` tool: what a member's own chat app reads first, its role, the member's rules and what waits on them (web/tools/start.py)
+    _tool_slack_post.register(mcp)      # the `slack_post` tool, only on a board whose [slack_post] names an agent (web/tools/slack_post.py)
     _signin.register(mcp)
     _routes_door_verify.register(mcp)      # `GET /frontdoor/verify` for the sign-in service, only on a board whose [behind_frontdoor] names a verify_secret_file (web/routes/door_verify.py)
     _routes_door_home.register(mcp)      # `GET /frontdoor/home-rows`: one board's home rows for one member, the read of the all-boards view at the address root (web/routes/door_home.py); only on a board that checks a front door's identity

@@ -9,6 +9,7 @@ import html
 import sys
 from urllib.parse import parse_qs, urlsplit
 
+from stackshot.web import page_title as _pt
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_config as _fc
@@ -55,7 +56,7 @@ def may_connect(app: str, email: str, board: str = "") -> bool:
 def _page(title: str, body: str, status: int):
     from fastmcp.utilities.ui import create_secure_html_response
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>{html.escape(title)}</title></head><body><h1>{html.escape(title)}</h1>{body}</body></html>")
+            f"{_pt.head(title)}</head><body><h1>{html.escape(title)}</h1>{body}</body></html>")
     return create_secure_html_response(page, status_code=status)
 
 

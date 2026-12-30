@@ -10,7 +10,8 @@ checkout ahead of the server is left alone); idle (a live session or a claude pr
 update (fetch and fast-forward of the whole checkout, then a restart; a dirty or diverged checkout refused; a commit that
 does not compile refused; a fetch that fails reported); the backoff (once, then 1 h, 4 h, daily; a new target at once); the
 report (the last 10 attempts); the restart (main's RELOAD after an update on both platforms, whatever the VERSION and the
-hold-back between reloads, run in the same process by the entry point; the loop's hand-over); --dry-run; the box's own veto. The Claude CLI is never touched: the PC's own provisioning updates it, not the puller.
+hold-back between reloads, run in the same process by the entry point; the loop's hand-over); --dry-run; the box's own veto; a machine
+listed in [client] self_update_live (`live` in its `current`, only there) is fast-forwarded while sessions run, an unlisted one waits. The Claude CLI is never touched: the PC's own provisioning updates it, not the puller.
 
     tests/run-suite update        → exit 0 / 1"""
 import contextlib, io, json, os, re, runpy, socket, stat, subprocess, sys, pathlib, tempfile, logging, time
@@ -89,6 +90,16 @@ from stackshot.core import config as _cfg
 _cfg.CFG["client"]["self_update"] = False
 check("current: [client] self_update = false in the server's config switches every box off", cl.current("box-far")["self_update"] is False, cl.current("box-far"))
 _cfg.CFG["client"]["self_update"] = True
+check("current: no `live` for any machine by default ([client] self_update_live is empty)", _cfg.CFG["client"].get("self_update_live") == [] and "live" not in cur, (_cfg.CFG["client"].get("self_update_live"), cur))
+_cfg.CFG["client"]["self_update_live"] = ["box-far", ME]
+check("current: `live: true` to a listed machine, and to no other", cl.current("box-far").get("live") is True and "live" not in cl.current("box-other"), (cl.current("box-far"), cl.current("box-other")))
+check("current: never for the server box's own token, listed or not", "live" not in cl.current(ME), cl.current(ME))
+_cfg.CFG["client"]["self_update"] = False
+check("current: no `live` while the server's config switches updates off", "live" not in cl.current("box-far"), cl.current("box-far"))
+_cfg.CFG["client"]["self_update"] = True
+_cfg.CFG["client"]["self_update_live"] = "box-far-and-more"
+check("current: a string is no list, so no part of it is a listed name", "live" not in cl.current("box-far"), cl.current("box-far"))
+_cfg.CFG["client"]["self_update_live"] = []
 from starlette.testclient import TestClient
 app = server.mcp.http_app()
 SHA = "a" * 40
@@ -836,6 +847,35 @@ try:
         check(f"server: an advertised-commit file with {label} is ignored: origin/main's own commit is advertised, a warning logged", advertised() == MAIN and cl._COMMIT["good"] == "" and len(warned) == 1, (advertised(), cl._COMMIT, warned))
 finally:
     cl._git_out = _real; cl.log.warning = _w
+
+# ============================================================= 8. a listed box (`live`): its fast-forward does not wait for idle
+git(ORIGIN, "checkout", "-q", "main")
+LBOX = T / "live-box"; git(T, "clone", "-q", str(ORIGIN), str(LBOX))
+puller.CHECKOUT = str(LBOX); puller._HEAD.update(at=0.0, v=""); puller._SAID.clear(); puller._AHEAD.clear()
+puller._STATE = {"attempts": [], "tried": {}, "moved": []}
+L0 = head()
+LV = commit("for the live box", **{"README.md": "live one\n"})
+LIVE = [{"sessionId": "00000021-0000-4000-8000-000000000000", "name": "work-live"}]
+puller._claude_process = lambda: "a claude process is running (pid 7)"
+rc, out = quiet(puller.keep_current, CUR(LV), LIVE)
+check("unlisted: a box with a live session waits, nothing touched", rc is None and head() == L0 and puller.attempts() == [] and "waiting, 1 live session(s): work-live" in out, (rc, out))
+_cfg.CFG["client"]["self_update"] = False; puller._SAID.clear()
+rc, out = quiet(puller.keep_current, {**CUR(LV), "live": True}, LIVE)
+check("live: the box's own self_update = false still wins", rc is None and head() == L0 and puller.attempts() == [] and "keeping this box current: off" in out, (rc, out))
+_cfg.CFG["client"]["self_update"] = True
+rc, out = quiet(puller.keep_current, {**CUR(LV, on=False), "live": True}, LIVE)
+check("live: the server's self_update off wins too", rc is None and head() == L0 and puller.attempts() == [], (rc, out))
+rc, out = quiet(puller.keep_current, {**CUR(LV), "live": True}, LIVE, True)
+check("live dry run: says it would update now, does nothing", "would update stackshot checkout" in out and "but not now" not in out and head() == L0, out)
+rc, out = quiet(puller.keep_current, {**CUR(LV), "live": True}, LIVE, recheck=lambda: LIVE)
+check("listed: a box with a live session and a claude process is fast-forwarded, and reloads",
+      rc == puller.RELOAD and head() == LV and (LBOX / "README.md").read_text() == "live one\n" and puller.attempts()[-1]["ok"] is True, (rc, out, puller.attempts()))
+LW = commit("and one more", **{"README.md": "live two\n"})
+(LBOX / "README.md").write_text("edited on the box\n")
+rc, out = quiet(puller.keep_current, {**CUR(LW), "live": True}, LIVE)
+check("live: a checkout with local changes is still refused, the edit stays", rc is None and head() == LV and (LBOX / "README.md").read_text() == "edited on the box\n"
+      and puller.attempts()[-1]["reason"] == "local changes in the checkout", (rc, out, puller.attempts()))
+puller._claude_process = lambda: ""
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": update scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

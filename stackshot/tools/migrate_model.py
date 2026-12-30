@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import proc as _proc
+from stackshot.core import statefile as _statefile
 
 HERE = Path(__file__).resolve().parents[2]
 DEFAULT_REPORTS = Path.home() / ".local" / "share" / "stackshot-runs" / "migration-dryrun"
@@ -92,11 +93,8 @@ def load_all() -> dict[str, dict[str, Any]]:
         gid = p.parent.name + p.stem
         if not re.fullmatch(r"[a-z]\d+", gid):
             continue
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(d, dict):
+        d = _statefile.read_object(p)
+        if d is not None:
             out[gid] = d
     return out
 
@@ -560,7 +558,6 @@ def main(argv: list[str] | None = None) -> int:
     from stackshot.core import config as _cfg
     from stackshot.model import migration as M
     from stackshot.model import model_guards as _mg
-    from stackshot.model import states as _states
     from stackshot.model import title_label as _tl
     tz = _cfg.tz()
     now = dt.datetime.now(tz)
@@ -613,7 +610,6 @@ def main(argv: list[str] | None = None) -> int:
     keep = {M.shown(g) for g in sample_of(picked, a.sample)}         # the table shows an even spread of --sample items; closed_all holds every one
     sample_rows = [dict(r, outcome=closed_all[r["item"]]["outcome"], confidence=closed_all[r["item"]]["confidence"], read=closed_all[r["item"]]["read"]) for r in sample_rows if r["item"] in keep]
     planned_writes = [*plan.writes, *closed_plan.writes]
-    from stackshot.github import ghsync as _G
     for w in planned_writes:          # what an answer or a comment changes without moving `updated`: the server checks it again with each write
         w.sig = M.activity_sig(items[w.gid], 0)     # the owner's comments on GitHub are answers on the item (via github): the second place is 0 since the mirror keeps no copy of the issue's comments
     planned = {M.shown(w.gid) for w in planned_writes}

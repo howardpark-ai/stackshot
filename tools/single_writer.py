@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
 """tools/single_writer.py: a file one step writes is not edited by hand in a pull request.
 
-Some files are generated from a source (tests/tool_text.snapshot/ from the tool texts, docs/item-model.md and three more pages from the parts in docs/<name>/, stackshot.example.toml from the fragments in stackshot.example.toml.d/). Two PRs that change the source both rewrite the generated file and
-conflict on it, and a hand edit of it drifts from the source. `.github/single-writer-files` lists such files, one path per line (blank lines and lines starting
-with `#` are ignored). A file is listed only when GENERATORS below knows the command that tells whether it is what its generator writes.
-A line that ends in `/` is a folder one generator writes: every file under it is listed by it.
+    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE] [--static]
 
-    python3 tools/single_writer.py --base SHA --head SHA [--repo DIR] [--list FILE]
+`.github/single-writer-files` lists the generated files.
+--static (the pre-push hook and tools/prepush): run no generator check, each being a script of the tree judged; CI judges the edits.
 
-For the change from the fork point of --base and --head to --head, in the checkout of --repo (the checkout is the tree the PR lands as, which is what CI has):
-    - a listed file added or modified passes when its generator's check passes (the file is what the generator writes), and fails otherwise: a hand edit;
-    - a listed file deleted, or renamed away, fails (the generator is its only writer, and a PR does not remove the file); a file under a listed folder may go when the folder's check passes (the generator removes it);
-    - a listed file the PR does not touch is not looked at, and neither is any unlisted file.
-Exit 0 passes, 1 fails (the output names the file and the command that refreshes it), 2 cannot judge or is misconfigured: a listed path with no generator, an
-unreadable repository, a generator check that could not run (it timed out, was killed, or exited with a code other than 0 and 1), or a crash here. A file found
-wrong beside one that could not be judged exits 1. CI fails on any code but 0; the pre-push hook stops a push on 1 only. A repository with no list file, or an empty
-list, passes."""
+Full notes: docs/tool-notes.md, "tools/single_writer.py".
+
+Exit 0: passes. 1: fails (the output names the file and the command that refreshes it). 2: cannot judge or is misconfigured.
+"""
 from __future__ import annotations
 
 import argparse
@@ -100,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--head", required=True)
     ap.add_argument("--repo", type=Path, default=ROOT)
     ap.add_argument("--list", type=Path, help=f"the list (default {LIST_REL} in --repo)")
+    ap.add_argument("--static", action="store_true", help="run no generator check: an edited generated file is not judged, only a deleted or renamed one. It keeps the branch's code "
+                    "off a host only on a hook push, from a trusted checkout, of a commit that is not checked out; a host should not run "
+                    "tools/prepush on a builder's branch at all")
     a = ap.parse_args(argv)
     lf = a.list or a.repo / LIST_REL
     listed = read_list(lf.read_text(encoding="utf-8")) if lf.is_file() else []
@@ -113,9 +110,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     unjudged: list[str] = []
+    skipped: list[str] = []
 
     def verify(path: str) -> bool | None:
         cmd, _ = GENERATORS[path]
+        if a.static:    # every generator check is a script of --repo, and may import its package
+            skipped.append(path)
+            return None
         try:
             r = subprocess.run(cmd, cwd=a.repo, capture_output=True, text=True, timeout=900)
         except (OSError, subprocess.SubprocessError) as e:
@@ -134,7 +135,10 @@ def main(argv: list[str] | None = None) -> int:
     if not bad:
         if unjudged:
             return 2
-        print(f"single_writer: ok ({len(listed)} file(s) listed; none edited by hand).")
+        said = "none edited by hand"
+        if skipped:
+            said = f"edits to {', '.join(skipped)} not judged here (a check runs the branch's code): CI's single-writer job does"
+        print(f"single_writer: ok ({len(listed)} file(s) listed; {said}).")
         return 0
     print("single_writer: a file written by one step was changed by something else.\n")
     print("\n".join(f"  {b}" for b in bad))

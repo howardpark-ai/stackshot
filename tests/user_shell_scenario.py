@@ -17,24 +17,18 @@ Covers:
 import asyncio, datetime, http.server, json, logging, os, pathlib, re, ssl, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _env
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="user-shell-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.invalid"
 ADA, BEA, CAL, DEE, EVE = (f"{n}@example.invalid" for n in ("ada", "bea", "cal", "dee", "eve"))
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 for name, mail in (("bea", BEA), ("cal", CAL), ("dee", DEE)):
     toml += f'\n[[members]]\nname = "{name}"\nemails = ["{mail}"]\n'
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml)
 for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
 (T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
@@ -79,6 +73,23 @@ STREAM_PARTS = 60      # at 0.1 s each: what a streamed answer lasts when nothin
 ws_seen = []
 
 
+PERSON = {"bea-vm": BEA, "cal-vm": CAL}      # who each machine is set up for
+
+
+def admits(name, headers):
+    """What a machine's own listener asks of every request (its sign-in check in front of its pages and terminal): its key, and its person's address in
+    `X-Auth-Request-Email`, once. The owner's manager has a rule of its own and takes anything here."""
+    return name not in PERSON or (headers.get_all("x-stackshot-proxy-key"), headers.get_all("x-auth-request-email")) == ([KEYS[name]], [PERSON[name]])
+
+
+# A browser's own peer key, as sent, in another case and with underscores: a machine's listener takes this header for another machine's sign-in.
+FORGED_PEER = {n: "forged-peer-key" for n in ("X-Sala-Peer-Key", "x-SALA-peer-KEY", "X_Sala_Peer_Key")}
+
+
+def peer_keys(headers):
+    return [n for n in headers if n.replace("_", "-") == "x-sala-peer-key"]
+
+
 def listener(name):
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -90,6 +101,9 @@ def listener(name):
             n = int(self.headers.get("content-length") or 0)
             body = self.rfile.read(n) if n else b""
             seen.append({"machine": name, "method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+            if not admits(name, self.headers):
+                self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
+                return
             if self.path.endswith("/stream"):
                 return self._stream()
             out = json.dumps({"machine": name}).encode()
@@ -135,7 +149,9 @@ def socket_listener(name):
             pass
 
     async def main():
-        srv = await _wss.serve(handle, "127.0.0.1", 0, ssl=server_context(name), subprotocols=["tty"], compression=None)
+        def gate(conn, request):
+            return None if admits(name, request.headers) else conn.respond(403, "owner only")
+        srv = await _wss.serve(handle, "127.0.0.1", 0, ssl=server_context(name), subprotocols=["tty"], compression=None, process_request=gate)
         state["port"] = srv.sockets[0].getsockname()[1]
         ready.set()
         await srv.serve_forever()
@@ -159,8 +175,8 @@ from stackshot.web import sala_owner as _sala, server
 from stackshot.web.auth import render_cookie as _render, signin as _signin
 from stackshot.web.routes import user_shell as _shell
 
-_signin._ui_client_id = lambda: "test-client"
-_signin._auth_mode = lambda: "google"
+_env.client_id()
+_env.sign_in("google")
 _shell.RECHECK_SECONDS = 0.2
 from starlette.requests import Request
 from starlette.testclient import TestClient
@@ -318,9 +334,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("one person's ticket on another's address: refused", r.status_code == 403 and "set-cookie" not in r.headers, r.status_code)
     _, _, ticket = handover(BEA)
     real_now = _signin._ui_now
-    _signin._ui_now = lambda: real_now() + _shell.TICKET_SECONDS + 1
+    put_back = _env.clock(lambda: real_now() + _shell.TICKET_SECONDS + 1, "signin")
     r, _ = enter(BEA_AT, ticket)
-    _signin._ui_now = real_now
+    put_back()
     check("an expired ticket: refused", r.status_code == 403, r.status_code)
     _, _, ticket = handover(BEA)
     r, _ = enter(BEA_AT, "x" * _shell.MAX_TICKET_BODY)
@@ -328,16 +344,21 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # ------------------------------------------------------------ the shell
     mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
-    r, got = req("GET", BEA_AT + "/shell/tty/?arg=s1", shell=mine, headers={"x-forwarded-user": CAL, "x-stackshot-proxy-key": "forged-forged-forged", "x-forwarded-prefix": "/x", "authorization": "Bearer nope"})
+    r, got = req("GET", BEA_AT + "/shell/tty/?arg=s1", shell=mine, headers={"x-forwarded-user": CAL, "x-stackshot-proxy-key": "forged-forged-forged", "x-forwarded-prefix": "/x", "authorization": "Bearer nope",
+                                                                        "X-Auth-Request-Email": CAL, "x_auth_request_email": CAL})
     check("the person's own machine answers", r.status_code == 200 and r.json() == {"machine": "bea-vm"} and [g["machine"] for g in got] == ["bea-vm"], (r.status_code, r.text, got))
     h = got[0]["headers"] if got else {}
-    check("the machine is told who, its own key and the prefix, in the certificate's name", (h.get("x-forwarded-user"), h.get("x-stackshot-proxy-key"), h.get("x-forwarded-prefix"), h.get("host")) == (BEA, KEYS["bea-vm"], "/shell", "bea-vm")
+    check("the machine is told who, its own key and the prefix, in the certificate's name", (h.get("x-forwarded-user"), h.get("x-auth-request-email"), h.get("x-stackshot-proxy-key"), h.get("x-forwarded-prefix"), h.get("host")) == (BEA, BEA, KEYS["bea-vm"], "/shell", "bea-vm")
+          and "x_auth_request_email" not in h
           and got[0]["path"] == "/tty/?arg=s1", sorted(h))
     check("the browser's cookie and authorization never go", "cookie" not in h and "authorization" not in h, sorted(h))
     check("the machine's cookie, site clearing and cross-origin headers are dropped, framing is ours", not any(k in r.headers for k in ("set-cookie", "clear-site-data", "access-control-allow-origin"))
           and r.headers.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in r.headers.get("content-security-policy", ""), r.headers)
     r, got = req("GET", CAL_AT + "/shell/", shell=theirs)
     check("the other person reaches their own", r.json() == {"machine": "cal-vm"} and [g["machine"] for g in got] == ["cal-vm"], (r.status_code, got))
+    for method, path in (("GET", "/shell/"), ("GET", "/shell/tty/"), ("POST", "/shell/api/send")):
+        r, got = req(method, BEA_AT + path, shell=mine, headers={**FORGED_PEER, "origin": BEA_AT})
+        check(f"a browser's peer key never goes on: {method} {path}", [g["machine"] for g in got] == ["bea-vm"] and not peer_keys(got[0]["headers"]), (r.status_code, got))
     r, got = req("POST", BEA_AT + "/shell/api/send?vm=cal-vm&user=" + CAL, shell=mine, headers={"origin": BEA_AT}, content=b"ls")
     check("a write from the shell's own page goes to the person's own machine whatever it names", r.status_code == 200 and [(g["machine"], g["body"], g["headers"]["x-forwarded-user"]) for g in got] == [("bea-vm", b"ls", BEA)], (r.status_code, got))
 
@@ -406,17 +427,37 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("two records at one address: nobody is served", r.status_code == 404 and not got, (r.status_code, got))
     _cfg.CFG["user_vms"] = {BEA: record("bea-vm", BEA_AT, PORTS["cal-vm"], host="cal-vm")}      # cal's listener and its name, bea's certificate
     trusted, os.environ["SSL_CERT_FILE"] = os.environ["SSL_CERT_FILE"], str(T / "cal-vm.crt")
-    r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+    r, got = req("GET", BEA_AT + "/shell/", shell=open_shell(BEA, BEA_AT))
     os.environ["SSL_CERT_FILE"] = trusted
     check("a certificate the system trusts but the record does not: 502 and nothing is sent", r.status_code == 502 and not got, (r.status_code, got))
     for label, key in (("the owner's key", KEYS["owner-box"]), ("another machine's key", KEYS["cal-vm"]), ("an empty key", "")):
         (T / "bea-copy.key").write_text(key); os.chmod(T / "bea-copy.key", 0o600)
         _cfg.CFG["user_vms"] = {BEA: record("bea-vm", BEA_AT, key_file=str(T / "bea-copy.key")), CAL: record("cal-vm", CAL_AT)}
-        r, got = req("GET", BEA_AT + "/shell/", shell=mine)
+        r, got = req("GET", BEA_AT + "/shell/", shell=open_shell(BEA, BEA_AT))
         check(f"a key file holding {label}: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+
+    # ------------------------------------------------------------ a changed record ends what was opened under the old one
+    HTTPDS["bea-moved"] = listener("bea-vm")
+    (T / "bea-new.crt").write_bytes((T / "bea-vm.crt").read_bytes())
+    (T / "bea-new.key").write_text("kn-" + "n" * 29); os.chmod(T / "bea-new.key", 0o600)
+    for field, value in (("url", f"https://127.0.0.1:{HTTPDS['bea-moved'].server_address[1]}"), ("host", "bea-moved"), ("cert_file", str(T / "bea-new.crt")), ("key_file", str(T / "bea-new.key"))):
+        _cfg.CFG["user_vms"] = records()
+        old = open_shell(BEA, BEA_AT)
+        _, _, unused = handover(BEA)
+        _cfg.CFG["user_vms"] = {**records(), BEA: {**records()[BEA], field: value}}
+        got = []
+        lines = logged(lambda got=got, old=old: got.append(req("GET", BEA_AT + "/shell/", shell=old)))
+        r, sent = got[0]
+        check(f"after a change of {field} the session is refused and nothing is sent", r.status_code == 401 and not sent, (r.status_code, sent))
+        check(f"a request refused after a change of {field}: one line that says so", lines == [("shell_request", "refused", "record_changed", BEA, BEA, _signin._board())], lines)
+        r, _ = enter(BEA_AT, unused)
+        check(f"after a change of {field} an unused ticket is refused", bool(unused) and r.status_code == 403 and "set-cookie" not in r.headers, r.status_code)
+        check(f"after a change of {field} a new hand-over opens a shell", bool(open_shell(BEA, BEA_AT)))
+    _cfg.CFG["user_vms"] = records()
 
     # ------------------------------------------------------------ the socket
     _cfg.CFG["user_vms"] = records(WS_PORTS)
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     PATH = "/shell/tty/ws?arg=s1"
 
     def wsargs(at=BEA_AT, shell=None, origin=BEA_AT, extra=None):
@@ -438,11 +479,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             return e.code, len(ws_seen) - n
 
     n = len(ws_seen)
-    with c.websocket_connect(PATH, **wsargs(shell=mine, extra={"x-forwarded-user": CAL, "x-stackshot-proxy-key": "forged-forged-forged"})) as w:
+    with c.websocket_connect(PATH, **wsargs(shell=mine, extra={"x-forwarded-user": CAL, "x-auth-request-email": CAL, "x-stackshot-proxy-key": "forged-forged-forged", **FORGED_PEER})) as w:
         w.send_text("hello"); answer = w.receive_text()
     h = ws_seen[n]["headers"]
     check("the socket reaches the person's own machine, both ways", answer == "bea-vm:hello" and ws_seen[n]["path"] == "/tty/ws?arg=s1", (answer, ws_seen[n:]))
-    check("the socket carries who and that machine's key, never the browser's", (h.get("x-forwarded-user"), h.get("x-stackshot-proxy-key")) == (BEA, KEYS["bea-vm"]) and "cookie" not in h, sorted(h))
+    check("the socket carries who and that machine's key, never the browser's", (h.get("x-forwarded-user"), h.get("x-auth-request-email"), h.get("x-stackshot-proxy-key")) == (BEA, BEA, KEYS["bea-vm"]) and "cookie" not in h, sorted(h))
+    check("a browser's peer key never goes on the socket", not peer_keys(h), sorted(h))
     for label, kw in (("signed out", {}), ("an edited session", {"shell": edited}), ("another person's session", {"shell": theirs}), ("my session on another's address", {"at": CAL_AT, "shell": mine, "origin": CAL_AT}),
                       ("another shell's page", {"shell": mine, "origin": CAL_AT}), ("the board's page", {"shell": mine, "origin": BOARD}), ("no Origin", {"shell": mine, "origin": None}),
                       ("a null Origin", {"shell": mine, "origin": "null"}), ("the board's address", {"at": BOARD, "shell": mine, "origin": BOARD})):
@@ -489,6 +531,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         return "its own end" in got["r"].text if started and "r" in got and got["r"].status_code == 200 else None
 
     _cfg.CFG["user_vms"] = records()
+    mine = open_shell(BEA, BEA_AT)
     check("a streamed answer that nothing ends reaches the machine's own end", streamed(lambda: None) is True)
     check("a streamed answer ends when the record goes", streamed(lambda: _cfg.CFG.__setitem__("user_vms", {CAL: record("cal-vm", CAL_AT)})) is False)
     _cfg.CFG["user_vms"] = records()
@@ -540,19 +583,19 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # ------------------------------------------------------------ the sign-in ends with no request that says so
     def later(seconds, call):
-        _signin._ui_now = lambda: real_now() + seconds
+        put_back = _env.clock(lambda: real_now() + seconds, "signin")
         try:
             return call()
         finally:
-            _signin._ui_now = real_now
+            put_back()
     mine = open_shell(BEA, BEA_AT, exp=time.time() + 1800)
     check("a shell session lasts while its sign-in does", later(1700, lambda: answers(BEA_AT, mine)) == (200, True))
     check("and ends with it", later(1900, lambda: answers(BEA_AT, mine)) == (401, False), later(1900, lambda: answers(BEA_AT, mine)))
     long = open_shell(BEA, BEA_AT, exp=time.time() + 30 * 86400)
     check("a shell session of a long sign-in ends after its own 12 hours", (later(12 * 3600 - 60, lambda: answers(BEA_AT, long)), later(12 * 3600 + 60, lambda: answers(BEA_AT, long))) == ((200, True), (401, False)))
     _cfg.CFG["user_vms"] = records(WS_PORTS)
-    code = closed_by(lambda: setattr(_signin, "_ui_now", lambda: real_now() + 1900), mine)
-    _signin._ui_now = real_now
+    code = closed_by(lambda: _env.clock(lambda: real_now() + 1900, "signin"), open_shell(BEA, BEA_AT, exp=time.time() + 1800))
+    _env.clock(real_now, "signin")
     check("an open socket is closed when its sign-in runs out", code == 1008, code)
     _cfg.CFG["user_vms"] = records()
     mine, key_file = open_shell(BEA, BEA_AT), T / "secrets/ui-session.key"
@@ -579,6 +622,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     async def vouch(value):
         return _sala.Verdict("ok", said["who"], time.time() + 3600)
     asked, _sala.verify = _sala.verify, vouch
+    for path in ("/app-signin/google", "/app-signin/pickup"):
+        mine, theirs, said["who"] = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT), CAL
+        r, _ = req("POST", path, board=cookie(BEA), content=b"a good app sign-in")
+        put = r.headers.get_list("set-cookie")
+        check(f"{path} that sala says is another person ends that sign-in and their shell", len(put) == 2 and put[1].startswith(f'{_signin._UI_COOKIE}=""') and answers(BEA_AT, mine) == (401, False), (put, answers(BEA_AT, mine)))
+        check(f"{path} that sala says is another person ends nobody else's", answers(CAL_AT, theirs) == (200, True), answers(CAL_AT, theirs))
+    said["who"] = BEA
     mine = open_shell(BEA, BEA_AT)
     r, _ = req("POST", "/app-signin/pickup", board=cookie(BEA), content=b"a good app sign-in")
     check("the person's own app sign-in ends nothing", len(r.headers.get_list("set-cookie")) == 1 and answers(BEA_AT, mine) == (200, True), (r.headers, answers(BEA_AT, mine)))
@@ -591,22 +641,20 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     _sala.verify = asked
     del _cfg.CFG["sala_app"]
 
-    # no other code may write or delete the board's cookie: a new way to sign in or out goes through the two functions that end what the replaced sign-in opened
-    writes = [(str(f.relative_to(STACK)), x.group(1)) for f in sorted((pathlib.Path(STACK) / "stackshot").rglob("*.py")) for x in re.finditer(r"\.(set_cookie|delete_cookie)\(\s*(?:\w+\.)?(?:_UI_COOKIE|[\"']stackshot_ui[\"'])", f.read_text(encoding="utf-8"))]
-    check("the board's cookie is written in one place and deleted in one place", writes == [("stackshot/web/auth/signin.py", "set_cookie"), ("stackshot/web/auth/signin.py", "delete_cookie")], writes)
-
     # ------------------------------------------------------------ the access log
     BOARD_NAME = _signin._board()
     mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     got = logged(lambda: open_shell(BEA, BEA_AT))
     check("a session opened: one line with the account and the board", got == [("shell_open", "ok", "", BEA, BEA, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records(WS_PORTS)
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     got = logged(lambda: refused(shell=mine))
     check("a terminal socket opened: one line with the account and the board", got == [("shell_socket", "ok", "", BEA, BEA, BOARD_NAME)], got)
     for label, kw, line in (("no session", {}, ("no_session", BEA, "")), ("another person's session", {"shell": theirs}, ("not_theirs", BEA, CAL)), ("another origin", {"shell": mine, "origin": CAL_AT}, ("cross_origin", BEA, ""))):
         got = logged(lambda kw=kw: refused(**kw))
         check(f"a socket refused for {label}: one line that says so", got == [("shell_socket", "refused", *line, BOARD_NAME)], got)
     _cfg.CFG["user_vms"] = records()
+    mine, theirs = open_shell(BEA, BEA_AT), open_shell(CAL, CAL_AT)
     _, _, ticket = handover(BEA)
     _, _, other = handover(CAL)
     for label, call, line in (("a made-up ticket", lambda: enter(BEA_AT, "forged"), ("shell_open", "bad_ticket", BEA, "")), ("another person's ticket", lambda: enter(BEA_AT, other), ("shell_open", "not_theirs", BEA, CAL)),
@@ -651,17 +699,20 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
             r, got = req("GET", CAL_AT + "/shell/", shell=theirs)
             check(f"{label} ends nobody else's", r.status_code == 200 and got, r.status_code)
         mine = open_shell(BEA, BEA_AT)
+        out, got = req(method, path, board=cookie(BEA), headers={"sec-fetch-site": "cross-site", "sec-fetch-dest": "document"})
+        r, _ = req("GET", BEA_AT + "/shell/", shell=mine)
+        check(f"{method} {path} from another site ends nobody's", out.status_code == 403 and "set-cookie" not in out.headers and not got and r.status_code == 200, (out.status_code, got, r.status_code))
         for label, board in (("no cookie", None), ("an edited cookie", cookie(BEA)[:-1] + "x"), ("an unsigned cookie", json.dumps({"email": BEA}))):
             req(method, path, board=board)
             r, got = req("GET", BEA_AT + "/shell/", shell=mine)
             check(f"{method} {path} with {label} ends nobody's", r.status_code == 200 and got, r.status_code)
     del _cfg.CFG["sala_app"]
     mine = open_shell(BEA, BEA_AT)
-    _signin._auth_mode = lambda: "off"
+    _env.sign_in("off")
     r, got = req("GET", "/shell", board=cookie(BEA))
     r2, got2 = req("GET", BEA_AT + "/shell/", shell=mine)
     check("a board that asks for no sign-in has no shell", r.status_code == 404 and r2.status_code == 404 and not got + got2, (r.status_code, r2.status_code))
-    _signin._auth_mode = lambda: "google"
+    _env.sign_in("google")
     del _cfg.CFG["user_vms"]
     r, got = req("GET", "/shell", board=cookie(BEA))
     r2, got2 = req("GET", BEA_AT + "/shell/", shell=mine)

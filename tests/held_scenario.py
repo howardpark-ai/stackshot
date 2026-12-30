@@ -93,18 +93,18 @@ from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import message as _wt_message
 from stackshot.service import telling
-from stackshot.service import handoff as handoff_svc
 _env.no_publish(); pushes = _env.push_log(T)
 # A marked pass or message starts a front agent's turn only while he is talking with it (or asked it about the item). That is staged as front_hold does: the CLI's registry row of the front agent's pane on this box,
 # and the prompt hook's stamp of his last message to it (`present(True)`); the gate's own function reads them. tests/front_turn_scenario.py covers the gate itself. Off by default: a marked pass or message is then not delivered to it (archived, sent to the builder, or refused), never held.
-handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
 (T / f"cli/{os.getpid()}-work-osprey-main.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": A, "name": "work-osprey-main", "status": "idle", "startedAt": int((time.time() - 7200) * 1000)}))
 def present(on):
     """He is talking with work-osprey-main (his prompt in its pane a minute ago), or is not (no stamp)."""
     stamp_ = T / "state/prompts" / A
     if on: stamp_.parent.mkdir(parents=True, exist_ok=True); stamp_.write_text(f"{time.time() - 60:.0f}\n")
     else: stamp_.unlink(missing_ok=True)
-_real_note = _web_page_debts._owing_note; _web_page_debts._owing_note = lambda debtor: ""
+_real_note = _web_page_debts._owing_note; _env.no_owing_note()
 _cfg.CFG["router"] = {"command": [sys.executable, "-c", "pass"], "timeout_seconds": 20, "live": True}
 KEY = "projects/alpha"
 MACH = "home-test"

@@ -95,6 +95,7 @@ FIX = {
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",
     "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
     "ask-edited": "the draft, the options or the links changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
+    "owner-english": f"the translator has not given this decision its Korean, so {_cfg.owner()} reads it in English: read the server log's `translate: waiting:` line (the daily cap spent, the service down) or its `gave up` line, fix that cause, and tell him before he opens it; spending past the daily cap is his call",
     "pr-ended": "write what the pull request's end means for the item: close it with the merge as proof, or say the next step and the pull request that carries it",
     "check-unread": "if the work is done, close the item with complete (a person or a session that has seen the result may close it); if not, change the check to one the server can read (check=\"none\" clears it) or wait on something else",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
@@ -112,7 +113,7 @@ FIX = {
 #   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done). The dates pass now makes such a finding itself, marked `to_front`: it goes to the front agent, never to him (`audit_run.quiet_bound`)
 #   step-time-passed   the time of his step is over with no write: the front agent asks him and writes the item; no need of him in the finding
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
-NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
+NO_PERSON_NEED = frozenset({"ask-missing", "owner-english", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
                             "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "check-unread", "step-time-passed", "mover-load", "no-operator", "brain-mark"})
 
 
@@ -470,7 +471,7 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
 
 # ---------- the filing rules: is the item filed in the right state? ----------
 FILING_KINDS = ("arbitrary-hold", "mislabeled-state")      # the board report's kinds that are filing rules (all of them now)
-CHECKS_FILING = ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
+CHECKS_FILING = ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread", "owner-english")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
 
 
 _YESNO_FIRST_RX = re.compile(r"\s*(?:yes|no|approve|decline)\b", re.I)      # a Recommend part that opens by answering a yes/no
@@ -713,7 +714,7 @@ def handled_lines(meta: dict[str, Any]) -> set[str]:
 
 def _line_key(text: Any) -> str:
     """A physical line of next as the wait-end rule and the generic wait words both see it: marker and opener off, spaces folded."""
-    return " ".join(_steps.strip_opener(_steps.first_line(text)).split())
+    return one_line(_steps.strip_opener(_steps.first_line(text)))
 
 
 def covered_lines(meta: dict[str, Any], gaps: list[Any]) -> set[str]:
@@ -845,6 +846,24 @@ def _rule_ask_edited(p: _FilingPass, v: _FilingItem) -> None:
         v.add("ask-edited", ae)
 
 
+KOREAN_GRACE_S = 300      # the translator takes a new or changed decision within a pass or two; only one it has not reached is told
+
+
+def check_owner_english(gid: str, item: dict[str, Any], last: float, now: float) -> str:
+    """Why an open decision on the owner's move would reach him in English, "" when it would not: translation is on, and strings the decision is read from still have no Korean some minutes after its last write."""
+    from stackshot.service import translate as _tr  # noqa: PLC0415 (it needs fastmcp; this module imports with the standard library alone)
+    if _tr.settings() is None or not _tr.on_owners_move(item) or now - last < KOREAN_GRACE_S:
+        return ""
+    n = len(_tr.missing_shown(gid, item))
+    return f"{n} string(s) of this decision have no Korean, with the item on {_cfg.owner()}'s move since {_stamp(last)}" if n else ""
+
+
+def _rule_owner_english(p: _FilingPass, v: _FilingItem) -> None:
+    oe = check_owner_english(v.gid, v.it, v.last, p.now)
+    if oe:
+        v.add("owner-english", oe)
+
+
 def _rule_title_cut(p: _FilingPass, v: _FilingItem) -> None:
     tc = check_title_cut(v.it)
     if tc:
@@ -864,7 +883,7 @@ def _rule_check_unread(p: _FilingPass, v: _FilingItem) -> None:
         v.add("check-unread", cu)
 
 
-FILING_RULES = (_rule_stuck_elsewhere, _rule_mover_no_session, _rule_board_checks, _rule_step_handover, _rule_step_passed, _rule_ask_options, _rule_ask_edited, _rule_title_cut, _rule_pr_ended, _rule_check_unread)      # the order is the order an item's findings are listed in
+FILING_RULES = (_rule_stuck_elsewhere, _rule_mover_no_session, _rule_board_checks, _rule_step_handover, _rule_step_passed, _rule_ask_options, _rule_ask_edited, _rule_title_cut, _rule_pr_ended, _rule_check_unread, _rule_owner_english)      # the order is the order an item's findings are listed in
 
 
 def _filing_waits(p: _FilingPass, v: _FilingItem) -> dict[str, Any] | None:

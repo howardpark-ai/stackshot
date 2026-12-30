@@ -5,7 +5,7 @@ appended as JSON to `<paths.state>/access/YYYY-MM.jsonl` (one file per UTC month
 
     {"ts":"2027-01-02T01:02:03Z","event":"signin","outcome":"ok","actor":"a@example.com","account":"a@example.com","board":"main","reason":"","changes":[]}
 
-`event` says what happened (signin, signout, session_renew, invite_created, invite_accepted, invite_refused, invite_removed, member_boards, board_created, app_callbacks, call, move_start, move_end, said_unverified, registry_agents_mirror, registry_agents_check, the agent_key_* lines of service/agent_keys.py, session_bridge, shell_open, shell_request, shell_socket), `outcome` is ok, refused or error, `reason` is a
+`event` says what happened (signin, signout, session_renew, invite_created, invite_accepted, invite_refused, invite_removed, member_boards, board_created, app_callbacks, call, move_start, move_end, said_unverified, registry_agents_mirror, registry_agents_check, the agent_key_* lines of service/agent_keys.py, session_bridge, session_release and session_restore of tools/release_session.py, shell_open, shell_request, shell_socket), `outcome` is ok, refused or error, `reason` is a
 short key (not_member, bad_state, other_account, ...), `account` is the Google address the event is about (written in full: it stays on this machine), `actor` is who did it. `changes` lists what a
 members-file write changed: {"member", "field", "before", "after"}, for the fields boards, emails, aliases and the `invited` details; a field of any other name is named, its value is not. A Google
 account id is never written, only `sub:` and the first 8 hex digits of its hash.
@@ -127,8 +127,8 @@ def _tighten(path: str, mode: int) -> None:
 
 
 def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None,
-          detail: dict[str, Any] | None = None, tool: str = "", count: int = 0) -> None:
-    """Write one line. Never raises. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it.
+          detail: dict[str, Any] | None = None, tool: str = "", count: int = 0) -> bool:
+    """Write one line. Never raises; True when the line is in the file, for a caller that must not act unlogged. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it.
     `tool` (a tool or route name, never its arguments) and `count` (the calls a `call` line stands for) are in the line only when given."""
     try:
         ts = _now()
@@ -145,7 +145,7 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
         line = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
     except Exception as e:  # noqa: BLE001
         _journal(f"access log: {name} not formed: {e.__class__.__name__}")
-        return
+        return False
     _journal("access " + line)
     try:
         p = _file(ts)
@@ -158,11 +158,13 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
                     os.fchmod(fd, 0o600)
             except Exception:  # noqa: BLE001
                 pass
-            os.write(fd, (line + "\n").encode("utf-8"))
+            data = (line + "\n").encode("utf-8")
+            return os.write(fd, data) == len(data)      # a short write (a full disk) is no line
         finally:
             os.close(fd)
     except Exception as e:  # noqa: BLE001  — the journal line above is what is left
         _journal(f"access log: file not written ({e.__class__.__name__}); the journal line above is the record")
+        return False
 
 
 def refusal(name: str, outcome: str = "refused", *, reason: str, account: str = "", **kw: Any) -> None:

@@ -8,7 +8,8 @@ The board's sign-in is the gate here, and the board answers for it to the sala l
     cookies named in no list) is handed back as it came: the board rewrites no Location and sets no cookie here;
   * a browser that is signed out is sent to `/ui/login?next=<this address with its query>` (the board's usual redirect, `signin._ui_guard`), and the sign-in returns to the start address; a script's
     request (a fetch, a frame) gets the plain 401 instead;
-  * a signed-in address that is no owner is a 403, and nothing is sent.
+  * a signed-in address that is no owner is a 403, and nothing is sent;
+  * the session made for the sala app's cookie (marked `fix`, web/app_root_session.py) is a 403: the code is for a browser's own sign-in.
 Only the exact path and the GET method are served (a lookalike, or a spelling the decoded path hides, is a 404 and nothing is sent). With no `[sala_app]` table the path is a 404. The route is
 always registered, so a change of the table needs no restart.
 """
@@ -41,10 +42,15 @@ async def start(request: Request) -> Response:
         return _text(404, "not found")
     early = _signin._ui_guard(request)      # signed out: the login for a browser (next = path and query as asked), the plain 401 for a script
     if early is not None:
+        _sp.log_refused("signed_out" if early.status_code in (302, 401) else "not_member", PATH)
         return early
     who = _signin._ui_email(request)
     if not _sp.is_owner(who) or not who.isprintable():
+        _sp.log_refused("not_owner", PATH)
         return _text(403, "forbidden")
+    if not _signin._ui_browser_address(request):
+        _sp.log_refused("app_cookie_refused", PATH)
+        return _text(403, _sp.SIGN_IN_START_REFUSED)
     headers = ((_sp.USER_HEADER, who), *_sp.forwarded_for(request))
     return await _relay.relay(request, door.upstream, _relay.Route(headers=headers, methods=("GET",)), s)
 

@@ -44,6 +44,7 @@ from typing import Any
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import nums as _nums
+from stackshot.core.text import one_line
 
 VERB = "machines"           # the /client/<verb> the sender calls
 FILE = "machines-list.json"     # in <paths.state>
@@ -91,7 +92,7 @@ def _clean(v: Any) -> str | None:
         v.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return " ".join("".join(ch if ch.isspace() else ("" if unicodedata.category(ch)[0] == "C" or ch in _BLANK_LOOKING else ch) for ch in v).split())
+    return one_line("".join(ch if ch.isspace() else ("" if unicodedata.category(ch)[0] == "C" or ch in _BLANK_LOOKING else ch) for ch in v))
 
 
 def _draws(t: str) -> bool:

@@ -65,7 +65,6 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import passmemo as _passmemo
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import stamp as stamp_svc
 from stackshot.service import retire_passes as retire_svc
@@ -90,8 +89,8 @@ from stackshot.audit import hourly_log as HL
 from stackshot.model import queued as Q, model as MODEL
 from stackshot.tools import next_report as NR
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_owing_note()
+_env.no_push()
 class _Clock:
     """The server's `time` module for the passes below: each is given its `now`, and the saves stamp from the server's own clock."""
     t = None
@@ -427,7 +426,8 @@ def stall_rows():
         d = rd(i); d["metadata"]["last_activity"] = {"at": now0 - 20 * MIN - last * MIN + 20 * MIN, "kind": "step_done", "what": "step 1 done"}; (T / f"store/a/{i}.json").write_text(json.dumps(d))
     return B
 pushes = _env.push_log(T)
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 for (_m, _n), _f in REAL.items(): setattr(_m, _n, _f)
 _cfg.CFG["model"] = {}; _cfg.CFG["stall"] = {}
 def cli_row(who, status, at): (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))

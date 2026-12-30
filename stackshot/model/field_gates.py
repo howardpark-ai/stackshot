@@ -2,7 +2,7 @@
 goal, `_gate_goal`), `next` (a named actor and a length per line, `_gate_next`; the marks of a dropped step), a session's bare URLs (`_gate_bare_urls`), the small limits they read (`_subject_max`,
 `_close_reason_max`, `_description_limits`, `_next_line_max`, `_bullets_on`, `_fit`) and the two sentences a refusal borrows from the fleet settings (`_when_idle`, `_fleet_tool`).
 
-Each is a rule of the item's own text and the instance's settings: it raises ToolError with the refusal, or returns what it normalized, and reads nothing from the store and changes nothing. The two
+Each is a rule of the item's own text and the instance's settings: it raises ToolError with the refusal (its sentence is a row of model_guards.rules), or returns what it normalized, and reads nothing from the store and changes nothing. The two
 checks that apply to a session's own write only (`_gate_next`'s actor check, `_gate_bare_urls`) take that as the `session` argument: the caller reads the per-write flag (`service/writes.py`) and passes it. The
 metadata check, which looks a project's page up in the registry and may rebuild it, and the registry readers it uses are `service/gates.py`'s."""
 from __future__ import annotations
@@ -35,6 +35,7 @@ from stackshot.model import title_label as _tl
 from stackshot.model import title_short as _ts
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import ask_shape as _ask
+from stackshot.core.text import one_line
 
 
 # ----------------------------------------------------------------------------- gates (all deterministic)
@@ -54,7 +55,7 @@ def _close_reason_max() -> int:
 def _fit(text: str, limit: int) -> str:
     """Free text as one line of at most `limit` characters (0 = no limit): whitespace collapsed, cut at a word with an ellipsis that is counted. For what the server writes itself,
     where a gate must never refuse it (a close's reason, a subject it builds)."""
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
+    t = one_line(text)
     if not limit or len(t) <= limit:
         return t
     room = max(limit - 2, 1)
@@ -69,14 +70,12 @@ def subject_faults(subject: str, current: str | None = None) -> list[str]:
     (a record from before this rule, kept as it was)."""
     out: list[str] = []
     if not _tl.bare(subject, or_blank=True).strip() and subject != current:
-        out.append("Refused: the subject is empty (once any leading tag is taken off). Name the work that closes the item in a few words.")
+        out.append(_mg.gate_refusal("subject", {}, "empty"))
     lim = _subject_max()
     if lim and len(subject) > lim and subject != current:
-        out.append(f"Refused: the subject is {len(subject)} characters and the limit is {lim}. Reword it short (a title names the work in a few words, not a clipped sentence): "
-                   "the detail goes in the description bullets (and the project page's timeline).")
+        out.append(_mg.gate_refusal("subject", {"n": len(subject), "limit": lim}, "long"))
     if _ts.ends_cut(subject) and subject != current:
-        out.append("Refused: the subject ends in \"...\" or an ellipsis, so it reads as cut. Reword it as a whole short title"
-                   + (f" of at most {lim} characters" if lim else "") + "; the rest of the thought goes in the description bullets.")
+        out.append(_mg.gate_refusal("subject", {"at_most": f" of at most {lim} characters" if lim else ""}, "cut"))
     return out
 
 
@@ -302,7 +301,7 @@ def fit_subject(text: str) -> str:
     """A subject the server builds itself (a script's item, a job's alert), said short instead of cut: whole clauses within [subject] max_length, never a mark of a cut (title_short.short), so a gate never refuses
     it and none is stored clipped. The text with its spaces collapsed when it fits. For a session's own subject the gate refuses a long one and asks for a reword."""
     lim = _subject_max()
-    return _ts.short(text, lim) or re.sub(r"\s+", " ", str(text or "")).strip()[:lim or None]
+    return _ts.short(text, lim) or one_line(text)[:lim or None]
 
 
 def fix_bare_urls(description: str, stored: str | None = None, session: bool = False) -> str:
@@ -354,8 +353,7 @@ _RECYCLE_ONLY = re.compile(r"^\s*(?:re-?launch|recycle)\b|\b(?:re-?launch|recycl
 def _gate_recycle_item(subject: str) -> None:
     rest = _tl.bare(subject)
     if _RECYCLE_ONLY.search(rest):
-        raise ToolError("Refused: a recycle is not an item. Flag the item whose change needs it: update(<item>, recycle=true), with the "
-                        f"after-recycle check as its next; when no item covers the change, {_when_idle()}")
+        raise ToolError(_mg.gate_refusal("recycle_item", {"when_idle": _when_idle()}))
 
 
 _visible_len = _bt.visible_len       # what the length count cuts out of a line is bullet_text's (links in all their forms, naked URLs); _RX_LINK_URL, the report note's own, is unchanged
@@ -527,30 +525,27 @@ def description_faults(desc: str, field: str = "description") -> list[str]:
     what was resolved or done, so it skips the forbidden tokens, which keep a description from reading as a changelog."""
     d = _cfg.CFG["description"]
     max_lines, line_max = _description_limits()
-    fix = f"write short `- ` bullets, one fact each (at most {max_lines} lines of {line_max} characters; parallel bullets such as batches, steps or parts go under one parent bullet, indented two spaces); details go on the project page"
     out: list[str] = []
     bad = _description_fault(desc)
     if bad:
         kind, ln, n = bad
+        form = {"field": field, "n": n, "max_lines": max_lines, "line_max": line_max}
         if kind == "lines":      # nested bullets count toward the cap too, so the way down is fewer facts or more per bullet, never a parent bullet
-            out.append(f"Refused: {field} has {n} lines, the limit is {max_lines}: cut {n - max_lines} (merge related facts into one bullet, or move detail to the project page); "
-                       f"accepted form: `- Goal: <the result you want>` then short `- ` bullets, one fact each, at most {line_max} characters, {max_lines} lines in all, nested ones counted")
+            out.append(_mg.gate_refusal("description_form", {**form, "over": n - max_lines}, "lines"))
         elif kind == "marker":
-            out.append(f"Refused: {field} line is not a `- ` bullet: \"{_clip_line(ln, 60)}\"; {fix}")
+            out.append(_mg.gate_refusal("description_form", {**form, "line": _clip_line(ln, 60)}, "marker"))
         elif made := _lines_once_split(desc, max_lines, line_max):
-            out.append(f"Refused: {field} bullet is {n} characters, the limit is {line_max} (a link's URL does not count): \"{_clip_line(ln, 60)}\"; the server splits a long bullet by itself while the result stays within "
-                       f"{max_lines} lines, and here it would make {made}: cut {made - max_lines} line{'' if made - max_lines == 1 else 's'} (merge or drop facts, shorten the long bullets, or move detail to the project page) and send the call again; "
-                       f"the longest: {_longest_over(desc, line_max)}: shorten, merge or cut these first; {fix}")
+            out.append(_mg.gate_refusal("description_form", {**form, "line": _clip_line(ln, 60), "made": made, "cut": made - max_lines, "s": "" if made - max_lines == 1 else "s",
+                                                             "longest": _longest_over(desc, line_max)}, "long_past_cap"))
         else:
-            out.append(f"Refused: {field} bullet is {n} characters, the limit is {line_max} (a link's URL does not count): \"{_clip_line(ln, 60)}\"; the server splits a long bullet at a sentence end or a space by itself, "
-                       f"and could not split this one (no ordinary space to cut at within a line: a word or link longer than a line, or text spaced only with non-breaking or wide spaces; a bullet with lines indented under it, or more than {max_lines} lines once split); {fix}")
+            out.append(_mg.gate_refusal("description_form", {**form, "line": _clip_line(ln, 60)}, "long"))
     if field != "description":
         return out
     low = desc.lower()
     for tok in d.get("forbid_tokens", []):
         if tok.lower() in low:
             at = next((ln for ln in desc.splitlines() if tok.lower() in ln.lower()), "")
-            out.append(f"Refused: description contains {tok!r} — a description is the live state, never a changelog, so {tok!r} may not appear anywhere in it, in any case, even inside a longer word: \"{_clip_line(at, 60)}\". Write the state instead, e.g. `- PR 12 is merged and live`, not `- Done: PR 12 merged`")
+            out.append(_mg.gate_refusal("description_token", {"token": tok, "line": _clip_line(at, 60)}))
             break
     return out
 
@@ -604,11 +599,7 @@ def goal_fault(desc: str) -> str:
     ex = _bt.goal_example(desc)
     if ex is not None and not _sendable(ex):      # a corrected description the form gate would refuse again is no example to copy
         ex = None
-    shown = (f" Send the description again with that bullet as the goal:\n{ex}\n" + "If that bullet names a symptom, a cause or a trigger, write the finished outcome as the goal and move the bullet to a later bullet that opens `Problem:`.") if ex else ""
-    return (f"Refused: the description must open with its goal, and {saw}.{shown} The subject names the work that closes the item and the first bullet the finished outcome it reaches: `- Goal: <the result you want, in a sentence>`; "
-                    "a symptom, a cause or a trigger goes in a later bullet that opens `Problem:`. "
-                    "Example: the symptom title “X fails when Y” becomes the task title “Make X work when Y”, with `- Goal: X works when Y` as the first bullet "
-                    "and `- Problem: X fails when Y` as the second. `Goal:` is case-sensitive and sits right after the dash." + _GOAL_RETRY)
+    return _mg.gate_refusal("goal", {"saw": saw, "example": ex, "retry": _GOAL_RETRY}, "example" if ex else "plain")
 
 
 def _gate_goal(desc: str) -> None:
@@ -631,8 +622,7 @@ def bare_url_faults(fields: dict[str, str], stored: dict[str, Any] | None = None
         old = set(_bt.bare_urls(str((stored or {}).get(field) or "")))
         for url in _bt.bare_urls(text):
             if url not in old:
-                out.append(f"Refused: {field} has a bare URL ({_clip_line(url, 80)}) and the page may not draw it as a link. Write it as `[words](url)`, the words saying what the link opens "
-                           "(a URL in a code span or a fenced block is fine)")
+                out.append(_mg.gate_refusal("bare_url", {"field": field, "url": _clip_line(url, 80)}))
                 break
     return out
 
@@ -654,8 +644,7 @@ def bare_board_id_faults(fields: dict[str, Any], stored: dict[str, Any] | None =
         for bad in _bbi.found(text):
             if bad not in old:
                 num = bad.partition("#")[2]
-                out.append(f"Refused: {field} writes the item as {bad}, the old single-board id form, which does not say which board it means. Write {name}#{num} for an item of this board"
-                           + (f" (this item is {shown})" if shown else "") + ", or the other board's name and number for an item of another board, and send it again")
+                out.append(_mg.gate_refusal("bare_board_id", {"field": field, "bad": bad, "board": name, "num": num, "this_item": f" (this item is {shown})" if shown else ""}))
                 break
     return out
 
@@ -680,8 +669,44 @@ def bare_command_faults(next_: str, known: set[str], what: str, who: str = "") -
         return []
     name = who or _model.member_word()
     print(f"next: refused {what}: {len(bad)} line(s) of {name}'s are only a command", file=sys.stderr, flush=True)
-    return [f"Refused: a next line is only a command: \"{_clip_line(bad[0], 60)}\"" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "")
-            + f". A command goes inside the line of the step that runs it, never on a line of its own (it would show as a separate step): `{name}: <what to do>, `<the command>`; good: <what {name} sees when it worked>`"]
+    return [_mg.gate_refusal("next_command", {"line": _clip_line(bad[0], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else "", "name": name})]
+
+
+def next_hash_faults(next_: str, stored: set[str]) -> list[str]:
+    """The refusal for a session's write with a new step of a session's or an outside party's whose first line quotes a commit hash as a result (N7: where the work stands, not what to do; the note alone was
+    ignored and the daily audit then counted the step). One refusal for all of them, [] when there is none. What counts is next_rules.quoted_result_hash, and the owner's lines pass. `next_` is the text as the
+    writer gave it, so no line the server makes is judged. `stored` (steps.first_line of every step on the checklist, done and dropped ones too): a line whose first line a step already reads is not judged, so a
+    stored step sent again passes, its notes changed or not."""
+    bad = []
+    for entry in _steps.split(next_):
+        own = _steps.store_openers(entry)
+        line = _steps.first_line(entry)
+        if {line, _steps.first_line(own)} & stored or _steps.is_his(own, unnamed_is_his=False):
+            continue
+        if found := _nr.quoted_result_hash(line):
+            bad.append((found, line))
+    if not bad:
+        return []
+    return [_mg.gate_refusal("next_hash", {"hash": bad[0][0], "line": _clip_line(bad[0][1], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""})]
+
+
+def next_report_faults(next_: str, stored: set[str], what: str) -> list[str]:
+    """The refusal for a session's write with a new step of a session's or an outside party's whose first line reads as a report (N7: a test count, a past-tense status or an "at work since" stamp; next_rules.refused_report has what counts).
+    One refusal for all of them, [] when there is none; it leaves a log line (without the line's words). The owner's lines pass, and `next_` and `stored` are read as next_hash_faults reads them: the writer's own
+    text, and a line whose first line a step already reads is not judged."""
+    bad = []
+    for entry in _steps.split(next_):
+        own = _steps.store_openers(entry)
+        line = _steps.first_line(entry)
+        if {line, _steps.first_line(own)} & stored or _steps.is_his(own, unnamed_is_his=False):
+            continue
+        if found := _nr.refused_report(line):
+            bad.append((*found, line))
+    if not bad:
+        return []
+    print(f"next: refused {what}: {len(bad)} line(s) read like a report", file=sys.stderr, flush=True)
+    kind, words, line = bad[0]
+    return [_mg.gate_refusal("next_report", {"kind": kind, "words": words, "line": _clip_line(line, 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""})]
 
 
 def _prose_of(line: str) -> str:
@@ -720,12 +745,12 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
     """Every fault of the text of next, each as the refusal `_gate_next` raises for it alone: the lines that name no one (one fault for all of them) and each line over the limit. a `next` line over [metadata.next] line_max (200; 0 = off) characters is refused, where it used to be noted. Checks only the text written
     in this call. A link counts by its text and a naked URL not at all, as in a description. Not judged: a `<owner>: `command`` line (the
     whole command in one backtick span; any other line of his is prose and counts), and next's first non-blank line when it is an ask line and
-    the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). Hashes, test counts and past
-    tense stay notes (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
+    the call passes no `ask` (a client without the ask parameter writes the ask there; the server lifts it). A new step that quotes a commit hash as a result, or reads as a report, is refused apart (next_hash_faults,
+    next_report_faults); what those leave stays a note (_report_note). (a session's write through the create and update tools only, `session`): a line that opens with no `<actor>:` is refused, naming the line and the fix; a sub-line under a named step is fine."""
     out: list[str] = []
     if session and (bad := _nr.unnamed(next_, skip_first=None if has_ask else (lambda ln: _ask.parse_ask(ln) is not None))):
-        out.append(f"Refused: a line of next names no one: \"{_clip_line(bad[0], 60)}\"" + (f" (and {len(bad) - 1} more)" if len(bad) > 1 else "") + (f" ({h})" if (h := _nr.hint(bad[0])) else "") + f". One step is one action with one named actor: {_nr.FIX}. "
-                   "A line under a step that belongs to it starts with `- `; results go on the project page (Current state or a timeline line), never into next")
+        out.append(_mg.gate_refusal("next_nameless", {"line": _clip_line(bad[0], 60), "more": f" (and {len(bad) - 1} more)" if len(bad) > 1 else "",
+                                                      "hint": f" ({h})" if (h := _nr.hint(bad[0])) else "", "fix": _nr.FIX}))
     limit = _next_line_max()
     if not limit:
         return out                   # off: [metadata.next] line_max = 0, or [description] require_bullets = false (then _report_note notes a long line again)
@@ -742,11 +767,9 @@ def next_faults(next_: str, has_ask: bool = False, session: bool = False) -> lis
         fault = ""
         ln = _prose_of(ln)
         if (n := _next_len(ln)) > limit:
-            fault = (f"Refused: a line of next is {n} characters after its `<actor>: ` prefix, the limit is {limit} (a link's URL does not count): \"{_clip_line(ln, 60)}\"; "
-                     f"cut it by {n - limit} character{'' if n - limit == 1 else 's'}: next is one short line per next action, each naming who takes it, e.g. `my-x: merge PR 12 once CI is green`; results and detail go on the project page (Current state or a timeline line)")
+            fault = _mg.gate_refusal("next_long", {"n": n, "limit": limit, "line": _clip_line(ln, 60), "over": n - limit, "s": "" if n - limit == 1 else "s"}, "after_prefix")
         elif (whole := _visible_len(ln)) > limit + NEXT_PREFIX_ROOM:         # the prefix is a name of up to three words of any length: the line as a whole is capped too
-            fault = (f"Refused: a line of next is {whole} characters in all, the limit for the whole line is {limit + NEXT_PREFIX_ROOM} (the {limit} counts after its `<actor>: ` prefix, which has {NEXT_PREFIX_ROOM} characters of room; "
-                     f"a link's URL does not count): \"{_clip_line(ln, 60)}\"; next is one short line per next action, each naming who takes it, with a short name; results and detail go on the project page (Current state or a timeline line)")
+            fault = _mg.gate_refusal("next_long", {"n": whole, "cap": limit + NEXT_PREFIX_ROOM, "limit": limit, "room": NEXT_PREFIX_ROOM, "line": _clip_line(ln, 60)}, "whole")
         if fault and len(long_) < NEXT_LONG_SHOWN:
             long_.append(fault)
         elif fault:

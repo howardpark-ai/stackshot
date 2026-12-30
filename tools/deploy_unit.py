@@ -1,21 +1,12 @@
 #!/usr/bin/env python3
 """tools/deploy_unit.py: the fixed deploy step, run by units/stackshot-deploy.service from the server's own checkout (docs/deploy-unit.md).
 
-    python3 tools/deploy_unit.py                                  the unit: no arguments. Reads the deploy request from GitHub, deploys it, writes the records.
-    python3 tools/deploy_unit.py write <target> <rollback|-> [<checkout>]  release.sh: write the request ref from <checkout> (default: the one this file is in). Prints the request id.
-    python3 tools/deploy_unit.py result <id>                      release.sh: what the unit did with that request. Prints its output, exits with its status.
+    python3 tools/deploy_unit.py                                          the unit: reads the deploy request from GitHub, deploys it, writes the records.
+    python3 tools/deploy_unit.py write <target> <rollback|-> [<checkout>]  release.sh: write the request ref. Prints the request id.
+    python3 tools/deploy_unit.py result <id>                              release.sh: what the unit did with that request.
 
-The request is a commit (empty tree, no parent) at the ref REF on origin. Its message is exactly
-
-    stackshot deploy request 1
-
-    target <full commit id>        the commit to deploy
-    rollback <full commit id | ->  where to go back to when that deploy fails; equal to target, the checkout elsewhere: go back to it now
-    nonce <32 hex>
-
-Whoever can push the ref can write a request, so the unit trusts it for nothing but a choice: the target and the rollback must be on origin/main's own line (its first parents, not a commit inside a merged branch), and before anything
-moves each of them is either a commit this server knows as good (its HEAD, or its last-good record) or one on which the unit asks GitHub itself whether main's run passed. Anything else, an answer it cannot get included, is refused
-and recorded. Standard library only."""
+Full notes: docs/tool-notes.md, "tools/deploy_unit.py".
+"""
 from __future__ import annotations
 
 import fcntl
@@ -42,6 +33,7 @@ WORKFLOW = "tests.yml"
 MAIN_STEP = "run every suite, measured"   # the step of main's run that holds the tests (release.sh reads the same one)
 CHECKER = "tools/board_health.py"
 LOCK_WAIT = 900
+READ_WAIT = 1500   # seconds one run may wait in all for GitHub's hourly reads; with LOCK_WAIT it leaves 20 min of the unit's TimeoutStartSec=1h for the deploy. release.sh waits as much longer for its lock
 MESSAGE_MAX = 400
 KEEP_RESULTS = 20
 ID = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
@@ -146,23 +138,28 @@ def read_request(rid: str) -> tuple[str, str]:
     return target, rollback
 
 
-def github(path: str) -> dict:
+def github(path: str, until: float) -> dict:
     base = os.environ.get(API_STANDIN, "")
     base = base if base.startswith("http://127.0.0.1:") else API
     request = urllib.request.Request(base + path, headers={"Accept": "application/vnd.github+json", "User-Agent": "stackshot-deploy-unit"})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as answer:
-            return json.load(answer)
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 429) and e.headers.get("x-ratelimit-remaining") == "0":
-            left = max(0, int(e.headers.get("x-ratelimit-reset") or 0) - int(time.time()))
-            raise Refused(f"main's run cannot be read: this address has used up GitHub's hourly reads without a token (resets in {left // 60 + 1} min)")
-        raise Refused(f"main's run cannot be read: GitHub answered {e.code}")
-    except (OSError, ValueError, http.client.HTTPException) as e:
-        raise Refused(f"main's run cannot be read: {type(e).__name__}: {e}")
+    while True:
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as e:
+            if e.code not in (403, 429) or e.headers.get("x-ratelimit-remaining") != "0":
+                raise Refused(f"main's run cannot be read: GitHub answered {e.code}")
+            reset = int(e.headers.get("x-ratelimit-reset") or 0)
+            left = max(0, reset - int(time.time()))
+            if not reset or time.monotonic() + left + 5 > until:
+                raise Refused(f"main's run cannot be read: this address has used up GitHub's hourly reads without a token (resets in {left // 60 + 1} min)")
+            print(f"GitHub's hourly reads are used up: reading again in {left + 5} s", flush=True)
+            time.sleep(left + 5)      # 5 s past the reset, for a clock that runs ahead of GitHub's
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise Refused(f"main's run cannot be read: {type(e).__name__}: {e}")
 
 
-def main_passed(sha: str) -> None:
+def main_passed(sha: str, until: float) -> None:
     """Refused unless GitHub shows a push run of main on `sha` itself whose tests step passed. Two reads for each run looked at."""
     url = git("remote", "get-url", "origin").stdout.strip()
     repo = re.search(r"([^/:]+)/([^/]+?)(?:\.git)?/?$", url)
@@ -170,10 +167,10 @@ def main_passed(sha: str) -> None:
         raise Refused("main's run cannot be read: the origin URL names no repository")
     repo = "/".join(repo.groups())
     try:
-        for run in github(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&head_sha={sha}&per_page=5")["workflow_runs"]:
+        for run in github(f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs?branch=main&event=push&head_sha={sha}&per_page=5", until)["workflow_runs"]:
             if run["head_sha"] != sha or run["status"] != "completed":
                 continue
-            jobs = github(f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]
+            jobs = github(f"/repos/{repo}/actions/runs/{int(run['id'])}/jobs?per_page=100", until)["jobs"]
             found = {step.get("conclusion") for job in jobs for step in job.get("steps") or [] if step.get("name") == MAIN_STEP}
             # GitHub fills in step results some time after a run reports success (release.sh's "steps" gap): the run's own success then stands
             if found == {"success"} or (run["conclusion"] == "success" and found <= {None, ""}):
@@ -261,9 +258,10 @@ def deploy(target: str, rollback: str, state: Path) -> tuple[int, str]:
     if back_now and target in NEVER_ROLLBACK:
         raise Refused(f"{target[:12]} is known to hang a board, never a rollback target")
     good = known_good(state)
+    until = time.monotonic() + READ_WAIT
     for sha in dict.fromkeys((target, rollback)):      # both, before anything moves: the rollback goes live too
         if sha != "-" and sha not in good:
-            main_passed(sha)
+            main_passed(sha, until)
     asks, moves = checker(), reflog()      # read before anything moves
     unknown, seen, down = boards(asks, 15)
     rc, said = deploy_sh(target, state, rollback=back_now, down="unknown" if unknown else " ".join(sorted(down)))

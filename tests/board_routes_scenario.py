@@ -437,7 +437,6 @@ Covers:
     e = refused(d.brain_for, user, "x-none", "t")
     check("a brain tool's refusal lists the names", e == prov.not_your_board("x-none", [OWN, "dev-room"]), e)
     check("the board parameter's text says it is the name", "name" in prov.BOARD_PARAM["description"] and "name" in prov.BRAIN_PARAM["description"])
-
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
 
@@ -645,7 +644,37 @@ Covers:
     (SECRETS / "client-tokens" / "host-a-jobs.token").write_text("tok-jobs\n")     # sorts before host-a.token
     chk.live_problems(URL, "demo-board", main_config=MAIN, route=lambda url, token: tried.append(token) or "")
     check("live: the route is probed with a machine's own token, never a jobs-only one", tried == ["tok-demo"], tried)
-    (SECRETS / "client-tokens" / "host-a-jobs.token").unlink(); (SECRETS / "clients.json").write_text(real_record)
+    (SECRETS / "client-tokens" / "host-a-jobs.token").unlink()
+    (SECRETS / "clients.json").write_text(json.dumps({"host-a": {"sha256": "x"}, "host-a-vm": {"sha256": "z"}}))
+    (SECRETS / "client-tokens" / "host-a-vm.token").write_text("tok-vm\n")     # sorts before host-a.token
+    def probed(under: bool, named: list[str], url: str = "http://127.0.0.1:1") -> tuple[list[str], list, list[str]]:
+        tried.clear()
+        board = cfg | {"client": {"url": url}, "vm_github": {"machine": named}, "web": cfg.get("web", {}) | {"client_api_under_name": under, "path_prefix": "demo-board"}}
+        got, sk = chk.live_problems(board, "demo-board", main_config=MAIN, route=lambda url, token: tried.append(token) or "")
+        return tried[:], [g for g in got if g[0] == "route /client/*"], [s for s in sk if "route /client/*" in s]
+    got = probed(True, ["host-a-vm"])
+    check("live: the token of a machine [vm_github] names is left out where the server holds it", got == (["tok-demo"], [], []), got)
+    got = probed(False, ["host-a-vm"])
+    check("live: without client_api_under_name no named machine is held, so the first token is probed", got == (["tok-vm"], [], []), got)
+    tried_, lines, sk = probed(True, ["host-a-vm", "host-a"])
+    check("live: every token VM-held is a SKIP line, neither a broken route nor a silent pass", tried_ == [] and lines == [] and len(sk) == 1 and sk[0].startswith(chk.SKIP_HERE), (tried_, lines, sk))
+    tried_, lines, sk = probed(True, [], url="http://127.0.0.1:1/demo-board")
+    check("live: a [client] url at the board's name holds every token, so the route is a SKIP line", tried_ == [] and lines == [] and len(sk) == 1 and "board's own name" in sk[0], (tried_, lines, sk))
+    got = probed(False, [], url="http://127.0.0.1:1/demo-board")
+    check("live: the same url with client_api_under_name off is probed", got == (["tok-vm"], [], []), got)
+    (SECRETS / "client-tokens" / "host-a-vm.token").unlink(); (SECRETS / "clients.json").write_text(real_record)
+    def minting(what: tuple) -> bool:
+        tried_, lines, sk = what
+        return tried_ == [] and sk == [] and len(lines) == 1 and "no client-tokens" in lines[0][1] and "mint" in lines[0][2]
+    (SECRETS / "client-tokens").rename(SECRETS / "client-tokens.aside"); (SECRETS / "client-tokens").mkdir()
+    got = probed(True, [], url="http://127.0.0.1:1/demo-board")
+    check("live: a [client] url at the board's name with no token file is still the FAIL that says to mint one", minting(got), got)
+    (SECRETS / "clients.json").write_text(json.dumps({"host-a-jobs": {"sha256": "y", "jobs_only": True}}))
+    (SECRETS / "client-tokens" / "host-a-jobs.token").write_text("tok-jobs\n")
+    for under, url in ((False, "http://127.0.0.1:1"), (True, "http://127.0.0.1:1/demo-board")):
+        got = probed(under, [], url=url)
+        check(f"live: jobs-only tokens alone, client_api_under_name {under}, are the FAIL that says to mint one", minting(got), got)
+    shutil.rmtree(SECRETS / "client-tokens"); (SECRETS / "client-tokens.aside").rename(SECRETS / "client-tokens"); (SECRETS / "clients.json").write_text(real_record)
     nourl, _ = chk.live_problems(cfg | {"client": {"url": ""}}, "demo-board", main_config=MAIN)
     check("live: an empty [client] url is a FAIL route line with a fix, not a skip",
           any(w == "route /client/*" and "[client] url is empty" in what and fix for w, what, fix in nourl), nourl)
@@ -858,6 +887,29 @@ Covers:
     lines, got, sk = agent_lines()
     check("an archived project (any case) holds no agents", got == [], got)
 
+    def as_user_agent(store, name):                      # name it as the `front` of that board's record: a personal board's user agent
+        doc = json.loads((store / "project-record.json").read_text())
+        (store / "project-record.json").write_text(json.dumps({**doc, "board": {"front": name}}))
+
+
+    def only_fails(label, toml, agent):
+        was = toml.read_text()
+        toml.write_text(was + '[board]\nkind = "personal"\n')
+        lines, got, sk = agent_lines()
+        check(f"{label}: its user agent passes on two boards, an ordinary agent on two still fails", len(lines) == 1 and f"agent {agent}:" in lines[0], got)
+        toml.write_text(was)
+        lines, got, sk = agent_lines()
+        check(f"{label}, shared again: both agents fail", len(lines) == 2, got)
+
+
+    record(MAIN_STORE, proj_1=["ops-main", "ops-build"]); record(OWN_STORE, proj_2=["demo-main"]); record(OTHER_STORE, proj_3=["ops-main", "ops-build"])
+    as_user_agent(OTHER_STORE, "OPS-BUILD")
+    only_fails("another board is personal", OTHER / "stackshot.toml", "ops-main")
+    record(MAIN_STORE, proj_1=["dev-main", "ops-build"]); record(OWN_STORE, proj_2=["demo-main", "ops-build"]); record(OTHER_STORE, proj_3=["dev-main"])
+    as_user_agent(MAIN_STORE, "dev-main")
+    only_fails("the main board is personal", AGENT_MAIN, "ops-build")
+
+    record(MAIN_STORE, proj_1=["ops-main", "ops-build"]); record(OTHER_STORE, proj_3=["dev-main"])
     record(OWN_STORE, proj_2=["demo-main"])
     (OTHER_STORE / "project-record.json").write_text("{not json")
     lines, got, sk = agent_lines()

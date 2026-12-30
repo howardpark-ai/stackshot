@@ -1,6 +1,6 @@
 """Scenario test for the update, complete and confirm writes (stackshot/service/update.py: `update_item`, `update_unlocked`, `complete_item`, `confirm_item` with their `Hooks`) — a scratch store, fake hooks, no server, no port, no network.
 
-The update runs the write gates (service/gates.py: this suite replaces each there with a recorder) and the checks and notices that are still server.py's through `Hooks`, saves through the write path (`service/writes.py`) and tells the sessions the write concerns, in an order that is part of what an
+The update runs the write gates (service/gates.py: this suite replaces each there with a recorder) and the checks and notices in web/ through `Hooks` (the helpers in service/ and below are replaced on their modules), saves through the write path (`service/writes.py`) and tells the sessions the write concerns, in an order that is part of what an
 update means. This suite installs hooks that record each call and return what a gate that lets the write through returns, wraps the save in a recorder (which calls the real one) and holds:
 
   1  order          the whole sequence of a plain update, from the pre-lock read of an event wait to the publish; the save comes before the publish, the gates before the save
@@ -38,7 +38,7 @@ def check(name, cond, got=None):
 
 from fastmcp.exceptions import ToolError
 from stackshot.core import store as cstore
-from stackshot.service import gates, telling, update, writes
+from stackshot.service import answer as answer_svc, asks, gates, handoff as handoff_svc, mover_steps, stamp, telling, update, writes
 from stackshot.service import update_hooks as update_hooks_mod
 from stackshot.service import update_notes as update_notes_mod, update_waits as update_waits_mod
 from stackshot.service import foryou_events as fyev
@@ -84,11 +84,6 @@ def hook(name):
         if name == "marks_given": return bool(a[0]) if a else False
         return BORED.get(name, "")
     return run
-def flag(name):
-    def run():
-        LOG.append((name, (), {}))
-        return FLAGS[name]
-    return run
 # the write gates are service/gates.py's, not hooks: the update calls them on that module, so this suite replaces each there (the recorder above) and puts the real ones back before it imports the server
 REAL_GATES = {n: getattr(gates, n) for n in dir(gates) if n.startswith("gate_") and callable(getattr(gates, n))}
 for _n in REAL_GATES: setattr(gates, _n, hook(_n))
@@ -111,18 +106,34 @@ def _tell_owner_seen(*a, **k):
     SEEN["close_was_in_tell"] = getattr(telling.CLOSE_WAS, "item", None)      # what the close flag held when the mover was told
     return _rec_owner(*a, **k)
 telling.tell_owner = _tell_owner_seen
+# the helpers in service/ and below are no hooks either: the update calls each on its module, so `make_hooks` puts the same recorder (or a case's own stand-in) there, under the name the hook had
+from stackshot.fleet import sessions_registry as _sr
+from stackshot.model import holders
+from stackshot.service import agent_names, agents, contacts, item_read, owner_words, wait_fixes, wait_gates, wake_event, wakes
+from stackshot.waits import wait_end
+BELOW = {m: (mod, "_" + m) for mod, names_ in (
+    (agents, ("contact_main", "handoffs_in", "session_roster")), (asks, ("ask_owed", "gate_ask", "lift_ask", "next_put")), (contacts, ("contact_alive", "contact_fronts", "contact_same")),
+    (holders, ("finishes_own_line", "is_held", "model_apply", "owner_want", "state_end")), (item_read, ("after_open", "date_parked", "model_guards_on", "model_of", "scoped_anchors", "switchover_on")),
+    (mover_steps, ("eff_state", "owner_state_mover", "owner_then_default", "state_apply", "then_stands")), (owner_words, ("basis_put", "cap_ok_drop", "cap_ok_put", "owner_quote_on", "said_note")),
+    (wait_fixes, ("date_only_wait", "fallback_wait_date", "hold_held_by", "hold_set", "record_fixes", "wake_park_line", "wake_step_note", "wake_window_note")),
+    (wait_gates, ("anchor_wait_gate", "evwait_gate", "evwait_preread", "gate_options", "machine_note", "watch_on_write")), (agent_names, ("name_on_write",)), (_sr, ("store_ref",))) for m in names_}
+BELOW.update(parse_wake=(wakes, "parse_wake"), wake_at=(wakes, "wake_at"), release_after=(wakes, "release_after"), wait_end_sent_back=(wait_end, "sent_back"), wake_event_set=(wake_event, "wake"), update=(update, "_update"))
+REAL_BELOW = {n: getattr(*at) for n, at in BELOW.items()}
 def make_hooks(**over):
+    for n, (mod, attr) in BELOW.items():
+        setattr(mod, attr, over.pop(n, REAL_BELOW[n] if n == "update" else hook(n)))
     kw = {}
     for f in dataclasses.fields(update.Hooks):
-        if f.name in FLAGS: kw[f.name] = flag(f.name)
-        elif f.name == "ask_none": kw[f.name] = ("none", "clear", "-")
-        elif f.name == "zone": kw[f.name] = lambda: datetime.timezone.utc
+        if f.name == "zone": kw[f.name] = lambda: datetime.timezone.utc
         else: kw[f.name] = hook(f.name)
     kw.update(over)
     return update.Hooks(**kw)
 
-STEPS = ("settle_mover", "owner_steps", "ask_stamp", "handoff_on_save", "handoff_his_over", "handoff_follow", "phase_stamp", "search_touch", "handback_drop", "answer_ack")
-writes.install(writes.Steps(**{n: (lambda *a, **k: None) for n in STEPS}))
+STEPS = ((mover_steps, "_settle_mover_on_save"), (mover_steps, "_owner_steps_on_save"), (asks, "_ask_stamp"), (handoff_svc, "handoff_on_save"), (handoff_svc, "handoff_his_over"),
+         (handoff_svc, "handoff_follow"), (stamp, "_phase_stamp"), (telling, "handback_drop"), (answer_svc, "_answer_ack"))
+REAL_STEPS = [(_m, _n, getattr(_m, _n)) for _m, _n in STEPS]
+for _m, _n in STEPS: setattr(_m, _n, lambda *a, **k: None)
+writes.install(writes.Steps(search_touch=lambda gid: None))
 fyev._foryou_on_save = fyev._landed_on_save = lambda *a, **k: None      # the For you and Landed lists are service/foryou_events.py's: a save calls them there, so the stubs are set there
 real_save = writes.save
 def save(gid, item, **kw):
@@ -467,7 +478,9 @@ except TypeError as e: short = str(e)
 check("10 a hook table with a hook missing cannot be built", short is not None, short)
 for _n, _f in REAL_GATES.items(): setattr(gates, _n, _f)      # the real write gates back, as the server imports them
 for _n, _f in REAL_MOVED.items(): setattr(MOVED[_n][0], MOVED[_n][1], _f)      # and the real field and decision rules
+for _m, _n, _f in REAL_STEPS: setattr(_m, _n, _f)      # and the real steps of a save
 for _n, _f in REAL_TELLING.items(): setattr(telling, _n, _f)      # and the real notices
+for _n, _f in REAL_BELOW.items(): setattr(*BELOW[_n], _f)      # and the real helpers below web/
 from stackshot.web import server, page_debts
 from stackshot.model import model as _model
 from stackshot.web.tools import text as _wt_text
@@ -482,7 +495,7 @@ for node in ast.walk(srv_tree):
 OWNERS = {"_pubmod": "stackshot.web.publish", "_pdebts": "stackshot.web.page_debts", "_rmod": "stackshot.web.render", "_update_svc": "stackshot.service.update", "_item_read": "stackshot.service.item_read", "_agents": "stackshot.service.agents", "_contacts": "stackshot.service.contacts", "_pane_recovery": "stackshot.service.pane_recovery", "_holders": "stackshot.model.holders", "_sr": "stackshot.fleet.sessions_registry", "_mover_steps": "stackshot.service.mover_steps", "_owner_words": "stackshot.service.owner_words", "_agent_names": "stackshot.service.agent_names", "_asks": "stackshot.service.asks", "_wait_gates": "stackshot.service.wait_gates", "_handover": "stackshot.service.answer_handover", "_wait_end": "stackshot.waits.wait_end", "_wait_fixes": "stackshot.service.wait_fixes", "_tool_notes": "stackshot.web.tools.notes", "_tool_get": "stackshot.web.tools.get", "_tool_anchors": "stackshot.web.tools.anchors", "_client_reads": "stackshot.service.client_reads"}      # the owner modules the server's `_late_in` lookups name, as the server imports them
 missing = {t: [(a, n) for a, n in names_ if not hasattr(server if a is None else sys.modules[OWNERS[a]], n)] for t, names_ in LATE.items()}
 check("10 every name the server's create table and update table look up late (`_late(\"<name>\")`, or `_late_in(<owner>, \"<name>\")` on the owner module) is an attribute of the server module or of its owner (a renamed gate would otherwise fail only when a write reaches it)",
-      set(LATE) == {"_create_svc", "_update_svc"} and len(LATE.get("_create_svc", ())) >= 8 and len(LATE.get("_update_svc", ())) >= 55 and not any(missing.values()) and all(a is None or a in OWNERS for v in LATE.values() for a, _n in v),
+      set(LATE) == {"_create_svc", "_update_svc"} and len(LATE.get("_create_svc", ())) >= 8 and len(LATE.get("_update_svc", ())) >= 8 and not any(missing.values()) and all(a is None or a in OWNERS for v in LATE.values() for a, _n in v),
       ({t: len(v) for t, v in LATE.items()}, missing))
 # the helpers that moved with the write, called directly on inputs where each differs from its default and on an edge, through the table the server builds. The expected values are what main's own version of each
 # function returned for the same input (server.py before the move, run on a scratch config); a roster, the contact lookups and the wait-basis gate are the server's names replaced for a case, the way a suite does.
@@ -594,13 +607,7 @@ try: update.update_item(put(990001), subject="[home] changed by the patched gate
 except ToolError as e: via_gate = str(e)
 finally: _fg.subject_faults = real_gate
 check("10 the field and decision rules are model/'s, called on their modules at each call (a suite's patch of the owner reaches the update), and none is a hook", via_gate == "<patched gate>" and not ({f.name for f in dataclasses.fields(update.Hooks)} & set(MOVED)) and len(MOVED) >= 16, (via_gate, sorted(MOVED)))
-real_upd = update._update
-update._update = lambda *a, **k: "<patched update>"
-try:
-    try: via_update = tbl.update("a1")
-    except Exception as e: via_update = f"raised {e!r}"
-finally: update._update = real_upd
-check("10 the complete reaches the server's `_update` by a late lookup (a suite that replaces it there still reaches the close)", via_update == "<patched update>", via_update)
+check("10 no helper that sits in service/ or below is a hook of the update: the update calls each on its module", not ({f.name for f in dataclasses.fields(update.Hooks)} & set(BELOW)) and len(BELOW) >= 50, sorted({f.name for f in dataclasses.fields(update.Hooks)} & set(BELOW)))
 check("10 no flag and no notice is a hook of the update: the flags are service/writes.py's and the notices service/telling.py's, each read on its module", not ({"session_next", "reformat", "terminal_row", "question", "close_was_set"} | set(REAL_TELLING) | {"quiet"}) & {f.name for f in dataclasses.fields(update.Hooks)}, sorted({f.name for f in dataclasses.fields(update.Hooks)} & ({"session_next", "reformat", "terminal_row", "question", "close_was_set", "quiet"} | set(REAL_TELLING))))
 check("10 the zone the confirm reply is told in is the server's own ZONE, looked up when the reply is made", tbl.zone() is _wt_text.ZONE, tbl.zone())
 real_zone = _wt_text.ZONE

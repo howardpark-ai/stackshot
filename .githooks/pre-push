@@ -14,11 +14,14 @@
 # same name through the chain-global helper beside it (the user's global core.hooksPath, else the XDG hook directory), with the
 # same arguments and the same lines on standard input. Both run, so every refusal shows; the push is refused if either refuses.
 # Nothing happens when there is no such hook.
-# When a pushed commit is the checked-out one it also runs `tools/prepush --hook` (the retired-terms lint, a few seconds, no
-# test suite): that lint reads the files here, so for any other pushed commit it is not run, and the hook says so.
-# For each pushed branch but main it also runs tools/single_writer.py (CI's single-writer job: a generated file edited by
-# hand) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
-# Only its refusal (exit 1) stops the push; when it cannot judge (no origin/main, or a generator's check that cannot run),
+# When a pushed commit is the checked-out one it also runs `tools/prepush --hook` (the retired-terms lint and the lint ratchet,
+# seconds, no test suite): both read the files here, so for any other pushed commit they are not run, and the hook says so.
+# For each pushed branch but main it also runs tools/single_writer.py (the script of CI's single-writer job, here for a generated file
+# deleted or renamed) against origin/main, in a temporary worktree of the pushed commit, so it judges what is pushed, not the files here.
+# The script run is this checkout's own, with --static, which runs no generator check: an edited generated file is left to CI,
+# and the hook refuses only a deleted or renamed one. That keeps a builder's code off a host only on a push from a trusted
+# checkout of a commit that is not checked out: with the commit checked out this hook, clean_text.py and tools/prepush are its own.
+# Only its refusal (exit 1) stops the push; when it cannot judge (no origin/main, or a misconfigured list),
 # CI is left to.
 set -u
 # Standard input is read by two consumers, so it is kept in a file first.
@@ -57,12 +60,12 @@ fi
 single_writer() (
     unset $(git rev-parse --local-env-vars)
     git -c core.hooksPath=/dev/null worktree add -q --detach "$scratch/tree" "$1" >/dev/null || exit 2
-    [ -f "$scratch/tree/tools/single_writer.py" ] || exit 0
-    out=$(python3 "$scratch/tree/tools/single_writer.py" --base refs/remotes/origin/main --head "$1" --repo "$scratch/tree" 2>&1)
+    out=$(python3 "$own" --base refs/remotes/origin/main --head "$1" --repo "$scratch/tree" --static 2>&1)
     rc=$?
-    [ "$rc" -eq 0 ] || printf '%s\n' "$out" >&2
+    case $rc:$out in 0:*'not judged here'* | [!0]*) printf '%s\n' "$out" >&2 ;; esac
     exit "$rc"
 )
+own=$(cd "$(dirname "$0")/../tools" 2>/dev/null && pwd)/single_writer.py
 head=$(git rev-parse -q --verify HEAD)
 here= elsewhere= generated=
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -96,7 +99,7 @@ if [ -f "$root/tools/prepush" ]; then
         python3 "$root/tools/prepush" --hook </dev/null >&2 ||
             { status=1; echo "pre-push: the push was refused: tools/prepush --hook failed (above)." >&2; }
     elif [ -n "$elsewhere" ]; then
-        echo "prepush: the pushed commit is not the checked-out one, so the retired-terms lint was not run" >&2
+        echo "prepush: the pushed commit is not the checked-out one, so the retired-terms lint and the lint ratchet were not run" >&2
     fi
 fi
 exit "$status"

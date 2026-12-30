@@ -77,6 +77,7 @@ MISMATCH_EVENT = "agent_key_mismatch"
 KEY_UNKNOWN, SENDER_DIFFERS = "key-unknown", "sender-differs"
 MALFORMED, MODE_OFF, WRONG_BOARD, BOARD_NAME = "malformed", "mode-off", _ident.AGENT_WRONG_BOARD, "board-name"
 CHECK_FAILED = "check-failed"
+MARK_UNREAD = "mark-unreadable"      # a key whose entry carries no mark it may stand without, or one that is no known word (agent_key_store.mark_of)
 NO_KEY = "no-key"
 KEY_RULES = {NO_KEY: "no_key_log_from", SENDER_DIFFERS: "wrong_key_log_from"}      # a key rule and the `[agent_keys]` key that switches it on
 LOG_DAYS = 3      # the full days a key rule only logs, after the day its config key names
@@ -88,6 +89,7 @@ class _Unchecked(str):
 
 UNCHECKED = _Unchecked()      # `verify`'s answer for a key it could not check: an empty name, so it proves nobody, and no key rule is held to the call
 SIGNIN_EVENT, REFUSED_EVENT = _ident.AGENT_SIGNIN_EVENT, _ident.AGENT_REFUSED_EVENT
+ALLOWED_EVENT = "agent_key_allowed"      # a VM-held key's write of its own open decision (service/vm_held.py)
 KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      # a key as `agent_key_store.issue` makes it: the prefix and token_urlsafe(32)
 HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
 VERIFIED: contextvars.ContextVar[str] = contextvars.ContextVar("agent_key_verified", default="")      # the agent the call's key proves ("" when none was sent or it proves nobody); set by `_AgentKeys` for the length of one tool call
@@ -252,6 +254,11 @@ def log_refusal(rule: str, sender: str, board: str, tool: str, *, event: str = R
     _access.event(event, "refused", actor=_name(sender) if sender else "", board=board, reason=rule, tool=tool, detail=detail)
 
 
+def log_allowed(rule: str, sender: str, board: str, tool: str, *, detail: dict[str, Any] | None = None) -> None:
+    """The one access-log line of a write a key's limit lets through by exception, the pair of `log_refusal`. Never raises."""
+    _access.event(ALLOWED_EVENT, "ok", actor=_name(sender), board=board, reason=rule, tool=tool, detail=detail)
+
+
 def check(tool: str, args: Any, *, world: Callable[[], World] | None = None, signed: str = "", proven: str = "") -> None:
     """The one entry point. off: nothing. observe: one access-log line for a call the rule would refuse. enforce: one `agent_key_refused` line and ToolError with the rule's text. CROSS_MESSAGE is one `observed` line in either, never a refusal. Never raises for a fault of its own.
     `signed` is the agent signed in by its key ("" for any other caller): every write of such a call is judged, by the agent's own name whatever sender it carries (`sign` has made it the agent's) or with none, a member
@@ -367,6 +374,14 @@ def verify(tool: str, args: Any, headers: Any) -> str:
         return UNCHECKED
 
 
+def vm_held(agent: str) -> bool:
+    """Whether the key `agent` holds is held to what a VM-held key may do (service/vm_held.py): anything but a key that reads as ordinary, a store that cannot be read included."""
+    try:
+        return _store.mark_of_agent(agent) != _store.ORDINARY
+    except _store.StoreError:
+        return True
+
+
 # ------------------------------------------------------------------------------------------------ sign-in by a bearer key
 
 @dataclass(frozen=True)
@@ -375,6 +390,7 @@ class SignedIn:
     board: str      # this board's name, lower case
     sid: str        # the store's stamp of the key (agent_key_store.stamp)
     member: str = ""      # the member whose own agent the key is marked as; "" for an unmarked key
+    vm_held: bool = False      # a VM-held key: at the front door it reaches no personal brain
 
 
 _KEY_IN = re.compile(rf"(?<![A-Za-z0-9._~+/-]){re.escape(_store.PREFIX)}")      # the prefix where a token could start: at the front, or after a character no bearer token holds (RFC 6750), such as a space, a tab or a quote
@@ -391,21 +407,21 @@ def _refused(reason: str, agent: str = "?", board: str = "") -> None:
     _access.event(REFUSED_EVENT, "refused", actor=agent, board=board, reason=reason)
 
 
-def _mark(member: Any, agent: str) -> str:
-    """The member a sign-in carries for the front door: the one the key records, only while `agent` is still that member's on this board (`member_scope.owns_agent`), asked at each sign-in. "" otherwise,
-    when that cannot be judged, and for a name an identity cannot hold: the agent then signs in as an unmarked one and reaches no personal brain."""
-    if not (isinstance(member, str) and _ident.member_shaped(member)):
+def _mark(member: Any, agent: str, owns: Callable[[str, str], bool] | None) -> str:
+    """The member a sign-in carries for the front door: the one the key records, only while `owns(member, agent)` says `agent` is still that member's on this board, asked at each sign-in. "" otherwise,
+    with no `owns`, when that cannot be judged, and for a name an identity cannot hold: the agent then signs in as an unmarked one and reaches no personal brain."""
+    if owns is None or not (isinstance(member, str) and _ident.member_shaped(member)):
         return ""
     try:
-        from stackshot.service import member_scope      # at the call: it imports this module
-        return member if member_scope.owns_agent(member, agent) else ""
+        return member if owns(member, agent) else ""
     except Exception as e:  # noqa: BLE001 — a mark that cannot be judged is no mark
         print(f"agent keys: the key's member not judged: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return ""
 
 
-def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
+def sign_in(token: Any, *, owns: Callable[[str, str], bool] | None = None, others: bool = False) -> SignedIn | None:
     """The agent a bearer key signs in on this board, or None; one access-log line either way. Never raises. Modes `observe` and `enforce` sign an agent in; with `off` the store is not read.
+    `owns` answers whether a named agent is a member's (`member_scope.owns_agent`, which this module cannot import: that module imports this one); a caller that passes none gets an unmarked agent.
     `others` is the sign-in service saying it has other boards to ask: the two answers that only mean "not a key of this board" (`key-unknown`, `mode-off`) then write no line, and the service asks again
     without it when no board takes the key. A stopped key of this board is held here, so its line, which names the agent, is written either way."""
     try:
@@ -422,8 +438,9 @@ def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
             if not others:
                 _refused(KEY_UNKNOWN)
             return None
+        mark = _store.mark_of(entry)
         if stopped:      # this board holds it, so no other board's answer stands for it: its line is written whoever asks
-            _refused(KEY_UNKNOWN, _name(str(entry.get("agent") or "")))
+            _refused(KEY_UNKNOWN if mark else MARK_UNREAD, _name(str(entry.get("agent") or "")))
             return None
         agent, board, home = str(entry.get("agent") or ""), _store.board_name().casefold(), str(entry.get("board") or "")
         if home.casefold() != board:
@@ -433,7 +450,7 @@ def sign_in(token: Any, *, others: bool = False) -> SignedIn | None:
             _refused(BOARD_NAME, _name(agent))
             return None
         _access.event(SIGNIN_EVENT, "ok", actor=_name(agent), board=board)
-        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent))
+        return SignedIn(agent, board, sid, _mark(entry.get("member"), agent, owns), mark != _store.ORDINARY)
     except Exception as e:  # noqa: BLE001 — a key that cannot be checked signs nobody in
         print(f"agent keys: key not checked for a sign-in: {e.__class__.__name__}", file=sys.stderr, flush=True)
         _refused(CHECK_FAILED)

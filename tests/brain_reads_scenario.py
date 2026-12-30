@@ -548,7 +548,7 @@ and lifts nothing it did not set; `record` appends and the `status` command's ex
 
 def part_shared_brain():
     """Scenario test for the shared mark on a brain, the retired copy of the record onto pages, and the read-through (brains.shared_refusal, page_debt.BrainIO,
-project_verbs.mirror / copy_off, projects.fields, `projects fields`, server._owed_mark): fixture data in a scratch folder, no live store, no network, never the
+project_verbs.mirror, projects.fields, `projects fields`, server._owed_mark): fixture data in a scratch folder, no live store, no network, never the
 real gbrain CLI (a fake one answers a read from the brain's copy and logs every call that is not a read: a write for a shared page never reaches it).
 
 Covers: a `[[brains]]` entry marked `shared = true` (and `[gbrain] shared = true` for the default brain) makes every page-store write for its slugs (put, create, a timeline

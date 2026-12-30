@@ -2,14 +2,14 @@
 
 What a machine's hooks read: the page registry, the brief, the rulebook, a page's freshness, the open items a session moves (`items?key=`), the open items it is the contact of or an observer on (`involved?key=`), the owner's whole Your move group (`your-move`), the open asks a message named to a session this turn (`asks-named?key=&since=`, service/ask_named.py) and what the end-of-turn check needs about the items a reply names
 (`item-facts`), served to a machine that proves itself with its own token, so a client needs no checkout of the repository. `_client_get` is the one entry of the read calls (web/routes/client_api.py is the thin
-surface that serves it); `_client_items`, `_client_involved` and `_client_item_facts` read the store once per call; `_wait_fields`, `_then_label_raw`, `_item_mover_model`, `_item_mover`, `_item_mover_label`, `_basis_wait_of` and
-`_item_list` are the readers of an item's mover, its `then`, its wait and its list that those two (and the wake passes, the update's hand-over and the tools that probe an item) share.
+surface that serves it); `_client_items`, `_client_involved` and `_client_item_facts` read the store once per call; `_wait_fields`, `_then_label_raw`, `_item_mover_label`, `_basis_wait_of` and
+`_item_list` are the readers of an item's mover (read by service/item_read.py's `_item_mover`), its `then`, its wait and its list that those two (and the wake passes, the update's hand-over and the tools that probe an item) share.
 
 A read that looks at every open item can ask for the session roles once per item (`involved`: its contact lookup; `your-move`: the queue rule's front-agent test, while the rule is on), so `_client_get` runs those two inside a pass
 memo (core/passmemo.py): the roles are worked out once for the request and dropped when it ends.
 
 A service module: it reads the store and writes nothing. What it still reaches in the surface (the rulebook text, the renderer's brief and words, the notice's ruling, the report of holds, the page's time, the board's
-ids as shown, the home page's list rule and its reading of a wait's end, the queue map and the time zone) comes through `Hooks` in service/passes_hooks.py, which web/wiring.py fills (web/server.py calls it at its import). A suite that replaces one of these functions sets it on this
+ids as shown, the home page's list rule and its reading of a wait's end and the time zone) comes through `Hooks` in service/passes_hooks.py, which web/wiring.py fills (web/server.py calls it at its import). A suite that replaces one of these functions sets it on this
 module (and `time` here, since this module reads its own clock).
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -82,7 +82,7 @@ _LOCALE_READS = ("items", "involved", "your-move", "requests", "for-you", "holds
 def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) -> tuple[int, str, str]:
     """A list read's answer with its rows' text in the asked language (English: the answer as it is)."""
     status, ctype, body = got
-    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
+    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale else got
 
 
 def _held() -> bool:
@@ -239,6 +239,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         keys = [k.strip() for k in str(params.get("key") or "").split(",") if k.strip()]
         if not keys or len(keys) > 20:
             return 400, "text/plain", "key = the session's name, or its name and transcript id separated by a comma"
+        if _scope.board_held() and not _scope.takes_every(_scope.CALLER.get(), keys):      # the whole call, so a key of another's is never half answered
+            return 403, "text/plain", "key = sessions this machine takes lines for"
         asked = [k for k in keys if _scope.own(k)] if _held() else keys
         return 200, "application/json", json.dumps({**_inbox_holds.waiting(asked), "keys": keys}, ensure_ascii=False)
     if what == "requests":              # the items filed from a handoff message, open and lately closed (service/request_item.py)
@@ -392,7 +394,7 @@ _ROLE_MOVER, _ROLE_THEN, _ROLE_NEEDS = "mover", "then", "needs"     # the values
 _VIEW_TTL = 30.0        # s: the longest a board view is served whatever else holds. A backstop only: the files are in the stamp, the dates the rows read in `valid_until` (`_next_edge`, `_clock_edge`) and the queue map is compared at each read; no input is left to this bound
 _VIEW_FRESH_NS = 200_000_000   # a file written within this long before its stamp is read could be written again with the same stamp: such a view is never kept
 _VIEW_KEYS_MAX = 512    # the answers kept per view, one per asking session; a view that has this many serves the others without keeping them
-_VIEW_BUILD = threading.Lock()      # one rebuild at a time: a reader that finds the view stale waits here, then looks again (a hit never takes it)
+_VIEW_BUILD = threading.Lock()      # one look at the store at a time (`_items_view`)
 _VIEW: dict[str, "_ItemsView | None"] = {"v": None}
 _EDGE_FIELDS = ("until", "wake", "ask_by")      # the metadata fields that hold a date the model, the dated-wait rule or a relay's ask-by day reads against the clock
 
@@ -494,8 +496,9 @@ class _ItemsView:
     def holds(self, stamp: frozenset, now: float) -> bool:
         """Is this view what the per-read path would answer now: the files it stands on are as they were, the running config is the one it was built under, no date it read has come, it is younger than `_VIEW_TTL`,
         and the queue map the rows read (a derived reading of the board that its own cache renews every few seconds, `_queue_map`) is the map now."""
+        from stackshot.service import audit_ticks as _audit_ticks
         return (self.stamp == stamp and self.cfg is _cfg.CFG and 0 <= now - self.at < _VIEW_TTL and now < self.valid_until
-                and (not self.queue_on or self.queue == _hooks().queue_map()))
+                and (not self.queue_on or self.queue == _audit_ticks._queue_map()))
 
     def row(self, gid: str, p: Any, it: dict[str, Any]) -> dict[str, Any]:
         """The session-free part of an item's row (everything but `roles` and `role`), built once per view."""
@@ -536,10 +539,11 @@ class _ItemsView:
 def _items_pass(stamp: frozenset) -> _ItemsView:
     """One scan of the store for every session: each open item's file is read once, its mover, `then` and the sessions its needs name are resolved to the identities a session may be asked by, and the first instant
     a date of the board changes an answer is worked out (the item's own dates and the clock's: `_next_edge`, `_clock_edge`)."""
+    from stackshot.service import audit_ticks as _audit_ticks
     nm = _anc.names()
     now = time.time()
     queue_on = _queued.enabled()
-    queue = dict(_hooks().queue_map()) if queue_on else {}     # read once, as the rows are built from it (the per-read path read it at each row)
+    queue = dict(_audit_ticks._queue_map()) if queue_on else {}     # read once, as the rows are built from it (the per-read path read it at each row)
     ctx = _agents._WaitCtx(now)                # every open item has a mover, listed whatever wait it is in
     canon: dict[str, frozenset] = {}
     soon_s = _wt.dated_wait_min_hours() * 3600.0
@@ -560,7 +564,7 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
         if e is not None and e < edge:
             edge = e
         linked_ids = frozenset().union(*[ids(ag) for ag in _needs_sessions(m)])      # named in its needs
-        mv_, alive_ = _item_mover_model(dict(it, gid=gid))
+        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
         mover_ids = ids(mv_) if (alive_ and mv_ and not _members.is_member(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
         th_ = _then_label_raw(dict(it, gid=gid))
         then_ids = ids(th_) if th_ else frozenset()
@@ -569,22 +573,57 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
     return _ItemsView(stamp, now, nm, ctx, entries, queue, queue_on, edge)
 
 
+class _Look:
+    """One look at the store on behalf of every ask that joined it before it began: the view it found or built (None until it has one, and for good when it failed)."""
+    __slots__ = ("done", "view")
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.view: _ItemsView | None = None
+
+
+_LOOK_JOIN = threading.Lock()                       # guards `_NEXT_LOOK`
+_NEXT_LOOK: dict[str, _Look | None] = {"v": None}   # the look that has not begun yet, which an ask arriving now joins
+
+
 def _items_view() -> _ItemsView:
-    """The view of the board as it stands: the kept one while it holds (`_ItemsView.holds`), else one new scan (one at a time: the readers that arrive meanwhile wait for it and take it). The stamp is read before the scan,
-    so a write during the scan reads as a change at the next call. A view built from a file written within `_VIEW_FRESH_NS` of that read is served but not kept."""
-    stamp, _newest = _board_stamp()
+    """The view of the board as it stood at some moment after this ask arrived. Asks share a look (the store's stat and, when the kept view no longer holds, one new scan), one look at a time: an ask joins the one
+    that has not begun, its first ask makes it once the look before it has ended, and it then takes no more. So a burst costs at most the look under way and one after it, also while the board is being written and no
+    view is kept, and no ask is answered from a stat taken before it arrived. A look that fails leaves its asks to look again."""
+    while True:
+        with _LOOK_JOIN:
+            look = _NEXT_LOOK["v"]
+            first = look is None
+            if first:
+                look = _NEXT_LOOK["v"] = _Look()
+        if first:
+            try:
+                with _VIEW_BUILD:
+                    with _LOOK_JOIN:
+                        _NEXT_LOOK["v"] = None
+                    look.view = _current_view()
+            finally:
+                with _LOOK_JOIN:
+                    if _NEXT_LOOK["v"] is look:
+                        _NEXT_LOOK["v"] = None
+                look.done.set()
+        else:
+            look.done.wait()
+        if look.view is not None:
+            return look.view
+
+
+def _current_view() -> _ItemsView:
+    """The kept view while it holds (`_ItemsView.holds`), else one new scan; under `_VIEW_BUILD`. A write by any process shows in the stamp (each file's name, mtime, size and inode). The stamp is read before the scan,
+    so a write during the scan reads as a change at the next look. A view built from a file written within `_VIEW_FRESH_NS` of that read is served to the asks of this look but not kept."""
+    stamp, newest = _board_stamp()
     v = _VIEW["v"]
     if v is not None and v.holds(stamp, time.time()):
         return v
-    with _VIEW_BUILD:
-        stamp, newest = _board_stamp()
-        v = _VIEW["v"]
-        if v is not None and v.holds(stamp, time.time()):
-            return v
-        t_ns = time.time_ns()
-        v = _items_pass(stamp)
-        _VIEW["v"] = v if t_ns - newest >= _VIEW_FRESH_NS else None
-        return v
+    t_ns = time.time_ns()
+    v = _items_pass(stamp)
+    _VIEW["v"] = v if t_ns - newest >= _VIEW_FRESH_NS else None
+    return v
 
 
 def _scope_ctx() -> tuple[dict, dict, dict]:
@@ -651,6 +690,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
     (`_back_on`; null for an item that is not held, whatever date it stores, and for a held one whose wait ends on no date). The order is the last write first (`updated`, an item that stores none
     by `state_updated`), items of one time in the store's order. No cap, as `items` has none. An unknown session is `{"items": []}`; a blank, over-long or multi-line key is 400, as for `items`. One scan of the store per call, which
     reads the same files and applies the same readers as `_items_pass`; it writes nothing."""
+    from stackshot.service import audit_ticks as _audit_ticks
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
         return 400, "text/plain", "key = the session: its transcript uuid, cse_ id or pane name"
@@ -667,7 +707,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
             r = canon[who] = frozenset({who, _anc.canonical(who, nm)})
         return bool(r & me)
     queue_on = _queued.enabled()
-    queue = dict(_hooks().queue_map()) if queue_on else {}
+    queue = dict(_audit_ticks._queue_map()) if queue_on else {}
     ctx = _agents._WaitCtx(now)
     base = _inst.BOARD_URL.rstrip("/")
     sc = _scope_ctx()
@@ -720,16 +760,6 @@ def _then_label_raw(item: dict[str, Any]) -> str:
     return "" if (not who or _members.is_member(who)) else who
 
 
-def _item_mover_model(item: dict[str, Any]) -> tuple[str, bool]:
-    """(who moves the item now as _item_mover reads it, whether the item is alive): "" and False when the reading fails or the item is closed."""
-    try:
-        mod = _item_read._model_of(dict(item, gid=str(item.get("gid") or item.get("id") or "")))
-        alive = mod.state == _model.ALIVE
-        return (mod.mover if alive else (mod.wait.mover if mod.wait else "")), alive
-    except Exception:  # noqa: BLE001
-        return "", False
-
-
 def _basis_wait_of(item: dict[str, Any]) -> bool:
     """Is the open item a doing item the board lists as waiting for a wake that states its reason (dated_wait.basis_wait)? The end-of-turn board question skips it like a held one."""
     try:
@@ -741,24 +771,20 @@ def _basis_wait_of(item: dict[str, Any]) -> bool:
 def _item_list(item: dict[str, Any], queue: dict[str, str] | None = None) -> str:
     """Which of the home page's three lists an open item is in, as the wire word: "your-move", "agents" or "waiting" (home.list_of on the model's reading). The home page's own
     rule for an item it cannot place (a failed reading, or a dead one) is Agents at work (home.classify), so the field is never empty: the items sheet groups as the page does."""
+    from stackshot.service import audit_ticks as _audit_ticks
     try:
         it = dict(item, gid=str(item.get("gid") or item.get("id") or ""))
         vw = _saidwait.overlay(it, _model.view(it, _item_read._model_of(it), after_open=lambda i_: _item_read._after_open(meta_of(i_))))
-        which = _hooks().home_list_of(_queued.overlay(vw, (_hooks().queue_map() if queue is None else queue).get(it["gid"], "")))     # a doing item with a far wake and every step dated is listed as waiting, and one queued behind its mover's other item
+        which = _hooks().home_list_of(_queued.overlay(vw, (_audit_ticks._queue_map() if queue is None else queue).get(it["gid"], "")))     # a doing item with a far wake and every step dated is listed as waiting, and one queued behind its mover's other item
     except Exception:  # noqa: BLE001
         which = ""
     return which or _hooks().home_agents()
 
 
-def _item_mover(item: dict[str, Any]) -> str:
-    """Who moves the item now, as stored or derived (the model's mover, else for a waiting item who takes it when the wait ends); "" for a closed item or when the reading fails."""
-    return _item_mover_model(item)[0]
-
-
 def _item_mover_label(item: dict[str, Any], names: dict[str, str], who: str | None = None) -> str:
     """The mover as a person reads it; "" for a closed item or when the reading fails. `who` = the mover when the caller has read it already (_item_mover)."""
     try:
-        who = _item_mover(item) if who is None else who
+        who = _item_read._item_mover(item) if who is None else who
         if not who or _members.is_member(who):
             return who
         return names.get(_anc.canonical(who, names), "") or _sr._session_label(who)
@@ -796,7 +822,7 @@ def _client_item_facts(key: str, ids: str) -> tuple[int, str, str]:
             continue
         _legacy_needs(it)
         m = meta_of(it)
-        mover = _item_mover(it)
+        mover = _item_read._item_mover(it)
         th_ = _then_label_raw(dict(it, gid=g))
         row = {"status": str(it.get("status") or ""), "shown": _gh.shown(g),
                "mover": _item_mover_label(it, nm, mover), "mover_me": bool(mover and ({mover, _anc.canonical(mover, nm)} & me)),

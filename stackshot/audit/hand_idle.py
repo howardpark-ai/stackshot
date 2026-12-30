@@ -1,32 +1,8 @@
 """hand_idle.py: an item on an agent that has sat an hour with nothing the audit could verify goes to a free builder, and the project's -main agent is told; the owner never is.
 It decides and the server writes (`audit_ticks._hand_idle_tick`). On by default (`[audit] hand_idle`).
 
-The rules: docs/stall-and-ladder/18-handing-an-idle-item-on.md (the hand-over), 19-telling-an-idle-mover.md (the mover's tell) and 20-the-balancer.md.
-A front agent's item is left where it is only while a step of the owner's or of that agent's own is open on it (`_front_step_open`); one with no such step (an answered item, say) is
-idle like any other and goes to the project's builder.
-
-  enabled()                                     `[audit] hand_idle`, on unless a TOML false
-  due(items, gid, now, front, same, anchored, slept)   {"mover", "project", "line_at", "told_none", "started"} (and "sleeper" for a started item of a sleeping mover) when the item is to be handed on now, else None
-  due_all(items, now, front, same, anchored, slept)                    [(gid, row)] of every such item, in id order; reads only
-  busy_movers(items, now)                       the movers of the open items that are on an agent (a builder among them is not free)
-  pick_free(candidates, busy, status, dead, same, frm)   the first candidate that is free, "" when none is
-  mark_handed / mark_none                       the record `metadata.hand_idle` ({"handed_at", "from", "to", "none_at", "mover_told_at"}) that keeps the limits
-  handed_recently / none_told_recently          the 24-hour limits
-  mover_due / mover_first / mark_mover_told / idle_hours   the hourly tell of the mover of an item no builder was free to take (`MOVER_EVERY`), and which of its tells is the first of a stretch (`MOVER_STRETCH`)
-  skips(items, now, front, queue, same)         [(gid, gate)] of the items with an idle line that the hand-over leaves alone and the `GATE_*` text of the gate that did it (the mover tell tick logs each once an hour)
-  tell_enabled / tell_due / tell_all             the idle mover's tell (`[audit] mover_tell`, on by default), its own tick that runs whether or not `hand_idle` is on: the same clock, no builder asked for, no item moved (`audit_ticks._mover_tell_tick`)
-
-THE BALANCER (`[audit] balance`, on by default; `audit_ticks._balance_tick`): an item nobody has started, or queued behind its mover's other item, goes to a less loaded builder of its own project.
-
-  balance_enabled() / balance_minutes()         `[audit] balance` (on unless a TOML false) and `[audit] balance_minutes` (default 10, floor 1), both read at use
-  balance_queue(items, now, window, front)      the queue rule (model/queued.py) read over the balancer's own window, whatever `[model] queued_behind` says: {queued item: the item it waits behind}
-  balance_due(items, gid, now, minutes, front, behind, same, anchored, builder)    the row of an item to move now, else None
-  balance_all(...)                              [(gid, row)] in id order; reads only
-  load_counts / load_of / shift                 open items per builder (`busy_movers`, names merged with `same`), updated as the pass moves items
-  pick_least(...) / balance_ok(kind, to, frm)   the least-loaded builder, and whether moving to it is an improvement
-  mark_balanced / mark_balance_none / mark_balance_capped    the record `metadata.balance` ({"at", "from", "to", "count"} and `none_at` / `capped_at`), apart from `metadata.hand_idle`
-
-Pure: no server import, no file, no clock read. Stdlib plus the repo's modules."""
+The module note is in docs/audit-modules.md. Pure: no server import, no file, no clock read. It decides and the server writes; the owner is never told.
+"""
 from __future__ import annotations
 
 from typing import Any, Callable, Iterable
@@ -197,6 +173,22 @@ def skips(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, st
             continue
         if row is None and gate:
             out.append((gid, gate))
+    return out
+
+
+def held_back(items: dict[str, dict[str, Any]], now: float, due_ids: set[str], front: Callable[[Any, str], bool] | None = None, same: Callable[[Any, Any], bool] = _same_name,
+              anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, str]]:
+    """[(gid, why)] of every item that is idle past the hour and yet not in `due_ids`: handed on in the last day, or started by its mover (the gates ahead of those are `skips`'). Reads only."""
+    out: list[tuple[str, str]] = []
+    for gid in sorted(items, key=_ac._num):
+        if gid in due_ids or items[gid].get("status") != "open":
+            continue
+        try:
+            row = _idle_row(items, gid, now, front, "", same, anchored)
+            if row is not None:
+                out.append((gid, "handed on in the last 24 hours" if handed_recently(items[gid].get("metadata"), now) else f"started: {row['started']}"))
+        except Exception:  # noqa: BLE001
+            continue
     return out
 
 

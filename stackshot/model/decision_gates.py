@@ -27,6 +27,7 @@ from stackshot.model import ask_shape as _ask
 from stackshot.core import members as _members
 from stackshot.model import model_guards as _mg
 from stackshot.model.bullet_text import _clip_line
+from stackshot.core.text import one_line
 
 # What a gate's finder returns: the values of its sentence's slots and, for a gate with several sentences, which one.
 Refused = tuple[dict[str, Any], str]
@@ -45,7 +46,7 @@ _alternatives = _ar.alternatives
 
 def _refusal(key: str, found: Refused | None) -> str:
     """The refusal of the gate `key` for what its finder found, "" when it found nothing: the sentence is its row of the table (model_guards.rules)."""
-    return _mg.asked_refusal(key, *found) if found else ""
+    return _mg.gate_refusal(key, *found) if found else ""
 
 
 def _refuse(key: str, found: Refused | None) -> None:
@@ -315,7 +316,7 @@ _JOINER_LEAD_RX = re.compile(r"^[,;\s]*(?:(?:and|plus|then|but|also|as\s+well\s+
 
 def _gate_text(text: Any) -> str:
     """The text a gate reads: single spaces, its first _GATE_CHARS characters ("" for anything that is no string)."""
-    return " ".join(text.split())[:_GATE_CHARS] if isinstance(text, str) else ""
+    return one_line(text)[:_GATE_CHARS] if isinstance(text, str) else ""
 
 
 def _is_alternative(seg: str) -> bool:

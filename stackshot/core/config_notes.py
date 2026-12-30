@@ -67,6 +67,15 @@ def _agent_keys_notes(cfg: dict[str, Any] | None) -> list[str]:
     return out
 
 
+def _vm_sessions_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The line for `[vm_github] sessions` written as one list while `machine` names several: no name is assigned then (service/member_scope.py `_assigned`)."""
+    from stackshot.core import config as _c
+    tab = _c.get("vm_github", cfg=cfg)
+    if isinstance(tab, dict) and len(_c.VM_GITHUB_MACHINE.of(tab)) > 1 and isinstance(tab.get("sessions"), list) and tab["sessions"]:
+        return ["[vm_github] sessions is one list while machine names several, so no machine is assigned a session: write sessions = { <machine> = [names], ... }"]
+    return []
+
+
 def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
     """The line for `[consent] enforce_from`: a value that is not a real YYYY-MM-DD date (no shared item is asked for consent then, as with the key unset), or a table that is not one."""
     from stackshot.core import config as _c
@@ -134,6 +143,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _kind_notes(cfg)
     out += _consent_notes(cfg)
     out += _agent_keys_notes(cfg)
+    out += _vm_sessions_notes(cfg)
     from stackshot.registry import connect as _registry
     if off := _registry.switched_off_note(cfg):
         out.append(off)
@@ -216,7 +226,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
         if not str(b.get("home") or "").strip() and not b.get("remote"):
             out.append(f"[[brains]] {name} has no home, so its pages are neither read nor written through the gbrain CLI (the CLI would run on the default brain): set home = \"<its GBRAIN_HOME folder>\" on that entry")
     gb = _c.get("gbrain", cfg=cfg)
-    plain = str(_c.get("pages", "flavor", cfg=cfg) or "plain").strip().lower() != "gbrain"      # the plain flavor never reaches the default brain's CLI
+    plain = str(_c.PAGES_FLAVOR.raw(cfg) or "plain").strip().lower() != "gbrain"      # the plain flavor never reaches the default brain's CLI
     if second_here and not plain and not str((gb.get("home") if isinstance(gb, dict) else "") or "").strip():
         out.append("[gbrain] home is not set while a second brain is configured, so the default brain's gbrain CLI calls are refused (the CLI would run on whichever brain its own home holds): set home = \"<its GBRAIN_HOME folder>\" under [gbrain]")
     if isinstance(gb, dict) and "shared" in gb and not isinstance(gb["shared"], bool):

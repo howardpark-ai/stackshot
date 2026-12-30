@@ -17,7 +17,7 @@ on its direct notice, "answer with: <command>" (read at each event, like direct)
 A summary may carry `etype`, the event's type at its source (GH_TYPES for GitHub): a routine event on the fleet's own pull
 request ([pilot] own_repos; routine_own) is logged for a pilot project, ruled by stackshot (auto), not delivered.
 Delivery goes through push.py (inbox socket; queued when the session is not live or the hub is paused for a reboot)."""
-import json, os, sys, glob, time, math, random, threading, subprocess, logging, queue, tempfile, unicodedata
+import json, os, re, sys, glob, time, math, random, threading, subprocess, logging, queue, tempfile, unicodedata
 import urllib.error
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -71,6 +71,8 @@ def answer_ok(x) -> bool:
     """A usable answer command: a string with no line break or other control character (checked before any trimming, so nothing is altered into
     shape), at most ANSWER_MAX chars once its ends are trimmed, and not empty. So the notice gains one line, never two."""
     return isinstance(x, str) and bool(x.strip()) and len(x.strip()) <= ANSWER_MAX and not any(unicodedata.category(c) in ("Cc", "Zl", "Zp") for c in x)
+_SLACK_POST_ANSWER = re.compile(r"slack_post ([A-Za-z0-9_][A-Za-z0-9_.-]*)")    # an answer command that names the `slack_post` tool and a channel: nothing that could end the quoted name
+_SLACK_TS = re.compile(r"[0-9]{1,12}\.[0-9]{1,8}")    # a Slack message's ts, as the tool takes it (service/slack_post.py)
 def direct_answer() -> dict[str, str]:
     """[anchor_hub] direct_answer: anchor id (the form of the `direct` keys) → the short command that answers in that anchor, e.g.
     `sala dm <app> -`. A direct notice ends with a line that names it (direct_notice). Read at each event, so a reload applies it.
@@ -302,11 +304,19 @@ def answer_line(ev: Event) -> str:
     """The last line of a direct notice for an anchor in [anchor_hub] direct_answer, newline first: "answer with: <command>". For a
     `sala dm <app> …` command with no --thread of its own, when the event carries a ts, a second line gives the command with `--thread <ts>`
     right after the app name (an option comes before the text), the ts being the thread the message is in (thread_ts) or else its own.
+    `slack_post <channel name>`, for a session that has the `slack_post` tool and no `sala`, is printed as that tool's call, and the
+    second line adds thread_ts when the ts has a Slack ts's shape.
     "" for an anchor with no entry."""
     cmd = direct_answer().get(ev.anchor)
     if not cmd: return ""
     out = f"\nanswer with: {cmd}"
     m = ev.meta or {}; ts = str(m.get("thread_ts") or m.get("ts") or "")
+    post = _SLACK_POST_ANSWER.fullmatch(cmd)
+    if post:
+        out = f'\nanswer with: slack_post(channel="{post[1]}", text="...")'
+        if _SLACK_TS.fullmatch(ts):
+            out += f'\nto reply in the thread: slack_post(channel="{post[1]}", thread_ts="{ts}", text="...")'
+        return out
     w = cmd.split(None, 3)
     if ts and w[:2] == ["sala", "dm"] and len(w) >= 3 and not w[2].startswith("-") and not any(x == "--thread" or x.startswith("--thread=") for x in cmd.split()):
         out += f"\nto reply in the thread: sala dm {w[2]} --thread {ts}" + (f" {w[3]}" if len(w) > 3 else "")
@@ -729,7 +739,7 @@ class Hub:
             try: _routing.record(project, kind="anchor", to=to, label=ev.label, who=ev.who, text=ev.text, url=ev.url,
                                  target="direct", pilot=False, anchor=ev.anchor)
             except Exception as e: log.warning("routing log %s: %s", project, str(e)[:120])
-        self.deliver(ev.anchor, to, direct_notice(ev))
+        self.deliver(ev.anchor, to, direct_notice(ev), kind="exempt")      # the one session named has to read it: a waiting batch of these is never filed as fyi lines (messaging.digest_fyi)
 
     def log_direct(self, ev: "Event"):
         """A log-only direct anchor ([anchor_hub] direct value "none"; a script-driven upgrade's
@@ -851,11 +861,12 @@ class Hub:
         b = _BOARDS.get(board) if board else None
         return {**os.environ, "STACKSHOT_CONFIG": b.config, "ANCHOR_PUSH_MODE": "local"} if b else dict(os.environ)
 
-    def deliver(self, anchor: str, session: str, text: str, board: str = ""):
+    def deliver(self, anchor: str, session: str, text: str, board: str = "", kind: str = ""):
+        """Hand one notice to push.py. `kind`: the kind push.py stores on a line that has to wait (ANCHOR_PUSH_KIND)."""
         _ro.guard("anchor-hub delivery")
         if board and not _board_state(board): _refuse(board, anchor); return
         with self.lock: self.inflight += 1
-        try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True, **({"env": self._push_env(board)} if board else {}))
+        try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True, **({"env": {**self._push_env(board), **({"ANCHOR_PUSH_KIND": kind} if kind else {})}} if board or kind else {}))
         finally:
             with self.lock: self.inflight -= 1
         log.info("%s%s | %s", f"[{board}] " if board else "", r.stdout.strip() or r.stderr.strip(), text[:100])
@@ -938,6 +949,23 @@ class Permanent(Exception):
 RECEIVER_RETRY = (5.0, 300.0)    # s: a receiver whose start failed on the network is tried again after 5 s, then at doubling intervals up to 5 min
 _TRANSIENT_CLASSES = {"TransportError", "ServerNotFoundError", "HttpLib2Error", "Timeout", "ConnectionError"}   # google-auth, httplib2, requests (by name: the libraries load lazily)
 _TRANSIENT_SLACK = {"ratelimited", "service_unavailable", "fatal_error", "internal_error", "request_timeout"}
+RATE_REASONS = re.compile(rb'"(?:rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded)"')      # the reasons in the body of a 403 that is Google's rate or quota
+def http_status(e) -> int | None:
+    """The HTTP status a Google client error carries (googleapiclient's HttpError has it as resp.status, and as status_code in newer releases), else None. Never read from the
+    error's text: that holds the request URL, whose history id or page token can spell any number."""
+    for v in (getattr(getattr(e, "resp", None), "status", None), getattr(e, "status_code", None), getattr(e, "status", None)):
+        try: return int(v)
+        except (TypeError, ValueError): continue
+    return None
+def refusal(e) -> bool:
+    """True when Google itself says this account may not have the thing (not found, forbidden, a malformed id), or the
+    account has no client for that service; False for anything else (the network, a 5xx, an expired token)."""
+    if isinstance(e, AttributeError): return True                       # a["gmail"] is None: Gmail is not read on this account
+    return http_status(e) in (400, 403, 404)
+def rate_limited(e) -> bool:
+    """Whether Google refused a call for its rate or quota (a 429, or a 403 whose body gives such a reason), which says nothing about the thing asked for."""
+    status = http_status(e)
+    return status == 429 or status == 403 and bool(RATE_REASONS.search(getattr(e, "content", None) or b""))
 def transient(e: BaseException) -> bool:
     """True when a failed start is the network's or the service's trouble, so that waiting can fix it: a Transient; an OSError
     (DNS, a refused or reset connection, a timeout: URLError, socket.gaierror, TimeoutError, requests' errors) other than a

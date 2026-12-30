@@ -749,7 +749,7 @@ cfg()
 # board answer alone is not his words about the close), by the router, in one line with the mark a front pane takes. Such a close
 # is a row on his For you list and no turn of the front agent: no router notice, no [for Oliver] push, router live or not.
 # Otherwise a front owner hears nothing, as before.
-_web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+_env.no_owing_note()        # the page rule is not under test here
 NEWD = "- The thing works and is in use"
 def cl(i, sender="work-osprey-x", reason="PR 33 is live", description=NEWD): return _wt_complete.stackshot_complete(f"a{i}", outcome="done", reason=reason, description=description, sender=sender)
 ANS = [{"ts": 1.0, "kind": "decision", "choice": "Go", "via": "board"}]
@@ -1169,7 +1169,8 @@ real_run = subprocess.run(interp.resilient([DEAD, FAKE, "work-osprey", "stderr p
 check("17: the real fallback child runs with an empty stderr (no uv warning stored as a delivery error)", real_run.returncode == 0 and real_run.stderr == "" and real_run.stdout.strip() == "delivered → work-osprey", (real_run.returncode, real_run.stderr, real_run.stdout))
 
 # ---- 18. the hand-off path (handoff.py): a notice the router passes to a session, which hands the item on; the clock takes it to the builder
-(T / "cli").mkdir(exist_ok=True); handoff_svc.CLI_SESSIONS = T / "cli"        # the CLI's own registry on this box: nothing in it, so no turn-end rule fires
+from stackshot.service import handoff_read as hread_svc
+(T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"        # the CLI's own registry on this box: nothing in it, so no turn-end rule fires
 cfg(live=True); fake("good", "[]")
 item(40, "projects/alpha", A, next="work-osprey-docs: look at the quote")
 r18 = _messaging._message("projects/alpha", "the vendor's quote for a40 came in; someone should look at it", "home-beta")

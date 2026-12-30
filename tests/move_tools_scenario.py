@@ -462,15 +462,10 @@ a pointer page nobody stubbed is skipped by copy, verify and stub.
     tests/run-suite move_tools        → exit 0 / 1"""
     import contextlib, io, json, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-    import _scratch, _instance
+    import _scratch, _instance, _env
     tmp = _scratch.mkdtemp(prefix="movepages-"); T = pathlib.Path(tmp)
-    toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("store", f"{tmp}/store")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    _env.write(tmp, _instance.apply(_instance.base_toml()))
     (T / "store").mkdir(); (T / "brain").mkdir()
-    os.environ["STACKSHOT_CONFIG"] = f"{tmp}/stackshot.toml"
     sys.path.insert(0, STACK)
     fails = []; ran = []
     def check(name, ok, detail=""):

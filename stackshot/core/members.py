@@ -1,30 +1,8 @@
 """members.py: the one reader of who the members of this board are.
 
-Every other module asks here; none reads `[instance] owner`, `[instance] owner_aliases` or `[auth] allowed_emails` for a person's name, aliases or
-sign-in addresses. The list is built from, in this order:
+See docs/core-modules.md, "members.py": the sources of the list and the one exception.
 
-1. `[[members]]` in the config: one table per person, `name`, `aliases` (a list), `emails` (a list of the Google addresses that sign in as that person) and `agents` (a list of the sessions
-   that act as that person, one that sends as them for example; every other agent is the board's), `github` (the login that person comments from on GitHub) and `slack_command` (the command
-   that posts that person's urgent rows; the shared `[for_you] slack_command` when none) and `admin` (true for a person who runs the board: `admins`; none written = the first member alone) and `personal_board` (the name of the person's own personal board; none written = "");
-2. else the old keys, as a list of one person: `[instance] owner`, `[instance] owner_aliases` and `[auth] allowed_emails` (all the addresses are that person's);
-3. else the placeholder, one person called `the owner` with no alias and no address (the board says so at its start).
-
-A board behind a front door that sets `[behind_frontdoor] members_file` reads none of the above: its people are the members the front door's file lists for it (`core/behind_door_members.py`),
-each named by the identity the file gives it (its key), with the aliases and sign-in addresses the file gives it (a key written like an address is its own address), in the file's order, read at each call; a file that lists nobody for the board, or cannot be read, leaves
-the placeholder, which no address matches.
-
-One exception, for what a name means (`naming`, behind `names`, `names_cf`, `person_of` and `opener_person`): on a machine where that members file is not there at all, a line of
-text is still read against the configured `[instance] owner` and `owner_aliases`, so the owner's steps are recognized where only the board's text is read. Whatever asks one of
-those four reads the owner there, the writers' rules among them (`members.is_member`, `model.norm_who`: whether a mover or a step is the owner's, and the spelling a mover is
-stored with). The same holds on a box that does not hold the registry database the config names and lists nobody (`behind_door_members.registry_elsewhere`), where `config.owner`
-names that owner in text too (`prose_name`). Who is a member (`members`, `first`) and which address signs in (`person_of_email`) stay with the file: absent means nobody.
-
-The answer is built from the config as it stands: a suite or a reload that changes the inputs is read at the next call. The name is the key a person is
-stored under (a mover, a tick, a hand-off): unique without regard to case, and a restart-only setting like the old key it replaces.
-
-What this module answers is who the members are, and nothing about a session, a cookie or a role: the sign-in lives in web/auth and only asks
-`person_of_email` whether an address belongs to a person. The source of the list is one function (`build`), so it can move from the config to a
-shared directory without a caller changing.
+Every module asks here for a member's name, aliases or sign-in addresses; none reads those settings itself.
 """
 from __future__ import annotations
 

@@ -208,6 +208,14 @@ def _agent_state(who: str, now: float) -> Any:
     return _as.state_of(who, now, _as.snapshot(), (label,) if label else ())
 
 
+def _runs_elsewhere(rows: list[dict[str, Any]]) -> bool:
+    """True when every awake row of a session is on a machine other than the one that pushed the agent-state snapshot, and one of those is checking in: the sender reads its own panes, so what it says of this one is old."""
+    snap = _save_hooks().audit_mod("agent_state").snapshot() or {}
+    sender = _clients.load()["machines"].get(snap.get("machine"), {}).get("letter")
+    live = [r.get("machine") for r in rows if _lv.running(r) and not _lv.sleeping(r)]
+    return bool(sender) and sender not in live and any(_lv.machine_online_ok(_fleet.read(str(m), "machine")) for m in live)
+
+
 def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     """(True, "") when a wake sent to `name` starts a turn: its pane is in a turn or idle at the prompt. (False, why) when the pane is asleep (the sessions index marks it sleeping, or the agent-state snapshot's pane word
     is `sleeping`), runs only a shell (`NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The snapshot's `shell` word is not that: it is a pane whose turn is over with a background task
@@ -227,6 +235,8 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
         slept = next((_lv.sleeping(r) for r in rows if _lv.sleeping(r)), "")
         if slept and not any(_lv.running(r) and not _lv.sleeping(r) for r in rows):
             return False, f"its pane is asleep (since {slept})"
+        if _runs_elsewhere(rows):
+            return True, ""
         _as = _save_hooks().audit_mod("agent_state")
         st = _agent_state(name, now)
         if st.state == _as.UNKNOWN:
@@ -279,4 +289,4 @@ def fleet_builder() -> str:
 
 def fleet_names() -> dict[str, str]:
     """letter → fleet name, from each machine's live state (a letter with no state stays a letter)."""
-    return {L: _fleet.read(L, "machine").get("fleet") or L for L in _fleet.letters()}
+    return {L: _fleet.current_name(_fleet.read(L, "machine").get("fleet") or L) for L in _fleet.letters()}

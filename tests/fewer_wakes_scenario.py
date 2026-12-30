@@ -105,7 +105,6 @@ from stackshot.service import update as _update_svc
 from stackshot.anchors import anchors as _anc_y
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
@@ -115,7 +114,7 @@ from stackshot.service import telling
 from stackshot.service import writes
 from stackshot.anchors.anchorhub import core
 _env.no_publish(); pushes = _env.push_log(T)
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 PRESENT = [True]    # a front agent Oliver is typing to now: the gate sends its close line (the held case is in front_quiet_scenario)
 _real_verdict = telling.front_verdict
 telling.front_verdict = lambda gid, owner, kind: ("send", "") if PRESENT[0] else _real_verdict(gid, owner, kind)
@@ -199,8 +198,8 @@ check("reports: the reason names what stopped it", reports.report_doubt("is it l
 
 # ---- 1. the message tool
 # a message marked for Oliver starts a front agent's turn only while he is talking with it (service/front_turn.py; its own suite: front_turn): stage that for both front agents, the CLI's registry row of the pane and the stamp of his last prompt
-from stackshot.service import handoff as _handoff
-(T / "cli").mkdir(exist_ok=True); _handoff.CLI_SESSIONS = T / "cli"; (T / "state/prompts").mkdir(parents=True, exist_ok=True)
+from stackshot.service import handoff_read as hread_svc
+(T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"; (T / "state/prompts").mkdir(parents=True, exist_ok=True)
 for _sid, _nm in ((A, "osprey-main"), (Y, "osprey-front2")):
     (T / f"cli/{os.getpid()}-{_nm}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": _sid, "name": _nm, "status": "idle", "startedAt": int((time.time() - 7200) * 1000)}))
     (T / "state/prompts" / _sid).write_text(f"{time.time() - 60:.0f}\n")

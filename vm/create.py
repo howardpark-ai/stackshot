@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """vm/create.py — a virtual machine for one user on a libvirt host: create it, rebuild its system disk, remove it (keeping the data disk), or take in one moved here. Stdlib only.
 
-    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--restore-from DIR] [--apply]
-    vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--apply]
-    vm/create.py remove  NAME [--apply]
+    vm/create.py create  NAME --image FILE --server IP:PORT --maint-key FILE.pub [--account USER] [--no-keys | [--signins DIR] [--restore-from DIR]] [--apply]
+    vm/create.py rebuild NAME --image FILE [--shutdown-wait SECONDS] [--signins DIR] [--apply]
+    vm/create.py remove  NAME [--moved] [--apply]
     vm/create.py adopt   NAME [--apply]        a VM whose folder was copied here from another host
+    vm/create.py firewall NAME [--server IP:PORT] [--calls VM]... [--called-by VM]... [--no-peers] [--apply]
 
 Without --apply the command prints its plan and changes nothing. docs/user-vm.md says what the host needs and what the guest may reach.
+--signins DIR is the folder `vm/keys.py issue --machine NAME` made on the board's host: it goes into the guest and is deleted here.
 vm/datadisk.py, beside this file, backs a data disk up and restores it."""
-import argparse, contextlib, fcntl, hashlib, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time, uuid
-from dataclasses import asdict, dataclass
+import argparse, contextlib, fcntl, hashlib, http.client, ipaddress, json, os, re, secrets, shutil, signal, stat, subprocess, sys, time, urllib.error, urllib.request, uuid
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ACCOUNT, MAINT = "member", "maint"        # the guest's two accounts: the one that runs everything (--account), and the operator's
@@ -24,6 +26,37 @@ DATA_SERIAL, DATA_LABEL = "stackshot-data", "stackshot-home"
 GUEST_DIR = "/etc/stackshot-vm"
 DISKS = ("os.qcow2", "data.qcow2", "seed.iso")      # what libvirt hands to the hypervisor's user while the guest runs
 LISTEN_PORT = 8443                        # the guest's HTTPS listener, the one thing forwarded to it
+# what the member's agents run on (docs/user-vm.md): Ubuntu's own packages, and the two GUEST_SETUP downloads
+PACKAGES = ["tmux", "python3", "git", "caddy", "ttyd", "curl", "ca-certificates"]
+GUEST_SETUP_PATH = "/usr/local/sbin/stackshot-guest-setup"
+CLAUDE_VERSION, CLAUDE_KEY_SHA256 = "2.1.358-1", "bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6"
+UV_VERSION, UV_SHA256 = "0.14.0", "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+GUEST_SETUP = f"""#!/bin/bash
+# vm/create.py made this: cloud-init runs it as root on the first boot of a system disk. What it downloads is checked before it is used.
+set -euo pipefail
+account=$1
+# the packages start services of their own that nothing here uses: a web server on port 80, a terminal with a login prompt
+for unit in caddy.service ttyd.service; do systemctl disable --now "$unit" || echo "no $unit to disable"; done
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+# Claude Code, from Anthropic's apt repository: apt checks each package against this key, and the key is checked here
+curl -fsSL --retry 5 -o claude.asc https://downloads.claude.ai/keys/claude-code.asc
+echo "{CLAUDE_KEY_SHA256}  claude.asc" | sha256sum -c --quiet
+install -D -m 644 claude.asc /etc/apt/keyrings/claude-code.asc
+echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/latest latest main" >/etc/apt/sources.list.d/claude-code.list
+apt-get -o DPkg::Lock::Timeout=600 update
+apt-get -o DPkg::Lock::Timeout=600 install -y claude-code={CLAUDE_VERSION}
+# uv: the release's own archive
+curl -fsSL --retry 5 -o uv.tar.gz https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz
+echo "{UV_SHA256}  uv.tar.gz" | sha256sum -c --quiet
+tar -xzf uv.tar.gz
+install -m 755 uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/
+# last: from here the account's units start at boot (a rebuild finds them on the data disk), and they need claude and uv
+loginctl enable-linger "$account"            # the agents run while nobody is logged in, and the account has no sudo to ask for it
+"""
+
+PEER_PORT = 22                            # ssh, the one thing a peer VM may call on a guest (`firewall --calls`)
 FORWARD_BASE = 24000
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
 VIRSH = ["virsh", "-c", "qemu:///system"]
@@ -54,9 +87,16 @@ def deaf():
         signal.signal(number, signal.SIG_IGN)
 
 
+HELD = None          # a list while `call` has a command: a kill is put in it, and `call` raises it once the command has ended
+
+
 def killed(number, frame):
+    """Never raise into Popen: between taking its wait lock and the `try` that gives it back, that leaves the lock taken for good"""
     deaf()
-    raise Killed(f"killed by {signal.Signals(number).name}")
+    told = Killed(f"killed by {signal.Signals(number).name}")
+    if HELD is None:
+        raise told
+    HELD.append(told)
 
 
 def catch_kills():
@@ -89,6 +129,9 @@ class Spec:
     forward_port: int
     dns: list
     account: str
+    keys: bool = True      # False: the guest and the VM's folder get no certificate, TLS key or relay key; a record without it has them
+    calls: dict = field(default_factory=dict)       # {VM of this host: its index}: whose ssh this guest may call (`firewall --calls`)
+    called_by: dict = field(default_factory=dict)   # {VM of this host: its index}: who may call this guest's ssh (`firewall --called-by`)
 
     @property
     def subnet(self): return ipaddress.ip_network(f"10.231.{self.index}.0/24")
@@ -110,6 +153,10 @@ class Spec:
 
 def network_of(name): return f"ssvm-{name}"
 def unit_of(name): return f"stackshot-vm-{name}-firewall.service"
+
+
+def guests(peers):
+    return ", ".join(f"10.231.{index}.2" for index in sorted(peers.values()))
 
 
 def account_name(name):
@@ -144,15 +191,38 @@ DISK_TOOLS = ("qemu-img", "genisoimage", "mkfs.ext4")
 TOOL_WAIT = float(os.environ.get("STACKSHOT_VM_TOOL_WAIT") or 0)     # the tests' one wait for all three
 
 
-def call(argv, wait, **how):
+def call(argv, wait, capture_output=False):
     """the one place a command is started. One that is not installed, or has not ended in time, is refused; the exit code is the caller's to read"""
+    global HELD
     argv = [str(a) for a in argv]
+    wait = TOOL_WAIT or wait
+    pipe = subprocess.PIPE if capture_output else None
+    HELD = told = []
+    out = err = None
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, text=True, errors="replace", timeout=TOOL_WAIT or wait, **how)
-    except subprocess.TimeoutExpired as e:
-        raise Refused(f"no answer in {e.timeout:g} s: {' '.join(argv)}") from None
+        with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=pipe, stderr=pipe, text=True, errors="replace") as child:
+            try:
+                end = time.monotonic() + wait
+                while not told:                  # in short waits, so that a kill is seen while the command runs
+                    try:
+                        out, err = child.communicate(timeout=max(0, min(0.1, end - time.monotonic())))
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= end:
+                            raise
+            finally:
+                if child.returncode is None:
+                    child.kill()
+        child.stdout, child.stderr = out, err       # read by callers as subprocess.run's answer is
+        return child
+    except subprocess.TimeoutExpired:
+        raise Refused(f"no answer in {wait:g} s: {' '.join(argv)}") from None
     except OSError as e:
         raise Refused(f"cannot run {' '.join(argv)}: {e.strerror}") from None
+    finally:
+        HELD = None
+        if told:
+            raise told[0]
 
 
 def ask(argv):
@@ -227,14 +297,131 @@ def linked_subnets(host_bridge=""):
     return found
 
 
+# ---- the VM's sign-ins -----------------------------------------------------------------------------------------------
+# What `vm/keys.py issue` makes on the board's host, carried here: the VM's machine token, the board's address and two agent keys, all the
+# member's own. The guest gets them all by cloud-init. The token and the address also stay beside vm.json, root's alone, so that a remove
+# or a rebuild can ask the server whether they were ended: this host has no way into the board's, and needs none. Nothing here prints a line
+# of them or puts one on a command line
+
+SIGNINS = "signins"                      # their folder in GUEST_DIR
+SIGNIN_FILES = ("client.url", "client.token")    # written in this order and removed in the reverse one: a token on file always has its address
+SERVER_WAIT = 20
+SHAPES = {"client.token": r"[A-Za-z0-9_-]{43}", "client.url": r"https?://[^\s@?#]+", "agent-keys": r"ssk_[A-Za-z0-9_-]{43}"}
+
+
+def owners_alone(path, kind):
+    """`path`, itself and not what a link names, is the `kind` asked for and closed to everyone but its owner"""
+    try:
+        said = path.lstat()
+    except OSError as e:
+        raise Refused(f"cannot read {path}: {e.strerror}") from None
+    if stat.S_ISLNK(said.st_mode) or not kind(said.st_mode):
+        raise Refused(f"cannot read {path}: it is a link, or not the kind of thing `vm/keys.py issue` makes there")
+    if said.st_mode & 0o077:
+        raise Refused(f"{path} is not its owner's alone (a folder is mode 700, a file 600)")
+
+
+def line_of(path, shape):
+    """the one line of a secret's file, never shown"""
+    owners_alone(path, stat.S_ISREG)
+    try:
+        line = path.read_text(errors="replace").strip()
+    except OSError as e:
+        raise Refused(f"cannot read {path}: {e.strerror}") from None
+    if not re.fullmatch(shape, line):
+        raise Refused(f"{path} is not what `vm/keys.py issue` writes there")
+    return line
+
+
+def bundle_of(folder):
+    """{a file's path in the bundle: its line}, if `folder` holds exactly what `vm/keys.py issue` makes: nothing else goes into a guest"""
+    folder = Path(folder).absolute()
+    try:
+        for inside in (folder, folder / "agent-keys"):
+            owners_alone(inside, stat.S_ISDIR)
+        keys = sorted(p.name for p in (folder / "agent-keys").iterdir())
+        if sorted(p.name for p in folder.iterdir()) != ["agent-keys", "client.token", "client.url"] \
+                or len(keys) != 2 or not all(re.fullmatch(r"\w[\w.-]*\.key", k) for k in keys):
+            raise Refused(f"{folder} does not hold exactly client.token, client.url and two agent-keys/NAME.key")
+        found = {f: line_of(folder / f, SHAPES[f]) for f in SIGNIN_FILES}
+        found |= {f"agent-keys/{k}": line_of(folder / "agent-keys" / k, SHAPES["agent-keys"]) for k in keys}
+    except (Refused, OSError) as e:
+        raise Refused(f"--signins: {e}") from None
+    return found
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def server_says(url, token, read):
+    """(status, body) of GET <url>/client/<read> with the token, which goes to that address and nowhere else: no proxy, no redirect"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
+    request = urllib.request.Request(f"{url.rstrip('/')}/client/{read}", headers={"Authorization": f"Bearer {token}"})
+    try:
+        try:
+            answer = opener.open(request, timeout=SERVER_WAIT)
+        except urllib.error.HTTPError as e:
+            answer = e
+        with answer:
+            return answer.code, answer.read(4096).decode("utf-8", "replace")
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise Refused(f"no answer from {url}: {getattr(e, 'reason', type(e).__name__)}") from None
+
+
+def takes_signins(name, bundle):
+    """the server takes the bundle's token as this VM's, and holds it to one member's own. The two agent keys are not asked about: a board takes a key
+    only at its MCP sign-in, which not every board serves, and no /client read takes one, so this host has nothing to ask"""
+    url, token = bundle["client.url"], bundle["client.token"]
+    status, body = server_says(url, token, "whoami")
+    try:
+        machine = json.loads(body)["machine"] if status == 200 else None
+    except (ValueError, KeyError, TypeError):
+        machine = None
+    if machine != name:
+        raise Refused(f"--signins: {url} does not take this token as the machine {name} (it answered {status}): the bundle is made with `vm/keys.py issue --machine {name}`")
+    status, body = server_says(url, token, "owners")          # a read closed to every member who is no admin of the instance
+    if status != 403 or not body.startswith("Refused:"):
+        raise Refused(f"--signins: this token is not held to one member's own (a read closed to members answered {status}), so it goes into no VM")
+
+
+def kept_token(folder):
+    """the token on this host of the sign-ins the VM was given, None when this command gave it none"""
+    return line_of(folder / "client.token", SHAPES["client.token"]) if os.path.lexists(folder / "client.token") else None
+
+
+def signins_ended(name, folder, token):
+    """nothing is deleted or rebuilt while the server takes this token. Only its own refusal counts: a proxy's page, a failure and no answer do not"""
+    url = line_of(folder / "client.url", SHAPES["client.url"])
+    status, body = server_says(url, token, "whoami")
+    if status != 401 or not body.startswith("unauthorized:"):
+        raise Refused(f"{url} has not refused the sign-ins of {name} (it answered {status}). On the board's host run "
+                      f"`python3 vm/keys.py revoke --machine {name}`, then run this again. If that board is gone for good, delete {folder / 'client.token'} and client.url")
+
+
+def spent(bundle, folder):
+    """the bundle goes once its sign-ins are in the VM. Its own files alone, by name"""
+    left = None
+    for path in [*(folder / f for f in bundle), folder / "agent-keys", folder]:      # one that stays does not keep the others
+        try:
+            path.rmdir() if path.is_dir() else path.unlink()
+        except OSError as e:
+            left = left or e.strerror
+    if left:
+        say(f"the sign-ins are in the VM, but {folder} could not be deleted ({left}): delete it, it holds them")
+
+
 # ---- the files -------------------------------------------------------------------------------------------------------
 
-def user_data(spec, cert, key, relay_key):
+def user_data(spec, cert, key, relay_key, signins=None):
     """cloud-init user-data; written as JSON, which is YAML too"""
-    def secret(path, content, mode):
-        return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"root:{spec.account}", "permissions": mode, "defer": True}
+    def secret(path, content, mode, owner="root"):
+        return {"path": f"{GUEST_DIR}/{path}", "content": content, "owner": f"{owner}:{spec.account}", "permissions": mode, "defer": True}
 
-    files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")]
+    files = [secret("tls.crt", cert, "0644"), secret("tls.key", key, "0640"), secret("relay.key", relay_key, "0640")] if spec.keys else []
+    files += [secret(f"{SIGNINS}/{f}", line + "\n", "0600", spec.account) for f, line in (signins or {}).items()]
+    files.append({"path": GUEST_SETUP_PATH, "content": GUEST_SETUP, "permissions": "0755"})
     if spec.server_name:
         files.append({"path": "/etc/hosts", "content": f"{spec.server} {spec.server_name}\n", "append": True})
     data = {
@@ -250,6 +437,9 @@ def user_data(spec, cert, key, relay_key):
         # No nofail: a disk that cannot be mounted fails the boot
         "mounts": [[f"LABEL={DATA_LABEL}", "/home", "ext4", "defaults", "0", "2"]],
         "write_files": files,
+        "package_update": True,
+        "packages": PACKAGES,
+        "runcmd": [[GUEST_SETUP_PATH, spec.account]],
     }
     return "#cloud-config\n" + json.dumps(data, indent=1) + "\n"
 
@@ -275,6 +465,9 @@ def network_xml(spec):
 def firewall(spec, linked):
     blocked = ", ".join(str(n) for n in ipaddress.collapse_addresses([*BLOCKED, *linked]))
     br, guest, server = spec.bridge, spec.guest, f"ip daddr {spec.server} tcp dport {spec.port}"
+    # one VM calling another's ssh takes a rule at both ends; with neither, a guest reaches no VM and no VM reaches it
+    calls = f"\n        ip daddr {{ {guests(spec.calls)} }} tcp dport {PEER_PORT} accept" if spec.calls else ""
+    called = f"\n        ip saddr {{ {guests(spec.called_by)} }} ip daddr {guest} tcp dport {PEER_PORT} accept" if spec.called_by else ""
     return f"""table inet {spec.table}
 delete table inet {spec.table}
 table inet {spec.table} {{
@@ -299,13 +492,13 @@ table inet {spec.table} {{
         meta nfproto != ipv4 drop
         ip saddr != {guest} drop
         ct state established,related accept
-        {server} accept
+        {server} accept{calls}
         ip daddr @blocked4 drop
         accept
     }}
     chain to_guest {{
         ct state established,related accept
-        ip saddr {spec.server} ip daddr {guest} tcp dport {LISTEN_PORT} ct status dnat accept
+        ip saddr {spec.server} ip daddr {guest} tcp dport {LISTEN_PORT} ct status dnat accept{called}
         drop
     }}
     chain prerouting {{
@@ -345,8 +538,9 @@ WantedBy=multi-user.target
 
 
 def dropin(spec):
-    # fail closed: a host whose rules did not load starts no libvirt, so no guest runs without them
-    return f"[Unit]\nRequires={spec.unit}\nAfter={spec.unit}\n"
+    # ordering only: the rules are loaded before libvirt starts its guests. Not Requires=, which would make one VM's failed unit stop libvirt
+    # and every other guest with it; the VM's own hook is what keeps it off without its rules
+    return f"[Unit]\nWants={spec.unit}\nAfter={spec.unit}\n"
 
 
 # While a guest runs, libvirt gives its disks to the hypervisor's user. When it stops, libvirt gives back only what it noted, and it notes no
@@ -358,7 +552,14 @@ def release_hook(spec, folder):
     """libvirt runs it for every guest of the host, and waits for it: it calls nothing of libvirt's, and its paths are written here, not given to it"""
     return f"""#!/bin/sh
 # vm/create.py made this for the VM {spec.name}, and removes it with the VM
-[ "$1" = {spec.name} ] && [ "$2" = release ] || exit 0
+[ "$1" = {spec.name} ] || exit 0
+# fail closed, for this VM alone: it does not start without its own rules
+if [ "$2" = prepare ]; then
+    systemctl is-active --quiet {spec.unit} && nft list table inet {spec.table} >/dev/null 2>&1 && exit 0
+    echo "{spec.name} does not start: its firewall rules are not loaded ({spec.unit})" >&2
+    exit 1
+fi
+[ "$2" = release ] || exit 0
 if said=$(chown -h root:root {' '.join(str(folder / disk) for disk in DISKS)} 2>&1); then
     logger -t stackshot-vm "{spec.name} is off: its disks are root's"
 else
@@ -378,12 +579,13 @@ def boot_rule(spec, folder):
 
 @dataclass
 class Step:
-    kind: str                 # ask | need | dir | write | run | end | stop | keys | seed | delete | prune
+    kind: str                 # ask | need | dir | write | run | end | stop | keys | signins | keep | seed | delete | prune
     what: object              # a path, an argv, or for ask the questions
     content: str = ""
     mode: int = 0o644
     when: tuple = None        # a question: run only if it holds; end: what the command is to end
     may_fail: bool = False    # said, and gone on without: only for what leaves nothing behind
+    signins: dict = None      # signins, seed: the bundle's lines, which show() never prints
 
     def show(self):
         when = self.when and self.when[0].format(self.when[1])
@@ -402,6 +604,7 @@ class Step:
             return f"keep   {self.what}/data*.qcow2 -> {self.content}   [moved there with their checksums, never deleted]"
         head = {"dir": f"mkdir  {self.what} ({self.mode:o})", "write": f"write  {self.what} ({self.mode:o})",
                 "keys": f"keys   {self.what}: tls.crt, tls.key, relay.key (new, mode 600; kept if present)",
+                "signins": f"write  {self.what}: {', '.join(SIGNIN_FILES)} (600), from --signins" if self.signins else f"delete {self.what}: {', '.join(SIGNIN_FILES)}",
                 "seed": f"write  {self.what}/user-data (600)", "delete": f"delete {self.what}",
                 "prune": f"delete {self.what}   [if empty and made by this command]"}[self.kind]
         return "\n".join([head, *("    | " + line for line in self.content.splitlines())])
@@ -414,7 +617,7 @@ def not_saved(spec):
                       f"`virsh -c qemu:///system start {spec.name}`, then run rebuild again")
 
 
-def run_step(step, spec):
+def run_step(step, spec, host):
     if step.kind == "ask":
         for question in step.what:
             holds(question)
@@ -485,11 +688,18 @@ def run_step(step, spec):
                  "-keyout", path / "tls.key", "-out", path / "tls.crt"], capture_output=True)
             (path / "tls.key").chmod(0o600)
             write(path / "relay.key", secrets.token_urlsafe(32) + "\n", 0o600)
+    elif step.kind == "signins":
+        for f in SIGNIN_FILES if step.signins else reversed(SIGNIN_FILES):
+            if step.signins:
+                write(path / f, step.signins[f] + "\n", 0o600)
+            else:
+                (path / f).unlink(missing_ok=True)
+                unfinished(path / f).unlink(missing_ok=True)      # a write cut off with the host leaves the line there
     elif step.kind == "seed":
-        read = lambda f: (path / f).read_text()
-        write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key")), 0o600)
+        read = lambda f: (path / f).read_text() if spec.keys else ""
+        write(path / "user-data", user_data(spec, read("tls.crt"), read("tls.key"), read("relay.key"), step.signins), 0o600)
     elif step.kind == "keep":
-        keep_disks(path, Path(step.content), spec)
+        keep_disks(host, path, Path(step.content), spec)
     elif step.kind == "delete":
         if path.is_dir():
             remove_folder(path)
@@ -505,7 +715,7 @@ def remove_folder(folder):
     """a VM's record goes after everything else in its folder: a removal that is cut short can be run again"""
     record = folder / "vm.json"
     if record.is_file():
-        for entry in folder.iterdir():
+        for entry in sorted(folder.iterdir(), key=lambda e: e.name != "client.token"):      # the token first (SIGNIN_FILES)
             if entry == record:
                 continue
             if entry.is_dir() and not entry.is_symlink():
@@ -552,6 +762,7 @@ def write(path, content, mode):
 
 DISK_ID = "data.id"      # in a VM's folder: the UUID of the filesystem on its data disk, by which a copy is known to be of this VM's
 KEPT = ".kept"           # in the state folder: the data disks `remove` kept. No VM's name starts with a dot
+KEEPING = "keeping"      # in a VM's folder: the folder under KEPT that `remove` is moving its data disks into
 DATA_DISKS = re.compile(r"data(-before-restore-[0-9]+)?\.qcow2")      # the one the guest is given, and those a restore set aside
 
 
@@ -613,8 +824,22 @@ def checked_copy(folder, name=None, account=None):
     return said
 
 
+def data_disks(folder):
+    return [p for p in sorted(folder.glob("*.qcow2")) if DATA_DISKS.fullmatch(p.name)]
+
+
 def kept_folder(host, name):
-    """where `remove` keeps this VM's data disks: a folder that is not there yet"""
+    """where `remove` keeps this VM's data disks: the folder that a removal which was cut off had begun, or one that is not there yet"""
+    note = host.vm(name) / KEEPING
+    if note.is_file():
+        begun = note.read_text().strip()
+        if not re.fullmatch(re.escape(name) + r"(\.[0-9]+)?", begun):
+            raise Refused(f"{note} does not name a folder of {name}'s under {host.state / KEPT}: see what wrote it")
+        return host.state / KEPT / begun
+    return new_kept_folder(host, name)
+
+
+def new_kept_folder(host, name):
     there, n = host.state / KEPT / name, 1
     while os.path.lexists(there):
         n += 1
@@ -622,19 +847,32 @@ def kept_folder(host, name):
     return there
 
 
-def keep_disks(folder, to, spec):
-    """every data disk of a VM that is being removed moves into `to`: renamed, so that it is the same file, whole"""
-    disks = [p for p in sorted(folder.glob("*.qcow2")) if DATA_DISKS.fullmatch(p.name)]
-    if not disks:
+def keep_disks(host, folder, to, spec):
+    """every data disk of a VM that is being removed moves into `to`: renamed, so that it is the same file, whole. A removal that is cut
+    off anywhere in here is finished by the next: the VM's folder says where its disks were going, and the manifest is written last"""
+    disks, disk_id = data_disks(folder), disk_id_of(folder)
+    if disks:
+        # nothing is renamed over a disk that is there already, or added to a copy that is finished
+        if (to / "manifest.json").exists() or any(os.path.lexists(to / d.name) for d in disks):
+            seal(to, spec, disk_id)
+            to = new_kept_folder(host, spec.name)
+        to.parent.mkdir(mode=0o700, exist_ok=True)
+        write(folder / KEEPING, to.name + "\n", 0o600)
+        to.mkdir(mode=0o700, exist_ok=True)
+        for disk in disks:
+            os.rename(disk, to / disk.name)
+        for changed in (to, to.parent, folder):
+            sync_folder(changed)
+    seal(to, spec, disk_id)
+
+
+def seal(to, spec, disk_id):
+    """the manifest of the data disks in `to`, if it holds some and has none yet. They are made root's, so `--restore-from` takes them"""
+    if (to / "manifest.json").exists() or not data_disks(to):
         return
-    disk_id = disk_id_of(folder)
-    to.parent.mkdir(mode=0o700, exist_ok=True)
-    to.mkdir(mode=0o700)
-    for disk in disks:
-        os.rename(disk, to / disk.name)
-        (to / disk.name).chmod(0o600)
-    for changed in (to, to.parent, folder):
-        sync_folder(changed)
+    for disk in data_disks(to):
+        os.chown(disk, os.geteuid(), os.getegid())
+        disk.chmod(0o600)
     write_manifest(to, spec, disk_id, "kept")
     say(f"kept: the data disk is in {to}; delete that folder by hand when nothing in it is wanted", to=sys.stdout)
 
@@ -651,16 +889,16 @@ def ruled(spec):
     ]
 
 
-def disk_steps(spec, directory, image):
+def disk_steps(spec, directory, image, signins=None):
     """the system disk from the image, and the seed cloud-init reads on its first boot"""
     osdisk, seed = directory / "os.qcow2", directory / "seed.iso"
-    placeholder = user_data(spec, "<tls.crt>\n", "<tls.key>\n", "<relay.key>\n")
+    placeholder = user_data(spec, "<tls.crt>\n", "<tls.key>\n", "<relay.key>\n", {f: f"<{f}>" for f in signins or ()})
     return [
         Step("run", ["qemu-img", "convert", "-O", "qcow2", image, osdisk]),
         Step("run", ["qemu-img", "resize", "-q", osdisk, f"{spec.os_disk}G"]),
         Step("write", directory / "meta-data", meta_data(spec)),
         Step("write", directory / "network-config", network_config(spec)),
-        Step("seed", directory, placeholder),
+        Step("seed", directory, placeholder, signins=signins),
         Step("run", ["genisoimage", "-quiet", "-output", seed, "-volid", "cidata", "-joliet", "-rock",
                      directory / "user-data", directory / "meta-data", directory / "network-config"]),
         private(osdisk, seed),
@@ -684,6 +922,11 @@ def data_disk_steps(spec, directory):
     ]
 
 
+def record_of(spec):
+    """vm.json: `keys` is written only when it is False and the peers only when there are any, so another VM has the record it always had"""
+    return {name: value for name, value in asdict(spec).items() if (name != "keys" or not value) and (name not in ("calls", "called_by") or value)}
+
+
 def restored_disk_steps(directory, copy, manifest):
     """the data disk from a checked copy, in place of a blank one. The copy stays as it is"""
     source, disk = copy / "data.qcow2", directory / "data.qcow2"
@@ -697,14 +940,15 @@ def restored_disk_steps(directory, copy, manifest):
     return steps
 
 
-def create_plan(host, spec, image, linked, restored=None):
+def create_plan(host, spec, image, linked, signins=None, restored=None):
     d = host.vm(spec.name)
     return [
         Step("dir", host.state, mode=0o755),                        # set outright: a root shell's umask could shut the hypervisor out
         Step("dir", d, mode=0o711),                                  # the hypervisor's user walks through it, and lists nothing
-        Step("write", host.record(spec.name), json.dumps(asdict(spec), indent=1) + "\n", 0o600),
-        Step("keys", d),
-        *disk_steps(spec, d, image),
+        Step("write", host.record(spec.name), json.dumps(record_of(spec), indent=1) + "\n", 0o600),
+        *([Step("keys", d)] if spec.keys else []),
+        *([Step("signins", d, signins=signins)] if signins else []),
+        *disk_steps(spec, d, image, signins),
         *(restored_disk_steps(d, *restored) if restored else data_disk_steps(spec, d)),
         *host_plan(host, spec, linked),
     ]
@@ -749,11 +993,14 @@ def undo_adopt_plan(host, spec, reached):
     return [s for s in remove_plan(host, spec, reached) if not (s.kind in ("delete", "prune") and s.what in (host.vm(spec.name), host.state))]
 
 
-def rebuild_plan(host, spec, image, wait):
+def rebuild_plan(host, spec, image, wait, signins=None, held=False):
+    """`held`: the host keeps a file of sign-ins that were ended, and no new ones come"""
     return [
         *ruled(spec),                                                # before the guest is touched, and again at the start, which may be long after
         Step("stop", [*VIRSH, "shutdown", spec.name], str(wait)),
-        *disk_steps(spec, host.vm(spec.name), image),                # the data disk is in none of these
+        # before the seed holds them: from then on a remove asks about these
+        *([Step("signins", host.vm(spec.name), signins=signins)] if signins or held else []),
+        *disk_steps(spec, host.vm(spec.name), image, signins),       # the data disk is in none of these
         private(host.vm(spec.name) / "data.qcow2"),
         *ruled(spec),
         Step("run", [*VIRSH, "start", spec.name]),
@@ -774,7 +1021,7 @@ def remove_plan(host, spec, reached=("virt-install", "virsh", "systemctl"), keep
     asked = [s.when for s in guest] + [on] * systemd
     steps = [Step("ask", asked)] * bool(asked) + guest
     steps += [Step("delete", host.hook(spec.name)), Step("prune", host.hook(spec.name).parent), Step("delete", host.boot_rule(spec.name))]
-    # the drop-ins go first: while libvirt requires the unit, stopping the unit would stop libvirt
+    # the drop-ins go first: a host set up before may still say libvirt requires the unit, and stopping the unit would stop libvirt
     for f in host.dropins(spec.unit):
         steps += [Step("delete", f), Step("prune", f.parent)]
     if systemd:
@@ -833,6 +1080,19 @@ def not_written_over(host, name):
         raise Refused(f"{' and '.join(there)} would be written over: see what made it, and remove it if nothing here needs it")
 
 
+def server_of(text):
+    address, sep, port = text.rpartition(":")
+    try:
+        address, port = str(ipaddress.IPv4Address(address)), int(port)
+    except ValueError:
+        raise Refused("--server is IPV4-ADDRESS:PORT and --dns an IPv4 address") from None
+    if not 0 < port < 65536:
+        raise Refused("--server is IPV4-ADDRESS:PORT")
+    if ipaddress.ip_address(address) in ipaddress.ip_network(VM_RANGE):
+        raise Refused(f"--server is inside the range the VMs use ({VM_RANGE})")
+    return address, port
+
+
 def new_spec(host, a):
     account_name(a.account)
     here = f"{host.vm(a.name)} exists" if host.vm(a.name).exists() else here_already(a.name)
@@ -844,16 +1104,11 @@ def new_spec(host, a):
     index = a.index if a.index is not None else next((i for i in range(1, 255) if i not in taken), None)
     if index is None or not 1 <= index <= 254 or index in taken:
         raise Refused(f"index {index} is not free (1 to 254, one for each VM)")
-    address, sep, port = a.server.rpartition(":")
+    address, port = server_of(a.server)
     try:
-        address, port = str(ipaddress.IPv4Address(address)), int(port)
         dns = [str(ipaddress.IPv4Address(d)) for d in (a.dns or ["1.1.1.1", "9.9.9.9"])]
     except ValueError:
         raise Refused("--server is IPV4-ADDRESS:PORT and --dns an IPv4 address") from None
-    if not 0 < port < 65536:
-        raise Refused("--server is IPV4-ADDRESS:PORT")
-    if ipaddress.ip_address(address) in ipaddress.ip_network(VM_RANGE):
-        raise Refused(f"--server is inside the range the VMs use ({VM_RANGE})")
     if a.server_name and not re.fullmatch(r"[A-Za-z0-9.-]+", a.server_name):
         raise Refused("--server-name is a host name")
     try:
@@ -865,7 +1120,7 @@ def new_spec(host, a):
     forward = a.port or FORWARD_BASE + index
     if forward in {s.forward_port for s in others}:
         raise Refused(f"port {forward} is forwarded to another VM")
-    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account)
+    spec = Spec(a.name, index, address, port, a.server_name or "", key, a.cpus, a.memory, a.os_disk, a.data_disk, forward, dns, a.account, not a.no_keys)
     linked = linked_subnets()
     if any(n.overlaps(spec.subnet) for n in linked):
         raise Refused(f"the host is already on a network that overlaps {spec.subnet}; choose another --index")
@@ -887,14 +1142,40 @@ def stands_alone(disk, kind, held=False):
         raise Refused(f"{disk} is not a {kind} file that stands alone ({'it refers to another file' if other else f'it is {found}'})")
 
 
-def roots_folder(host, folder):
+def roots_own(host, path, above=False):
+    """`path` is a folder that no one but root can change. `above`: it only leads to such a folder, so it may be a shared one that is
+    sticky (/tmp), where no account renames or removes what is another's"""
+    said = path.lstat()
+    owners = (0, host.owner) if above else (host.owner,)
+    shared = above and said.st_mode & stat.S_ISVTX
+    if not stat.S_ISDIR(said.st_mode) or said.st_uid not in owners or (said.st_mode & 0o022 and not shared):
+        raise Refused(f"{path} is not a folder that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
+                      + ("keep the copy below folders that only root can write" if above else f"`chown root:root {path} && chmod go-w {path}`")
+                      + ", then run this again")
+
+
+def roots_above(host, folder):
+    """no other account can swap `folder`, or one on the way to it, for another"""
+    for path in folder.parents:
+        roots_own(host, path, above=True)
+
+
+def roots_copy(host, folder):
+    """a copy is read by root twice, to check it and to write a disk from it: no one else can change it, or swap it, in between"""
+    roots_above(host, folder)
+    roots_folder(host, folder, within=())
+    for p in folder.iterdir():
+        said = p.lstat()
+        if said.st_uid != host.owner or said.st_mode & 0o022:
+            raise Refused(f"{p} is not a file that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
+                          f"`chown root:root {p} && chmod go-w {p}`, then run this again")
+
+
+def roots_folder(host, folder, within=None):
     """a folder from elsewhere that no one but root can change while it is taken in, and that leads nowhere else: root sets the owner and
     the mode of what is in it"""
-    for path in (host.state, folder):
-        said = path.lstat()
-        if not stat.S_ISDIR(said.st_mode) or said.st_uid != host.owner or said.st_mode & 0o022:
-            raise Refused(f"{path} is not a folder that root owns and no one else can write (uid {said.st_uid}, mode {said.st_mode & 0o7777:o}); "
-                          f"`chown root:root {path} && chmod go-w {path}`, then run this again")
+    for path in (*((host.state,) if within is None else within), folder):
+        roots_own(host, path)
     other = sorted(p.name for p in folder.iterdir() if p.is_symlink() or not p.is_file())
     if other:
         raise Refused(f"{folder} holds something that is not a plain file: {', '.join(other)}")
@@ -905,11 +1186,14 @@ def moved_spec(host, name):
     if host.vm(name).exists():
         roots_folder(host, host.vm(name))
     spec = load(host, name)
+    if spec.calls or spec.called_by:       # a peer is an index on the host it was recorded on
+        raise Refused(f"{name} records peers on another host: run `firewall {name} --no-peers --apply` there before the folder is copied")
     here = here_already(name)
     if here:
         raise Refused(f"{name} is on this host already: {here}")
     not_written_over(host, name)
-    missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.crt", "tls.key", "relay.key") if not (host.vm(name) / f).is_file()]
+    keys = ("tls.crt", "tls.key", "relay.key") if spec.keys else ()
+    missing = [f for f in ("os.qcow2", "data.qcow2", "seed.iso", *keys) if not (host.vm(name) / f).is_file()]
     if missing:
         raise Refused(f"not in {host.vm(name)}: {', '.join(missing)}")
     for f, kind in (("os.qcow2", "qcow2"), ("data.qcow2", "qcow2"), ("seed.iso", "raw")):
@@ -921,6 +1205,29 @@ def moved_spec(host, name):
     if any(n.overlaps(spec.subnet) for n in linked):
         raise Refused(f"the host is already on a network that overlaps {spec.subnet}, the VM's own")
     return spec, linked
+
+
+def others_of(host, name):
+    return [load(host, p.name) for p in sorted(host.state.glob("*")) if p.name != name and (p / "vm.json").is_file()]
+
+
+def firewall_plan(host, a):
+    """this VM's rules made again with a new server address or peers, and loaded. What an option does not name stays as recorded"""
+    spec = load(host, a.name)
+    if a.server:
+        spec.server, spec.port = server_of(a.server)
+    if a.no_peers:
+        spec.calls, spec.called_by = {}, {}
+    for attr in ("calls", "called_by"):
+        if names := getattr(a, attr):
+            if a.name in names:
+                raise Refused(f"{a.name} cannot be its own peer")
+            setattr(spec, attr, {name: load(host, name).index for name in names})
+    rules = host.vm(spec.name) / "firewall.nft"
+    return spec, [*ruled(spec),
+                  Step("write", rules, firewall(spec, linked_subnets()), 0o600),
+                  Step("run", ["systemctl", "reload", spec.unit]),     # nft loads the whole table or keeps the old one
+                  Step("write", host.record(spec.name), json.dumps(record_of(spec), indent=1) + "\n", 0o600)]
 
 
 def image_of(a):
@@ -939,13 +1246,25 @@ def parser():
         s.add_argument("--host-root", default="/", help=argparse.SUPPRESS)     # the tests' stand-in for the host's file system
         if verb in ("create", "rebuild"):
             s.add_argument("--image", required=True, help="an Ubuntu cloud image (QCOW2), verified by you")
+            s.add_argument("--signins", metavar="DIR", help="the folder `vm/keys.py issue --machine NAME` made: put into the guest, then deleted here")
+        if verb == "remove":
+            s.add_argument("--moved", action="store_true", help="the VM goes on on another host: remove this copy and leave its sign-ins live")
         if verb == "rebuild":
             s.add_argument("--shutdown-wait", type=int, default=180, metavar="SECONDS", help="how long the guest gets to stop (180)")
+    f = sub.add_parser("firewall")
+    f.add_argument("name")
+    f.add_argument("--apply", action="store_true", help="do it (without this the plan is printed and nothing changes)")
+    f.add_argument("--host-root", default="/", help=argparse.SUPPRESS)
+    f.add_argument("--server", metavar="IP:PORT", help="the one address the guest may reach besides the internet, and the one forwarded to its listener")
+    f.add_argument("--calls", action="append", metavar="VM", help="a VM whose port 22 this guest may call (repeatable; replaces the list)")
+    f.add_argument("--called-by", action="append", metavar="VM", help="a VM that may call this guest's port 22 (repeatable; replaces the list)")
+    f.add_argument("--no-peers", action="store_true", help="no VM calls this guest and it calls none")
     c = sub.choices["create"]
     c.add_argument("--server", required=True, metavar="IP:PORT", help="the one address and port the guest may reach besides the internet")
     c.add_argument("--server-name", help="a host name the guest resolves to the server's address")
     c.add_argument("--maint-key", required=True, help="the operator's SSH public key, for the maintenance account")
     c.add_argument("--account", default=ACCOUNT, help=f"the guest's user that runs everything ({ACCOUNT}); rebuild and adopt keep it")
+    c.add_argument("--no-keys", action="store_true", help="make no certificate, TLS key or relay key, for a VM that serves no listener; rebuild and adopt keep it")
     c.add_argument("--cpus", type=int, default=2)
     c.add_argument("--memory", type=int, default=4096, help="MiB")
     c.add_argument("--os-disk", type=int, default=20, help="GiB")
@@ -963,7 +1282,7 @@ def undo(verb, host, spec, reached):
     left = (remove_plan if verb == "create" else undo_adopt_plan)(host, spec, reached)
     try:
         while left:
-            run_step(left[0], spec)
+            run_step(left[0], spec, host)
             left.pop(0)
     except (Refused, OSError, KeyboardInterrupt) as e:
         how = f"`remove {spec.name} --apply` does it" if verb == "create" else "do it by hand and adopt again (`remove` would delete the disks too)"
@@ -994,49 +1313,79 @@ def command(host, a):
         os.umask(0o077)                  # qemu-img and openssl make their files by it; what others read gets its mode set outright
         catch_kills()
     tools = ["virsh", "systemctl"]
-    if a.verb != "remove":
+    if a.verb not in ("remove", "firewall"):
         tools += ["chmod"]
     if a.verb in ("create", "rebuild"):
         tools += ["qemu-img", "genisoimage"]
-    if a.verb == "rebuild":
+    if a.verb in ("rebuild", "firewall"):
         tools += ["nft"]
+    signins = bundle_of(a.signins) if getattr(a, "signins", None) else None
+    needs, notes = [], []            # needs: (what the plan says, the check), all passed before anything is changed
     if a.verb == "create":
+        if a.no_keys and a.restore_from:     # a copy can hold credential files (what remove kept does), and a VM without keys takes none
+            raise Refused("--no-keys cannot be combined with --restore-from")
+        if a.no_keys and signins:
+            raise Refused("--no-keys cannot be combined with --signins")
         spec, linked = new_spec(host, a)
         restored = None
         if a.restore_from:
             copy = Path(a.restore_from).resolve()
+            roots_copy(host, copy)
             restored = copy, checked_copy(copy, spec.name, spec.account)
             if "data.qcow2" not in restored[1]["files"]:
                 raise Refused(f"{copy} holds no data.qcow2")
             spec.data_disk = restored[1]["data_disk"]
-        steps = create_plan(host, spec, image_of(a), linked, restored)
+        steps = create_plan(host, spec, image_of(a), linked, signins, restored)
         tools += ["virt-install", "openssl", "nft", "mkfs.ext4"]
     elif a.verb == "rebuild":
         spec = load(host, a.name)
+        if signins and not spec.keys:
+            raise Refused(f"{a.name} was made with --no-keys, so it takes no --signins")
         if not (host.vm(a.name) / "data.qcow2").is_file():
             raise Refused(f"the data disk is missing ({host.vm(a.name) / 'data.qcow2'}); a rebuild would start the user on an empty /home")
-        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait)
+        old = kept_token(host.vm(a.name))
+        if old and old != (signins or {}).get("client.token"):      # the same token: a rebuild that was cut short, run again
+            needs.append((f"the server to refuse the sign-ins {a.name} holds now", lambda: signins_ended(a.name, host.vm(a.name), old)))
+        steps = rebuild_plan(host, spec, image_of(a), a.shutdown_wait, signins, held=any(os.path.lexists(host.vm(a.name) / f) for f in SIGNIN_FILES))
+    elif a.verb == "firewall":
+        spec, steps = firewall_plan(host, a)
     elif a.verb == "adopt":
         spec, linked = moved_spec(host, a.name)
         d = host.vm(spec.name)
         # as create makes them, whatever the copy made of their owners and modes
         steps = [Step("run", ["chown", "-hR", "root:root", d]), Step("run", ["chmod", "711", d]),
-                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data", DISK_ID) if (d / f).is_file()),
+                 private(*(d / f for f in ("os.qcow2", "data.qcow2", "seed.iso", "tls.key", "relay.key", "vm.json", "user-data", DISK_ID, *SIGNIN_FILES) if (d / f).is_file()),
                          *sorted(d.glob("data-before-restore-*.qcow2"))),
                  *host_plan(host, spec, linked)]
         tools += ["virt-install", "nft", "chown"]
     else:
         spec = load(host, a.name)
+        if named := [o.name for o in others_of(host, a.name) if a.name in o.calls or a.name in o.called_by]:
+            raise Refused(f"{', '.join(named)} still names {a.name} as a peer, and the next VM at its address would inherit that: set their peers with `firewall` first")
         steps = remove_plan(host, spec, keep=True)
+        if a.moved:
+            notes.append(f"the sign-ins of {a.name} stay live, for the copy that was moved")
+        elif old := kept_token(host.vm(a.name)):
+            needs.append((f"the server to refuse the sign-ins {a.name} was given", lambda: signins_ended(a.name, host.vm(a.name), old)))
+    if signins:
+        needs.append((f"the server to take --signins as the machine {a.name}'s, held to one member's own", lambda: takes_signins(a.name, signins)))
     print(f"plan: {a.verb} {a.name} (guest {spec.guest}, host port {spec.forward_port}, server {spec.server}:{spec.port})")
     if a.verb == "remove":
         print("this deletes the system disk and the keys; the data disk is kept")
+    for line in notes:
+        print(line)
+    for what, _ in needs:
+        print(f"need   {what}   [else refuse]")
     for step in steps:
         print(step.show())
+    if signins:
+        print(f"delete {Path(a.signins).absolute()}   [when everything above is done]")
     if not a.apply:
         print("nothing was changed; --apply does it")
         return 0
     check_apply(tools)
+    for _, check in needs:
+        check()
     if a.verb in ("create", "adopt") and str(host.root) == "/" and Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() != "1":
         raise Refused("IPv4 forwarding is off on this host (docs/user-vm.md)")
     sys.stdout.flush()
@@ -1044,7 +1393,7 @@ def command(host, a):
     try:
         for step in steps:
             started.append(step)
-            run_step(step, spec)
+            run_step(step, spec, host)
     except (Refused, OSError, KeyboardInterrupt) as e:
         deaf()
         if a.verb in ("create", "adopt"):
@@ -1052,7 +1401,12 @@ def command(host, a):
             undo(a.verb, host, spec, {s.what[0] for s in started if s.kind == "run"})
         elif a.verb == "rebuild" and any(s.kind == "stop" for s in started[:-1]):
             say(f"{a.name} is off and was not rebuilt to the end; its data disk is as it was. Run the same rebuild again")
+        if signins:
+            say(f"the sign-ins in {a.signins} are still live: run this again with them, or end them on the board's host with "
+                f"`python3 vm/keys.py revoke --machine {a.name}`")
         raise
+    if signins:
+        spent(signins, Path(a.signins).absolute())
     say(f"done: {a.verb} {a.name}", to=sys.stdout)
     return 0
 

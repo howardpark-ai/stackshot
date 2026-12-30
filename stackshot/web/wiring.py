@@ -3,29 +3,24 @@
 The areas under service/ cannot import the surface, so each holds a `Hooks` table that this module fills once with `install`; the tables look up what they reach on the owner module when a hook runs, so a suite that replaces
 a function on its owner reaches the passes. Three steps, called once each by web/server.py at its import, in this order (the order is part of what the server is, and tests/stamp_scenario.py, part `phase_sweep`, pins it):
 
-  install_early(host)   the write path's steps, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
+  install_early()       the write path's search step, the GitHub mirror's two hooks, the default mover, the page gate's local-only switch, the router's and the queue's switches
   build()               the MCP application (web/app.py): FastMCP, the middleware, the tools and the routes, which take their callables from here, late-bound
   install_late()        the hand-off clock's name and the thirteen other hook tables
 
-`server.py` runs as `__main__`, so this module cannot import it: `install_early` is handed the server module, which is the first owner of the `S` the passes written against it read (`pass_host` in the runner's table). Every hook of a table is looked up on the module that owns it
+Every hook of a table is looked up on the module that owns it
 (`_late_in(module, "name")`, a `getattr` when the hook runs), never on the server module: a suite that replaces `_session_id`, `_owed_mark` and the like sets them on `stackshot.web.page_debts`, `_roles_sync_safe` on `stackshot.projects.project_registry`.
 The comments above each table are the server's own, from where the tables were written: "this module" in them is the server module."""
 from __future__ import annotations
 import importlib
 import time             # the clock `_busy_live` reads (`time.time`): a suite that pins the clock sets `time` on this module too
-from types import SimpleNamespace
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.waits import waiting as _wt
 from stackshot.model import queued as _queued
-from stackshot.model import holders as _holders
-from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.waits import handoff as _ho
-from stackshot.waits import wait_end as _wait_end
 from stackshot.service import runner as _runner
-from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import watching as _watching
 from stackshot.service import event_waits as _evwaits
@@ -33,18 +28,14 @@ from stackshot.service import wake_hooks as _wake_hooks
 from stackshot.service import handoff as _handoff
 from stackshot.service import handoff_hooks as _handoff_hooks
 from stackshot.service import stall_hooks as _stall_hooks
-from stackshot.service import checks as _checks
 from stackshot.service import released_live as _rlive
-from stackshot.service import proofs as _proofs
 from stackshot.service import checks_hooks as _checks_hooks
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import github_events as _github_events
-from stackshot.service import retire_passes as _retire_passes
 from stackshot.service import stamp as _stamp_svc
 from stackshot.service import passes_hooks as _passes_hooks
 from stackshot.service import client_reads as _client_reads
 from stackshot.service import recycle as _recycle_svc
-from stackshot.service import merge_progress as _merge_progress
 from stackshot.web import home as _home
 from stackshot.web import home_rows as _home_rows
 from stackshot.web import search as _search
@@ -52,7 +43,6 @@ from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _CLOSE_REFUSAL, _MODEL_PAGE
 from stackshot.web.tools import rules as _rules_tool
 from stackshot.core.instance import NAME
 from stackshot.service import writes as _writes
@@ -68,41 +58,24 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import contacts as _contacts
-from stackshot.service import mover_steps as _mover_steps
 from stackshot.service import owner_words as _owner_words
-from stackshot.service.owner_words import _BASIS_WORDS, _RELAUNCH, OUTCOMES
 from stackshot.service import save_hooks as _save_hooks
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import messaging as _messaging
 from stackshot.service import asks as _asks
-from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import audit_ticks as _audit_ticks
-from stackshot.service import answer_handover as _handover
 from stackshot.service import answer as _answer_svc
 from stackshot.web import answers as _answers_mod
 from stackshot.web import page_debts as _pdebts
-from stackshot.web.page_debts import _OWED_LOCK
 from stackshot.web import render as _rmod
 from stackshot.web.ui import state_shared as _state_shared
 from stackshot.router import router_live as _router_live
 from stackshot.projects import pages as _pages
-from stackshot.anchors import event_log as _elog
-from stackshot.fleet import sessions_registry as _sr
 from stackshot.web import publish as _pubmod
 from stackshot.web import middleware as _middleware
 from stackshot.service import foryou_hooks as _foryou_hooks
-from stackshot.service import event_activity as _event_activity
-from stackshot.service import sent_match as _sent_match
 from stackshot.audit import audit_checks as _ac
-
-_HOST: Any = None       # the server module, set by `install_early`: the first owner of the passes' `S` (`pass_host` below)
-
-# The names the passes written against the server module (model/item_project_pass.py, model/last_activity_pass.py, waits/until_pass.py, waits/members_pass.py) read off their `S` that neither the server module nor service/stamp.py,
-# service/retire_passes.py or service/merge_progress.py carries: the owners of the renderer, the pull-request event log and the merge pass. A suite or a tool that builds its own `stamp.PassHost` names this
-# namespace as its last owner.
-PASS_NAMES = SimpleNamespace(_rmod=_rmod, _elog=_elog, _merge_progress=_merge_progress)
-
 
 def _late_in(module: Any, name: str) -> Callable[..., Any]:
     """A function of its owner module looked up when it is called (not when the table below is built), so a suite that replaces it on the owner reaches the create."""
@@ -157,25 +130,10 @@ def _front_held(*a: Any, **k: Any) -> Any:
     return _fs.held(*a, **k)
 
 
-def install_early(host: Any) -> None:
-    """The first step: the write path's steps, the GitHub mirror's hooks, the default mover, the page gate's switch and the router's and queue's switches. `host` is the server module, the first owner of the passes' `S` (`pass_host`)."""
-    global _HOST
-    _HOST = host
-
-    # The steps of a save whose code is still on this module (service/writes.py runs them in its order). Each is looked up when a save runs, so a suite that replaces one on this module reaches the save;
-    # one leaves this table when the area that holds it moves under service/.
-    _writes.install(_writes.Steps(
-        settle_mover=lambda item, before: _mover_steps._settle_mover_on_save(item, before),
-        owner_steps=lambda item, before, writer, author: _mover_steps._owner_steps_on_save(item, before, writer, author),
-        ask_stamp=lambda item, before, writer: _asks._ask_stamp(item, before, writer),
-        handoff_on_save=lambda gid, before, item, writer, author: _handoff.handoff_on_save(gid, before, item, writer, author),
-        handoff_his_over=lambda gid, item, author, quiet: _handoff.handoff_his_over(gid, item, author, quiet),
-        handoff_follow=lambda gid, before, item, writer, author, quiet: _handoff.handoff_follow(gid, before, item, writer, author, quiet),
-        phase_stamp=lambda gid, item: _stamp_svc._phase_stamp(gid, item),
-        search_touch=lambda gid: _search.touch(gid),
-        handback_drop=lambda gid, why: _telling.handback_drop(gid, why),
-        answer_ack=lambda gid, writer: _answer_svc._answer_ack(gid, writer),
-    ))
+def install_early() -> None:
+    """The first step: the write path's steps, the GitHub mirror's hooks, the default mover, the page gate's switch and the router's and queue's switches."""
+    # The one step of a save that sits above service/ (service/writes.py calls the others on their owner modules). Looked up when a save runs, so a suite that replaces it on its owner module reaches the save.
+    _writes.install(_writes.Steps(search_touch=lambda gid: _search.touch(gid)))
 
     _gh.on_rekey = _github_events._rekeyed
 
@@ -247,31 +205,16 @@ def install_late() -> None:
         needs_kind=_late_in(_state_shared, "needs_kind"),
     ))
 
-    # What the telling still reaches (service/telling.py tells the sessions a write concerns): the hand-off record's own functions (service/handoff.py imports the telling, so the telling cannot import it back: each
-    # is looked up on that module when it runs), the page keepers of a project's agents, the page debt's marks and the time zone. A hook leaves this table when the area that holds it
-    # moves under service/ and does not import the telling.
+    # What the telling reaches in web/ (service/telling.py tells the sessions a write concerns): the session ids, the page debt's marks, the outcome word and the time zone; and in the modules that import the telling,
+    # which it therefore cannot import (the outcome of a hand-off's push, the admission pick: what the telling reads of a hand-off is service/handoff_read.py's, which it imports). A hook leaves this table when its area moves under service/ and does not import the telling.
     _telling.install(_telling.Hooks(
         admission_pick=_late_in(_admission, "pick_for"),
-        back_agent=_late_in(_agent_names, "_back_agent"),
-        builder_for=_late_in(_agents, "_builder_for"),
-        check_changed=lambda *a, **k: _checks.check_changed(*a, **k),
-        check_lane_shown=lambda *a, **k: _checks.check_lane_shown(*a, **k),
         debt_mover=_late_in(_pdebts, "_debt_mover"),
-        front_handed_by_peer=lambda *a, **k: _handoff.front_handed_by_peer(*a, **k),
         grace_min=_late_in(_pdebts, "_grace_min"),
-        handoff_builder=lambda *a, **k: _handoff.handoff_builder(*a, **k),
-        handoff_on=lambda *a, **k: _handoff.handoff_on(*a, **k),
-        handoff_pane_row=lambda *a, **k: _handoff.handoff_pane_row(*a, **k),
         handoff_pushed=lambda *a, **k: _handoff.handoff_pushed(*a, **k),
-        handoff_text=lambda *a, **k: _handoff.handoff_text(*a, **k),
         handoff_told_text=lambda *a, **k: _handoff.handoff_told_text(*a, **k),
-        ho_same=lambda *a, **k: _handoff.ho_same(*a, **k),
-        main_agent=_late_in(_agents, "_main_agent"),
-        model_of=_late_in(_item_read, "_model_of"),
         owed_mark=_late_in(_pdebts, "_owed_mark"),
         rmod_outcome_word=lambda *a, **k: _rmod.outcome_word(*a, **k),
-        role_name=_late_in(_sr, "_role_name"),
-        same_sess=_late_in(_sr, "_same_sess"),
         session_id=_late_in(_pdebts, "_session_id"),
         shown_needs=_late_in(_pdebts, "_shown_needs"),
         zone=lambda: _wttext.ZONE,
@@ -284,30 +227,16 @@ def install_late() -> None:
         publish_every=_late_in(_pubmod, "_publish_every"),
     ))
 
-    # What the wake passes, the watchers and the event waits still reach on this module (service/wakes.py, service/watching.py and service/event_waits.py): the item model's readers that other areas share, the
-    # proof and release readers, the renderer's answers, the publish and the time zone. A hook leaves this table when the area that holds it moves under service/.
+    # What the wake passes, the watchers and the event waits reach above the service layer (service/wakes.py, service/watching.py and service/event_waits.py call what sits lower themselves): the renderer's answers, the publish, the
+    # session ids and the time zone.
     _wake_hooks.install(_wake_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        event_activity_tick=_late_in(_event_activity, "_event_activity_tick"),
-        follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
-        hold_flag=_late_in(_holders, "_hold_flag"),
-        is_held=_late_in(_holders, "_is_held"),
-        item_mover_model=_late_in(_client_reads, "_item_mover_model"),
-        load_or_none=_late_in(_item_read, "_load_or_none"),
-        merge_progress_tick=_late_in(_merge_progress, "_merge_progress_tick"),
-        merge_tied=_late_in(_merge_progress, "_merge_tied"),
-        model_of=_late_in(_item_read, "_model_of"),
-        old_wait_off=_late_in(_item_read, "_old_wait_off"),
-        own_repo=_late_in(_rlive, "_own_repo"),
         publish=_late_in(_pubmod, "_publish"),
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_needs_kind=lambda *a, **k: _rmod.needs_kind(*a, **k),
         rmod_options_of=lambda *a, **k: _rmod.options_of(*a, **k),
         rmod_parse_ask=lambda *a, **k: _rmod.parse_ask(*a, **k),
         rmod_whose=lambda: _rmod.WHOSE,
-        sent_mail_tick=_late_in(_sent_match, "sent_mail_tick"),
         session_id=_late_in(_pdebts, "_session_id"),
-        state_end=_late_in(_holders, "_state_end"),
         zone=lambda: _wttext.ZONE,
     ))
 
@@ -339,34 +268,25 @@ def install_late() -> None:
     ))
 
     # What the page-debt call, the migrations, the fleet events, the client reads and the recycle bookkeeping still reach on this module (service/page_debt.py, service/migrations.py, service/fleet_events.py,
-    # service/client_reads.py, service/recycle.py): the ledger of the page debts, the grace minutes, the session ids, the project's agents, the item model's readers, and for the client reads and the recycle the
-    # renderer's words and tests, the home page's list rule and wait end, the rulebook text, the notice's ruling and the holds report, the page's time and the queue map. A hook leaves this table when the area that holds it moves under service/.
+    # service/client_reads.py, service/recycle.py): the ledger of the page debts, the grace minutes, the session ids, and for the client reads and the recycle the
+    # renderer's words and tests, the home page's list rule and wait end, the rulebook text, the notice's ruling and the holds report, and the page's time. A hook leaves this table when the area that holds it moves under service/.
     _passes_hooks.install(_passes_hooks.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        builder_agent=_late_in(_agents, "_builder_agent"),
         grace_min=_late_in(_pdebts, "_grace_min"),
         holds_report=lambda *a, **k: _tool_notes._holds_report(*a, **k),
         home_agents=lambda: _home.AGENTS,
         home_end_of=lambda *a, **k: _home.end_of(*a, **k),
         home_list_of=lambda *a, **k: _home.list_of(*a, **k),
-        main_agent=_late_in(_agents, "_main_agent"),
-        model_guards_on=_late_in(_item_read, "_model_guards_on"),
-        model_of=_late_in(_item_read, "_model_of"),
         notice_asked=lambda *a, **k: _tool_get._notice_asked(*a, **k),
         notice_report=lambda *a, **k: _tool_get._notice_report(*a, **k),
-        outcomes=lambda: OUTCOMES,
         owed_brain_skip=_late_in(_pdebts, "_owed_brain_skip"),
-        owed_lock=lambda: _OWED_LOCK,
+        owed_lock=lambda: _pdebts._OWED_LOCK,
         owed_load=_late_in(_pdebts, "_owed_load"),
         owed_readable=_late_in(_pdebts, "_owed_readable"),
         owed_save=_late_in(_pdebts, "_owed_save"),
         owed_settle=_late_in(_pdebts, "_owed_settle"),
         page_ts=lambda *a, **k: _pdebts._page_ts(*a, **k),      # the owner module's own function, looked up at each call: a suite that puts a page's time in place of the real one sets it on page_debts
-        pass_host=lambda: _stamp_svc.PassHost(_HOST, _stamp_svc, _retire_passes, _merge_progress, PASS_NAMES),
-        pid_write_op=_late_in(_stamp_svc, "_pid_write_op"),
         publish=_late_in(_pubmod, "_publish"),
-        queue_map=_late_in(_audit_ticks, "_queue_map"),
-        retire_write_op=_late_in(_retire_passes, "_retire_write_op"),
+        renderer=lambda: _rmod,
         rmod_confirmed_at=lambda *a, **k: _rmod.confirmed_at(*a, **k),
         rmod_held_only_for_recycle=lambda *a, **k: _rmod.held_only_for_recycle(*a, **k),
         rmod_recycle_due=lambda *a, **k: _rmod.recycle_due(*a, **k),
@@ -376,16 +296,9 @@ def install_late() -> None:
         rmod_your_move_group=lambda *a, **k: _rmod.your_move_group(*a, **k),
         rmod_when_words=lambda *a, **k: _rmod.when_words(*a, **k),
         rules_text=_late_in(_rules_tool, "_rules_text"),
-        scoped_anchors=_late_in(_item_read, "_scoped_anchors"),
-        script_sender=_late_in(_owner_words, "_script_sender"),
-        sender_not_owner=_late_in(_owner_words, "_sender_not_owner"),
         session_id=_late_in(_pdebts, "_session_id"),
-        settle_apply=_late_in(_holders, "_settle_apply"),
         shown_needs=lambda *a, **k: _pdebts._shown_needs(*a, **k),
         shown_ref=lambda *a, **k: _pdebts._shown_ref(*a, **k),
-        stamp_write_op=_late_in(_stamp_svc, "_stamp_write_op"),
-        switchover_on=_late_in(_item_read, "_switchover_on"),
-        watch_on_write=_late_in(_wait_gates, "_watch_on_write"),
         zone=lambda: _wttext.ZONE,
     ))
 
@@ -429,7 +342,7 @@ def install_late() -> None:
 
     # What a create reaches above the service layer (service/create.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the session id of a name and the publish.
     _create_svc.install(_create_svc.Hooks(
-        fmt=_late_in(_tool_get, "_fmt"),
+        fmt=_late_in(_tool_get, "fmt_reply"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
@@ -440,119 +353,34 @@ def install_late() -> None:
         writer_owes=_late_in(_pdebts, "_writer_owes"),
     ))
 
-    # What the write gates still reach on this module (service/gates.py holds them): the helpers of the areas still here (the hand-off machinery, the roster and the contact lookups, the effective state, the wake parser,
-    # the anchors scoped to an item), the checks that sit in web/ and the per-write flags. A hook leaves this table when the area that holds it moves under service/.
+    # What the write gates reach above the service layer (service/gates.py holds them and calls what sits lower itself): the renderer's answers and words for a time, the close rule's text of the tools, the model page, the front agent
+    # of a refused step (audit/, imported when the hook runs), the session ids, the board's ids as shown and the time zone.
     _gates.install(_gates.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        after_reaches=_late_in(_mover_steps, "_after_reaches"),
         answers_of=lambda *a, **k: _rmod.answers_of(*a, **k),
-        ask_none=_ASK_NONE,
-        ask_stands=_late_in(_asks, "_ask_stands"),
-        basis_words=_BASIS_WORDS,
-        close_refusal=_CLOSE_REFUSAL,
-        contact_alive=_late_in(_contacts, "_contact_alive"),
-        contact_fronts=_late_in(_contacts, "_contact_fronts"),
-        contact_same=_late_in(_contacts, "_contact_same"),
-        eff_state=_late_in(_mover_steps, "_eff_state"),
-        follow_superseded=_late_in(_mover_steps, "_follow_superseded"),
+        close_refusal=_wttext._CLOSE_REFUSAL,
         front_held=lambda *a, **k: _front_held(*a, **k),      # this module's own function, looked up at each call (it was the server's, looked up on it at each call)
-        front_handover_ok=_late_in(_holders, "_front_handover_ok"),
-        handoffs_in=_late_in(_agents, "_handoffs_in"),
-        handover_kind=lambda *a, **k: _proofs.handover_kind(*a, **k),
-        hub_sessions=_late_in(_item_read, "_hub_sessions"),
-        item_mover=_late_in(_client_reads, "_item_mover"),
-        contact_main=_late_in(_agents, "_contact_main"),
-        model_guards_on=_late_in(_item_read, "_model_guards_on"),
-        model_page=_MODEL_PAGE,
-        open_item_named=_late_in(_item_read, "_open_item_named"),
-        outcomes=OUTCOMES,
-        own_repo=_late_in(_rlive, "_own_repo"),
-        owner_quote_on=_late_in(_owner_words, "_owner_quote_on"),
-        owner_words_on=_late_in(_owner_words, "_owner_words_on"),
-        parse_wake=lambda *a, **k: _wakes.parse_wake(*a, **k),
-        relaunch=_RELAUNCH,
-        role_of=_late_in(_holders, "_role_of"),
-        same_sess=_late_in(_sr, "_same_sess"),
-        scoped_anchors=_late_in(_item_read, "_scoped_anchors"),
+        model_page=_wttext._MODEL_PAGE,
         session_id=_late_in(_pdebts, "_session_id"),
-        session_roster=_late_in(_agents, "_session_roster"),
         shown_ref=_late_in(_pdebts, "_shown_ref"),
-        store_ref=_late_in(_sr, "_store_ref"),
-        wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
         when_words=lambda *a, **k: _rmod.when_words(*a, **k),
         zone=lambda: _wttext.ZONE,
     ))
 
-    # What an update still reaches on this module (service/update.py runs the update in its order): the gates and notices the create tool, the close and the telling share, the per-write flags and a few constants.
-    # A hook leaves this table when the area that holds it moves under service/.
+    # What an update reaches above the service layer (service/update.py calls what sits lower itself): the reply's text of the item and its notes, the page debt, the renderer's rules, the session id of a name, the publish
+    # and the time zone.
     _update_svc.install(_update_svc.Hooks(
-        after_open=_late_in(_item_read, "_after_open"),
-        anchor_wait_gate=_late_in(_wait_gates, "_anchor_wait_gate"),
-        ask_none=_ASK_NONE,
-        ask_owed=_late_in(_asks, "_ask_owed"),
-        basis_put=_late_in(_owner_words, "_basis_put"),
-        basis_words=_BASIS_WORDS,
-        cap_ok_drop=_late_in(_owner_words, "_cap_ok_drop"),
-        cap_ok_put=_late_in(_owner_words, "_cap_ok_put"),
-        contact_alive=_late_in(_contacts, "_contact_alive"),
-        contact_fronts=_late_in(_contacts, "_contact_fronts"),
-        contact_same=_late_in(_contacts, "_contact_same"),
-        date_only_wait=_late_in(_wait_fixes, "_date_only_wait"),
-        date_parked=_late_in(_item_read, "_date_parked"),
-        eff_state=_late_in(_mover_steps, "_eff_state"),
-        evwait_gate=_late_in(_wait_gates, "_evwait_gate"),
-        evwait_preread=_late_in(_wait_gates, "_evwait_preread"),
-        fallback_wait_date=_late_in(_wait_fixes, "_fallback_wait_date"),
-        finishes_own_line=_late_in(_holders, "_finishes_own_line"),
-        fmt=_late_in(_tool_get, "_fmt"),
+        fmt=_late_in(_tool_get, "fmt_reply"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
-        gate_ask=_late_in(_asks, "_gate_ask"),
-        gate_options=_late_in(_wait_gates, "_gate_options"),
-        handoffs_in=_late_in(_agents, "_handoffs_in"),
-        hold_held_by=_late_in(_wait_fixes, "_hold_held_by"),
-        hold_set=_late_in(_wait_fixes, "_hold_set"),
-        is_held=_late_in(_holders, "_is_held"),
-        lift_ask=_late_in(_asks, "_lift_ask"),
-        machine_note=_late_in(_wait_gates, "_machine_note"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
-        contact_main=_late_in(_agents, "_contact_main"),
-        model_apply=_late_in(_holders, "_model_apply"),
-        model_guards_on=_late_in(_item_read, "_model_guards_on"),
-        model_of=_late_in(_item_read, "_model_of"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update
-        name_on_write=_late_in(_agent_names, "_name_on_write"),
-        next_put=_late_in(_asks, "_next_put"),
         owed_mark=_late_in(_pdebts, "_owed_mark"),
-        owner_quote_on=_late_in(_owner_words, "_owner_quote_on"),
-        owner_state_mover=_late_in(_mover_steps, "_owner_state_mover"),
-        owner_then_default=_late_in(_mover_steps, "_owner_then_default"),
-        then_stands=_late_in(_mover_steps, "_then_stands"),
-        owner_want=_late_in(_holders, "_owner_want"),
-        parse_wake=lambda *a, **k: _wakes.parse_wake(*a, **k),
         publish=_late_in(_pubmod, "_publish"),
-        record_fixes=_late_in(_wait_fixes, "_record_fixes"),
         owing_note=_late_in(_pdebts, "_owing_note"),
-        release_after=lambda *a, **k: _wakes.release_after(*a, **k),
         render_hold_at=lambda *a, **k: _rmod.hold_at(*a, **k),
         render_option_lines=lambda *a, **k: _rmod.option_lines(*a, **k),
         render_same_ref=lambda *a, **k: _rmod.same_ref(*a, **k),
         render_when_words=lambda *a, **k: _rmod.when_words(*a, **k),
-        said_note=_late_in(_owner_words, "_said_note"),
-        scoped_anchors=_late_in(_item_read, "_scoped_anchors"),
         session_id=_late_in(_pdebts, "_session_id"),
-        session_roster=_late_in(_agents, "_session_roster"),
-        state_apply=_late_in(_mover_steps, "_state_apply"),
-        state_end=_late_in(_holders, "_state_end"),
-        store_ref=_late_in(_sr, "_store_ref"),
-        switchover_on=_late_in(_item_read, "_switchover_on"),
-        update=_late_in(_update_svc, "_update"),
-        wait_end_sent_back=_late_in(_wait_end, "sent_back"),
-        wake_at=lambda *a, **k: _wakes.wake_at(*a, **k),
-        wake_event_set=lambda: _wake_event.wake(),
-        wake_park_line=_late_in(_wait_fixes, "_wake_park_line"),
-        wake_step_note=_late_in(_wait_fixes, "_wake_step_note"),
-        wake_window_note=_late_in(_wait_fixes, "_wake_window_note"),
-        watch_on_write=_late_in(_wait_gates, "_watch_on_write"),
         writer_owes=_late_in(_pdebts, "_writer_owes"),
         zone=lambda: _wttext.ZONE,      # looked up when the reply is made, as the confirm tool did before the move
     ))

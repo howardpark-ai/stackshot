@@ -114,7 +114,6 @@ def part_gates():
     from stackshot.service import item_read as _item_read
     from stackshot.model import holders as _holders
     from stackshot.service import mover_steps as _mover_steps
-    from stackshot.service import owner_words as _owner_words
     _SRV_MOVED = {"_model_guards_on": _item_read, "_role_of": _holders, "_eff_state": _mover_steps}                    # the hook names that left the server: their owner modules
     @contextlib.contextmanager
     def srv(**kv):                    # what the hooks look up on the server (or on the owner of a moved name) when a gate runs
@@ -490,25 +489,23 @@ def part_gates():
     saved = gates._hooks_
     gates._hooks_ = None
     try:
-        got = [outcome(lambda: gates.gate_close("a1", item(), "done", "r", "", "- t")), outcome(lambda: gates.gate_after([], "a1")), outcome(lambda: gates.gate_cap(item(), [], "wake", "x", NOW + 86400))]
+        got = [outcome(lambda: gates.gate_step_ahead({})), outcome(lambda: gates.gate_decision_again({}, {}, [], None, "a1")), outcome(lambda: gates.fix_front_mover("mover", "x", "a1", "", "", None))]
     finally: gates._hooks_ = saved
     check("4 a gate that needs the hooks and finds none is refused with a message that names the install", all(g[0] == "raised" and "no hooks installed" in g[1] for g in got), got)
     fields = [f.name for f in dataclasses.fields(gates.Hooks)]
-    check("4 the table the server installed has every hook of the dataclass", gates._hooks_ is not None and [f for f in fields if not hasattr(gates._hooks_, f)] == [] and len(fields) >= 37, fields)
+    check("4 the table the server installed has every hook of the dataclass", gates._hooks_ is not None and [f for f in fields if not hasattr(gates._hooks_, f)] == [] and len(fields) == 8, fields)
     try: gates.Hooks(**{f: None for f in fields[:-1]}); built = True
     except TypeError: built = False
     check("4 a table with a hook missing cannot be built", not built)
     _first = gates._hooks_
     try:
-        _other = dataclasses.replace(_first, relaunch="a later table")
+        _other = dataclasses.replace(_first, model_page="a later table")
         gates.install(_other)
-        replaced = gates._hooks_ is _other and gates._hooks().relaunch == "a later table"
+        replaced = gates._hooks_ is _other and gates._hooks().model_page == "a later table"
     finally: gates.install(_first)
     check("4 install replaces the table (the last one installed is the one the gates read), and the first can be put back", replaced and gates._hooks_ is _first, replaced)
-    with srv(_model_guards_on=lambda: False):
-        check("4 a hook that is a function is looked up on the server when the gate runs: a patched _model_guards_on reaches gate_draft", gates._hooks().model_guards_on() is False)
     check("4 the hand-off functions the gates use are the hand-off module's own, not hooks (a patched one is set on service/handoff.py)", not hasattr(gates._hooks(), "handoff_pane") and not hasattr(gates._hooks(), "ho_same") and gates._handoff is handoff_svc)
-    check("4 a value hook is the server's own value (the sentence a refused close ends with, the close rule, the outcomes)", gates._hooks().relaunch == _owner_words._RELAUNCH and gates._hooks().close_refusal == _wt_text._CLOSE_REFUSAL and gates._hooks().outcomes == _owner_words.OUTCOMES)
+    check("4 a value hook is the server's own value (the close rule)", gates._hooks().close_refusal == _wt_text._CLOSE_REFUSAL)
 
     # ---------------------------------------------------------------- 5. shape
     GATES_SRC = pathlib.Path(STACK, "stackshot/service/gates.py").read_text(encoding="utf-8")
@@ -523,13 +520,13 @@ def part_gates():
     check("5 …and re-exports none of them under an old name (no `from stackshot.service.gates import`, no alias assigned)", not rebound and not [n for n in old_names if re.search(rf"^{re.escape(n)}\s*=\s*_?gates\.", SERVER_SRC, re.M)], rebound)
     check("5 …and each GATES name exists in gates.py as a function", all(isinstance(getattr(gates, n), type(check)) for n in GATES) and set(GATES) <= moved_defs, sorted(set(GATES) - moved_defs))
     called = set()
-    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/create.py", "stackshot/web/server.py", "stackshot/web/wiring.py", "stackshot/web/tools/create.py", "stackshot/web/tools/update.py"):
+    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/update_ask_checks.py", "stackshot/service/update_tell.py", "stackshot/service/create.py", "stackshot/web/server.py", "stackshot/web/wiring.py", "stackshot/web/tools/create.py", "stackshot/web/tools/update.py"):
         for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "_gates": called.add(node.attr)
     missing = sorted(n for n in called if not hasattr(gates, n))
     check("5 every name the server, the tool modules and the two services take from `_gates` exists on it", not missing and {"gate_cap", "gate_model", "gate_after", "gate_close", "fix_front_mover", "until_in", "ask_pre"} <= called, (missing, sorted(called)))
     hook_gates = []
-    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/create.py"):
+    for f in ("stackshot/service/update.py", "stackshot/service/update_waits.py", "stackshot/service/update_notes.py", "stackshot/service/update_reply_notes.py", "stackshot/service/update_input.py", "stackshot/service/update_attached.py", "stackshot/service/update_ask_checks.py", "stackshot/service/update_tell.py", "stackshot/service/create.py"):
         for node in ast.walk(ast.parse(pathlib.Path(STACK, f).read_text(encoding="utf-8"))):
             if isinstance(node, ast.Attribute) and node.attr.startswith("gate_") and isinstance(node.value, ast.Name) and node.value.id in ("h", "hk"): hook_gates.append(f"{f}:{node.attr}")
     stayed = {"gate_ask", "gate_options"}
@@ -571,7 +568,6 @@ def part_form():
     from stackshot.tools import refusal_report as RR
     from stackshot.web import middleware as _wmw
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.model import ids as _model_ids
     from stackshot.model import bullet_text as BT
     from stackshot.model import field_gates as _fg
@@ -584,7 +580,7 @@ def part_form():
     from fastmcp.exceptions import ToolError
     _cfg.CFG.setdefault("model", {})["guards"] = False      # fixture owners the fleet does not know; the write guards have their own suite
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
 
     MAIN = "falcon-main"; OTHER = "home-other"; STK = "projects/example"
     DESC = "- Goal: A thing\n- It lives here\n- Done when done"

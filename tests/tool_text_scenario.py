@@ -257,12 +257,13 @@ def _other(a):
     check("the command: exit 0 with the reason read from --body-file, exit 1 with no body (a missing file is an empty body)", r.returncode == 0 and "from a file" in r.stdout and r2.returncode == 1 and "stackshot/web/tools/get.py:_fmt" in r2.stdout, (r.returncode, r.stdout, r2.returncode, r2.stdout))
     wf = (pathlib.Path(STACK) / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     body_refs = [l for l in wf.splitlines() if "github.event.pull_request.body" in l and not l.lstrip().startswith("#")]
+    HOSTED_VM = "needs.route.outputs.self_hosted != 'true' && '[\"ubuntu-latest\"]' || "   # a VM builder's run is hosted (tests/vm_runner_scenario.py)
     MERGE = "github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || "   # a merge-queue entry runs where QUEUE_RUNNER says, else hosted
     FORK = "github.event.pull_request.head.repo.fork && '[\"ubuntu-latest\"]' || "   # a fork's pull request is always hosted
-    HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
-    LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
+    HEAVY_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
+    LIGHT_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
     LIGHT_JOBS = ("shards", "start-set", "tool-text", "single-writer")
-    GATE_RUNS_ON = "${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
+    GATE_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + "(github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || '[\"ubuntu-latest\"]') }}"   # the gate jobs: a merge-queue entry and a push to main follow QUEUE_RUNNER, every other event is hosted
     GATE_JOBS = ("changes", "fast-check", "proof", "suites")
     PROBE_RUNS_ON = LIGHT_RUNS_ON.replace("fromJSON(", "fromJSON(matrix.os == 'windows-latest' && '[\"windows-latest\"]' || ", 1)   # `client-probe`: the light shape, its Windows leg always hosted
     runs_on = [l.strip() for l in wf.splitlines() if l.strip().startswith("runs-on:")]   # every job runs on ubuntu-latest or has one of the four shapes above
@@ -274,13 +275,13 @@ def _other(a):
     sw = {}
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
-        sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
+        sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items() if n != "route"]   # `route` calls route.yml, which is hosted
     check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER), its light jobs and `client-probe` (LIGHT_RUNNER; the probe's Windows leg always windows-latest), each else ubuntu-latest, and `changes`, `fast-check`, `proof` and `suites` (ubuntu-latest except for a merge-queue entry and a push to main) (a merge-queue entry follows QUEUE_RUNNER, a fork's pull request is always ubuntu-latest)",
           all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else GATE_RUNS_ON if f == "tests.yml" and n in GATE_JOBS else PROBE_RUNS_ON if (f, n) == ("tests.yml", "client-probe") else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 15, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), start-set, client-probe, suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
     y = yaml.safe_load((pathlib.Path(STACK) / ".github/workflows/second-user.yml").read_text(encoding="utf-8"))
-    on, runs = y[True], [j["runs-on"] for j in y["jobs"].values()]   # YAML reads the key `on` as true
-    SECOND_RUNS_ON = "${{ fromJSON(matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
+    on, runs = y[True], [j["runs-on"] for n, j in y["jobs"].items() if n != "route"]   # YAML reads the key `on` as true
+    SECOND_RUNS_ON = "${{ fromJSON(" + HOSTED_VM + "matrix.where == 'hosted' && '[\"ubuntu-latest\"]' || " + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"
     check("second-user.yml cannot hold a release: no push or merge_group run, and every runner it names falls back to a hosted one",
           set(on) == {"pull_request", "workflow_dispatch"} and runs == [SECOND_RUNS_ON], (on, runs))
 
@@ -500,7 +501,7 @@ one
 
     # ================================================================= 6. the real files
     TEXT_DIR = pathlib.Path(STACK, "stackshot", "web", "tools", "text")
-    mods = ["anchors", "autonomy", "brief", "canvas", "complete", "create", "files", "get", "invite", "message", "route", "rules", "sessions", "start", "update"]
+    mods = ["anchors", "autonomy", "brief", "canvas", "complete", "create", "files", "get", "invite", "message", "route", "rules", "sessions", "slack_post", "start", "update"]
     check("there is a text file for each tool module and the shared one, and nothing else in the folder", sorted(p.name for p in TEXT_DIR.iterdir()) == sorted([f"{m}.md" for m in mods] + ["shared.md"]), sorted(p.name for p in TEXT_DIR.iterdir()))
     import tool_text as tt
     tt.live_snapshot()          # builds the server on a throwaway config, so every module has asked for its text
@@ -595,7 +596,6 @@ def part_examples():
     from stackshot.router import routing as _routing
     from fastmcp.exceptions import ToolError
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
@@ -604,7 +604,7 @@ def part_examples():
     from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     def _no_claude(*a, **k): raise AssertionError("the real model was called")
     R.run_call = _no_claude
     SW._run = lambda message: {"status": "ok", "text": json.dumps({"can_do_now": False, "reason": "the nightly run is still going"})}   # the self-wait check: the step cannot be done now
@@ -734,8 +734,8 @@ def part_examples():
             ("a question to a background agent (the id in backticks)", 'to="widgets-builder", sender="my-x", text="Does `<board name>#N` need the export in the nightly run?"'),
             ("a hand-off of a done step (the id as a plain word)", 'to="widgets-builder", sender="my-x", text="<board name>#N: the design is done, build the export"')]
     # a message marked for him starts a front agent's turn only while he is talking with it (or on his ask, service/front_turn.py): stage that, the CLI's registry row of its pane and the stamp of his last prompt
-    from stackshot.service import handoff as _handoff
-    (T / "cli").mkdir(exist_ok=True); _handoff.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    (T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"
     (T / f"cli/{os.getpid()}-home-alpha-main.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": FRONT, "name": "home-alpha-main", "status": "idle", "startedAt": int((now - 7200) * 1000)}))
     (T / "state/prompts").mkdir(parents=True, exist_ok=True); (T / "state/prompts" / FRONT).write_text(f"{time.time() - 60:.0f}\n")
     for what, frag in MSGS:

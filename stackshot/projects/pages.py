@@ -53,7 +53,10 @@ layer any session reads before acting. This script is the mechanism behind the r
                         4 (the owed list could not be rewritten; the reason on stderr) or 1 (a call it does not understand)
   keeper                SessionStart hook (stackshot.toml [page_gate] keeper_currency): show a
                         page's keeper the Current state of its pages (whole when it fits, else cut at a line; pages with open items
-                        first), labelled as background data
+                        first), labelled as background data. After a compaction of salamander's chat session the pages are named,
+                        not printed (load on use)
+  brief-on-use          for the SessionStart hook: exit 0 with one line in place of the board brief after that same
+                        compaction; else, and on bad input or any error, print nothing and exit non-zero (show the full brief)
   changed <key> <ts>    print whether the page's compiled truth changed since ts - 5 min (the item settle test)
   (piloted by session name, then every page keeper: for a session that keeps a page a debt settles only on a
    Current-state edit)
@@ -82,6 +85,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import math, glob, json, os, re, shlex, subprocess, sys, tempfile, time, datetime, unicodedata
 
 HOME = os.path.expanduser("~")
+from pathlib import Path
 from stackshot import paths as _paths
 HERE = str(_paths.ROOT)      # the checkout: the commands this module prints for a session name this file by its package path (the allow rules match that path)
 from stackshot.core import filecache as _fc   # what the server works out from the registry file is dropped when this writes it
@@ -99,7 +103,7 @@ from stackshot.projects import brains as _brains   # which brain holds a page: [
 from stackshot.core import proc as _proc
 from stackshot.core import atomic as _atomic
 from pathlib import Path as _Path
-from stackshot.core.text import one_line
+from stackshot.core.text import one_line, text_or_empty
 from stackshot.core.nums import float_or_zero as _num
 REPO = str(_cfg.path("paths", "repo"))
 STORE = str(_cfg.path("paths", "store"))
@@ -109,7 +113,7 @@ STATE = str(_cfg.path("paths", "project_touch"))
 # The paths above are read once ([paths] is restart-only, config.RESTART_ONLY); every other setting is read where it is used,
 # so the server sees a reload: [pages] dirs and flavor through _cfg.page_dirs() / page_dirs_re() / page_flavor().
 def _mirror() -> str: return str(_cfg.get("gbrain", "mirror_url") or "")
-def _slack() -> int: return int(_cfg.get("page_rule", "slack_seconds") or 300)   # a page put up to this long before the board write is the same turn
+def _slack() -> int: return _cfg.PAGE_RULE_SLACK_SECONDS.value()   # a page put up to this long before the board write is the same turn
 
 def zone_now():
     try:
@@ -592,7 +596,7 @@ def page_row(key, fm, fms, quiet=True, names=None):
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row
     if role: row["role"] = role                 # mark · inherited
-    nl = fm.get("display-name"); nl = nl.strip() if isinstance(nl, str) else ""
+    nl = text_or_empty(fm.get("display-name"))
     if nl: row["name_line"] = nl                # the project's name: no keeper
     hub = hub_line(key, fm, fms, quiet)         # the project this page's tree belongs to on the board (anchors.hub_of)
     if hub: row["hub"] = hub
@@ -695,16 +699,8 @@ def save_state(sid, st):
         try: os.remove(state_path(sid))
         except FileNotFoundError: pass
         return
-    # a temp file of its own, closed by a `with` before it replaces the state: a write that fails at the flush raises here and the old state stays (a bare open() lost the error and left a cut file in place)
-    fd, tmp = tempfile.mkstemp(prefix=f".{sid}.", suffix=".tmp", dir=STATE)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(st, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, state_path(sid))
-    except BaseException:
-        try: os.unlink(tmp)
-        except OSError: pass
-        raise
+    # a temp file of its own: a write that fails raises here and the old state stays (a bare open() lost the error and left a cut file in place)
+    _atomic.write_fresh(Path(state_path(sid)), json.dumps(st, ensure_ascii=False, indent=1), prefix=f".{sid}.", suffix=".tmp")
 
 STATE_FIELDS = ("description", "next", "needs", "clear_needs", "status", "due")
 HOLD_FIELDS = ("hold", "clear_hold", "wake", "clear_wake", "after")   # state on the server; the pane counts them for a pilot writer only (after since an earlier change)
@@ -1231,7 +1227,7 @@ def currency():
     """Who the item rules apply to (stackshot.toml [page_gate] keeper_currency; a missing key reads "off", and config.notes() says so at the server's start and in doctor): "keepers" = every session that is
     a keeper of an active page, "all", "off", or a set of session names (the pilot's form)."""
     v = os.environ.get("KEEPER_CURRENCY")              # tests
-    if v is None: v = _cfg.get("page_gate", "keeper_currency")
+    if v is None: v = _cfg.PAGE_GATE_KEEPER_CURRENCY.raw()
     if v is None: return "off"
     if isinstance(v, str) and v.strip() in ("keepers", "stewards", "all", "off"): return "keepers" if v.strip() == "stewards" else v.strip()   # read-only: "stewards" is the raw value an older `client install` copied into a client's keeper_currency
     return {str(x).strip() for x in (v if isinstance(v, list) else str(v).split(",")) if str(x).strip()}
@@ -1461,8 +1457,37 @@ def turn_activity(transcript_path):
     out["why"] = list(dict.fromkeys(out["why"]))[:6]; out["final"] = "\n".join(tail)
     return out
 
+def loads_on_use(payload):
+    """True after a compaction of salamander's chat session (SALA_CHAT_SESSION of its config names it, by name or sala id): the board
+    brief and its pages are then read when work needs them, not printed up front. Any doubt or error: False, so they print."""
+    try:
+        if payload.get("source") != "compact" or payload.get("agent_id") or os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "sdk-cli":
+            return False
+        want = ""
+        with open(os.environ.get("SALA_CONFIG") or os.path.join(HOME, ".config/salamander/config"), encoding="utf-8", errors="replace") as f:
+            for line in f:      # one setting is read: the file may hold tokens
+                line = line.strip().removeprefix("export ").strip()
+                if line.startswith("SALA_CHAT_SESSION="): want = line.split("=", 1)[1].strip().strip("'\"")
+        sala_id = os.environ.get("SALA_SESSION_ID", "").strip().lower()
+        return bool(want) and (want == session_name(sid_of(payload)) or want.lower() == sala_id)
+    except Exception:
+        return False
+
+def cmd_brief_on_use():
+    """Exit 0 only after writing the line that stands for the board brief when it loads on use. Every other case, errors included:
+    nothing on stdout and exit 1, so a caller falls back to the full brief."""
+    try:
+        if loads_on_use(json.load(sys.stdin)):
+            sys.stdout.write("[stackshot] The board brief is not printed after a compaction: read it with the stackshot `brief` tool when work needs the board.\n")
+            sys.stdout.flush()
+            return 0
+    except Exception:
+        pass
+    return 1
+
 def cmd_keeper():
-    """SessionStart (startup, resume, compact): show the keeper of pages (the registry's `session` of an active page) their Current state."""
+    """SessionStart (startup, resume, compact): show the keeper of pages (the registry's `session` of an active page) their Current state,
+    or, where it loads on use, name the pages to read."""
     try: payload = json.load(sys.stdin)
     except Exception: payload = {}
     if payload.get("agent_id"): return 0      # a subagent's compaction (only its hook input carries agent_id): the pages and the shown mark are the session's own
@@ -1471,8 +1496,10 @@ def cmd_keeper():
     if not pages:
         mark_shown(sid, "pending")      # not a keeper by any name it has yet: a spawned pane is named after it starts, so nag looks again
         return 0
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": inject_text(sid, name, pages)}}, ensure_ascii=False))
-    mark_shown(sid, "shown"); keeper_log(sid, name, "inject:" + str(payload.get("source") or ""), pages)
+    later = loads_on_use(payload)
+    text = pointer_text(sid, name, pages) if later else inject_text(sid, name, pages)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}, ensure_ascii=False))
+    mark_shown(sid, "shown"); keeper_log(sid, name, ("pointer:" if later else "inject:") + str(payload.get("source") or ""), pages)
     return 0
 
 def inject_text(sid, name, pages):
@@ -1486,6 +1513,11 @@ def inject_text(sid, name, pages):
                 "Keep it true as you learn things, in the same turn, not only after board changes; dated events go to a dated line under "
                 "the page's Timeline; commit and push the page.")
     return head + "\n\n" + excerpts(pages, INJECT)
+
+def pointer_text(sid, name, pages):
+    how = "get_page on gbrain" if _cfg.page_flavor() == "gbrain" else f"the file {plain_page_path()}"
+    return (f"[project-page] You ({name or sid[:8]}) keep {len(pages)} page(s): {', '.join(pages)}. Their Current state is not printed "
+            f"after a compaction: read a page ({how}) before work that relies on it, and keep it true in the same turn as you learn things.")
 
 def shown_path(sid): return os.path.join(STATE, f"{sid}.shown")
 
@@ -1736,8 +1768,15 @@ BOARD_LIST = 8   # items named in the question; the rest are counted
 # a session's text must be one he can look up.
 _ITEM_TOKEN_TMP = r"[Bb][Oo][Aa][Rr][Dd]-[Tt][Mm][Pp]-[A-Za-z0-9-]*[A-Za-z0-9][#-][1-9]\d*"
 
-def _item_token():
-    return r"[A-Za-z]#?\d+|(?i:" + _id_word() + r")?#[1-9]\d*|" + _ITEM_TOKEN_TMP
+def _listed_boards(aliases):
+    """{board name: its items' store letter} for the items item_aliases read under a name that is not this board's own: the server's `shown` form says the name, which
+    this machine's config may not hold."""
+    own = _id_names()
+    return {w: g[0] for k, g in (aliases or {}).items() for w, sep, _ in [k.partition("#")] if g and sep and w and w not in own and not w.startswith("board-tmp-")}
+
+def _item_token(aliases=None):
+    words = "|".join([_id_word(), *map(re.escape, _listed_boards(aliases))])
+    return r"[A-Za-z]#?\d+|(?i:" + words + r")?#[1-9]\d*|" + _ITEM_TOKEN_TMP
 
 def _ghsync():
     try:
@@ -1758,21 +1797,29 @@ def item_shown(it):
     return str(it.get("shown") or "") or shown_id(it.get("gid") or "")
 
 def item_aliases(items):
-    """{every way a Board line may write an item, lowercased: its shown form, #N, board-tmp-<machine>-N → its gid} for the items
-    the server listed, so a temporary id written as the server shows it is read even on a machine with another [instance]."""
-    out = {}
+    """{every way a Board line may write an item, lowercased: its shown form, #N, board#N, board-tmp-<machine>-N → its gid} for the items
+    the server listed, so a temporary id written as the server shows it is read even on a machine with another [instance].
+    #N, board#N and this board's own names mean the listed item of that number on this board, else the one listed item of that number
+    on another board ("" when two boards have one, and for this board's own name when the item is another board's)."""
+    out, numbered, own = {}, {}, _id_names()
     for it in items or []:
         g = str(it.get("gid") or "").lower()
         if not g: continue
         sh = item_shown(it).lower()
         out[sh] = g
-        if "#" in sh and sh.split("#", 1)[0] in _id_names(): out["#" + sh.split("#", 1)[1]] = g      # #N: the word before the # is board or this board's own name
-        elif "#" in sh: out[sh.replace("#", "-")] = g
+        word, sep, n = sh.partition("#")
+        if not sep: continue
+        if word not in own: out[sh.replace("#", "-")] = g
+        if not word.startswith("board-tmp-"): numbered.setdefault(n, {})[g] = word
+    for n, found in numbered.items():
+        mine = next((g for g, word in found.items() if word in own), "")
+        other = mine or (next(iter(found)) if len(found) == 1 else "")
+        for name in ("", *own): out[f"{name}#{n}"] = other if name in ("", "board") else mine
     return out
 
 def item_key(tok, aliases=None):
     """A Board line's id → the store id (lowercase), "" when it reads as none: board#N / #7 → g7, board-tmp-<machine>#3 → l3
-    (through `aliases`, then ghsync.norm), a store id as it is (s#5 → s5)."""
+    (through `aliases`, then ghsync.norm, then the board names of the listed items), a store id as it is (s#5 → s5)."""
     t = str(tok or "").strip().strip("`").strip().lower()
     if aliases and t in aliases: return aliases[t]
     if re.fullmatch(r"[a-z]#?\d+", t): return t.replace("#", "")
@@ -1781,7 +1828,10 @@ def item_key(tok, aliases=None):
     except Exception: k = ""
     if k: return k
     m = re.fullmatch(r"(?:" + _id_word() + r")?#([1-9]\d*)", t)
-    return f"g{m.group(1)}" if m else ""
+    if m: return f"g{m.group(1)}"
+    word, _, n = t.partition("#")
+    letter = _listed_boards(aliases).get(word)      # a listed board's item that is not itself listed
+    return letter + n if letter and re.fullmatch(r"[1-9]\d*", n) else ""
 
 _BOARD_VERDICT = _Lazy(lambda: _cfg.kw_rx("pages.verdict", lambda a: r"^[ \t>]*(?:[-*•][ \t]+)?(?:\*\*|__)?(?:Board" + _cfg.kw_pipe(a) + r")([ \t]+[^:：\n]{1,200}?)?(?:\*\*|__)?[ \t]*[:：][ \t]*(?:\*\*|__)?[ \t]*(.+)$", (("pages", "board_label"),), re.M | re.I))
 
@@ -1828,7 +1878,7 @@ def board_verdicts(text, gids, rejects=None, aliases=None, stands=()):
     accepted, with why. An item in `stands` (listed for its open ask) is also covered by `ask stands, <reason>`."""
     got, lines = {}, []
     for group, body, line in board_lines(text):
-        targets = verdict_targets(group, _item_token())
+        targets = verdict_targets(group, _item_token(aliases))
         if targets is None:
             if rejects is not None and _NOCHANGE.match(body): rejects.append((line, "the part before the colon is not a list of item ids"))
             continue
@@ -1898,6 +1948,7 @@ def board_due(sid, name, payload, activity):
     if not act.get("writes"): return [], act
     items = owned_items(sid)
     if items is None: return [], act
+    act["aliases"] = item_aliases(items)      # board_foreign reads the listed items' board names
     start = act.get("start") or 0
     # touched = any write to it in the turn: a state change, a confirm, or a filing edit such as a priority change, which moves
     # neither clock (a rule keeps it off the confirm clock) but is the session working on the item (the hook asked about another item after
@@ -1907,7 +1958,7 @@ def board_due(sid, name, payload, activity):
     asked = named_asks(sid, prompt or start); named = {a["gid"] for a in asked}; act["named"] = named
     if not due and not asked: return [], act
     before = listed_before(sid, act); stands = named | set(before)
-    gids = list(dict.fromkeys(it["gid"] for it in due + asked)); al = item_aliases(items + asked + [{"gid": g, "shown": sh} for g, sh in before.items()])
+    gids = list(dict.fromkeys(it["gid"] for it in due + asked)); al = act["aliases"] = item_aliases(items + asked + [{"gid": g, "shown": sh} for g, sh in before.items()])
     final = str(payload.get("last_assistant_message") or "") or act.get("final") or ""
     # a bare [quiet] is an ordinary reply since an earlier change
     rej = []; got, lines = board_verdicts(final, gids, rej, al, stands)
@@ -1924,10 +1975,12 @@ def board_foreign(sid, final, act):
     """the reply's Board lines that name an item this session neither owns nor is named in the needs of, or one already
     closed, as [(its store id, the line)] (a note, never a block; the line names the item as shown). A session's replies can report on a closed item, or on another session's item. Exempt: an item the turn wrote to with sender= (a non-owner's report through the
     item), or, for a closed one, closed by this turn. One server read (item-facts), only when a Board line names an id."""
-    ids = []
-    for group, _, _ in board_lines(final):
-        for t in verdict_targets(group, _item_token()) or []:
-            k = item_key(t)
+    ids, al, said = [], act.get("aliases"), board_lines(final)
+    if al is None and any("#" in (group or "") for group, _, _ in said):      # a turn that wrote nothing read no items, and a `#` id needs their board names
+        al = item_aliases(owned_items(sid))
+    for group, _, _ in said:
+        for t in verdict_targets(group, _item_token(al)) or []:
+            k = item_key(t, al)
             if k: ids.append(k)
     wrote = act.get("items") or {}
     mine = set(act.get("named") or ()) | set(listed_before(sid, act))
@@ -2119,9 +2172,7 @@ def _clear_list(owed, lock, key, me, ids, force, others, wait, until):
                 if force or not others:
                     del d[k]; m += 1; dirty = True
             if dirty:
-                tmp = owed + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as f: json.dump(d, f)      # a write that fails at the close raises here, before the list is replaced
-                os.replace(tmp, owed)
+                _atomic.write_text(Path(owed), json.dumps(d), tmp=Path(owed + ".tmp"))      # a write that fails raises here, before the list is replaced
         finally: lock.release()
     except Exception as e: return m, shared, f"the owed list could not be rewritten ({type(e).__name__})"
     return m, shared, ""
@@ -2310,28 +2361,30 @@ def cmd_pending():
             print(os.path.basename(p)[:-5][:8], k, _debt_item(v) or "-", datetime.datetime.fromtimestamp(v.get("ts", 0), zone_now().tzinfo).strftime("%m-%d %H:%M %Z"))
     return 0
 
-def main(argv):
-    cmd = argv[1] if len(argv) > 1 else "pending"
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    cmd = argv[0] if argv else "pending"
     if cmd == "registry": return cmd_registry()
     if cmd == "touch": return cmd_touch()
     if cmd == "nag": return cmd_nag()
     if cmd == "check": return cmd_check()
     if cmd == "keeper": return cmd_keeper()
+    if cmd == "brief-on-use": return cmd_brief_on_use()
     if cmd == "changed":           # changed <key> <epoch>: the item settle test, for the server and by hand
-        ok = ct_changed_since(norm(argv[2]), int(argv[3])) if len(argv) > 3 else False; print(ok); return 0 if ok else 1
+        ok = ct_changed_since(norm(argv[1]), int(argv[2])) if len(argv) > 2 else False; print(ok); return 0 if ok else 1
     if cmd == "clear":             # clear <key> [--force]: the caller's own debt; --force every writer's. --name=, --id=: see _server_command
-        rest = argv[2:]; force = "--force" in rest; also = [a.partition("=") for a in rest if a.startswith(("--name=", "--name-esc=", "--id="))]
+        rest = argv[1:]; force = "--force" in rest; also = [a.partition("=") for a in rest if a.startswith(("--name=", "--name-esc=", "--id="))]
         rest = [a for a in rest if a != "--force" and not a.startswith(("--name=", "--name-esc=", "--id="))]
         if not rest: print("usage: pages.py clear <key> [--force] [--name=<session name>] [--id=<permanent id>]...", file=sys.stderr); return 1
         return cmd_clear(rest[0], force=force, also_name=next((v if k == "--name" else _unescape_name(v) for k, _, v in also if k in ("--name", "--name-esc")), ""), also_ids={v for k, _, v in also if k == "--id" and v})
-    if cmd == "clear-forwarded": return cmd_clear_forwarded(argv[2:])      # `clear` on another box, run here over ssh: never forwards
+    if cmd == "clear-forwarded": return cmd_clear_forwarded(argv[1:])      # `clear` on another box, run here over ssh: never forwards
     if cmd == "pending": return cmd_pending()
     if cmd == "agent-listed":      # agent-listed <name>: 0 fine · 3 not listed · 2 cannot tell (the fleet tool refuses on 3 only)
-        if len(argv) < 3 or not argv[2].strip(): print("usage: pages.py agent-listed <session name>", file=sys.stderr); return 1
-        code, line = (agent_listed if reads_local() else server_agent_listed)(argv[2]); print(line); return code
+        if len(argv) < 2 or not argv[1].strip(): print("usage: pages.py agent-listed <session name>", file=sys.stderr); return 1
+        code, line = (agent_listed if reads_local() else server_agent_listed)(argv[1]); print(line); return code
     if cmd == "resolve":
-        key = norm(argv[2] if len(argv) > 2 else ""); ex = exists(key); print(key, ex); return 0 if ex else 1
+        key = norm(argv[1] if len(argv) > 1 else ""); ex = exists(key); print(key, ex); return 0 if ex else 1
     print(__doc__); return 1
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main())

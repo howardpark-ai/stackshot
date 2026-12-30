@@ -32,18 +32,13 @@ printed, sums their counts and compares their grounds; a shard that fails, or en
     ALL_BOARDS_SHOTS=<folder> also saves a screenshot of each page there, and the page itself (all.html, and shot.html with the tokens filled in, for a screenshot with no server)."""
 import json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _look_assets
+import _scratch, _look_assets, _env
 tmp = _scratch.mkdtemp(prefix="allboardschk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ALL_BOARDS_SHOTS", "")
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
-toml, _n = re.subn(r'(?m)^session_links = "[^"]*"', 'session_links = ""', toml); assert _n == 1
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, _n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]', toml); assert _n == 1
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+_env.write(tmp, toml, rulebook=False)
 (T / "RULES.md").write_text("# rules\n", encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/site", "secrets", "touch", "brain/projects", "pages"): (T / d).mkdir(parents=True)
 now = time.time(); H = 3600; D = 86400
 LONG = "acme-with-a-rather-long-board-name-that-must-not-push-the-page-sideways"
@@ -114,14 +109,14 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
 _mb.enabled = _mbl.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
-page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS), "ada@example.invalid")      # the app puts the signed-in person's address in on the way out (app.py _board_menu)
-page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
+page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
+page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",))      # `/?board=main`: the same renderer, one board
 def shell_page(path, query):
     """The page of a shell view as the server draws it for the scope the query names: `/` and `/closed`, every board (no `board=`) or the named subset, in the file's order."""
     from urllib.parse import parse_qs
     names = [n for v in parse_qs(query).get("board", []) for n in v.split(",") if n]
     scope = tuple(r.name for r in READS if r.name in names)
-    return _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed")), "ada@example.invalid")
+    return _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed"))
 
 
 def search_page(query):
@@ -131,7 +126,7 @@ def search_page(query):
     from stackshot.web.ui import render as _R, search as _S
     q = QueryParams(query)
     html = _S.results_html(_R.Board(str(T / "store")), str(q.get("q") or ""), q, chips=_view.chips([r.name for r in READS], _mbl._scope_href, ("main",)))
-    return _mb.with_account(_view.item_links(html, "main", _ui.PREFIX), "ada@example.invalid")
+    return _view.item_links(html, "main", _ui.PREFIX)
 
 
 def run_shard(name):
@@ -309,7 +304,7 @@ with sync_playwright() as p:
                 emails: (h.innerText.match(/[^\\s@:]+@[^\\s@]+/g) || []), tags: h.querySelectorAll('.btag').length, board: [...document.querySelectorAll('nav.bchips a')].some(a => h.querySelector('.site').textContent.includes(a.textContent) && a.textContent !== 'all' ),
                 menus: h.querySelectorAll('details.bsw, summary, .bmenu').length, checks: h.querySelectorAll('.bmc').length, arrow: h.textContent.includes('\\u25be')}; }"""
             sel = pg.evaluate(ACC)
-            check(f"{tag}: the title is `stackshot: <name>` in one link to / and nothing else (the tab says the same), in the page's text color (not the accent) at 4.5:1 or more, whole inside the window, no board name, no tag, no address, no menu, no triangle", re.fullmatch(r"stackshot: [^@]+", sel["name"]) is not None and sel["title"] == sel["name"] and sel["link"] == "/" and sel["color"] == sel["bodyColor"] and sel["contrast"] >= 4.5 and sel["left"] >= -0.5 and sel["right"] <= sel["vw"] + 0.5 and not sel["emails"] and not sel["tags"] and not sel["board"] and not sel["arrow"] and not sel["checks"] and not sel["menus"], sel)
+            check(f"{tag}: the title is `stackshot` in one link to / and nothing else, in the page's text color (not the accent) at 4.5:1 or more, whole inside the window, no board name, no tag, no address, no menu, no triangle", sel["name"] == "stackshot" and sel["title"] == "My boards - stackshot" and sel["link"] == "/" and sel["color"] == sel["bodyColor"] and sel["contrast"] >= 4.5 and sel["left"] >= -0.5 and sel["right"] <= sel["vw"] + 0.5 and not sel["emails"] and not sel["tags"] and not sel["board"] and not sel["arrow"] and not sel["checks"] and not sel["menus"], sel)
             GONE = "() => ({theme: document.querySelectorAll('#theme, .theme').length, logout: document.querySelectorAll('#logout-open, #logout-dialog, .lbtn').length, lang: document.querySelectorAll('#panel-lang, .plg').length, panel: document.querySelectorAll('header.top #panel-open').length, title: document.querySelector('p.acct-n').getBoundingClientRect().right, pbtn: document.querySelector('#panel-open').getBoundingClientRect().left, inside: document.querySelector('#panel-open').getBoundingClientRect().right <= document.documentElement.clientWidth + 0.5})"
             gone = pg.evaluate(GONE)
             check(f"{tag}: the header's icon group holds the panel button alone: no theme button, no Log out button or dialog, no language switch (the sala app's account popup has them), the button inside the window and clear of the title", gone["theme"] == 0 and gone["logout"] == 0 and gone["lang"] == 0 and gone["panel"] == 1 and gone["inside"] and gone["title"] <= gone["pbtn"] + 0.5, gone)
@@ -481,7 +476,7 @@ with sync_playwright() as p:
             g1 = pg.evaluate(GEOM)
             check(f"{tag}: /?board=main does not scroll sideways and everything lies inside the window", g1["sw"] <= g1["vw"] + 0.5 and not g1["outside"], (g1["sw"], g1["vw"], g1["outside"][:5]))
             one = pg.evaluate("() => { const h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), site = document.querySelector('header.top p.acct-n'); return {title: document.title, site: site ? site.textContent.trim() : '', tags: document.querySelectorAll('header.top .btag').length, heads: document.querySelectorAll('.bhead').length, tips: document.querySelectorAll('[data-xp=totals]').length, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1, sections: [...document.querySelectorAll('#boards>section')].map(s => s.id), subs: document.querySelectorAll('#boards details.sfold').length, cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length} }")
-            check(f"{tag}: /?board=main is one board's page: the header's title is `stackshot: <name>` with no tag, no repeated count line, no `?` of its own, no empty gap under the header, the four states with the rows flat under each heading (no board sub-section), its chip marked, five cards", re.fullmatch(r"stackshot: [^@]+", one["site"]) is not None and one["title"] == one["site"] and one["tags"] == 0 and one["heads"] == 0 and one["tips"] == 0 and 0 <= one["gap"] <= 80 and one["sections"] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and one["subs"] == 0 and one["cur"] == ["main"] and one["cards"] == 5, one)
+            check(f"{tag}: /?board=main is one board's page: the header's title is `stackshot` with no tag, no repeated count line, no `?` of its own, no empty gap under the header, the four states with the rows flat under each heading (no board sub-section), its chip marked, five cards", one["site"] == "stackshot" and one["title"] == "main - stackshot" and one["tags"] == 0 and one["heads"] == 0 and one["tips"] == 0 and 0 <= one["gap"] <= 80 and one["sections"] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and one["subs"] == 0 and one["cur"] == ["main"] and one["cards"] == 5, one)
             home1 = pg.evaluate("() => { const c = getComputedStyle(document.querySelector('#boards>section>details.fold>summary>h2')); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }")
             st, sub = sty["st"], sty["sub"]
             check(f"{tag}: a state heading of the all-boards page draws like the single-board home's section heading (weight, case, spacing, colour, rule)", st == home1, (st, home1))
@@ -599,7 +594,7 @@ with sync_playwright() as p:
     named = lambda b: json.loads(re.sub(link, f"/?board={b}&amp;canvas=", drawn(b)))      # each board's rows name that board in the address
     mine, theirs = named("main"), lambda b: _rows.checked(named(b), b)
     reads = [_ab.Read("main", "main", "ok", mine), _ab.Read("barn", "barn", "ok", theirs("barn")), _ab.Read("shed", "shed", "ok", theirs("shed"))]
-    HOME[0] = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in reads), member=True, reads=reads), "ada@example.invalid")
+    HOME[0] = _mb.page(tuple((r.id, r.name) for r in reads), member=True, reads=reads)
     # the same line in the side panel, on the item page and on the item's full view in the shell, for an item of another board (that board's server draws these, so no row check runs on them)
     from stackshot.web.ui import brief as _brief, render as _render
     B = _render.Board(str(T / "store"))

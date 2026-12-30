@@ -13,6 +13,8 @@ The tables of INSTANCE_TABLES and the single keys of INSTANCE_KEYS are settings 
 (INSTANCE_CONFIG, the main board's file), and every other board of the instance reads them from there; a copy in its own file is not read, and board-create writes none.
 The tables of BOARD_FILE_ONLY hand out access, so they count in the board's own file alone: one in an included base is dropped, and notes() says so.
 The keys of INSTANCE_DEFAULTS are different: a board may set one for itself and keeps what it wrote (an empty value included); a board that does not set one takes the instance config's.
+One exception: the instance config may give a board a machine of its own, `[agents_box.boards.<board_name>]`; on that board the entry is the whole [agents_box] (nothing of the
+instance's table is inherited) and `own_box` names the board (core/agentbox.py).
 A board is one of the instance's when it reads its members from the same front door members file as the instance config. signature() covers the instance config for a
 board behind a front door.
 
@@ -100,7 +102,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
 )
-BOARD_FILE_ONLY = ("vm_github",)                          # read from the board's own file alone, never from an included base (service/vm_github.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post")             # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -113,7 +115,9 @@ INSTANCE_DEFAULTS = (                                      # (table, ..., key): 
 class Loaded(dict):
     """A parsed config. On a board of the instance that is not the main one, `instance` is the instance config as read with it (None on the main board and on a board of
     its own) and `ignored` names what the board's own file held of INSTANCE_TABLES (`table`) and INSTANCE_KEYS (`table.key`), which was not read.
-    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read."""
+    `base_ignored` names the BOARD_FILE_ONLY tables that the included base held and that were not read.
+    `own_box` is the board's name when the instance config has an [agents_box.boards.<name>] entry for it, else ""."""
+    own_box: str = ""
     instance: dict | None = None
     ignored: tuple[str, ...] = ()
     base_ignored: tuple[str, ...] = ()
@@ -208,6 +212,15 @@ def read(p: Path = PATH) -> Loaded:
         out.pop(t, None)
         if t in main:
             out[t] = main[t]
+    box = main.get("agents_box")
+    if isinstance(box, dict) and "boards" in box:      # a board's own machine stands for the whole table; no other board's entry is kept in this board's config
+        entries, name = box["boards"], str((out.get("behind_frontdoor") or {}).get("board_name") or "").strip()
+        if not isinstance(entries, dict) or name in entries:      # `boards` written as something else: who has a machine cannot be told, so this board is closed
+            entry = entries.get(name) if isinstance(entries, dict) else None
+            out["agents_box"] = dict(entry) if isinstance(entry, dict) else {}
+            out.own_box = name or "?"
+        else:
+            out["agents_box"] = {k: v for k, v in box.items() if k != "boards"}
     for t, k in INSTANCE_KEYS:
         mine, theirs = out.get(t, {}), main.get(t, {})
         if not isinstance(mine, dict) or not isinstance(theirs, dict):
@@ -387,6 +400,8 @@ def get(*keys: str, default: Any = None, cfg: dict[str, Any] | None = None) -> A
 #     lookup = "/usr/local/bin/where-is {role}"   # a command, run WITHOUT a shell (shlex words, each `~`-expanded, {role} replaced inside the word); it prints the host on its first line
 #     timeout = 5                                  # seconds one lookup may take
 #     cache_seconds = 30                           # an answer is trusted this long
+#     cache_inputs = ["/etc/where.toml"]           # optional: every file the lookup reads, so an answer is also kept on disk for the next process (_host_disk)
+#     cache_skip_env = ["WHERE_*"]                 # optional: with such a variable set, nothing is read from or kept on disk
 # `get()` resolves a word at the leaf it returns (a string, or each string of a list); `host(value)` resolves one value for a reader that took a whole section first.
 # The lookup settings are read from the raw CFG, never through get(): resolving them cannot recurse. Nothing here raises. A role with no good answer (no lookup set, or the
 # first lookup failed) leaves the word itself in place, never "" and never a guess: an unresolved word must fail where it is used (ssh to it fails, a machine list never
@@ -496,6 +511,62 @@ def _host_end(p: "subprocess.Popen[bytes]", reader: "threading.Thread | None") -
             pass
 
 
+def _host_disk(sec: dict[str, Any], tpl: str, role: str) -> tuple[Path, list] | None:
+    """(the file that keeps this answer between processes, what it must be for), or None for no disk cache. Opt-in: `cache_inputs` lists, as absolute paths, every file
+    the lookup reads; each one's stamp is in the key, taken here, BEFORE the lookup runs, so a change during the lookup makes the next call miss. No time limit: a
+    changed input is the only thing that changes the answer. A variable named by `cache_skip_env` (a pattern) redirects the lookup to files the list does not name, and a
+    missing input cannot be stamped: both mean no disk cache."""
+    inputs, skip = sec.get("cache_inputs"), sec.get("cache_skip_env", [])
+    if not isinstance(inputs, list) or not inputs or not isinstance(skip, list):
+        return None
+    import fnmatch
+    import hashlib
+    import json
+    if any(fnmatch.fnmatchcase(name, str(pat)) for pat in skip for name in os.environ):
+        return None
+    stamps = []
+    for raw in inputs:
+        p = os.path.expanduser(raw) if isinstance(raw, str) else ""
+        st = _stat(Path(p)) if os.path.isabs(p) else None
+        if st is None:
+            return None
+        stamps.append([p, list(st)])
+    paths_sec = CFG.get("paths")
+    folder = paths_sec.get("state") if isinstance(paths_sec, dict) else None
+    if not isinstance(folder, str) or not folder:
+        return None
+    name = hashlib.sha256(json.dumps([tpl, role]).encode()).hexdigest()[:16]
+    return Path(os.path.expanduser(folder)) / f"host-lookup-{name}.json", [tpl, role, stamps]
+
+
+def _host_disk_read(disk: tuple[Path, list]) -> str | None:
+    """The host kept for exactly these inputs, or None (no file, another stamp, or anything unreadable)."""
+    import json
+    try:
+        kept = json.loads(disk[0].read_text(encoding="utf-8"))
+        name = kept["host"] if kept["key"] == disk[1] else None
+        return name if isinstance(name, str) and _HOST_NAME.fullmatch(name) else None
+    except Exception:
+        return None
+
+
+def _host_disk_write(disk: tuple[Path, list], name: str) -> None:
+    """Keep a good answer, replacing the file in one step (mode 0600, as mkstemp makes it). A folder that cannot be written keeps nothing."""
+    import json
+    import tempfile
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=disk[0].parent, prefix=".host-lookup.")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"key": disk[1], "host": name}, f)
+        os.replace(tmp, disk[0])
+    except OSError:
+        pass
+    finally:
+        if tmp is not None and os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def _host_resolve(role: str) -> str | None:
     """The host a role names now, or None when there is no good answer: no lookup set, or no lookup of it has worked yet. Cached per role for `cache_seconds`; a failed
     lookup keeps the last good value and is not repeated for HOST_RETRY_SECONDS; one lookup of a role at a time, and no lock is held across it but that role's."""
@@ -528,7 +599,12 @@ def _host_resolve(role: str) -> str | None:
         done, val = peek()              # another thread may have asked while this one waited
         if done:
             return val
-        got, why = _host_lookup(tpl, role, _hosts_number(sec, "timeout", 5.0, False))
+        disk = _host_disk(sec, tpl, role)
+        got, why = (_host_disk_read(disk) if disk else None), ""
+        if got is None:
+            got, why = _host_lookup(tpl, role, _hosts_number(sec, "timeout", 5.0, False))
+            if got is not None and disk:
+                _host_disk_write(disk, got)
         with _HOST_LOCK:
             if got is not None:
                 _HOST_GOOD[key] = (got, _host_clock())
@@ -590,7 +666,7 @@ def secrets(*parts: str) -> Path:
 def page_dirs() -> list[str]:
     """[pages] dirs: the sub-directories of the pages checkout (paths.brain) that hold project pages, in order; a bare slug
     names a page in the FIRST one. Default ["projects"]; an instance with more lists them (the example file)."""
-    v = get("pages", "dirs")
+    v = PAGES_DIRS.raw()
     if isinstance(v, str):
         v = [v]
     out = [str(d).strip().strip("/") for d in (v or []) if str(d).strip().strip("/")]
@@ -613,24 +689,24 @@ def gbrain_bin() -> str:
 def pages_mirror() -> tuple[str, str, str]:
     """[pages] mirror_source, mirror_checkout, mirror_branch (stackshot/projects/pages_mirror.py): the folder whose files are mirrored, the git checkout they are copied into (its push remote already set),
     and the branch that is pushed. A path may start with ~. The source or the checkout empty (the default) = the mirror is off; the branch is "main" unless set."""
-    def one(key: str) -> str:
-        v = get("pages", key)
+    def one(setting: Setting[Any]) -> str:
+        v = setting.raw()
         return os.path.expanduser(v.strip()) if isinstance(v, str) else ""
-    branch = get("pages", "mirror_branch")
-    return one("mirror_source"), one("mirror_checkout"), branch.strip() if isinstance(branch, str) and branch.strip() else "main"
+    branch = PAGES_MIRROR_BRANCH.raw()
+    return one(PAGES_MIRROR_SOURCE), one(PAGES_MIRROR_CHECKOUT), branch.strip() if isinstance(branch, str) and branch.strip() else "main"
 
 
 def copy_project_lines() -> bool:
     """[pages] copy_project_lines: whether stackshot copies a project's record (name, status, agents) onto its page's `display-name:`, `status:` and `agents:`
     lines after a project verb. True unless the key is the boolean false: the one switch that retires the copy on every brain (a shared brain's pages never get
     it, whatever this says: brains.shared_refusal). It stops the copied lines only: a new project's page is still made (`make_page`) on a brain that is not marked shared."""
-    return get("pages", "copy_project_lines") is not False
+    return PAGES_COPY_PROJECT_LINES.value()
 
 
 def page_flavor() -> str:
     """[pages] flavor: how a session is told to update its page. "gbrain" = through gbrain's tools (add_timeline_entry,
     get_page/edit_page/put_page); "plain" (default) = edit the markdown file in the pages checkout, commit and push."""
-    v = str(get("pages", "flavor") or "plain").strip().lower()
+    v = str(PAGES_FLAVOR.raw() or "plain").strip().lower()
     return v if v in ("plain", "gbrain") else "plain"
 
 
@@ -686,8 +762,9 @@ def _board_check_of(v: str) -> str:
 # puller (puller.sessions) skips a registry record that lives in such a directory, so the call is never a client session.
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
+from stackshot.core import config_audit as _config_audit  # noqa: E402
 from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_hourly, audit_registry_on, audit_times, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_stale_feed_project, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
-from stackshot.core.config_health import HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
+from stackshot.core.config_health import HEALTH_JUDGES, HEALTH_MAX_CALLS, HEALTH_MAX_CALLS_PER_DAY, HEALTH_MAX_MINUTES, HEALTH_MAX_RAISES_PER_DAY, HEALTH_MODES, HEALTH_PROGRESS_MINUTES, HEALTH_RAISE_AFTER_MINUTES, HEALTH_UNANSWERED_MINUTES, HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:
@@ -956,6 +1033,9 @@ class Setting(Generic[_V]):
     def value(self) -> _V:
         return self.read(self.raw(), self.default)
 
+    def of(self, table: dict[str, Any]) -> _V:      # for a reader that took the whole table first: the value as written, so a host word stays a word
+        return self.read(table.get(self.key), self.default)
+
 
 def _text(v: Any, default: str) -> str:
     return str(v or "").strip() or default
@@ -1082,6 +1162,24 @@ def _reason_max(v: Any, default: int) -> int:     # 0 and "" are no limit; a tex
     return int((default if v is None else v) or 0)
 
 
+def _one_up(v: Any, default: int) -> int:     # unlike _count: 0 is no number; a float is none either, so it is never converted
+    if isinstance(v, bool) or not isinstance(v, (int, str)):
+        return default
+    try:
+        n = int(v)
+    except ValueError:
+        return default
+    return n if n >= 1 else default
+
+
+def _one_of(words: tuple[str, ...]) -> Callable[[Any, str], str]:     # one of the words in any case, else the default
+    return lambda v, default: w if (w := _text(v, default).lower()) in words else default
+
+
+def _yes(v: Any, default: bool) -> bool:      # unlike _switch: only true and the words "true", "1" and "yes" switch it on
+    return default if v is None else v is True or str(v).strip().lower() in ("true", "1", "yes")
+
+
 RUNNER_PROCESSES = ("inline", "unit")
 
 
@@ -1148,6 +1246,9 @@ TERMINAL_FALLBACK_PROJECT = Setting("terminal", "fallback_project", "", _text)
 CANVAS_IMPORT = Setting("canvas", "import", False, _true)
 CANVAS_WRITE = Setting("canvas", "write", False, _true)
 FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
+SLACK_POST_AGENT = Setting("slack_post", "agent", "", _text)
+SLACK_POST_CHANNELS: Setting[Any] = Setting("slack_post", "channels", {}, _as_is)      # judged by service/slack_post.py
+SLACK_POST_TOKEN_FILE = Setting("slack_post", "token_file", "", _text)
 STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
 CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
 STALE_WAITS_MODE = Setting("stale_waits", "mode", "report", lambda v, default: _text(v, default).lower())
@@ -1172,6 +1273,131 @@ INVITES_ADMINS: Setting[Any] = Setting("invites", "admins", None, _as_is)      #
 INVITES_MCP_URL: Setting[Any] = Setting("invites", "mcp_url", None, _as_is)
 ANDROID_PACKAGE_NAME: Setting[Any] = Setting("android_app_links", "package_name", None, _as_is)      # both judged by web/routes/app_links.py
 ANDROID_FINGERPRINTS: Setting[Any] = Setting("android_app_links", "sha256_cert_fingerprints", None, _as_is)
+HEALTH_MODE = Setting("health", "mode", "on", _one_of(HEALTH_MODES))
+HEALTH_JUDGE = Setting("health", "judge", "model", _one_of(HEALTH_JUDGES))
+HEALTH_PROGRESS = Setting("health", "progress_minutes", HEALTH_PROGRESS_MINUTES, _one_up)
+HEALTH_UNANSWERED = Setting("health", "unanswered_minutes", HEALTH_UNANSWERED_MINUTES, _one_up)
+HEALTH_RAISE_AFTER = Setting("health", "raise_after_minutes", HEALTH_RAISE_AFTER_MINUTES, _one_up)
+HEALTH_CALLS = Setting("health", "max_calls", HEALTH_MAX_CALLS, _one_up)
+HEALTH_MINUTES = Setting("health", "max_minutes", HEALTH_MAX_MINUTES, _one_up)
+HEALTH_CALLS_PER_DAY = Setting("health", "max_calls_per_day", HEALTH_MAX_CALLS_PER_DAY, _one_up)
+HEALTH_RAISES_PER_DAY = Setting("health", "max_raises_per_day", HEALTH_MAX_RAISES_PER_DAY, _one_up)
+HEALTH_LANE = Setting("health", "lane", "", lambda v, default: w if re.fullmatch(r"[a-z][a-z0-9-]*", w := _text(v, default)) else default)
+HEALTH_MODEL = Setting("health", "model", "", _text)
+HEALTH_SKIP_TEST_ITEMS = Setting("health", "skip_test_items", True, lambda v, _: v is not False)
+AGENT_STATE_SHARED_PATH = Setting("agent_state", "shared_path", "", lambda v, default: v.strip() if isinstance(v, str) else default)
+UI_LOCALE_DIR: Setting[Any] = Setting("ui", "locale_dir", None, _as_is)
+UI_DRIVE_SCHEME: Setting[Any] = Setting("ui", "drive_scheme", "", _as_is)      # judged by core/drive_open.py
+JOB_GAP_REPOS: Setting[dict[str, Any]] = Setting("job_gap", "repos", {}, _as_table)
+def _vm_machines(v: Any, _: Any) -> tuple[str, ...]:      # one machine token's name, or a list of them
+    return tuple(dict.fromkeys(n for x in (v if isinstance(v, list) else [v]) if (n := str(x or "").strip())))
+
+
+VM_GITHUB_MACHINE: Setting[Any] = Setting("vm_github", "machine", (), _vm_machines)      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
+VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
+VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
+VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
+VM_GITHUB_SESSIONS: Setting[Any] = Setting("vm_github", "sessions", [], _as_is)      # judged by service/member_scope.py
+CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
+CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
+CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
+REFUSAL_REPORT_ENABLED = Setting("refusal_report", "enabled", False, _yes)
+REFUSAL_REPORT_TO = Setting("refusal_report", "to", "", _text)
+REFUSAL_REPORT_TOP = Setting("refusal_report", "top", 6, lambda v, default: v if isinstance(v, int) and 1 <= v <= 20 else default)
+REFUSAL_REPORT_SENDER = Setting("refusal_report", "sender", "", _text)
+RULEBOOK_ENABLED = Setting("rulebook_scan", "enabled", False, _yes)
+RULEBOOK_FILES: Setting[Any] = Setting("rulebook_scan", "files", (), _as_is)      # judged by tools/rulebook_scan.py
+RULEBOOK_KEEPER = Setting("rulebook_scan", "keeper", "", _text)
+RULEBOOK_TERMS = Setting("rulebook_scan", "terms", "tests/retired_terms.toml", _text)
+RULEBOOK_SERVER = Setting("rulebook_scan", "server", "stackshot/web/server.py", _text)
+RULEBOOK_SALA = Setting("rulebook_scan", "sala", "sala", _text)
+RULEBOOK_HELP_VERBS: Setting[list[str]] = Setting("rulebook_scan", "help_verbs", ["op"], lambda v, default: [str(x) for x in v] if isinstance(v, list) else default)
+RULEBOOK_SENDER = Setting("rulebook_scan", "sender", "", _text)
+RULEBOOK_SALA_LIB = Setting("rulebook_scan", "sala_lib", "", _text)
+RULEBOOK_SALA_KEEPER = Setting("rulebook_scan", "sala_keeper", "", _text)
+STANDBY_EXTRA_DIRS: Setting[Any] = Setting("standby_copy", "extra_dirs", [], _as_is)      # read by tools/standby_copy.py as paths
+STANDBY_PUSH_TO = Setting("standby_copy", "push_to", "", _text)
+STANDBY_PUSH_KEY = Setting("standby_copy", "push_key", "", _text)
+STANDBY_PUSH_KNOWN_HOSTS = Setting("standby_copy", "push_known_hosts", "", _text)
+STANDBY_PUSH_TIMEOUT: Setting[Any] = Setting("standby_copy", "push_timeout", 300.0, _as_is)      # judged by tools/standby_push.py
+PAGE_RULE_GRACE_MINUTES = Setting("page_rule", "grace_minutes", 30, lambda v, default: int(default if v is None else v))
+PAGE_RULE_SLACK_SECONDS = Setting("page_rule", "slack_seconds", 300, lambda v, default: int(v or default))
+PAGE_GATE_KEEPER_CURRENCY: Setting[Any] = Setting("page_gate", "keeper_currency", None, _as_is)      # judged by projects/pages.py
+SCOPE_ORDER: Setting[Any] = Setting("project_scopes", "order", None, _as_is)      # these six keep their defaults in projects/projects.py
+SCOPE_DEFAULT: Setting[Any] = Setting("project_scopes", "default", None, _as_is)
+SCOPE_ORGS: Setting[Any] = Setting("project_scopes", "orgs", None, _as_is)
+SCOPE_RETIRED_STATUSES: Setting[Any] = Setting("project_scopes", "retired_statuses", None, _as_is)
+SCOPE_BY_PREFIX: Setting[Any] = Setting("project_scopes", "by_prefix", None, _as_is)
+SCOPE_BY_TAG: Setting[Any] = Setting("project_scopes", "by_tag", None, _as_is)
+# [audit]: the readers are the audit_* functions of core/config_audit.py, which hold each value's judging.
+AUDIT_ENABLED_SETTING = Setting("audit", "enabled", False, _yes)
+AUDIT_AGENT_SETTING = Setting("audit", "agent", "", _text)
+AUDIT_PROJECT_SETTING = Setting("audit", "project", _config_audit.AUDIT_PROJECT, _text)
+AUDIT_AT_SETTING: Setting[Any] = Setting("audit", "at", _config_audit.AUDIT_AT, _as_is)
+AUDIT_MODE_SETTING: Setting[Any] = Setting("audit", "mode", "script", _as_is)
+AUDIT_MAX_CALLS_SETTING: Setting[Any] = Setting("audit", "max_calls", _config_audit.AUDIT_MAX_CALLS, _as_is)
+AUDIT_MAX_MINUTES_SETTING: Setting[Any] = Setting("audit", "max_minutes", _config_audit.AUDIT_MAX_MINUTES, _as_is)
+AUDIT_THRESHOLD_SETTING: Setting[Any] = Setting("audit", "threshold", _config_audit.AUDIT_THRESHOLD, _as_is)
+AUDIT_FRONT_STEP_MOVE_HOURS_SETTING: Setting[Any] = Setting("audit", "front_step_move_hours", _config_audit.AUDIT_FRONT_STEP_MOVE_HOURS, _as_is)
+AUDIT_REMIND_HOURS_SETTING: Setting[Any] = Setting("audit", "remind_hours", _config_audit.AUDIT_REMIND_HOURS, _as_is)
+AUDIT_WAIT_END_SETTING: Setting[Any] = Setting("audit", "wait_end", "fix", _as_is)
+AUDIT_WAIT_END_SETTLE_MINUTES_SETTING: Setting[Any] = Setting("audit", "wait_end_settle_minutes", _config_audit.AUDIT_WAIT_END_SETTLE_MINUTES, _as_is)
+AUDIT_HOURLY_LINE_SETTING = Setting("audit", "hourly_line", True, _true)
+AUDIT_HAND_IDLE_SETTING = Setting("audit", "hand_idle", True, _true)
+AUDIT_MOVER_TELL_SETTING = Setting("audit", "mover_tell", True, _true)
+AUDIT_BUSY_TELL_SETTING = Setting("audit", "busy_tell", True, _true)
+AUDIT_BUSY_TELL_HOURS_SETTING: Setting[Any] = Setting("audit", "busy_tell_hours", _config_audit.AUDIT_BUSY_TELL_HOURS, _as_is)
+AUDIT_BALANCE_SETTING = Setting("audit", "balance", True, _true)
+AUDIT_BALANCE_MINUTES_SETTING: Setting[Any] = Setting("audit", "balance_minutes", _config_audit.AUDIT_BALANCE_MINUTES, _as_is)
+AUDIT_ORPHAN_HANDOVER_SETTING: Setting[Any] = Setting("audit", "orphan_handover", "report", _as_is)
+AUDIT_BUILDER_SETTING = Setting("audit", "builder", "", _text)
+AUDIT_STALE_FEED_PROJECT_SETTING = Setting("audit", "stale_feed_project", "", _text)
+AUDIT_MAIN_SETTING = Setting("audit", "main", "", _text)
+AUDIT_SUMMARY_TO_SETTING: Setting[Any] = Setting("audit", "summary_to", REPORT_TO, _as_is)
+AUDIT_MODEL_SETTING = Setting("audit", "model", "", _text)
+AUDIT_LANE_SETTING = Setting("audit", "lane", "", _text)
+AUDIT_PATTERN_REVIEW_SETTING: Setting[Any] = Setting("audit", "pattern_review", "off", _as_is)
+CATCH_REPORT_ENABLED = Setting("catch_report", "enabled", False, _yes)
+CATCH_REPORT_TO = Setting("catch_report", "to", "", _text)
+CATCH_REPORT_TOP = Setting("catch_report", "top", 5, lambda v, default: v if isinstance(v, int) and 1 <= v <= 20 else default)
+CATCH_REPORT_SENDER = Setting("catch_report", "sender", "", _text)
+REGISTRY_DB_HOST: Setting[Any] = Setting("registry_database", "host", None, _as_is)      # these seven are judged by registry/connect.py
+REGISTRY_DB_PASSWORD_FILE: Setting[Any] = Setting("registry_database", "password_file", None, _as_is)
+REGISTRY_DB_PORT: Setting[Any] = Setting("registry_database", "port", 5432, _as_is)
+REGISTRY_DB_NAME: Setting[Any] = Setting("registry_database", "dbname", "registry", _as_is)
+REGISTRY_DB_USER: Setting[Any] = Setting("registry_database", "user", "registry", _as_is)
+REGISTRY_DB_CONNECT_TIMEOUT: Setting[Any] = Setting("registry_database", "connect_timeout_seconds", None, _as_is)
+REGISTRY_DB_CACHE: Setting[Any] = Setting("registry_database", "cache_seconds", None, _as_is)
+
+
+def _not_false(v: Any, _: bool) -> bool:     # only the boolean false turns it off
+    return v is not False
+
+
+# [released], [front], [web] and [pages]. A key read with _as_is is judged by the code that reads it.
+RELEASED_REPOS: Setting[Any] = Setting("released", "repos", None, _as_is)
+RELEASED_LAST_GOOD: Setting[Any] = Setting("released", "last_good", "", _as_is)
+FRONT_AGENT: Setting[Any] = Setting("front", "agent", "", _as_is)
+FRONT_RESULT_TURN_AGENTS: Setting[Any] = Setting("front", "result_turn_agents", [], _as_is)
+FRONT_RESULT_TURN_HOURS: Setting[Any] = Setting("front", "result_turn_hours", 24, _as_is)
+FRONT_RESULT_TURN_CAP: Setting[Any] = Setting("front", "result_turn_cap_per_hour", 6, _as_is)
+FRONT_TURN_SENDERS: Setting[Any] = Setting("front", "turn_senders", [], _as_is)
+FRONT_TURN_SENDER_CAP: Setting[Any] = Setting("front", "turn_sender_cap_per_hour", 6, _as_is)
+FRONT_TO_BACKGROUND_SENDERS: Setting[Any] = Setting("front", "to_background_senders", [], _as_is)
+FRONT_REQUEST_STAND_IN_PAGE: Setting[Any] = Setting("front", "request_stand_in_page", "", _as_is)
+FRONT_REQUEST_ITEM_SENDERS: Setting[Any] = Setting("front", "request_item_senders", [], _as_is)
+WEB_PATH_PREFIX: Setting[Any] = Setting("web", "path_prefix", "", _as_is)
+WEB_LEGACY_REDIRECTS = Setting("web", "legacy_redirects", True, _switch)
+WEB_CLIENT_API_UNDER_NAME = Setting("web", "client_api_under_name", False, _true)
+PAGES_DIRS: Setting[Any] = Setting("pages", "dirs", ["projects"], _as_is)
+PAGES_FLAVOR: Setting[Any] = Setting("pages", "flavor", "plain", _as_is)
+PAGES_TEMPLATE_PAGE: Setting[Any] = Setting("pages", "template_page", "", _as_is)
+PAGES_RULES_LINE: Setting[Any] = Setting("pages", "rules_line", "", _as_is)
+PAGES_TIMELINE_SOURCE: Setting[Any] = Setting("pages", "timeline_source", "stackshot", _as_is)
+PAGES_COPY_PROJECT_LINES = Setting("pages", "copy_project_lines", True, _not_false)
+PAGES_MIRROR_SOURCE: Setting[Any] = Setting("pages", "mirror_source", "", _as_is)
+PAGES_MIRROR_CHECKOUT: Setting[Any] = Setting("pages", "mirror_checkout", "", _as_is)
+PAGES_MIRROR_BRANCH: Setting[Any] = Setting("pages", "mirror_branch", "main", _as_is)
 SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_GUARD_MAX_CALLS, WAIT_GUARD_TIMEOUT, WAIT_GUARD_MODEL, *FRESHNESS,
                                       STEPS_OWNER_SHELL, STEPS_BASH_HOST, STEPS_SHELL_NAME, STEPS_SHELL_URL, REGISTRY_AUDIT_SEND, REGISTRY_KEEPER_DEBTS,
                                       BOARD_CHECK_MODE, ITEMS_API_OWNER_MOVER_KIND,
@@ -1181,15 +1407,38 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
                                       AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
                                       SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
-                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
+                                      FOR_YOU_SLACK_COMMAND, SLACK_POST_AGENT, SLACK_POST_CHANNELS, SLACK_POST_TOKEN_FILE, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
                                       STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
                                       CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
                                       PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
-                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS)
+                                      INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
+                                      HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
+                                      HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS,
+                                      CROSSING_REPORT_ENABLED, CROSSING_REPORT_TO, CROSSING_REPORT_SENDER,
+                                      REFUSAL_REPORT_ENABLED, REFUSAL_REPORT_TO, REFUSAL_REPORT_TOP, REFUSAL_REPORT_SENDER,
+                                      RULEBOOK_ENABLED, RULEBOOK_FILES, RULEBOOK_KEEPER, RULEBOOK_TERMS, RULEBOOK_SERVER, RULEBOOK_SALA, RULEBOOK_HELP_VERBS, RULEBOOK_SENDER, RULEBOOK_SALA_LIB, RULEBOOK_SALA_KEEPER,
+                                      STANDBY_EXTRA_DIRS, STANDBY_PUSH_TO, STANDBY_PUSH_KEY, STANDBY_PUSH_KNOWN_HOSTS, STANDBY_PUSH_TIMEOUT,
+                                      PAGE_RULE_GRACE_MINUTES, PAGE_RULE_SLACK_SECONDS, PAGE_GATE_KEEPER_CURRENCY,
+                                      SCOPE_ORDER, SCOPE_DEFAULT, SCOPE_ORGS, SCOPE_RETIRED_STATUSES, SCOPE_BY_PREFIX, SCOPE_BY_TAG,
+                                      AUDIT_ENABLED_SETTING, AUDIT_AGENT_SETTING, AUDIT_PROJECT_SETTING, AUDIT_AT_SETTING, AUDIT_MODE_SETTING, AUDIT_MAX_CALLS_SETTING,
+                                      AUDIT_MAX_MINUTES_SETTING, AUDIT_THRESHOLD_SETTING, AUDIT_FRONT_STEP_MOVE_HOURS_SETTING, AUDIT_REMIND_HOURS_SETTING, AUDIT_WAIT_END_SETTING, AUDIT_WAIT_END_SETTLE_MINUTES_SETTING,
+                                      AUDIT_HOURLY_LINE_SETTING, AUDIT_HAND_IDLE_SETTING, AUDIT_MOVER_TELL_SETTING, AUDIT_BUSY_TELL_SETTING, AUDIT_BUSY_TELL_HOURS_SETTING, AUDIT_BALANCE_SETTING,
+                                      AUDIT_BALANCE_MINUTES_SETTING, AUDIT_ORPHAN_HANDOVER_SETTING, AUDIT_BUILDER_SETTING, AUDIT_STALE_FEED_PROJECT_SETTING, AUDIT_MAIN_SETTING, AUDIT_SUMMARY_TO_SETTING,
+                                      AUDIT_MODEL_SETTING, AUDIT_LANE_SETTING, AUDIT_PATTERN_REVIEW_SETTING,
+                                      CATCH_REPORT_ENABLED, CATCH_REPORT_TO, CATCH_REPORT_TOP, CATCH_REPORT_SENDER,
+                                      REGISTRY_DB_HOST, REGISTRY_DB_PASSWORD_FILE, REGISTRY_DB_PORT, REGISTRY_DB_NAME, REGISTRY_DB_USER, REGISTRY_DB_CONNECT_TIMEOUT, REGISTRY_DB_CACHE,
+                                      RELEASED_REPOS, RELEASED_LAST_GOOD, FRONT_AGENT, FRONT_RESULT_TURN_AGENTS,
+                                      FRONT_RESULT_TURN_HOURS, FRONT_RESULT_TURN_CAP, FRONT_TURN_SENDERS, FRONT_TURN_SENDER_CAP, FRONT_TO_BACKGROUND_SENDERS, FRONT_REQUEST_STAND_IN_PAGE,
+                                      FRONT_REQUEST_ITEM_SENDERS, WEB_PATH_PREFIX, WEB_LEGACY_REDIRECTS, WEB_CLIENT_API_UNDER_NAME, PAGES_DIRS, PAGES_FLAVOR, PAGES_TEMPLATE_PAGE,
+                                      PAGES_RULES_LINE, PAGES_TIMELINE_SOURCE, PAGES_COPY_PROJECT_LINES, PAGES_MIRROR_SOURCE, PAGES_MIRROR_CHECKOUT, PAGES_MIRROR_BRANCH)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
                 ("ladder", "main_hours"), ("ladder", "silence"),
-                ("waiting", "default_days"), ("waiting", "agent_hours"))      # or left unsaid, as before the table was declared
+                ("waiting", "default_days"), ("waiting", "agent_hours"),
+                ("ui", "answer_frame_origins"), ("front", "back"), ("front", "idle_peers_to_background"),       # or left unsaid, as before the table was declared
+                ("page_rule", "mode"), ("page_gate", "mode"), ("page_gate", "block_after"), ("page_gate", "steward_currency"),
+                ("registry_database", "read_from_database"), ("registry_database", "write_to_database"))
 
 
 def runner_process_is_default() -> bool:
@@ -1393,7 +1642,7 @@ def path_prefix(cfg: dict[str, Any] | None = None) -> str:
     from stackshot.core import behind_door_members as _bd
     v = _bd.own_address(cfg)
     if not v:
-        v = get("web", "path_prefix", default=None, cfg=cfg)
+        v = WEB_PATH_PREFIX.raw(cfg)
     name = v.strip().strip("/") if isinstance(v, str) else ""
     if not name:
         return ""
@@ -1404,13 +1653,25 @@ def path_prefix(cfg: dict[str, Any] | None = None) -> str:
 def web_legacy_redirects() -> bool:
     """[web] legacy_redirects (default true): with a path prefix on, an old root page address (`/items/N`, `/closed` ...) answers a 302 to the same address under the prefix (web/legacy_redirect.py); false = the old
     address is a 404. Without a prefix it is not read. Read live, so turning the old addresses off is one value and a reload, not a release."""
-    v = get("web", "legacy_redirects")
-    return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
+    return WEB_LEGACY_REDIRECTS.value()
+
+
+def web_client_api_under_name() -> bool:
+    """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
+    BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
+    return WEB_CLIENT_API_UNDER_NAME.value()
+
+
+def vm_token_held(machine: str, cfg: dict[str, Any] | None = None) -> bool:
+    """Whether the server holds `machine`'s token as a VM's board token on every call: [vm_github] names it and the board serves its client API at its own name. A call that came in by that name holds every
+    token, whatever this says (service/member_scope.py `_board_only`)."""
+    return (machine in VM_GITHUB_MACHINE.read(VM_GITHUB_MACHINE.raw(cfg), ())
+            and WEB_CLIENT_API_UNDER_NAME.read(WEB_CLIENT_API_UNDER_NAME.raw(cfg), False))
 
 
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """notes()'s line for [web] path_prefix: a value that is refused, so the board stays at its root address, and a value that is a second name beside the board's stored one."""
-    v = get("web", "path_prefix", default=None, cfg=cfg)
+    v = WEB_PATH_PREFIX.raw(cfg)
     if v is None or v == "":
         return []
     from stackshot.core import behind_door_members as _bd
@@ -1747,7 +2008,7 @@ def released_repos() -> "dict[str, Path | RemoteCheckout]":
     machine (`"owner/repo" = { checkout = "/abs/path" }`; ~ expanded, absolute), or a RemoteCheckout for one on another machine (`{ checkout = "/abs/path", ssh = "host" }`). A pull request of such a
     repository is live when its merge commit is an ancestor of that checkout's HEAD. Absent (no defaults are merged) = none: only this repository's pull requests are released. An entry whose key is not
     owner/repo or whose value is neither of those forms (one with any other key included) is ignored, and so is a table that is not a table (released_notes says so). Read at each call: a reload applies it."""
-    t = get("released", "repos")
+    t = RELEASED_REPOS.raw()
     out: "dict[str, Path | RemoteCheckout]" = {}
     for k, v in (t.items() if isinstance(t, dict) else ()):
         co = _released_checkout(v)
@@ -1759,7 +2020,7 @@ def released_repos() -> "dict[str, Path | RemoteCheckout]":
 
 def released_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Lines for the entries of [released.repos] that are ignored (see released_repos): said at the start and on a reload, since an ignored entry leaves its repository refused without a word."""
-    t = get("released", "repos", cfg=cfg)
+    t = RELEASED_REPOS.raw(cfg)
     if t is None:
         return []
     if not isinstance(t, dict):

@@ -12,7 +12,7 @@ Reads the open items in the store and lists those whose checklist breaks a rule 
       said.verify_acted), which proves the steps of his ticked within that window after its date. An acted entry counts here only, never as his words
   N5  an open step of his on an item that does not wait on him (an alive item with a session or an outside party as the mover); quiet while a note he sent on his step waits for the receiver (note_waits: his last answer, not yet answered, under a day old)
   N6  an open item, held ones too, with no open step (a parked item needs the step its wake leads to); not counted again when the item waits on the owner, which N2 says
-  N7  an open step of a session that reads as a report (a commit hash, a test count, a past-tense result, an "at work since" stamp)
+  N7  an open step of a session's that the write checks would refuse as a report (next_rules.step_report, their two matchers together: a commit hash quoted as a result, a test count, a past-tense result, an "at work since" stamp)
   (N8, a close settles the steps, is kept by the server's close and is not read from stored data.)
 
   tools/next_report.py                 the findings, one line each (id, project, mover, rule, what is wrong), then the counts per rule
@@ -49,6 +49,7 @@ from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core.nums import float_or_zero as _float
 from stackshot.model.answer_code import AnswerKind
+from stackshot.core.text import one_line
 
 CATEGORY = "next rules"
 # (epoch): part 1 of the next rules (the server makes his steps) was live; N4 reports only his steps a session ticked from then on. 2026-11-06 01:36:25 UTC, the time of the earliest commit
@@ -73,7 +74,7 @@ def num(gid: str) -> int:
 
 
 def _clip(text: Any, n: int = 70) -> str:
-    t = " ".join(_steps.first_line(text).split())
+    t = one_line(_steps.first_line(text))
     return t if len(t) <= n else t[: n - 1] + "…"
 
 
@@ -169,9 +170,8 @@ def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
     for s in opens:                                                                       # N7
         if _hs.is_named(s["text"]):
             continue                                                                      # his step is the server's wording of his ask
-        sig = _nr.report_signals(_nr.link_free(_steps.first_line(s["text"])))
-        if sig:
-            out.append(("N7", f"the open step reads as a report ({', '.join(sig)}): {_clip(s['text'])}"))
+        if found := _nr.step_report(_steps.first_line(s["text"])):
+            out.append(("N7", f"the open step reads as a report ({found[0]}): {_clip(s['text'])}"))
     order = {r: i for i, r in enumerate(RULES)}
     return sorted(out, key=lambda x: order.get(x[0], 9))
 
@@ -210,7 +210,7 @@ def line(rep: dict[str, Any]) -> str:
     return f"Next rules: {rep['items']} item(s) break a rule · {per}"
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="The open items that break the Next rules N1 to N7 (read only).")
     ap.add_argument("--line", action="store_true", help="the one line of counts the brief carries")
     ap.add_argument("--json", action="store_true", help="the report as JSON")
@@ -234,4 +234,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

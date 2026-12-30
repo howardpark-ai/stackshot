@@ -37,7 +37,7 @@ Before a queued line is delivered (--flush, and the inbox's hand-out) it passes 
 The inbox: after putting a line there this script waits a few seconds for the machine's confirmation, so the
 answer is still "delivered" when the pane is live, and "inbox" when the line waits for its machine (asleep, or its puller
 down: it goes out when that machine next asks). Cloud sessions are always delivered from here.
-On a board the agents' box is withheld from (agentbox.withheld: a member's board) the registry and the CLI's sign-in here are the owner's, and neither is used: the registry reads as empty,
+On a board the agents' box is withheld from (agentbox.withheld: a member's board, or a board with a machine of its own) the registry and the CLI's sign-in here are the owner's, and neither is used: the registry reads as empty,
 a cse_… target is `not delivered` (exit 4) with nothing queued, and so is a message-source line that only the queue could take (it is flushed to this box's panes alone). The inbox is as on any board.
 Stdlib only: called by the anchors service, the stackshot server and the reboot hooks."""
 from __future__ import annotations
@@ -526,7 +526,8 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
     os.remove(qf); print(f"flushed {len(items)} → {name}"); return 0
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__); return 2
     if argv[0] == "--list":
@@ -549,4 +550,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

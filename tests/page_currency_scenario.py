@@ -8,9 +8,52 @@ Oct 12th 2026) while the page debt is still owed, said at every prompt and settl
 end-of-turn board check: what counts as real work, touched and untouched items, the `Board: no change` lines, the client
 read it uses, and its question asked early at the turn's first write.
 
-    tests/run-suite page_currency        → exit 0 / 1"""
-import json, os, re, shutil, subprocess, sys, time, pathlib, tempfile, logging
+    tests/run-suite page_currency        → exit 0 / 1 (the parts side by side; the script alone takes a part's name)"""
+import contextlib, io, json, os, re, shutil, signal, subprocess, sys, time, pathlib, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+
+# The scenario is four parts that share no state, run side by side: each is this file in its own process with its own temp
+# folder, with the other parts' lines blanked (line numbers stay). A `# == part: <names>` line says which parts run the lines
+# under it, up to the next such line; `all` is every part, as are the lines above the first one. A line a later one depends on
+# must run in every part that reaches it.
+PARTS = ("core", "board", "early", "asks")
+def run_part(part):
+    keep, out = True, []
+    for line in pathlib.Path(__file__).read_text(encoding="utf-8").split("\n"):
+        mark = re.fullmatch(r"# == part: ([a-z ]+)", line)
+        if mark:
+            names = mark[1].split()
+            if not set(names) <= {"all", *PARTS}: sys.exit(f"page currency scenario: no such part in {line!r}")
+            keep = "all" in names or part in names
+        out.append(line if keep else "")
+    exec(compile("\n".join(out), __file__, "exec"), {"__name__": "__main__", "__file__": __file__, "PART": part})
+def run_all():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # so the parts are stopped too (each removes its own folder)
+    procs, total, failed, broken = [], 0, 0, []
+    env = dict(os.environ)       # taken before _scratch, whose import points HOME at a folder of its own: each part makes its own
+    import _scratch
+    logs = _scratch.mkdtemp(prefix="page-currency-logs-")
+    try:
+        for part in PARTS:
+            log = open(os.path.join(logs, part), "w+", encoding="utf-8", errors="replace")
+            procs.append((part, log, subprocess.Popen([sys.executable, os.path.abspath(__file__), part], stdout=log, stderr=subprocess.STDOUT, env=env)))
+        for part, log, proc in procs:
+            rc = proc.wait(); log.seek(0); text = log.read(); sys.stdout.write(text)
+            line = re.search(rf"^(?:ok|FAILED): page currency scenario \({part}\), (\d+) checks(?:, (\d+) failed)?$", text, re.M)
+            if line: total += int(line[1]); failed += int(line[2] or 0)
+            if rc or not line or line[2]: broken.append(part); print(f"FAIL part {part}: exit {rc}" + ("" if line else ", no result line"))
+    finally:
+        for _, _, proc in procs:
+            if proc.poll() is None: proc.terminate()
+        for _, _, proc in procs: proc.wait()
+    print(("FAILED" if broken else "ok") + f": page currency scenario, {total} checks" + (f", {failed} failed" if failed else "") + (f" (parts that failed: {', '.join(broken)})" if broken else ""))
+    sys.exit(1 if broken else 0)
+PART = globals().get("PART")    # set by run_part
+if PART is None:                 # the file as run: no argument is every part, a part's name is that part alone
+    if len(sys.argv) == 1: run_all()
+    if sys.argv[1] not in PARTS: sys.exit(f"page currency scenario: no such part {sys.argv[1]!r} (one of {', '.join(PARTS)})")
+    run_part(sys.argv[1]); sys.exit(0)
+
 import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="page-currency-test-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml(), keywords=True)
@@ -42,6 +85,7 @@ def check(name, cond, got=None):
 
 # ---- 1. who
 from stackshot.projects import pages as p
+# == part: core
 check("the rollout value", p.currency() == "keepers", p.currency())
 _pg = p._cfg.CFG["page_gate"]; _saved = dict(_pg); _pg.pop("keeper_currency", None); _pg["steward_currency"] = "stewards"
 check("compat dropped: the retired key steward_currency is not read (no keeper_currency = the rollout default off)", p.currency() == "off", p.currency())
@@ -240,6 +284,7 @@ parts = two.split("### projects/gamma"); check("two pages share it evenly", len(
 check("the budget holds", len(two.encode()) < p.INJECT + 400, len(two.encode()))
 
 # ---- 3. what the turn did
+# == part: all
 _TURN_CLOCK = [int(time.time()) - 600]     # each transcript's prompt is one second later than the last: two turns that began in the same second are one turn to the hook (its early mark is the turn's start second)
 def transcript(prompt, tools, final="done", lead=""):
     f = T / f"t{len(ran)}.jsonl"; _TURN_CLOCK[0] += 1; ts = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(_TURN_CLOCK[0]))
@@ -254,6 +299,7 @@ NOTICE = '[anchor] Slack #x: new message from Dana: "hi" → https://u/x'
 PEER = '<cross-session-message from="uds:/x">a proposal</cross-session-message>'
 GB, NO, ST = "mcp__claude_ai_GBrain-main__", "mcp__claude_ai_Notion__", "mcp__claude_ai_Stackshot__"
 act = lambda prompt, tools: p.turn_activity(transcript(prompt, tools))
+# == part: core
 a = act(NOTICE, []); check("a notice alone is not a write", not a["writes"] and a["inbound"], a)
 a = act(PEER, []); check("a peer message alone is not a write", not a["writes"] and a["inbound"], a)
 a = act(NOTICE, [(NO + "notion-fetch", {})]); check("a notice plus a read: no write", not a["writes"] and a["why"] == [], a)
@@ -266,6 +312,7 @@ a = act(NOTICE, [(GB + "edit_page", {})]); check("a notice plus an edit_page: as
 a = act("look it up", [(GB + "search", {}), (ST + "brief", {})]); check("gbrain and board reads are nothing", not a["writes"] and a["why"] == [], a)
 
 # ---- 4. the Stop hook asks nothing about pages (the end-of-turn page question is retired; a write-up mod covers the turn's end). The page debt is still recorded, said at every prompt while it is owed, and settled by a Current-state edit.
+# == part: all
 def stop(sid, tp):
     r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "check"], input=json.dumps({"session_id": sid, "transcript_path": tp}),
                        capture_output=True, text=True, env={**os.environ, "BOARD_CHECK_MODE": "off"})
@@ -275,6 +322,7 @@ def nnag(sid):
     return r.stdout
 TL = [(GB + "add_timeline_entry", {})]
 slog = lambda: (T / "touch/keeper-log.jsonl").read_text(encoding="utf-8") if (T / "touch/keeper-log.jsonl").exists() else ""
+# == part: core
 rc, err = stop(S, transcript(NOTICE, TL))
 check("stop: a keeper's notice plus a timeline line asks no page question (retired)", rc == 0 and err == "", (rc, err[:300]))
 out = nnag(S); check("stop: …and keeps none for the next prompt", "About your last turn" not in out and "Current state" not in out and out.strip() == "", out[:300])
@@ -357,11 +405,48 @@ def compacted(sid, **extra):      # SessionStart after a compaction; only a suba
     return r.returncode, r.stdout
 rc, out = compacted(S, agent_id="a1"); check("a subagent's compaction: the keeper's pages are not put into the helper", rc == 0 and out == "", out[:200])
 rc, out = compacted(S); check("…the session's own compaction still gets its pages", rc == 0 and '"additionalContext"' in out and "projects/alpha" in out, out[:200])
+# salamander's chat session: after its compaction the pages load on use, and brief-on-use answers for the brief
+cfg = T / "sala-config"; cfg.write_text(f"export SALA_CHAT_SESSION='{p.session_name(S)}'\n", encoding="utf-8")
+_cfg0 = os.environ.get("SALA_CONFIG"); os.environ["SALA_CONFIG"] = str(cfg)
+rc, out = compacted(S); check("chat session compacted: its page is named, its Current state is not printed", rc == 0 and "projects/alpha" in out and "not printed after a compaction" in out and "Point 1" not in out and len(out) < 700, out[:700])
+rc, out = hook("keeper", S); check("…a first launch of it prints the pages as before", "Current state" in out and "not printed" not in out, out[:300])
+rc, out = compacted(S, agent_id="a1"); check("…a subagent's compaction still prints nothing", out == "", out[:200])
+def on_use(sid=S, source="compact", raw=None, env=None, stdout=subprocess.PIPE, **extra):
+    r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "brief-on-use"], text=True, stdout=stdout, stderr=subprocess.PIPE,
+                       input=json.dumps({"session_id": sid, "source": source, **extra}) if raw is None else raw,
+                       env={**os.environ, "CLAUDE_CODE_ENTRYPOINT": "cli", "SALA_SESSION_ID": "", **(env or {})})
+    return r.returncode, r.stdout
+full = lambda got: got[0] != 0 and got[1] == ""      # the caller then shows the full brief
+rc, out = on_use(); check("brief-on-use, chat session compacted: exit 0 and the one line", rc == 0 and out.startswith("[stackshot] The board brief is not printed") and out.count("\n") == 1, (rc, out))
+for src in ("startup", "resume", "clear", ""):
+    got = on_use(source=src); check(f"…source {src!r}: nothing, non-zero", full(got), got)
+for name, kw in (("another session", {"sid": B}), ("a subagent's compaction", {"agent_id": "a1"}), ("a headless run", {"env": {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}}),
+                 ("empty input", {"raw": ""}), ("input that is no JSON", {"raw": "{not json"}), ("input that is no object", {"raw": '["compact"]'}),
+                 ("no config file", {"env": {"SALA_CONFIG": str(T / "no-such-config")}}), ("an unreadable config", {"env": {"SALA_CONFIG": str(T)}})):
+    got = on_use(**kw); check(f"…{name}: nothing, non-zero", full(got), got)
+with open("/dev/full", "w") as sink:
+    rc, _ = on_use(stdout=sink); check("…a line that cannot be written: non-zero", rc != 0, rc)
+_name, _stdin = p.session_name, sys.stdin
+def boom(sid): raise RuntimeError("boom")
+p.session_name, sys.stdin = boom, io.StringIO(json.dumps({"session_id": S, "source": "compact"}))
+_out = io.StringIO()
+try:
+    with contextlib.redirect_stdout(_out): rc = p.cmd_brief_on_use()
+finally: p.session_name, sys.stdin = _name, _stdin
+check("…an unexpected error: nothing, non-zero", full((rc, _out.getvalue())), (rc, _out.getvalue()))
+cfg.write_text("SALA_CHAT_SESSION=\n", encoding="utf-8")
+got = on_use(); check("…no chat session set: nothing, non-zero", full(got), got)
+cfg.write_text("SALA_CHAT_SESSION=some-other\n", encoding="utf-8")
+rc, out = compacted(S); check("another session's compaction prints the pages as before", "not printed" not in out and "projects/alpha" in out, out[:300])
+got = on_use(); check("…and no brief line", full(got), got)
+if _cfg0 is None: os.environ.pop("SALA_CONFIG")
+else: os.environ["SALA_CONFIG"] = _cfg0
 rc, out2 = hook("steward", S); check("compat dropped: `pages.py steward` is no subcommand (usage, exit 1, nothing injected)", rc == 1 and '"additionalContext"' not in out2 and "projects/alpha" not in out2, (rc, out2[:200]))
 check("…`steward_pages` is gone, and the state marks and the log carry the keeper's name", not hasattr(p, "steward_pages") and p.shown_path("x").endswith("x.shown") and p.KEEPER_LOG.endswith("keeper-log.jsonl") and not any(f.name.endswith(".steward") or f.name == "steward-log.jsonl" for f in (T / "touch").iterdir()), p.shown_path("x"))
 d.pop(N); fs.write_text(json.dumps(d))
 
 # ---- 5. the server's ledger
+# == part: all
 from stackshot.web import server
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.web import page_debts as _pdebts
@@ -371,6 +456,7 @@ from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.routes import client_api as _rt_client
 _env.no_publish()
+# == part: core
 check("server: a keeper's debt is strict, an agent's is not", _pdebts._strict(S) and _pdebts._strict(B) and not _pdebts._strict(A))
 _pdebts._owed_save({"projects/beta": {B: {"ts": time.time() - 30, "item": "s1"}, A: {"ts": time.time() - 30, "item": "s2"}}})
 time.sleep(1.1); b = T / "brain/projects/beta.md"
@@ -495,7 +581,7 @@ for what, how, why in (("an older checkout there", {"home": tb.old_home}, "gave 
     check(f"two boxes: {what} is no answer (exit 4, the entry stays, the reminder here goes)", rc == 4 and why in out and S in led().get(K, {}) and not tb.reminded(K, S), (rc, out, led()))
 two([S], {K: {S: E()}})
 t0 = time.time()
-rc, out, _ = tb.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {STACK!r}); from stackshot.projects import pages as p; p.CLEAR_SSH_TIMEOUT = 1; sys.exit(p.main(['pages.py', 'clear', 'delta']))"], sid=S, mode="hang")
+rc, out, _ = tb.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {STACK!r}); from stackshot.projects import pages as p; p.CLEAR_SSH_TIMEOUT = 1; sys.exit(p.main(['clear', 'delta']))"], sid=S, mode="hang")
 check("two boxes: a server that does not answer is given up on at the limit (exit 4)", rc == 4 and "no answer from server-host within 1 s" in out and time.time() - t0 < 20 and S in led().get(K, {}), (rc, out, time.time() - t0))
 two([S], {K: {S: E()}})
 LEDGER.write_text("not json", encoding="utf-8")
@@ -536,7 +622,7 @@ tb.owe(p.NO_PROJECT, S)
 rc, out, calls = tb.clear(p.NO_PROJECT, sid=S)
 check("two boxes: a debt with no page is only this box's reminder: no ssh call, exit 0", rc == 0 and calls == [] and not tb.reminded(p.NO_PROJECT, S), (rc, out, calls))
 said = io.StringIO()
-with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--other"])
+with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--other"])
 check("clear-forwarded: a word it does not know is refused (exit 1), nothing cleared", rc == 1 and "not understood" in said.getvalue(), (rc, said.getvalue()))
 # the command printed when the server cannot be asked carries the caller's name and permanent id: the server host, which names this session by neither, clears by them
 roles = tb.state / "roles.json"; P = "44444444-4444-4444-8444-444444444444"
@@ -631,7 +717,7 @@ held = os.open(lock_file, os.O_RDONLY); child = None; was = p.CLEAR_LOCK_WAIT
 try:
     fcntl.flock(held, fcntl.LOCK_EX)
     p.CLEAR_LOCK_WAIT = 0.3; said = io.StringIO()
-    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--session", S])
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--session", S])
     check("lock: a forwarded run gives up on a held lock (exit 4) and changes nothing", rc == 4 and "stayed locked" in said.getvalue() and S in led().get(K, {}), (rc, said.getvalue(), led()))
     env = {**os.environ, "CLAUDE_CODE_SESSION_ID": S}
     child = subprocess.Popen([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "clear", K], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
@@ -727,14 +813,14 @@ try:
     check("--name= with --id=: an entry keyed by the plain name (the one sent, the one this host knows the conversation by) stays; only the permanent id's entry goes",
           rc == 3 and sorted(led().get(K, {})) == sorted(["far-name", "work-osprey", NEW]), (rc, out, led()))
     owe([], {K: {OLD: E(), "far-name": E(), "work-osprey": E(), NEW: E()}}); said = io.StringIO()
-    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--session", S, "--name", "far-name", "--id", OLD])
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--session", S, "--name", "far-name", "--id", OLD])
     check("clear-forwarded with --id: an entry keyed by the plain name stays too", rc == 3 and sorted(led().get(K, {})) == sorted(["far-name", "work-osprey", NEW]), (rc, said.getvalue(), led()))
     owe([], {K: {"far-name": E(), "work-osprey": E()}})
     rc, out = clear(K, "--name=far-name")
     check("--name= with no --id=: the name's entries are still the caller's, as before", rc == 0 and K not in led(), (rc, out, led()))
     for what, more in (("the name sent with it", ["--name", "work-osprey"]), ("the name this host knows the conversation by", [])):
         owe([], {K: {OLD: E(), NEW: E()}}); said = io.StringIO()
-        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["pages.py", "clear-forwarded", K, "--session", S, *more, "--id", OLD])
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said): rc = p.main(["clear-forwarded", K, "--session", S, *more, "--id", OLD])
         check(f"clear-forwarded with --id: {what} is not looked up", rc == 3 and list(led().get(K, {})) == [NEW], (rc, said.getvalue(), led()))
 finally:
     if kept_roles is None: host_roles.unlink(missing_ok=True)
@@ -744,7 +830,7 @@ owe([], {K: {S: E(), **{f"writer-{i:02d}": E() for i in range(40)}}})
 whole = LEDGER.read_text(encoding="utf-8")
 assert 1500 < len(whole) < 8000, len(whole)       # larger than the limit below, smaller than the file's write buffer: only the close writes it
 limited = ("import resource, signal, sys; sys.path.insert(0, sys.argv[1]); from stackshot.projects import pages as p; signal.signal(signal.SIGXFSZ, signal.SIG_IGN); "
-           "resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); sys.exit(p.main(['pages.py', 'clear', sys.argv[2]]))")
+           "resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); sys.exit(p.main(['clear', sys.argv[2]]))")
 r = subprocess.run([sys.executable, "-c", limited, STACK, K], capture_output=True, text=True, timeout=90, env={**os.environ, "CLAUDE_CODE_SESSION_ID": S})
 check("one box: a list whose write fails at the close is exit 4, and the list is left whole", r.returncode == 4 and "could not be rewritten (OSError)" in r.stdout
       and LEDGER.read_text(encoding="utf-8") == whole, (r.returncode, r.stdout, r.stderr[-300:], len(LEDGER.read_text(encoding="utf-8"))))
@@ -873,8 +959,8 @@ try: left = _pdebts._owed_settle()
 finally: _pdebts._page_ts, p.ct_changed_since = _kept_pts, _kept_ct; _pdebts._owed_save({})
 check("owing: …and it settles as before, once the page's Current state has changed in the copy", "projects/gamma" not in left, left)
 # the retry-later sentence is gone: there is no write to retry
-src = "".join(open(os.path.join(STACK, f), encoding="utf-8").read() for f in ("stackshot/projects/pages.py", "stackshot/web/page_debts.py", "stackshot/service/update.py", "stackshot/service/update_close.py", "stackshot/service/update_hooks.py", "stackshot/service/create.py", "docs/page-rule-and-hooks.md"))
-check("owing: the retry-later sentence about the copy's lag is gone from the code and the doc, and nothing says a write is refused for a page debt",
+src = open(os.path.join(STACK, "docs/page-rule-and-hooks.md"), encoding="utf-8").read()      # the code's own strings: tests/importer_rules_scenario.py
+check("owing: the retry-later sentence about the copy's lag is gone from the doc, and nothing there says a write is refused for a page debt",
       not hasattr(p, "PAGE_COPY_LAG") and "retry then" not in src and "not a broken mirror" not in src and "follows GitHub about every 5 minutes" not in src
       and "then retry this write" not in src and "you owe a project-page update" not in src and "refuses your next board write" not in src, [w for w in ("retry then", "not a broken mirror", "then retry this write", "you owe a project-page update") if w in src])
 for fl in ("plain", "gbrain"):
@@ -1010,11 +1096,12 @@ check("cut: against the fixture brain, a real page at the end of a reply is take
 # ---- 8. the end-of-turn board check: `Board: no change, <reason>` or update/confirm the items
 # The hook asks the server (client API items?key=<session>) over real HTTP: a thread here serves the server's own read with its
 # token check, against a fixture store, and counts the calls.
+# == part: board early asks
 import socket, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from stackshot.fleet import client as _client
 _client.mint(socket.gethostname())                      # this box's own token: the hook reads it from <secrets>/client.token
-CALLS = []
+CALLS, SHOWN_AS = [], []
 class _Items(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
@@ -1022,6 +1109,7 @@ class _Items(BaseHTTPRequestHandler):
         CALLS.append((what, q.get("key", "")))
         if not _rt_client._client_machine(self.headers.get("Authorization", "")): st, body = 401, "unauthorized"
         else: st, _, body = client_reads_svc._client_get(what, q)
+        for word in SHOWN_AS: body = body.replace('"board#', f'"{word}#')      # a server whose board has a name this machine does not know
         b = body.encode(); self.send_response(st); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 IS = ThreadingHTTPServer(("127.0.0.1", 0), _Items); IS.daemon_threads = True; threading.Thread(target=IS.serve_forever, daemon=True).start()
 os.environ["STACKSHOT_URL"] = f"http://127.0.0.1:{IS.server_address[1]}"
@@ -1047,6 +1135,7 @@ BASH = lambda c: ("Bash", {"command": c})
 COMMIT = [BASH("git -C /x commit -q -m 'a change'")]
 blog = lambda kind: [json.loads(l) for l in (T / "touch/board-log.jsonl").read_text(encoding="utf-8").splitlines() if f'"{kind}"' in l]
 
+# == part: board
 for cmd, why in (("git commit -m x", "a commit"), ("git -C /w/x commit -qm y", "a commit"), ("cd x && git push -u origin b", "a push"),
                  ("gh pr create -R o/r --base main --head b", "a PR"), ("gh pr merge 45 --squash", "a PR"), ("~/stackshot/deploy.sh", "a deploy"),
                  ("setsid ~/stackshot/release.sh 45 &", "a deploy"), ("TZ=Asia/Dubai git push", "a push")):
@@ -1177,6 +1266,7 @@ rej_ = []; got_, _ = p.board_verdicts("Board:\n- board#5: no change, the commit 
 check("bullets: board_verdicts reads each bullet for its own item", sorted(got_) == ["g5"] and rej_ == [("- board#6: no change, too short", "the reason is under three words")], (got_, rej_))
 # the board item: items are written as shown (store g12) and board-tmp-<machine>#3 (store l3), in every
 # text the check shows a session, and a Board line may name them so (#12 too), or by the store id as before
+# == part: board asks
 from stackshot.github import ghsync as _ghs
 TMP = _ghs.local_prefix()
 def gl_items(*rows):
@@ -1186,6 +1276,7 @@ def gl_items(*rows):
     for gid, owner in rows:
         (T / f"store/{gid[0]}/{gid[1:]}.json").write_text(json.dumps({"id": gid[1:], "subject": f"[home] item {gid}", "description": "x", "status": "open",
             "state_updated": OLD, "updated": OLD, "metadata": {"owner": owner, "mover": owner, "project": "projects/alpha", "next": f"step one of {gid}"}}))
+# == part: board
 fresh(); gl_items(("g12", A), ("l3", A), ("g13", B))
 rc, err = bstop(A, transcript("ship it", COMMIT))
 check("the question names an issue-numbered item board#<a> and a temporary one as shown, never the store id",
@@ -1217,6 +1308,37 @@ st_, _, body_ = client_reads_svc._client_get("item-facts", {"key": A, "ids": "g1
 check("item-facts says how each item is shown", f_["g13"]["shown"] == "board#13" and f_["s5"]["shown"] == "s5", f_)
 check("a page debt names the item that changed as shown", p.describe("projects/alpha", {"ts": int(time.time()), "task": "g12"}).startswith("board item board#12 changed")
       and p.describe("projects/alpha", {"ts": int(time.time()), "task": "s9"}).startswith("board item s9 changed"), p.describe("projects/alpha", {"ts": int(time.time()), "task": "g12"}))
+# the items are shown under a board name that is not among this machine's own: a line may write them as shown
+gl_items(("g12", A), ("g14", A), ("g13", B)); items(); SHOWN_AS.append("lantern")
+rc, err = bstop(A, transcript("ship it", COMMIT))
+check("another name: the question shows the items under it", rc == 2 and "lantern#12 " in err and "lantern#14 " in err, err[:500])
+rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard:\n- lantern#12: no change, the commit was elsewhere\n- LANTERN#14: no change, nothing in it moved"))
+check("another name: bullets written as shown cover the items", rc == 0 and blog("verdict")[-1]["items"] == ["g12", "g14"], (rc, err[:500]))
+rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard lantern#12 and lantern#14: no change, the commit was elsewhere"))
+check("another name: a one-line list passes too", rc == 0, (rc, err[:500]))
+rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard one of two: the commit is in.\nBoard harbor#12: no change, the commit was elsewhere\nBoard lantern#99: no change, the commit was elsewhere"))
+check("another name: prose is ignored, a board that is not listed and a number that is not listed cover nothing", rc == 2 and "lantern#12 " in err and "lantern#14 " in err
+      and "«Board harbor#12: no change, the commit was elsewhere» (the part before the colon is not a list of item ids)" in err
+      and "«Board lantern#99: no change, the commit was elsewhere» (it names no item this check asks about)" in err and "«Board one of two" not in err, err[-700:])
+al_ = p.item_aliases([{"gid": "g12", "shown": "lantern#12"}])
+got_, _ = p.board_verdicts("Board:\n- lantern#12: ask stands, the question can still be answered", ["g12"], aliases=al_, stands={"g12"})
+check("another name: `ask stands` reads the shown form", sorted(got_) == ["g12"], got_)
+# the listed items' board stores them under a letter this machine does not use: board#N and #N still name the listed item
+al_ = p.item_aliases([{"gid": "k41", "shown": "lantern#41"}, {"gid": "k7", "shown": "lantern#7"}])
+got_, _ = p.board_verdicts(f"Board:\n- board#{41}: no change, nothing in it moved\n- #7: no change, nothing in it moved", ["k41", "k7"], aliases=al_)
+check("another name: board#N and #N name the listed item of that number", sorted(got_) == ["k41", "k7"], got_)
+own_ = _ghs.id_names()[-1]
+al_ = p.item_aliases([{"gid": "k5", "shown": "lantern#5"}, {"gid": "m5", "shown": "harbor#5"}])
+got_, _ = p.board_verdicts(f"Board board#{5}: no change, nothing in it moved\nBoard #5: no change, nothing in it moved", ["k5", "m5"], aliases=al_)
+check("two listed boards with one number: board#N names neither", got_ == {}, got_)
+got_, _ = p.board_verdicts("Board harbor#5: no change, nothing in it moved", ["k5", "m5"], aliases=al_)
+check("two listed boards with one number: each board's own name names its item", sorted(got_) == ["m5"], got_)
+al_ = p.item_aliases([{"gid": "g5", "shown": f"{own_}#5"}, {"gid": "k5", "shown": "lantern#5"}])
+got_, _ = p.board_verdicts(f"Board board#{5}: no change, nothing in it moved", ["g5", "k5"], aliases=al_)
+check("…and beside this machine's own board, board#N is its own item", sorted(got_) == ["g5"], got_)
+out = fstop2("Done.\nBoard:\n- lantern#13: no change, its owner runs it\n- lantern#12: no change, nothing in it moved\n- lantern#14: no change, nothing in it moved")
+check("another name: a line about another session's item on that board is noted", "lantern#13 is moved by home-beta" in out and blog("foreign")[-1]["items"] == ["g13"], (out[:400], blog("foreign")[-1:]))
+SHOWN_AS.clear()
 gl_items(); fresh()
 rc, err = bstop(A, transcript("ship it", COMMIT), last_assistant_message="Done.\nBoard: no change, the payload's own message")
 check("board: the payload's last message is read first", rc == 0, err[:200])
@@ -1283,6 +1405,7 @@ rc, err = bstop(S, transcript(NOTICE, TL + COMMIT), mode="note"); out = nnag(S)
 check("note: the same, kept for the next prompt: the board question only", rc == 0 and err == "" and "[board] About your last turn: BOARD:" in out
       and "[project-page] About your last turn" not in out and "Page:" not in out, (rc, err[:200], out[:400]))
 (T / "touch" / f"{S}.json").unlink()
+# == part: early asks
 # ---- 9. the end-of-turn board question asked early (the item move 3): the turn's first
 # state-changing board write gets it as PostToolUse additionalContext, once per turn; the Stop check stays the fallback. The page
 # part of it is no longer asked.
@@ -1294,6 +1417,7 @@ def touch(sid, tp, inp, bm="block", tool="update", resp=None):
     if r.returncode != 0 or not r.stdout.strip(): return r.returncode, ""
     try: return r.returncode, json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
     except Exception: return r.returncode, "UNPARSED " + r.stdout
+# == part: early
 fresh(); p.save_state(A, {}); p.save_state(S, {})
 tpa = transcript("ship it", [(ST + "update", {"item_id": "s5", "next": "x"})])
 rc, q = touch(A, tpa, {"item_id": "s5", "next": "go on"})
@@ -1315,12 +1439,14 @@ rc, q2 = touch(A, tpa, {"item_id": "s6", "next": "and on"}); check("early: once 
 time.sleep(1.1); rc, q3 = touch(A, transcript("next prompt", []), {"item_id": "s5", "next": "again"})
 check("early: a later turn is asked again", q3.startswith("[stackshot]"), q3)
 # the other writes a turn ends on, once the hook's matcher names them: they owe no page, but the turn's first is asked
+# == part: early asks
 def otouch(sid, tp, tool, inp, bm="block", resp="ok"):
     pl = {"session_id": sid, "transcript_path": tp, "tool_name": tool, "tool_input": inp, "tool_response": resp}
     r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/projects/pages.py"), "touch"], input=json.dumps(pl), capture_output=True, text=True,
                        env={**os.environ, "BOARD_CHECK_MODE": bm})
     try: return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout.strip() else ""
     except Exception: return "UNPARSED " + r.stdout
+# == part: early
 for prompt, tool, inp in (("ship", "SendMessage", {"to": "x", "message": "hi"}), ("ship", ST + "message", {"to": "x"}),
                           ("ship", ST + "anchors", {"project": "projects/alpha", "add": ["https://x"]}), ("ship", "Bash", {"command": "git -C /x commit -qm y"}),
                           ("ship", "Bash", {"command": "cd x && git push -u origin b"}), ("ship", "Bash", {"command": "gh pr create --base main"}),
@@ -1429,6 +1555,7 @@ check("early: without it, the Stop check is still the board fallback, with no pa
 p.save_state(S, {})
 fresh()
 
+# == part: asks
 # ---- 9b. an open ask on the owner's move that a message of this turn named: the question lists it on its own with its ask, for the session that wrote the ask or moves the item
 import datetime, fcntl, io
 from stackshot.service import agent_names as _names_svc
@@ -1866,7 +1993,7 @@ rc, err = bstop(A, transcript("ship it", COMMIT)); check("board: the server out 
 IS.shutdown(); os.environ.pop("STACKSHOT_URL")
 a = act(NOTICE, COMMIT); check("board: a commit is a write for the board check", a["writes"] and a["why"] == ["a commit"], a)
 a = act(NOTICE, TL + COMMIT); check("board: beside a page write, both are said", a["writes"] and a["why"] == ["gbrain add_timeline_entry", "a commit"], a)
-git("add", "-A"); git("commit", "-q", "-m", "later")    # S's pages as they stand, committed two hours back: before Oct 12th a page write asked again
+git("add", "-A"); git("commit", "-q", "--allow-empty", "-m", "later")    # S's pages as they stand, committed two hours back: before Oct 12th a page write asked again
 rc, err = bstop(S, transcript(NOTICE, TL + COMMIT), mode="off")
 check("stop: with the board check off, a keeper's unedited pages after a page write ask nothing (no page question at all)", rc == 0 and err == "", err[:300])
 check("board: config: the example's default is off", p._cfg.board_check_mode() == "off")
@@ -1874,6 +2001,7 @@ p._cfg.CFG["board_check"] = {"mode": "block"}; check("board: config: block is re
 p._cfg.CFG["board_check"] = {"mode": "nonsense"}; check("board: config: an unknown value is off", p._cfg.board_check_mode() == "off")
 p._cfg.CFG.pop("board_check")
 
+# == part: core
 # ---- 9. a `keeper:` line on the page names the keeper among the page's own agents (readers only: nothing writes it yet)
 fmpage("projects/mk.md", "type: project\ntitle: Mk\ndisplay-name: m-proj\nkeeper: m-proj-docs\nagents:\n  m-proj-main: talks\n  m-proj-docs: keeps the docs\n  background:\n    m-proj-eng: builds and merges\nstatus: active")
 fmpage("projects/mk/sub.md", "type: project\ntitle: Mk sub")
@@ -1894,6 +2022,7 @@ check("keeper_pages / keepers_any: the marked agent keeps its page and the page'
       p.keeper_pages(S, "m-proj-docs") == ["projects/mk", "projects/mk/own", "projects/mk/sub"] and p.keeper_pages(S, "m-proj") == [] and p.keeper_pages(S, "m-proj-main") == []
       and p.keepers_any(["m-proj-docs"]) and not p.keepers_any(["m-proj"]) and not p.keepers_any(["m-none-eng"]), (p.keeper_pages(S, "m-proj-docs"), p.keeper_pages(S, "m-proj"), p.keeper_pages(S, "m-proj-main")))
 
+# == part: all
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
-print(("ok" if not fails else "FAILED") + f": page currency scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
+print(("ok" if not fails else "FAILED") + f": page currency scenario ({PART}), {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)

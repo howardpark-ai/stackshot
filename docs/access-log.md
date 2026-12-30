@@ -36,11 +36,15 @@ The job `stackshot personal-boards` writes one `signin_board_added` line when it
 
 | Event | `ok` | `refused`, with a `reason` |
 | --- | --- | --- |
-| `shell_open` | a session was opened | the board's `/shell` or the hand-over: `signed_out`, `read_only_cookie`, `not_a_page`, `no_machine`, `bad_ticket` (unknown, used or run out), `not_theirs` (another person's) |
-| `shell_request` | not written | a request at a shell address: `no_session`, `not_theirs`, `bad_path` |
+| `shell_open` | a session was opened | the board's `/shell` or the hand-over: `signed_out`, `read_only_cookie`, `not_a_page`, `no_machine`, `bad_ticket` (unknown, used or run out), `not_theirs` (another person's), `record_changed` (opened under an earlier form of the machine's record) |
+| `shell_request` | not written | a request at a shell address: `no_session`, `not_theirs`, `record_changed`, `bad_path` |
 | `shell_socket` | a terminal's socket was opened | the same as `shell_request` |
 
 Each of the three also has `sign_in_ended`, `no_access` (the account), `cannot_check`, `cross_origin`, `method`, `too_large`, `bad_record` (the machine's key or certificate cannot be used) and `standby`, where it applies. Refusals follow the rule of refused sign-ins: the same event, reason and account is one line an hour, and what was held back is counted. An address where no shell is served at all is a plain 404 with no line.
+
+## Slack posts
+
+The [`slack_post` tool](configuration-integrations.md#slack-posting-slack_post) writes a `slack_post` line with `outcome` `attempt` before each send, one for how the send ended and one for each refusal, and one at start when `channels` leaves posting off: `actor` the agent signed in by its key (`?` for a caller that is none), `detail.channel` the channel's name in the settings, `outcome` `attempt`, `ok`, `refused`, `failed` or `unknown`, and `reason` (`off`, `no-channel`, `not-one-channel`, `not-a-direct-message`, `not-a-bot-token`, `not-a-file`, `open-mode`, `caller`, `arguments`, `channel`, `thread`, `text`, `too-long`, `rate`, `no-log`, or what Slack or the connection answered). When the `attempt` line cannot be written to the file, nothing is sent (`no-log`, which then may be in the journal alone). An `attempt` with no line after it for the send means the server stopped or failed in it: the message may be there. No line holds the message or the token.
 
 ## Item moves
 

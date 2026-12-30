@@ -112,20 +112,23 @@ def _ref_field(r) -> str:
     """The hidden field of a form that answers the item's question: the reference of the question as this page shows it, which the answer path compares with the one that stands when the form arrives."""
     return f'<input type="hidden" name="ref" value="{question_ref(r)}">'
 
-def _cards_html(opts, named_only=False) -> str:
+def _cards_html(opts, named_only=False, press=False) -> str:
     """The option cards of the answer box: opts = [{"label", "line", "recommended"}] in the order drawn (_card_order). One label-wrapped radio (name=choice) per option,
     showing the label, the "recommended" badge on the recommended one and the whole text of the option; three or more options are lettered A, B, C by their place in the list and the radio's value is
-    "B · <label>" (the server splits it again, web/answers.py `_split_letter`), two carry no letters and post the bare label. With `named_only` (the item links a mockup, _named_only) the badge is not drawn but three or more options still post "B · <label>": the server reads the card's place, never the look of a label. Nothing here is a button: the page script's Send is the only way to send."""
+    "B · <label>" (the server splits it again, web/answers.py `_split_letter`), two carry no letters and post the bare label. With `named_only` (the item links a mockup, _named_only) the badge is not drawn but three or more options still post "B · <label>": the server reads the card's place, never the look of a label. Nothing here is a button: the page script's Send is the only way to send. With `press` (the answer frame only, ui/answer_frame.py one_press) each option is instead a submit button named choice, with the same value and words: one press sends it."""
     lettered = len(opts) >= 3        # the value carries the place (A, B, C) from three options; a mockup's options are drawn by name, never with the letter (_named_only), but still post it
     cards = []
     for i, o in enumerate(opts):
         shown, line = o.get("shown", o["label"]), o.get("shown_line", o["line"])      # the server's wait buttons in the reader's language (wait_words.options); the value posts the stored label
         key = f'<span class="akey">{chr(65 + i)}</span>' if lettered and not named_only else ""
         val = (f"{chr(65 + i)} · {o['label']}" if o["label"] else chr(65 + i)) if lettered else o["label"]      # a label that was only its letter (option_labels) posts the letter alone
-        cards.append(f'<label class="acard"><input type="radio" name="choice" value="{esc(val)}">'
-                     f'<span class="adot" aria-hidden="true"></span><span class="abody"><span class="alab">{key}{esc(shown)}</span>'
-                     + (f' <span class="badge rec">{esc(_t("home.recommended"))}</span>' if o["recommended"] else "") + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span></label>')
-    return f'<div class="acards" role="radiogroup" aria-label="{esc(_t("home.options"))}">' + "".join(cards) + '</div>'
+        body = (f'<span class="abody"><span class="alab">{key}{esc(shown)}</span>'
+                + (f' <span class="badge rec">{esc(_t("home.recommended"))}</span>' if o["recommended"] else "") + (f'<span class="adesc">{esc(line)}</span>' if line else "") + '</span>')
+        if press:
+            cards.append(f'<button type="submit" class="acard apress{" arec" if o["recommended"] else ""}" name="choice" value="{esc(val)}" disabled>{body}</button>')
+        else:
+            cards.append(f'<label class="acard"><input type="radio" name="choice" value="{esc(val)}"><span class="adot" aria-hidden="true"></span>{body}</label>')
+    return f'<div class="acards" role="{"group" if press else "radiogroup"}" aria-label="{esc(_t("home.options"))}">' + "".join(cards) + '</div>'
 
 
 def row_scripts(after_cards: str = "") -> str:

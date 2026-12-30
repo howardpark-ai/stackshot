@@ -92,11 +92,9 @@ from stackshot.github import ghsync as _gh
 from stackshot.router import routing as _routing
 from stackshot.service import store as _service_store
 from stackshot.web import publish as _web_publish
-from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import handoff_cold as hcold_svc
 from stackshot.service import ladder as ladder_svc, stall as stall_svc, stall_tick as stalltick_svc
-from stackshot.service import telling
 from stackshot.model import model_cuts as _MC; _MC_DEFAULT = _MC.STALL_COLD_SKIP; _MC.STALL_COLD_SKIP = False      # this suite pins the ladder with its cold step; the cut's own checks are section 23
 _env.no_publish()
 # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
@@ -108,21 +106,10 @@ def _save_inv(gid, item, *a, **kw):
     if H.stale(item, H.mover_of(item, lambda it: handoff_svc.ho_derive({**it, "gid": gid})), handoff_svc.ho_same): INV_BAD.append((gid, (item.get("metadata") or {}).get("handoff"), kw.get("note", "")))
     return out
 writes.save = _save_inv
-_web_page_debts._owing_note = lambda debtor: ""
+_env.no_owing_note()
 pushes = _env.push_log(T)
-THREADS = []
-_real_tell = telling.tell_woken
 TOLD = []      # every notice the server tells, as [session id, text], pushed or not: a request to a -main agent is a progress notice (telling.tell_own_move), held while Oliver is away, so its checks read this
-def _tell(gid, owner, note, tag="wake"):
-    TOLD.append([owner, note])
-    th = _real_tell(gid, owner, note, tag)
-    if th: THREADS.append(th)
-    return th
-telling.tell_woken = _tell
-def drain():
-    while THREADS: THREADS.pop(0).join(30)
-    while hcold_svc.HO_COLD_THREADS: hcold_svc.HO_COLD_THREADS.pop(0).join(30)
-    while THREADS: THREADS.pop(0).join(30)
+drain = _env.follow_notices(lambda gid, owner, note, tag: TOLD.append([owner, note]))
 def pushes_to(who, gid=None): return [p for p in pushes() if p[0] == U[who] and (gid is None or gid in p[1])]
 def set_cfg(**kw): _cfg.CFG["model"] = dict(kw)
 def set_stall(**kw):
@@ -149,7 +136,8 @@ def cli_row(who, status, at):
     """The CLI's own registry row of a pane on this box: an interactive pane, status busy | idle and when it changed (ms)."""
     (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": U[who], "name": who, "status": status, "statusUpdatedAt": int(at * 1000), "updatedAt": int(at * 1000)}))
 def no_row(who): (T / f"cli/{os.getpid()}-{who}.json").unlink(missing_ok=True)
-handoff_svc.CLI_SESSIONS = T / "cli"
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"
 OWN = _own_members.first_name()
 FUT = time.strftime("%Y-%m-%d", time.gmtime(now0 + 5 * 86400 + ZONE_OFFSET))
 ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
@@ -627,7 +615,7 @@ rt = [n for n in _routing.read("projects/alpha") if n.get("label") == "stall pau
 check("17 paused_until passed: ...and one routing-log line, ruled dropped by stackshot (auto), not delivered to anyone", len(rt) == 1 and rt[0].get("ruling") == "dropped" and rt[0].get("text") == "stall: pause ended, the pass runs again" and len(_routing.read("projects/alpha")) == n_rt + 1, rt)
 check("17 paused_until passed: ...and the state file is gone", not PAUSE_FILE.exists())
 r, e = err(stk, Q + 7200 + 2 * MIN)
-check("17 paused_until passed: no further pause line while the setting stays in the file", e == "", e)
+check("17 paused_until passed: no further pause line while the setting stays in the file", [l for l in e.splitlines() if " skipped: " not in l] == [], e)
 close(80)
 
 # 17b. paused_until already past: the pass runs and nothing is logged
@@ -747,6 +735,12 @@ def oliver(i, *stamps, **extra):
 def raw_stall(**kw): _cfg.CFG["stall"] = dict(kw)       # the section as a file would give it: no pause_item added
 cli_row("home-peer", "idle", IDLE0)
 
+# 17z. a skip of the stall pass is one line with the item and the reason, however many ticks it stands
+Q65 = Q6 + 40000
+reset18(); item(95, mover="home-peer", handoff={"to": "home-peer", "from": "home-send", "at": Q65, "delivered_at": Q65, "taken_at": None})
+said = "".join(err(stk, Q65 + 30 * k)[1] for k in range(4))
+check("18 a stall skip leaves exactly one line, with the item and the reason, over several ticks", [l for l in said.splitlines() if "a95 " in l] == ["stall: a95 skipped: its hand-off is untaken: the hand-off pass's"], said)
+
 # 18a. no pause_item: refused; the pass runs; ONE line, once per load (not per tick); doctor shows it; a reload or start logs it once more; no "pause ended" when the setting goes
 Q7 = Q6 + 86400
 reset18(); item(96)
@@ -756,7 +750,7 @@ m = re.findall(REFUSED, e)
 check("18 no pause_item: the pass keeps running (the item is stepped) and the journal has ONE line saying why", "a96" in r and len(log_of(96)) == 1 and len(m) == 1 and "pause_item names no board item" in m[0] and e.count("pause refused") == 1, (r, e))
 check("18 no pause_item: ...no pause starts (no `paused until` line)", not re.findall(START, e), e)
 r, e = err(stk, Q7 + 30)
-check("18 no pause_item: ...the next tick logs nothing more (once per config load, not per tick)", e == "", e)
+check("18 no pause_item: ...the next tick logs nothing more (once per config load, not per tick)", [l for l in e.splitlines() if " skipped: " not in l] == [], e)
 r, e = err(stall_svc.stall_pause_check, Q7 + 60)
 check("18 no pause_item: ...many checks, still nothing more, and the pass is on", e == "" and r is None and stall_svc.stall_on(Q7 + 60), (r, e))
 stall_svc.stall_pause_reload()

@@ -83,8 +83,6 @@ def part_front_turn():
     (T / "store/next-id").write_text("50")
     (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [
         {"url": "https://mail.google.com/mail/u/0/#all/1111111111111111", "items": ["a33", "a34"], "added": 1, "by": "t"}]}))
-    push_log = T / "push.log"
-    (T / "fakepush.py").write_text(f"import sys, json\na = sys.argv[1:]\nif a[:1] == ['--from']: a = a[2:]\nopen({str(push_log)!r}, 'a').write(json.dumps(a) + '\\n')\nprint('delivered → ' + a[0])\n")
     CTL, CALLS = T / "fake-control.json", T / "fake-calls.jsonl"
     (T / "fake_claude.py").write_text(f'''import sys, os, json
 ctl = json.load(open({str(CTL)!r}))
@@ -97,7 +95,6 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
         end = time.time() + until
         while time.time() < end and any(t is not threading.main_thread() and t.is_alive() for t in threading.enumerate()):
             time.sleep(0.02)
-    def pushes(): return [json.loads(l) for l in push_log.read_text().splitlines()] if push_log.exists() else []
     def pushes_to(who, needle=""): return [x for x in pushes() if x[0] in (who, UID[who]) and needle in x[1]]
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -113,19 +110,18 @@ print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "d
     from stackshot.service import messaging as _messaging
     from stackshot.service import telling
     from stackshot.service import front_turn
-    from stackshot.service import handoff as handoff_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.anchors.anchorhub import core
     from stackshot.web.tools import complete as _wt_complete
-    from stackshot.web import page_debts as _web_page_debts
-    _web_page_debts._owing_note = lambda debtor: ""        # the page rule is not under test here
+    _env.no_owing_note()        # the page rule is not under test here
     held.mark_client("home-front")      # the rollout gate: its hook fetches held lines (a notice is held only for such a session)
     held.mark_client("team-back")
     held.mark_client("solo-front")      # the front-only project's agent fetches held lines too, so a hold for it could be filed
-    _env.no_publish(); telling.PUSH = [sys.executable, str(T / "fakepush.py")]
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    _env.no_publish(); pushes = _env.push_log(T)
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):
         """The CLI's own registry row of a pane on this box (an interactive pane, its sessionId): what presence reads to find the pane."""
@@ -647,9 +643,9 @@ def part_front_digest():
     from stackshot.service import messaging as _messaging
     from stackshot.service import telling
     from stackshot.service import front_turn
-    from stackshot.service import handoff as handoff_svc
     held.mark_client("home-front"); held.mark_client("team-back")      # the rollout gate: their hooks fetch held lines (home-lone's does not)
-    handoff_svc.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    hread_svc.CLI_SESSIONS = T / "cli"
     STARTED = time.time() - 3600.0
     def cli_row(who):
         (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": UID[who], "name": who, "status": "idle", "startedAt": int(STARTED * 1000)}))
@@ -825,6 +821,34 @@ def part_front_digest():
             check(f"8 tell_woken gives push.py the gate's kind: tag {tag!r}{' hint ' + repr(hint) if hint else ''} → {want}", seen_env == [want], seen_env)
     finally:
         _sp.run = real_run
+
+    # ---- 8b. the direct lane's notices (core.Hub.emit_direct → the real push.py → the inbox): each is something its one session has to read, so a waiting batch of them is a turn
+    from stackshot.anchors.anchorhub import core
+    hub = core.Hub(); hub.write_status = lambda: None
+    os.environ["PUSH_INBOX_WAIT"] = "0"
+    def notice(n):
+        hub.emit_direct(core.Event("slack:DFIXTURE", "slack", "DM Someone", "Someone", f"made-up line {n}", f"https://x.invalid/p{n}"), "home-front")
+    def poll():
+        return inbox.take({UID["home-front"]: "home-front"}, known={UID["home-front"]}, digest=HOOK)
+    machine = T / "fleet/a/machine.json"; was = machine.read_text()
+    machine.write_text(json.dumps({**json.loads(was), "online": {"ok": True}}))      # a puller checks in for the pane's machine: push.py puts its lines in the inbox
+    try:
+        for count in (2, 3):
+            reset()
+            for n in range(count): notice(n)
+            tk = poll()
+            check(f"8b {count} direct notices waiting for a front agent, he is away: one turn holding each once, nothing filed", len(tk) == 1 and len(tk[0]["ids"]) == count and all(tk[0]["text"].count(f"made-up line {n}") == 1 for n in range(count)) and held.count("home-front") == 0, (tk, held.count("home-front"), hub.status.get("last_notice")))
+            check(f"8b …the {count} are not offered again, before or after the puller confirms them", bool(tk) and poll() == [] and inbox.ack(tk[0]["ids"]) == count and poll() == [] and inbox.waiting() == {}, inbox.waiting())
+        reset(); notice(0); notice(1); first = poll()
+        notice(2)                                   # arrives while the turn of the first two is running (handed out, not yet confirmed)
+        second = poll()
+        check("8b a notice that arrives while a turn is running is handed out by itself, the running turn's lines are not handed out again", len(first) == 1 and len(second) == 1 and "made-up line 2" in second[0]["text"] and "made-up line 0" not in second[0]["text"] and "made-up line 1" not in second[0]["text"] and second[0]["ids"] != first[0]["ids"], (first, second))
+        inbox.ack([i for d in first + second for i in d["ids"]])
+        check("8b …then nothing is left, nothing was filed", poll() == [] and inbox.waiting() == {} and held.count("home-front") == 0, (inbox.waiting(), held.count("home-front")))
+        reset(); put("home-front", PLAIN[0], PLAIN[2])
+        check("8b control: two ordinary lines waiting are filed as fyi lines and start no turn, as before", take("home-front") == [] and held.count("home-front") == 2 and inbox.waiting() == {}, (inbox.waiting(), held.count("home-front")))
+    finally:
+        machine.write_text(was)
 
     # ---- 9. filing is no all-or-nothing, and a line is never delivered twice
     real_fyi = telling.front_fyi

@@ -70,13 +70,12 @@ def part_close_names_lines():
     from stackshot.router import routing as _routing
     from stackshot.model import model as _model
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import text as _wt_text
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told: list[tuple[str, str, str, str]] = []           # every notice the server sends: (gid(s), recipient, note, tag)
     _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     def close_told(since=0): return [t for t in told[since:] if t[3] == "close"]
@@ -209,14 +208,13 @@ recheck its steps — fixture items made by the test, no live store, no network,
     from stackshot.router import routing as _routing
     from stackshot.model import model as _model
     from stackshot.web import publish as _web_publish
-    from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
     from stackshot.web.tools import text as _wt_text
     from stackshot.service import telling
     _env.no_publish()
-    _web_page_debts._owing_note = lambda debtor: ""
+    _env.no_owing_note()
     told: list[tuple[str, str, str, str]] = []           # every notice the server sends: (gid(s), recipient, note, tag)
     _env.notices(lambda gid, owner, note, tag="wake", result=None: told.append((gid, owner, note, tag)))
     def close_told(since=0): return [t for t in told[since:] if t[3] == "close"]
@@ -339,13 +337,7 @@ Covers the brief line, the board.md header and its project table, the web board'
     import _scratch, _instance
     tmp = _scratch.mkdtemp(prefix="verifytest-"); T = pathlib.Path(tmp)
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+    _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
     for d in ("fleet/a", "state/site", "state/anchor-hub", "secrets", "touch", "brain/projects"): (T / d).mkdir(parents=True)
     (T / "state/site/favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>')
     A = "22222222-2222-4222-8222-222222222222"

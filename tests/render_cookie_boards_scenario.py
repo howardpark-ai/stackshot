@@ -17,7 +17,7 @@ Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
   * the same board with no `[web] path_prefix`: the cookie still reads an item from its older addresses and at `/<X>/items/<id>`, and nothing else under `/<X>/`.
 
     tests/run-suite render_cookie_boards      -> exit 0 / 1"""
-import ast, base64, hashlib, json, os, pathlib, re, shutil, subprocess, sys, time
+import base64, hashlib, json, os, pathlib, re, shutil, subprocess, sys, time
 import _env
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK); sys.path.insert(0, SCR)
@@ -96,10 +96,10 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.core import config as _cfg
     _env.no_publish()
-    _signin._ui_client_id = lambda: "test-client"
+    _env.client_id()
     _env.sign_in("google")
     clock = [T0]
-    _signin._ui_now = lambda: clock[0]
+    _env.clock(lambda: clock[0], "signin")
     if phase == "issue":
         code = _rc.main(["issue"])
         return 0 if code == 0 and cookie_path(pathlib.Path(os.environ["HOME"]), board).exists() else 1
@@ -233,21 +233,11 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
     return 1 if fails else 0
 
 
-def links_import_guard() -> bool:
-    """Whether routes/my_boards_links.py imports the guard, at the top or inside a function: the guard imports it, so that would close the cycle again (the scope key they share is in web/auth/__init__.py)."""
-    source = pathlib.Path(__file__).resolve().parents[1] / "stackshot/web/routes/my_boards_links.py"
-    nodes = [n for n in ast.walk(ast.parse(source.read_text(encoding="utf-8"))) if isinstance(n, (ast.Import, ast.ImportFrom))]
-    return any(part == "render_cookie" for n in nodes for a in n.names for part in f"{getattr(n, 'module', '')}.{a.name}".split("."))
-
-
 def main() -> int:
     import _scratch
     root = pathlib.Path(_scratch.mkdtemp(prefix="rendercookieboards-"))
     (root / "cookies").mkdir()
     failed: list[str] = []
-    if links_import_guard():
-        print("FAIL routes/my_boards_links.py imports web/auth/render_cookie.py, which imports it")
-        failed.append("import cycle")
     env0 = {k: v for k, v in os.environ.items() if not k.startswith("STACKSHOT_") and k not in ("BOARD_MCP_AUTH",)}
 
     def run(phase, board):

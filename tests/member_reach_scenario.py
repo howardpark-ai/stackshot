@@ -7,10 +7,11 @@
   * an agent's name is plain text on the member's pages.
 
     tests/run-suite member_reach        -> exit 0 / 1"""
-import asyncio, contextlib, hashlib, inspect, io, json, logging, os, pathlib, re, sys
+import asyncio, contextlib, hashlib, io, json, logging, os, pathlib, re, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
+from _import_graph import compared, parse
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="member-reach-"); T = pathlib.Path(tmp)
 toml = _instance.set_person(_instance.base_toml(), "Alder")
@@ -39,7 +40,7 @@ from stackshot.web import app_root_session as _app_root, board_home as _board_ho
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.routes import client_api as _client
 from stackshot.web.ui import render_lookup as _lookup
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, outside_reads as _outside
+from stackshot.service import caller_pass as _caller_pass, client_reads as _client_reads, member_scope as _scope, outside_reads as _outside
 
 emails = {p.name: sorted(p.emails)[0] for p in _members.members()}
 ADMIN, MEMBER = emails["Alder"], emails["Birch"]
@@ -49,7 +50,7 @@ check("the fixture: the first member runs the instance and the second is held", 
 mcp = server.mcp
 tools = {t.name for t in asyncio.run(mcp.list_tools())}
 check("every tool is listed in member_reach.TOOLS, or closed to members here", not tools - _reach.TOOLS - {"sessions"}, sorted(tools - _reach.TOOLS))
-check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions"}, sorted(_reach.TOOLS - tools))
+check("member_reach.TOOLS names no tool the server lacks", not _reach.TOOLS - tools - {"start", "invite", "sessions", "slack_post"}, sorted(_reach.TOOLS - tools))
 paths = {r.path for r in mcp._additional_http_routes}
 # routes closed to such a member on purpose. /client/vm-github-tokens: the GitHub App is the instance's, not one board's, so a token that names such a member is refused even when [vm_github] machine names it
 CLOSED_ROUTES = {"/audit/now", "/client/vm-github-tokens"}
@@ -57,8 +58,9 @@ check("every HTTP route is listed in member_reach.ROUTES", not paths - _reach.RO
 writes = {n for n, v in _client._VERBS.items() if not v.fleet_wide}
 CLOSED_WRITES = {"handover", "repoint"}      # both put something before a session
 check("every write of /client/{what} is fleet-wide, listed in member_reach.CLIENT_WRITES, or closed here", not writes - _reach.CLIENT_WRITES - CLOSED_WRITES, sorted(writes - _reach.CLIENT_WRITES))
-src = inspect.getsource(_client._client_api_read)
-reads = set(re.findall(r'what == "([a-z-]+)"', src)) | {n for group in re.findall(r"what in \(([^)]*)\)", src) for n in re.findall(r'"([a-z-]+)"', group)}
+reads = set()      # a read is answered by a branch of the route's dispatcher, or else by the function it hands every other name to
+for path, fn in (("stackshot/web/routes/client_api.py", _client._client_api_read), ("stackshot/service/client_reads.py", _client_reads._client_get)):
+    reads |= compared(next(n for n in parse(path).body if getattr(n, "name", "") == fn.__name__), "what")
 CLOSED_READS = set()      # reads closed to such a member on purpose
 check("the reads of /client/{what} were found in the dispatcher", len(reads) > 15, sorted(reads))
 check("every read of /client/{what} is listed in member_reach.CLIENT_READS, or closed here", not reads - _reach.CLIENT_READS - CLOSED_READS - set(_outside.READS), sorted(reads - _reach.CLIENT_READS))

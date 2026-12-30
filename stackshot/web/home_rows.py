@@ -13,6 +13,7 @@ burst of page loads draws the board once. Read only: nothing is written.
 `parse(row)` reads one row into its tokens, the one reading both that check and the page that places a row (all_boards_view.place) use."""
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import html
 import logging
@@ -26,12 +27,17 @@ from stackshot.core import board_names as _bn
 from stackshot.core import timing as _timing
 from stackshot.github import ghsync as _gh
 from stackshot.web import board_home as _board_home
+from stackshot.core.text import one_line
 
 log = logging.getLogger("stackshot.home_rows")
 ROWS_MAX = 200               # rows kept of one list; its count is the whole list's
 ROW_BYTES_MAX = 200_000      # one row's markup
 CACHE_SECONDS = 5.0
 CACHE_MAX = 64
+WAIT_SECONDS = 2.0           # a read that has finished rows to fall back to waits this long for a draw, then returns them; below the reader's own limit (all_boards.TIMEOUT_SECONDS)
+ASKED_SECONDS = 600.0        # a key read this lately is redrawn after a write with no reader asking
+REDRAW_AFTER = CACHE_SECONDS      # and not before its newest rows are this old
+POLL_SECONDS = 0.5           # how often the redrawing thread, and a read past WAIT_SECONDS with nothing to return yet, look again
 CLOSED = "closed"            # the fifth list: what the board closed in the last 14 days (the Closed card); not an actionable list, so not in LISTS
 CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LANDED = "landed"            # the sixth list, in `lists` only: the closes not cleared yet (the New section of the board's Closed page), each with its own Clear form; its count is `new`. A board of an older release sends none
@@ -185,6 +191,12 @@ def _start_ok(t: Start) -> bool:
 _lock = threading.Lock()
 _gen = 0      # moved by clear(): a draw begun before it is not kept
 _kept: dict[tuple[str, str, int, bool, bool], tuple[float, tuple[int, int, int], dict[str, Any]]] = {}      # (language, viewer, page, closed_rows, cards) -> (when, (_stamp() before the draw, rows)
+_newest: dict[tuple[str, str, int, bool, bool, bool], tuple[float, float, dict[str, Any], tuple[int, int, int]]] = {}      # of the last-begun draw that finished since clear(): (when it began, the same as epoch seconds, rows, _stamp() before it)
+_asked: dict[tuple[str, str, int, bool, bool, bool], tuple[float, tuple[int, int, int] | None, float]] = {}      # key -> (last read, the _stamp() of the last background draw started for it, when)
+_drawer: threading.Thread | None = None
+_redrawing: _Draw | None = None      # the one background draw of the process
+
+
 class _Draw:
     """One draw of a key's rows: the one under way, or the one queued behind it."""
     def __init__(self) -> None:
@@ -279,11 +291,16 @@ def _lists(viewer: str, page: int, closed_rows: bool, cards: bool) -> dict[str, 
 
 
 def read(viewer: str, page: int = 1, closed_rows: bool = True, cards: bool = True) -> dict[str, Any]:
-    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. `cards` False leaves the rows of the four home lists undrawn and empty, for the Closed page, which shows only their counts. Each key has at most one draw under way and one queued behind it. A read that arrives during a draw waits for it; one that a write or clear() has made too late for it waits for the queued draw, with every other such read. A draw that raises raises in every read that waited for it: none draws again. Neither a kept copy nor a draw is taken that began before clear() was called, the kept home was dropped or this process wrote an item file, where that happened before the read."""
+    """The rows for `viewer` ("" for the shared page), in the request's language, from the copy kept for CACHE_SECONDS or drawn now. `page` is the page of the Last 14 days rows (CLOSED_ROWS to a page). The copy is kept per language: the rows hold the words of the draw (the Done chip's), and the board's own page and the front door's read ask in different languages. `closed_rows` False leaves the rows of the Closed page (lists `closed` and `landed`) undrawn and empty, for a page that shows only the four home lists; the counts are the same. `cards` False leaves the rows of the four home lists undrawn and empty, for the Closed page, which shows only their counts. Each key has at most one draw under way and one queued behind it. A read that arrives during a draw waits for it; one that a write or clear() has made too late for it waits for the queued draw, with every other such read. A draw that raises raises in every read that waited for it: none draws again. Neither a kept copy nor a draw is taken that began before clear() was called, the kept home was dropped or this process wrote an item file, where that happened before the read.
+
+    The one exception: a read whose draw is not done WAIT_SECONDS after the read began returns the newest finished rows of its key, of any age and whatever was written since, with `drawn`, the epoch second their draw began, added; the draw goes on and its rows become the newest. Never rows whose draw began before the last clear(): with none since, the read waits for its draw. A key read within ASKED_SECONDS is also redrawn after a write with no reader asking (`_keep_drawn`)."""
     from stackshot.web import i18n as _i18n
     key = (_i18n.current(), viewer, page, closed_rows, cards, _board_home.links_open())      # rows drawn with session links are never another reader's
+    args = (viewer, page, closed_rows, cards)
+    came = time.monotonic()
     while True:
         with _lock:
+            _remember(key)
             seen = _stamp()
             have = _kept.get(key)
             if have and have[1] == seen and time.monotonic() - have[0] < CACHE_SECONDS:
@@ -296,21 +313,41 @@ def read(viewer: str, page: int = 1, closed_rows: bool = True, cards: bool = Tru
                 q.append(d)
                 if len(q) == 1:
                     _start(d)
-        if mine:
-            while not d.go.wait(_left(key)):
-                pass
+            alone = mine and len(q) == 1 and key not in _newest      # nothing to fall back to and no draw ahead: this thread draws
+        if alone:
             break
-        while not d.done.done():
-            left = _left(key)
-            if d.hung:      # given up, by this read's _left or another's: the seconds left are the next draw's
-                break
-            wait([d.done], timeout=left)
+        made, own = _made.get(), None
+        if mine:      # on a thread of its own, so that this read can leave it
+            own = None if made is None else []      # the Board of a draw this read is not there to take is never handed to its request
+            ctx = contextvars.copy_context()
+            ctx.run(_made.set, own)
+            threading.Thread(target=ctx.run, args=(_to_the_end, key, d, args), name="home-rows-draw", daemon=True).start()
+        with contextlib.nullcontext() if mine else _timing.phase("wait"):
+            while not d.done.done():
+                left = _left(key)
+                if d.hung:      # given up, by this read's _left or another's: the seconds left are the next draw's
+                    break
+                rest = came + WAIT_SECONDS - time.monotonic()
+                if rest <= 0:
+                    with _lock:
+                        new = _newest.get(key)
+                    if new:
+                        return {**new[2], "drawn": new[1]}
+                wait([d.done], timeout=min(left, rest if rest > 0 else POLL_SECONDS))
         if d.done.done():
-            return d.done.result()
+            got = d.done.result()
+            if own:
+                made[:] = own
+            return got
+    return _run(key, d, args)
+
+
+def _run(key: tuple[str, str, int, bool, bool, bool], d: _Draw, args: tuple[str, int, bool, bool]) -> dict[str, Any]:
+    """The draw `d`, whose turn it is."""
     with _lock:
         d.seen = seen = _stamp()
     try:
-        got = _draw(viewer, page, closed_rows, cards)
+        got = _draw(*args)
     except BaseException as e:
         _end(key, d)
         d.done.set_exception(e)
@@ -320,6 +357,73 @@ def read(viewer: str, page: int = 1, closed_rows: bool = True, cards: bool = Tru
     return got
 
 
+def _to_the_end(key: tuple[str, str, int, bool, bool, bool], d: _Draw, args: tuple[str, int, bool, bool]) -> None:
+    """The draw `d` on a thread of its own: in its turn, whether or not a read still waits for it."""
+    while not d.go.wait(_left(key)):
+        pass
+    try:
+        _run(key, d, args)
+    except Exception as e:  # noqa: BLE001  (a read still waiting raises it from d.done)
+        log.warning("home rows draw failed: %s", type(e).__name__)
+
+
+def _remember(key: tuple[str, str, int, bool, bool, bool]) -> None:
+    """Note that the key was read, and have the redrawing thread running. Called with _lock held."""
+    global _drawer
+    was = _asked.pop(key, None)
+    _asked[key] = (time.monotonic(), *(was[1:] if was else (None, 0.0)))
+    while len(_asked) > CACHE_MAX:
+        del _asked[next(iter(_asked))]
+    if _drawer is None or not _drawer.is_alive():
+        _drawer = threading.Thread(target=_keep_drawn, name="home-rows-drawer", daemon=True)      # daemon: it ends with the process
+        _drawer.start()
+
+
+def _keep_drawn() -> None:
+    """For as long as the process runs: after a write, redraw the keys read lately, one at a time, the longest undrawn first."""
+    while True:
+        time.sleep(POLL_SECONDS)
+        try:
+            with _lock:
+                _redraw_due()
+        except Exception as e:  # noqa: BLE001  (the next look tries again)
+            log.warning("home rows redraw not started: %s", type(e).__name__)
+
+
+def _redraw_due() -> None:
+    """Start the one due background draw, if any. Called with _lock held."""
+    global _redrawing
+    now = time.monotonic()
+    for k in [k for k, v in _asked.items() if now - v[0] >= ASKED_SECONDS]:
+        del _asked[k]
+    last = _redrawing
+    if not _asked or (last and not last.done.done() and now - last.since < HUNG_SECONDS):
+        return
+    seen = _stamp()
+    due = []
+    for key, (_at, tried, tried_at) in _asked.items():
+        new = _newest.get(key)
+        if key not in _draws and tried != seen and (new is None or new[3] != seen):      # `tried`: a draw that failed waits for the next write
+            since = max(new[0] if new else 0.0, tried_at)
+            if now - since >= REDRAW_AFTER:
+                due.append((since, key))
+    if not due:
+        return
+    key = min(due, key=lambda x: x[0])[1]
+    _asked[key] = (_asked[key][0], seen, now)
+    d = _redrawing = _Draw()
+    _draws[key] = [d]
+    _start(d)
+    threading.Thread(target=contextvars.Context().run, args=(_redraw, key, d), name="home-rows-redraw", daemon=True).start()      # no request's: the key says all a draw takes
+
+
+def _redraw(key: tuple[str, str, int, bool, bool, bool], d: _Draw) -> None:
+    from stackshot.web import i18n as _i18n
+    lang, viewer, page, closed_rows, cards, links = key
+    with _i18n.use(lang), _board_home.use_links_open(links):
+        _to_the_end(key, d, (viewer, page, closed_rows, cards))
+
+
 def _stamp() -> tuple[int, int, int]:
     """What a kept copy or a draw must still match: clear(), a drop of the kept home, this process's item writes."""
     from stackshot.core import store as _store
@@ -327,8 +431,13 @@ def _stamp() -> tuple[int, int, int]:
 
 
 def _end(key: tuple[str, str, int, bool, bool, bool], d: _Draw, seen: tuple[int, int, int] | None = None, got: dict[str, Any] | None = None) -> None:
-    """A draw is over: its place goes to the queued one, and its rows are kept unless it failed, was given up, or something was written since it began."""
+    """A draw is over: its place goes to the queued one, and its rows are kept unless it failed, was given up, or something was written since it began. Its rows are the key's newest (`read`'s fallback) whatever was written while it ran, unless clear() was called or a later draw has finished."""
     with _lock:
+        if got is not None and seen[0] == _gen and (key not in _newest or d.since >= _newest[key][0]):
+            _newest.pop(key, None)
+            _newest[key] = (d.since, time.time() - (time.monotonic() - d.since), got, seen)
+            while len(_newest) > CACHE_MAX:
+                del _newest[next(iter(_newest))]
         q = _draws.get(key)
         if not q or q[0] is not d:
             return
@@ -347,6 +456,7 @@ def clear() -> None:
     with _lock:
         _gen += 1
         _kept.clear()
+        _newest.clear()
 
 
 def _whole(d: Any) -> list[tuple[str, list]] | None:
@@ -519,7 +629,7 @@ def _plain(r: Any, board: str, name: str) -> str:
         bare = re.sub(r"<a(?: [^<>]*)?>", lambda m: m.group() if parse("<li>" + m.group() + "x</a></li>") is not None else "<a>", r)
         if parse(bare) is not None:
             return bare
-        text = " ".join(html.unescape(_TAG.sub(" ", r)).split())
+        text = one_line(html.unescape(_TAG.sub(" ", r)))
         text = _CTRL.sub("", text)[:2000]
         row = f'<li class="irow hrow"><span class="hgoal">{html.escape(text)}</span></li>'
         if text and parse(row) is not None:

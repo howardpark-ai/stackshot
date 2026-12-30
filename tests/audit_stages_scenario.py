@@ -245,10 +245,10 @@ Covers, from the findings log and the run records the audits already write (audi
         r = c.get("/audits")
         h = r.text; w = text_of(h)
         check("GET /audits: 200 as HTML, not cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers.get("cache-control") == "no-store", (r.status_code, r.headers))
-        check("the page: the title, an h1 'Audits' and the three paces", "<title>Audits ·" in h and h.count("<h1>Audits</h1>") == 1
+        check("the page: the title, an h1 'Audits' and the three paces", "<title>Audits - stackshot</title>" in h and h.count("<h1>Audits</h1>") == 1
               and all(x in w for x in ("Every minute", "Every 10 minutes", "05:00")), w[:400])
         check("the groups: eight folds in the catalog's order, each with its number of audits", re.findall(r'<details class="audg"><summary><span class="agn"><b>([^<]+)</b>', h) == NAMES
-              and re.findall(r'<span class="anum">(\d+) audits</span>', h) == [str(len(g["audits"])) for g in ov.GROUPS] and "59 audits in 8 groups." in w, re.findall(r'<span class="anum">(\d+) audits', h))
+              and re.findall(r'<span class="anum">(\d+) audits</span>', h) == [str(len(g["audits"])) for g in ov.GROUPS] and "60 audits in 8 groups." in w, re.findall(r'<span class="anum">(\d+) audits', h))
         nums = re.findall(r'<span class="anum(?: hit)?">((?:\d+ found)|not logged|log off)</span>', h)
         check("the groups' findings in 24 hours from the log: 1, 3, 2, 1, 1, 1, and 'not logged' (never a zero) for the two that keep no log", nums == ["1 found", "3 found", "2 found", "1 found", "1 found", "1 found", "not logged", "not logged"], nums)
         check("a group with findings is marked (hit), a group without a log is not", h.count('<span class="anum hit">') == 6 and "0 found" not in h)

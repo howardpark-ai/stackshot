@@ -157,7 +157,7 @@ def _own_address(cfg: dict[str, Any] | None) -> str:
         return ""
 
 
-SITE_PREFIX = "stackshot: "                  # the words before a board's name in its header and its tab; the installed app's own name stays "stackshot"
+SITE_PREFIX = "stackshot: "                  # the words before a board's name in Board.title, which a page's header splits into `stackshot` and a tag; the installed app's own name stays "stackshot"
 
 
 def own_name(cfg: dict[str, Any] | None = None) -> str:
@@ -173,7 +173,7 @@ def own_name(cfg: dict[str, Any] | None = None) -> str:
 
 
 def site_title(cfg: dict[str, Any] | None = None) -> str:
-    """The title of the board's header and tab: `stackshot: <own_name>`; "" when the board has no record to read it from (the caller then uses the config's `[instance] title`)."""
+    """The board's title in text: `stackshot: <own_name>` (a page's tab is web/page_title.py's, its header ui/render_chrome.py's); "" when the board has no record to read it from (the caller then uses the config's `[instance] title`)."""
     n = own_name(cfg)
     return SITE_PREFIX + n if n else ""
 
@@ -230,6 +230,19 @@ def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple
             continue
         out.append((name, _addresses.resolve(name, b.address if b is not None else "", file.get(name, ""))))
     return tuple(out)
+
+
+def rights_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[Any, ...]:
+    """What the members say of the member who signs in as `address` that decides what may be shown to them (() for none): the key, the boards, the addresses and the admin mark. web/kept_rows.py serves a copy only while this is as it was."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file:
+        return ()
+    records = _read_members(s.members_file)
+    who = _files.member_of_address(records, address)
+    if not who:
+        return ()
+    r = records[who]
+    return who, r.boards, r.emails, r.admin, r.unhosted
 
 
 def member_key_of(address: str, cfg: dict[str, Any] | None = None) -> str:

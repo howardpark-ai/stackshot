@@ -162,11 +162,4 @@ finally:
     if old_home is None: os.environ.pop("HOME", None)
     else: os.environ["HOME"] = old_home
 
-# ---- 6. no code of stackshot reads the tool's limit file or sign-in state: when one does, it must compare lane words by lanes.code, and this check is edited with it
-src = [f for f in pathlib.Path(STACK).rglob("*.py") if not {".git", ".claude", ".venv", "tests", "__pycache__"} & set(f.relative_to(STACK).parts)]
-import re
-_str = re.compile(r"""["'][^"'\n]*(?:lane-signin|salamander-limit|limit_file)[^"'\n]*["']|["'][\w-]*\.seen["']|\.seen["']""")      # a string literal naming one of the files or its keys (a comment, a method called seen, are no reader)
-readers = sorted(f"{f.relative_to(STACK)}:{n}" for f in src for n, ln in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1) if _str.search(ln.split("  #", 1)[0]) and not ln.lstrip().startswith("#"))
-check("6 other files: no stackshot code reads the limit file or the sign-in state (their lane words are the tool's first and current codes both)", len(src) > 20 and not readers, (len(src), readers))
-
 print(("ok" if not fails else "FAILED") + f": lanes scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

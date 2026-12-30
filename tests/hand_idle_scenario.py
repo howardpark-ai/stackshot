@@ -100,8 +100,8 @@ from stackshot.audit import hourly as HR, hand_idle as HI, silence as SL, agent_
 from stackshot.waits import stall as ST, handoff as HO
 from stackshot.audit import hourly_log as HL
 _env.no_publish()
-_web_page_debts._owing_note = lambda debtor: ""
-telling.PUSH = [sys.executable, "-c", "pass"]
+_env.no_owing_note()
+_env.no_push()
 class _Clock:
     """The server's `time` module for the saves below: the pass is given its `now`, and the saves stamp from the server's own clock."""
     t = None
@@ -1044,7 +1044,7 @@ sleep_reset()
 # ================================================================ 13. a front agent's idle item: its mover is told, the item stays; every gate that skips an idle line is named once an hour
 def front_told(act=90, **kw):
     """A front agent's item (a step of its own open) idle for `act` minutes → the ids the mover tell tells."""
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"; put(1, mover="home-main", act=act, **kw); return mtick()
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); panes["team-back"] = "idle"; put(1, mover="home-main", act=act, **kw); return mtick()
 def probe_front_tell():
     got = front_told(); on(); hand = tick(); off()
     msg = to_mover("home-main")
@@ -1068,14 +1068,14 @@ def probe_front_renamed_text():
     return len(one) == 1 and "update it or hand it back" in one[0] and "no write for over an hour" not in one[0]
 check("13 an item of a non-front mover is told as before", probe_front_renamed_text() is True)
 def probe_skip_log():
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, act=50)
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); put(1, act=50)
     with _Err() as e1: mtick()
     with _Err() as e2: mtick(now0 + 10 * MIN)
     with _Err() as e3: mtick(now0 + 61 * MIN)
     return (e1.text.count("a1 idle line, left alone: under a full hour without activity") == 1 and "left alone" not in e2.text and "left alone" not in e3.text and len(to_mover()) == 1 and mover_of(1) == "home-peer")
-check("13 an idle line the pass leaves alone for the hour of silence is named once, not again within the hour", probe_skip_log() is True)
+check("13 an idle line the pass leaves alone for the hour of silence is named once, not again while it stands", probe_skip_log() is True)
 def probe_skip_log_front():
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
     try:
         put(1, mover="home-main", act=90)
         with _Err() as e1: mtick()
@@ -1083,10 +1083,10 @@ def probe_skip_log_front():
         with _Err() as e3: mtick(now0 + 61 * MIN)
     finally: _cfg.CFG["audit"].pop("mover_tell", None)
     g = "a1 idle line, left alone: front agent with its own step open"
-    return e1.text.count(g) == 1 and g not in e2.text and e3.text.count(g) == 1 and sent == []
-check("13 the front gate is named once an hour, with mover_tell off too (no message goes out)", probe_skip_log_front() is True)
+    return e1.text.count(g) == 1 and g not in e2.text and g not in e3.text and sent == []
+check("13 the front gate is named once, with mover_tell off too (no message goes out)", probe_skip_log_front() is True)
 def probe_skip_log_none():
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear()
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear()
     put(1, mover="home-main", act=90, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": "Audit 10:00: ok", "kind": "audit_ok"}]}); put(2, act=90, idle_line=False)
     with _Err() as e: mtick()
     return "left alone" not in e.text
@@ -1132,7 +1132,7 @@ def probe_handon_same_tick():
     return (got_skip and order == ["handon", "pickup", "tell"] and seen == [{"a1"}]) or (got_skip, order, seen)
 x13 = probe_handon_same_tick(); check("13 an item the front hand-on acted on at this tick is not told at the same tick: the tell runs after the hand-on and the pick-up and is given what they acted on", x13 is True, x13)
 def probe_log_when_told():
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=90)
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); put(1, mover="home-main", act=90)
     with _Err() as e: got = mtick()
     return got == ["a1"] and "left alone" not in e.text
 check("13 a front agent's item that is being told is not logged as left alone", probe_log_when_told() is True)
@@ -1174,7 +1174,7 @@ x13 = probe_handon_after_tell(); check("13 a front item its mover was told of (\
 def simulate(free_from, front_from=6000.0, hours=8):
     """A front agent's item idle from 50 minutes before t0 that its agent never touches, run through the hand-over, the front hand-on, the pick-up, the mover tell and the busy-stretch tell (the real functions, in the audit tick's order) every
     600 s for `hours`, each pass reading the clock on its own (a second later than the one before). → (the (second, tag, text) of every message to the front agent, the second the item reached a builder or None)."""
-    wipe(); off(); on(); fp_marks_clear(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=50)
+    wipe(); off(); on(); fp_marks_clear(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); put(1, mover="home-main", act=50)
     panes["team-aux"] = "busy"
     isf, nobody = (lambda m, p: m == "home-main"), (lambda w: False)
     msgs, went = [], None
@@ -1224,7 +1224,7 @@ def _tag13(text, state="in progress"): return {"text": text, "state": state, "ts
 def _st13(lines_, tags): return [{"text": ln, "status": "open", "by": "", "at": 0, **({"tag": _tag13(tg)} if tg else {})} for ln, tg in zip(lines_, tags)]
 def told_words(mover, lines_, tags, act=90):
     """The one message an idle item whose steps `lines_` carry the status lines `tags` sends its mover (a second open item 2 is there to wait for)."""
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); panes["team-back"] = "idle"
     put(2, mover="home-peer", act=5, idle_line=False)
     put(1, mover=mover, act=act, next="\n".join(f"{mover}: {x}" for x in lines_), steps=_st13([f"{mover}: {x}" for x in lines_], tags)); mtick()
     return [x[2] for x in to_mover(mover)]
@@ -1252,7 +1252,7 @@ check("13 …and a target that is not an open item gives no call (a wait is neve
 # newest audit line, which is the one below (the mover's pane idle, no subagent, no commit, review or CI in the hour); the mover is a stand-in front agent with a step of its own open.
 REAL_2750_LINE = "Audit 12:39: idle, nothing verified (the mover's pane is idle; no subagent is running for the mover; no commit, review or CI in the hour)"
 def real_2750(act=90):
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); panes["team-back"] = "idle"
     put(1, mover="home-main", act=act, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": REAL_2750_LINE, "kind": "audit_idle"}]})
     with _Err() as e: got = mtick()
     return got, e.text
@@ -1262,7 +1262,7 @@ def probe_2750_shape():
             ) or (got, [x[2] for x in msg], hand, mover_of(1), err)
 rule("14 shape of item 2750 (real audit line, front agent with a step of its own open, 90 minutes idle): the front agent is told, the item is handed to nobody", probe_2750_shape, [(HI, "_front_step_open", lambda m, mover, same=None: False)])
 def probe_2750_skip_log():
-    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); handoff_svc._SKIPPED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
     try:
         put(1, mover="home-main", act=90, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": REAL_2750_LINE, "kind": "audit_idle"}]})
         with _Err() as e: mtick()

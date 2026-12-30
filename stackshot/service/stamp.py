@@ -5,8 +5,8 @@ relay | event): what the board shows the item as. The stamp pass (`_stamp_one`, 
 the clock moves (the minute set's `phase_sweep` tick and a config reload). The project-id pass (`_pid_one`, `_unpid_one`, `_pid_write_op`) is the stamp pass's shape for `metadata.project_id`; its rules are in
 model/item_project_pass.py, which reads the file helpers of this module (`_stamp_open`, `_stamp_sha`, `_stamp_write`, `_stamp_pass_keep`) off the `S` it is given.
 
-`PassHost` is that `S` for the passes written against the server module (model/item_project_pass.py, model/last_activity_pass.py, waits/until_pass.py, waits/members_pass.py): a name they read is looked up when it is read, on the owners
-the host is given (this module, service/retire_passes.py, service/merge_progress.py, web/wiring.py's `PASS_NAMES`, web/server.py), so a suite that replaces one on its owner reaches the passes.
+`PassHost` is that `S` for the passes first written against the server module (model/item_project_pass.py, model/last_activity_pass.py, waits/until_pass.py, waits/members_pass.py): a name they read is looked up when it is read, on the owners
+the host is given (service/migrations.py `pass_host`: this module, service/retire_passes.py, service/merge_progress.py and the few names none of them carries), so a suite that replaces one on its owner reaches the passes.
 
 The publish is the surface's, reached through `Hooks` in service/passes_hooks.py, looked up when it runs. A suite that replaces a function or the clock of the pass sets it here (and `time` here, since this module
 reads its own).
@@ -25,7 +25,6 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import readonly as _ro
-from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project_pass as _ipp
 from stackshot.model import migration as _mig
@@ -33,8 +32,8 @@ from stackshot.model import model as _model
 from stackshot.model.ids import _norm_id
 from stackshot.service import item_read as _item_read
 from stackshot.service import migrations as _migrations
-from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
+from stackshot.service.items import open_items as _open_items
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.store import _legacy_needs, _path
 from stackshot.model.item import is_open, meta_of
@@ -52,7 +51,7 @@ _pubmod = _Publish          # what `_ipp` reads off this module as its `S`
 
 
 class PassHost:
-    """The `S` of model/last_activity_pass.py, waits/until_pass.py and waits/members_pass.py (they read the stamp helpers, the retire reading and the server's own names off it): a name is looked up on each owner in turn when it is read."""
+    """The `S` of model/last_activity_pass.py, waits/until_pass.py and waits/members_pass.py (they read the stamp helpers, the retire reading and a few more names off it): a name is looked up on each owner in turn when it is read."""
 
     def __init__(self, *owners: Any) -> None:
         self._owners = owners
@@ -210,13 +209,7 @@ def _phase_sweep() -> list[str]:
     t0 = time.time()
     swept = diff = moved = refused = 0
     stamped: list[str] = []
-    for gid, _p in _item_files():
-        try:
-            it = _svcstore._load_open(gid)
-        except Exception:  # noqa: BLE001  — a file that vanished or does not read is left to the pass that owns it
-            continue
-        if it is None:
-            continue
+    for gid, _p, it in _open_items():                # a file that does not read is left to the pass that owns it
         meta = it.get("metadata")
         if not isinstance(meta, dict):
             continue

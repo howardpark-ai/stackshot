@@ -21,15 +21,7 @@ SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 tmp = _scratch.mkdtemp(prefix="itemopentest-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
-toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry, never the host's sala store
-for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
-                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
-toml = _instance.set_person(toml)       # the person the tools speak of
-(T / "stackshot.toml").write_text(toml, encoding="utf-8")
-(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+_env.write(tmp, toml, prefixes=True, person=True, sessions="sala")       # the fixture registry, never the host's sala store
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "sala/a", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
@@ -682,7 +674,8 @@ for tag, finish in (("Done", done), ("a note", lambda g: note(g, "it still shows
     for v_ in V[1:3]:
         asks(f"a version in the step, before {tag}: the newer version replaces the one on his list", g_, mk, v_, [v_])
     finish(g_); pushed.clear()
-    check(f"setup ({tag}): he answered, nothing of his is open, the item is an agent's", his_open(g_) == [] and meta_of(g_).get("state") != "your-step" and M.derive(item(g_)).mover != "Oliver" and meta_of(g_).get("item_sync_answered") is True, (meta_of(g_), steps_of(g_)))
+    left = mine(V[2]) if tag == "a note" else []      # a note ticks nothing: his step stays open for the agent to judge, and he answered all the same
+    check(f"setup ({tag}): he answered, the item is an agent's, and his step is open only under a note", his_open(g_) == left and meta_of(g_).get("state") != "your-step" and M.derive(item(g_)).mover != "Oliver" and meta_of(g_).get("item_sync_answered") is True, (meta_of(g_), steps_of(g_)))
     for n_, v_ in enumerate(V[3:], 1):
         untouched(f"after {tag}, repeat {n_} with another version leaves him alone", g_, mk, v_)
     by_builder(g_, next="home-sparrow-builder: watch the sync")
@@ -948,13 +941,14 @@ close(g_)
 
 # a finished item asks nothing, whatever the words of the step he finished or of the one sent now, with or without the records
 A1, A0 = "open Settings → Plugins and press Sync", "open Settings"
-for tag, answer_it in (("done", done), ("note", lambda g: note(g, "it still shows the old version"))):
+def noted_done(g): note(g, "it now shows the new version"); by_builder(g, done=["Oliver: " + A1])      # the agent that takes the item marks the step his note finished
+for tag, answer_it in (("done", done), ("note", noted_done)):
     for legacy in (False, True):
         mk = f"plugin_sync:arrow-{tag}-{int(legacy)}"; g_ = opened(mk, step=A1); label = f"arrow step, {tag}{', an item with no record of the step' if legacy else ''}"
         if legacy: forget(g_, *RECORD)
         answer_it(g_)
         if legacy: forget(g_, "item_sync_answered")      # answered before the key was kept: the finished line on the list says it
-        check(f"{label}: setup: his step is finished", his_open(g_) == [] and any(s_ == "done" and t.startswith("Oliver: " + A1) for t, s_ in steps_of(g_)) and (tag == "done" or any('→ "it still' in t for t, _s in steps_of(g_))), steps_of(g_))
+        check(f"{label}: setup: his step is finished", his_open(g_) == [] and any(s_ == "done" and t.startswith("Oliver: " + A1) for t, s_ in steps_of(g_)) and (tag == "done" or any('→ "it now' in t for t, _s in steps_of(g_))), steps_of(g_))
         untouched(f"{label}: the same words again ask nothing", g_, mk, A1)
         untouched(f"{label}: a newer, shorter step asks nothing", g_, mk, A0)
         close(g_)

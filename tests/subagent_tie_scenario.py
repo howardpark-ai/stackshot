@@ -429,6 +429,32 @@ fin("b0", [BGR("bgb000")], age=int(TIE.PARKED_S)); fin("b1", [BGR("bgb001")], ag
 got = run3()
 check("25 the parked window to the second: a pending task in a transcript written exactly 90 minutes ago (5400 seconds) still counts, one second more does not, one second less does (a task that never reported is believed for that long and no longer)", "b0" in got and "b1" not in got and "b2" in got, sorted(got))
 
+# 7. a subagent cut off by a shutdown: no flag, no interruption row, and the session started again in a new process
+import subprocess
+(T / "sessions").mkdir()
+def row(name, pid, start, sid=SID3):
+    (T / "sessions" / f"{name}.json").write_text(json.dumps({"pid": pid, "sessionId": sid, "startedAt": int(start * 1000), "kind": "interactive"}))
+wipe3(); parent(ASSIST)
+CUT = _res("Exit code 137\nThis command was cut off: it was killed while Claude Code was shutting down")
+fin("cut", [CUT], finished=None, age=1200)
+fin("quiet", [CUT], finished=None, age=5 * 3600)
+fin("parked", [BGR("bgs001")], age=1200)
+fin("woken", [CUT], finished=None, age=1200)
+fin("live", [], finished=None, age=60)
+parent(ASSIST, {"type": "user", "timestamp": iso(now0 - 30), "message": {"role": "user", "content": []}, "toolUseResult": {"resumedAgentId": "woken"}})
+ALL = ["cut", "live", "parked", "quiet", "woken"]
+check("26 with no registry row for the session nothing is claimed: each is still listed", sorted(run3()) == ALL, sorted(run3()))
+row("new", os.getpid(), now0 - 600)
+check("26 a subagent last written before the session's process started ended with the earlier process (the shutdown left it no flag): only the one that wrote since, and the one resumed since, still run",
+      sorted(run3()) == ["live", "woken"], sorted(run3()))
+row("older", os.getpid(), now0 - 6 * 3600)
+check("26 two live processes hold the conversation: the older start counts, so the older one's subagents are kept", sorted(run3()) == ALL, sorted(run3()))
+gone = subprocess.Popen([sys.executable, "-c", ""]); gone.wait()
+row("older", gone.pid, now0 - 6 * 3600)
+check("26 …a row left by a process that is gone says nothing", sorted(run3()) == ["live", "woken"], sorted(run3()))
+row("new", os.getpid(), now0 - 600, sid=SID2)
+check("26 …and a row of another conversation is not this one's start", sorted(run3()) == ALL, sorted(run3()))
+
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

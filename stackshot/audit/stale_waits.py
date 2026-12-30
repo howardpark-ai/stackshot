@@ -1,26 +1,6 @@
 """stale_waits.py: the check for defunct WAITING or PARKED items, one board per run (stackshot/audit/stale_waits_boards.py runs it for every board).
 
-THE QUESTION. A wait stands for some work or some event ("delete the snapshot on the 30th"). When that work is done by other means, or the reason is gone, the item stays open
-and nothing says so. The retired `obsolete-wait` audit suspected only a wait that cites a closed item or a project-page line newer than the wait, so a calendar wait whose stated work
-was long done was never a suspect (0 of 20 findings in 14 days). This check asks the wider question of every waiting item: "is the work this wait stands for already done, judged
-from the evidence?".
-
-STAGE 1, NO TOKEN (`signals`). Cheap signals ORDER the work and never limit it: a wait that cites a closed or superseded item, a project-page line newer than the wait, a wait whose end
-date is past or far off while every other step of the item is done. Every waiting item is judged, the most suspect first, within the per-run cap of calls.
-
-STAGE 2, ONE MODEL CALL PER CHANGED ITEM (`run`; the call and the reading of its answer are audit/stale_waits_judge.py). The evidence pack (`build_pack`) is the item's description, steps, wait fields and timeline, the Current state and the last timeline lines of its
-project page, and the state of every item it cites. The cache (<state>/stale-waits-cache.json, key = a digest of the pack) makes a call only when the pack changed or the last call is older than
-CACHE_DAYS days (or a DEFUNCT verdict of a closing board is due for its second look). The verdict is DEFUNCT, REWORD, LIVE or UNCLEAR with ONE quoted evidence line; a quote that is not in the pack
-(whitespace aside) downgrades the verdict to UNCLEAR. A failed call is logged and the run goes on.
-
-ACTING. `[stale_waits] mode`: "report" (the default; any other word but "close" or "off" reads as report) logs every verdict to <state>/stale-waits.jsonl and sends the digest; "close" also completes an
-item whose verdict is DEFUNCT on two runs at least 12 hours apart (the server's `stale-wait-close` write: service/stale_wait_close.py), with the reason and quote as outcome text and a timeline line.
-`[stale_waits] keeper`: a board whose record is kept by one named session: the check never closes there, it messages that session. REWORD, UNCLEAR and (where nothing closes) DEFUNCT go into ONE digest
-message per board, new findings only, nothing when nothing is new. It goes to the keeper, else to a builder this board names that is a live agent of this board (`recipient`). A finding counts as told only
-when a delivered digest has named it; until then every run sends it again (from the cache, with no model call).
-
-  python -m stackshot.audit.stale_waits [--dry-run]     one board (the one STACKSHOT_CONFIG names) -> exit 0; 1 when the run crashed or a digest was not delivered (a failed model call alone never
-                                                        fails the run)
+The module note is in docs/audit-modules.md. Warning: `[stale_waits] mode = "close"` completes items. Any word other than "close" or "off" reads as "report".
 """
 from __future__ import annotations
 
@@ -184,7 +164,7 @@ def build_pack(gid: str, item: dict[str, Any], cites: list[tuple[str, dict[str, 
     """The evidence the judge sees: one line per fact, so a quote is a whole line or a part of one. Nothing that changes with the clock is in it (its digest is the cache key)."""
     meta = _meta(item)
     lines = [f"ITEM {_gh.shown(gid)}: {_clip(item.get('subject'), 200)}"]
-    desc = [" ".join(ln.split()) for ln in str(item.get("description") or "").splitlines() if ln.strip()]
+    desc = [one_line(ln) for ln in str(item.get("description") or "").splitlines() if ln.strip()]
     lines += [f"description: {ln}" for ln in desc[:20]]
     for s in _steps.view(meta):
         lines.append(f"step ({s['status']}): {_clip(_steps.first_line(s['text']), 300)}")
@@ -270,7 +250,7 @@ def recipient() -> str:
     pages = _anc.registry()
     agents = {str(n) for e in pages.values() if isinstance(e, dict) and not e.get(_anc.LAID) for n in (e.get("agents") or {})}
     surface = _router.surface_names(pages)
-    named = (str(_cfg.get("audit", "builder") or "").strip(), _fields.get(_fields.BUILDER), _live.builder(_cfg.audit_project()))
+    named = (_cfg.AUDIT_BUILDER_SETTING.value(), _fields.get(_fields.BUILDER), _live.builder(_cfg.audit_project()))
     return next((n for n in named if n in agents and not _router.agent_gone(n, surface)), "")
 
 
@@ -433,7 +413,8 @@ def _read_items() -> dict[str, dict[str, Any]]:
     return items
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if set(argv) - {"--dry-run"}:
         print("usage: python -m stackshot.audit.stale_waits [--dry-run]", file=sys.stderr)
         return 2
@@ -450,4 +431,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
