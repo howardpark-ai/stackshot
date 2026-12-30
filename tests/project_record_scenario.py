@@ -87,6 +87,7 @@ _stored_roles.backfill(T / "store")
 from stackshot.web import server; from stackshot.service import mover_steps as _mover_steps; from stackshot.service import projects as _psvc; from stackshot.web.tools import route as _wt_route; from stackshot.model import ids as _model_ids
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import client_reads as client_reads_svc
+client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 from stackshot.service import messaging as _messaging
 from stackshot.anchors import anchors as _A
 from stackshot.service import store as _service_store
