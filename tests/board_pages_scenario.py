@@ -683,6 +683,28 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
         check("after the reader's own write no copy from before it: drawn first", " data-behind class=" not in r.text and _Count.calls == n6 + 2, _Count.calls)
         _web_board_home._BOARD_HOME.update(at=0.0, drawn=int(time.time() - _rt_board._BOARD_BEHIND_MAX_S - 5)); r = get("/")
         check("a copy older than the limit is drawn first", " data-behind class=" not in r.text and _Count.calls == n6 + 3, _Count.calls)
+        # a server that keeps the homes ready: a copy is current while nothing changed, however old; a change marks it and draws it behind
+        from stackshot.web import home_inputs as _inputs_mod
+        try:
+            _rt_board._KEEPING.update(on=True, inputs=None); _rel2.keep_units()
+            _web_board_home._BOARD_HOME.update(failed=0.0); _wapp._board_home_drop(); get("/"); joined(); n7 = _Count.calls
+            check("two readings with nothing changed are the same value", _inputs_mod.signature() == _inputs_mod.signature())
+            _web_board_home._BOARD_HOME.update(at=time.time() - 3600, drawn=int(time.time()) - 3600)
+            r = get("/")
+            check("an hour after its draw, nothing changed: the copy, unmarked, with no draw", " data-behind class=" not in r.text and _Count.calls == n7, (_Count.calls, n7))
+            item = next((T / "store/a").glob("*.json"))
+            os.utime(item, ns=(time.time_ns(), time.time_ns() + 1))
+            gate.clear(); r2.Board = _Slow
+            _rt_board._board_home_look()
+            r = get("/")
+            check("a file of the store written by another process: the held copy at once, marked, one draw queued", " data-behind class=\"old\" " in r.text and _Count.calls <= n7 + 1, (_Count.calls, n7))
+            gate.set(); joined(); r2.Board = _Count
+            r = get("/")
+            check("...and after that draw it is current again", " data-behind class=" not in r.text and _Count.calls == n7 + 1, (_Count.calls, n7))
+        finally:
+            gate.set(); r2.Board = _Count
+            _rt_board._KEEPING.update(on=False, inputs=None); _rel2._KEEP.update(on=False, at=0.0, got=None)
+        check("a marked copy shows no answer form on its rows, its place kept", "body:has(#rendered[data-behind]) li.irow form.hanswer{visibility:hidden}" in get("/").text)
         # the release units: a server that keeps them does not ask systemctl again inside a draw
         asked, was = [], _rel2._run
         _rel2._run = lambda argv: (asked.append(argv), "")[1]

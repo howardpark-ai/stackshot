@@ -321,6 +321,15 @@ with group("the server"):
         check("…and member-b after it still reads their own", ids(get("/", BEA).text, "your-move") == [3, 4, 5])
         board_home._board_home_drop()
         check("a drop clears every viewer's draw", slots and all(s["at"] == 0.0 for s in slots.values()) and board_home._BOARD_HOME["at"] == 0.0, [(k, s["at"]) for k, s in slots.items()])
+        # a copy handed over marked, after another's write, is the reader's own too
+        get("/", ADA); get("/", BEA)
+        board_home._board_home_drop(serve_behind=True)
+        a, b = get("/", ADA), get("/", BEA)
+        for t in threading.enumerate():
+            if t.name == "home-draw":
+                t.join(60)
+        check("each member's marked copy is their own", " data-behind class=" in a.text and ids(a.text, "your-move") == [1, 6, 2] and " data-behind class=" in b.text and ids(b.text, "your-move") == [3, 4, 5], (ids(a.text, "your-move"), ids(b.text, "your-move")))
+        board_home._board_home_drop()
         # the render stamp and the background draw are the viewer's own
         def drawn():
             for t in threading.enumerate():

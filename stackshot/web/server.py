@@ -387,5 +387,6 @@ if __name__ == "__main__":
     _pubmod.serving()                   # this process is the server: its publishes ask nothing about the host (web/publish.py)
     _start_background()
     print(_start_report(), file=sys.stderr, flush=True)
+    _board_pages.keep_ready()           # the first copies of the home before the first request (bounded), then kept at each change
     import anyio
     anyio.run(_serve)                   # = mcp.run(transport="http", …), plus the SIGHUP handler on its loop
