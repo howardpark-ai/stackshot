@@ -475,6 +475,7 @@ HINTS: dict[str, str] = {
     "message: not-own-session": "a message on this connection goes to one of this board's own sessions (the sessions listing shows them) or a page of this board as projects/<slug>.",
     "message: not-own-sender": "a message on this connection is sent under your own name or an agent listed as yours.",
     "message: no-board-keeper": "write to one of this board's own sessions (the sessions listing shows them): no agent of this board keeps the page named.",
+    "message: unproven-personal-send": "send to a personal board's agent from a session signed in with its own agent key, as sender= that agent, or put the request on a board item.",
     "message: cross-board-skips-front": "send work for another board to its front agent, which the refusal names; a note that asks nothing takes fyi=true, an answer takes reply_to=.",
     "message: unknown-transcript-id": "address a pane by its name, or a cloud session by its cse_ id; a transcript id reaches only a pane some machine reports.",
     "message: front-not-held": "what asks nothing of the user does not go to a front agent: put it on the item it concerns, or send it to the project page.",

@@ -60,6 +60,7 @@ from stackshot.service import agent_names as _agent_names
 from stackshot.service import background_want as _want
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import request_item as _request_item_svc
+from stackshot.service import sender_proof as _proof
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
@@ -279,6 +280,21 @@ class Refused(ToolError):
     def __init__(self, kind: str, msg: str) -> None:
         super().__init__(msg)
         self.kind = kind
+
+
+def _need_proof(sender: str, to: str, auth: str) -> None:
+    """A send to a personal board's agent from a board that asks for proof (service/sender_proof.py): refused when the call's key does not prove the sender."""
+    if why := _proof.refusal(sender, to, auth):
+        raise Refused("unproven-personal-send", why)
+
+
+def _proven(line: str) -> str:
+    """A held line with the server's words on the proven sender after it, where the call needed them."""
+    said = _proof.footer()
+    if not said:
+        return line
+    tail = f"\n— {said}"      # an overlong line is cut before the server's words, never through them: what is left last is the server's
+    return _held.cut_whole(_held.keep_whole(line), _held.WHOLE_MAX - len(tail)) + tail
 
 
 class _Retired(Refused):
@@ -924,11 +940,11 @@ def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
 
 def _hold_at_door(passed: "_Pass", text: str, sender: str, who_: str, why: str) -> str:
     """The door's send to the back session failed: hold the message for that session's next turn and say so; refused to the sender when nothing can hold it."""
-    held = _held.enabled() and _held.add(_held.key_of(passed.to), "fyi", f"[stackshot message] from {who_}, for {passed.front}: {text}", sender=sender, whole=True)
+    held = _held.enabled() and _held.add(_held.key_of(passed.to), "fyi", _proven(f"[stackshot message] from {who_}, for {passed.front}: {text}"), sender=sender, whole=True)
     print(f"front door: the send to {passed.to} failed ({_clip_line(why, 120)}); {'held for its next turn' if held else 'not held, the sender is refused'}, not sent to {passed.front}", file=sys.stderr, flush=True)
     if not held:
         raise Refused("door-not-held", f"Delivery failed: {passed.to}, {passed.front}'s back session, could not take this ({_clip_line(why, 120)}) and it could not be held; it was not sent to {passed.front}. Send it again.")
-    return f"Held for {passed.to}, {passed.front}'s back session, which could not take it now; it arrives with that session's next turn and was not sent to {passed.front}."
+    return f"Held for {passed.to}, {passed.front}'s back session, which could not take it now; it arrives with that session's next turn and was not sent to {passed.front}." + _proof.waiting(passed.to)
 
 
 def _reroute_at_door(rerouted: "_Pass | _Hold | None", to: str, text: str, sender: str, front: str, project: str) -> "_Pass | _Hold | None":
@@ -1660,6 +1676,7 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     id_tokens = (_MSG_ID.set("m-" + secrets.token_hex(4)), _REPLY_TO.set((reply_to or "").strip())) if outer else None      # one id for the call, whatever it is passed on through
     cross_tokens = None
     cross, warned = None, ""
+    proof_token = _proof.begin() if outer else None
     try:
         if outer and not (no_self and sender == to.strip()):
             cross, warned, turn = _cross_board(to.strip(), text.strip(), sender.strip(), auth, origin, fyi and not _members.is_member(sender), question, reply_to or "")
@@ -1682,6 +1699,8 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
         if cross_tokens:
             _CROSS_TURN.reset(cross_tokens[1]); _CROSS.reset(cross_tokens[0])
         _NOTES.reset(token)
+        if proof_token:
+            _proof.end(proof_token)
         if id_tokens:
             _REPLY_TO.reset(id_tokens[1]); _MSG_ID.reset(id_tokens[0])
     if notes:
@@ -1751,6 +1770,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         if not _scope.own(ref):      # one text whether or not such a session exists
             raise Refused("not-own-session", f"Refused: {_clip_line(ref, 80)!r} is not a session of this board. A message on this connection goes only to one of this board's own sessions (the sessions tool lists them) "
                                              f"or to a page of this board (projects/<slug>).")
+    if not re.match(_cfg.page_dirs_re() + "/", to):
+        _need_proof(sender, to, auth)          # a page is asked about its keeper, below
     if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
         raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")
     fyi = bool(fyi) and not _members.is_member(sender)
@@ -1799,7 +1820,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         try:
             got = _message(reported.to, raw, sender, auth, origin, fyi, question, False)      # no handover naming: the text was not a hand-over of an item, so the agent is named in no item's needs and no mover is told
         except ToolError as e:
-            if str(e).startswith("Delivery failed: timed out"):          # the push may have gone out all the same: holding it too could deliver it twice, so the failure goes back to the sender as it is
+            if getattr(e, "kind", "") == "unproven-personal-send" or str(e).startswith("Delivery failed: timed out"):          # the push may have gone out all the same: holding it too could deliver it twice, so the failure goes back to the sender as it is
                 raise
             if reported.door:          # the send itself failed: held for the back session's next turn, and never sent to the front agent
                 return _hold_at_door(reported, raw, sender, who_=_msg_label(sender, idx), why=str(e))
@@ -1836,6 +1857,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if isinstance(reported, _Hold):
         if reported.to:          # a message to a project page, held for the front agent its first line names
             to = ref = reported.to
+            _need_proof(sender, to, auth)
         hold_why, hold_project, hold_tail, hold_kind, hold_say, reported = reported.why, reported.project, reported.tail, reported.kind, reported.say_why, None
     if reported:
         return reported
@@ -1853,6 +1875,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         kept = _telling.stand_in_keeper(key)      # the page's keeper (its builder, else its -main agent; its hub's, else the scope's general one for a page with none): used only when the notice cannot be recorded
         if not kept:
             raise Refused("no-keeper", f"Refused: no agent can take a message for {key}: the page and its hub list no user-facing agent, and the scope's general front agent ([router] general_*) is on no page")
+        _need_proof(sender, kept, auth)
         try:
             nid = _routing.record(key, kind="message", to="" if pilot else _session_id(kept), label=f"message to {key}", who=who, text=text, target="project-wide", pilot=pilot, live=pilot,
                                   hold="fyi" if fyi else "")
@@ -1904,7 +1927,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                             "which it shows as the sender of its own messages and as the creator of its board items (the sessions tool lists those); until it has done either, "
                             "stackshot cannot reach it. A pane started in the last few minutes on another machine appears at that machine's next heartbeat: address it by name then.")
     if (fyi or hold_why) and not held and (front_fyi or hold_why or _front_fyi_name(to, raw, idx)):         # an fyi to a front agent starts no turn, from a session or a script: the front gate files it for his next turn, or holds it; so does a message _gate_front held
-        held_text = f"[stackshot message] from {held_who}: {text}"
+        held_text = _proven(f"[stackshot message] from {held_who}: {text}")
         fmember = _front_member(_sr._role_name(_anc.session_roles(), to, str((idx.get(to) or {}).get("name") or "")) or to)      # the member the front agent acts as, named in what the sender is told
         fwho, fmark = fmember.name, _members.for_mark(fmember)
         verdict, why_ = _telling.front_fyi(to, held_text, ",".join(_agent_names._item_refs(raw)), whole=True)
@@ -1930,16 +1953,16 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             if filed:
                 lead_ = "(fyi: it asks nothing, so it starts no turn)" if fyi and not hold_say else f"({hold_why}, so it starts no turn)"
                 return (f"held for {to}'s next turn {lead_} — it is handed over with the first turn {to} takes, whatever causes it, once, "
-                        f"oldest first; an open item it names gets a History line. " + (hold_tail or f"If it does ask something of {fwho}, send it again without fyi, its first line carrying {fmark}."))
+                        f"oldest first; an open item it names gets a History line. " + (hold_tail or f"If it does ask something of {fwho}, send it again without fyi, its first line carrying {fmark}.") + _proof.waiting(to))
             if origin:          # a script reads the status, not the sentence: an fyi that could not be held is a failure to it, as it was before the gate took a script's fyi
                 raise Refused("script-fyi-not-held", f"Refused: {to} is a front agent whose hook cannot fetch held lines, so an fyi cannot be held for its next turn and nothing was sent to its pane. "
                                 f"An open item the text names has it on its History, and the message log has it. Send it to the project's page key (to=projects/<slug>), which the router rules, "
                                 f"or, when it asks something of {fwho}, send it without fyi with {fmark} on its first line.")
             return (f"not passed on — {to} is a front agent, {'an fyi' if fyi else 'a message that is not for ' + fwho} starts no turn there, and the message could not be held for its next turn ({why_}). {to}'s pane was not given it; "
                     f"an open item it names has it on its History, and the message log has it. If {to} must have it, put it on an item (update, complete), or send it again without fyi, "
-                    f"its first line carrying {fmark}, when it asks something of {fwho}.")
+                    f"its first line carrying {fmark}, when it asks something of {fwho}." + _proof.waiting(to))
     if fyi and not held and _agent_names._back_agent(to, idx):         # an fyi to a background agent starts no turn; it is handed over with the next one (it names the agent in no item's needs: it asked nothing)
-        if _telling.hold_notice(to, f"[stackshot message] from {held_who}: {text}", "fyi", sender=who, whole=True):
+        if _telling.hold_notice(to, _proven(f"[stackshot message] from {held_who}: {text}"), "fyi", sender=who, whole=True):
             try:
                 MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
                 with open(MSG_LOG, "a", encoding="utf-8") as f:
@@ -1948,7 +1971,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             except Exception:  # noqa: BLE001
                 pass
             return (f"held for {to}'s next turn (fyi: it asks nothing, so it starts no turn) — it is handed over with the first turn {to} takes, whatever causes it, once, "
-                    "oldest first; it names no item in its needs. If it does ask something, send it again without fyi.")
+                    "oldest first; it names no item in its needs. If it does ask something, send it again without fyi." + _proof.waiting(to))
     now = dt.datetime.now(_hooks().zone()).strftime("%Y-%m-%d %H:%M %Z")
     first_one = _members.first_name()      # an agent-to-agent text names no member of a board of several: it is read by a session that may belong to any of them
     runs_for, works_for = _alone_or(f"for {first_one}", "for this board"), _alone_or(f"working for {first_one}", "working on this board")
@@ -1974,6 +1997,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
            + (f"Reply with the message tool (to={sender!r}, …)." if _reachable(sender, idx)
               else f"The sender's label {sender!r} is not a session stackshot can deliver to, so a reply through the message tool will not reach it."))
     )
+    if proven_ := _proof.footer():          # the server's words, after everything the sender wrote
+        envelope += f" {proven_}"
     try:
         if held:
             _router_live.stash(nid, envelope); outcome, err = "held for the router", ""
@@ -2012,7 +2037,10 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                 "a reply, if any, comes back through the message tool to " + repr(sender) + ". "
                 + (f"NOT PASSED ON: you move {own} yourself, so this reaches no one; to hand the step on, write the item (update: reword the step to its session, or set mover). " if own else "")
                 + (f"A script reads the ruling with client.py get notice {nid}; " if origin else "") + f'get(item_id="{nid}") shows its ruling'
-                )
+                + _proof.waiting(to))
+    row = idx.get(to) or max((r for r in idx.values() if r.get("name") == to), key=lambda r: str(r.get("seen", "")), default=None)
+    if not outcome.startswith("delivered") or (row and (row.get("gone") or _lv.sleeping(row))):      # a proven sender is told that nobody has read it
+        named += _proof.waiting(to)
     if outcome.startswith("delivered"):
         return f"{outcome} — arrives as a labelled [stackshot message] turn" + ("" if origin else f"; the reply, if any, comes back through the message tool to {sender!r}") + named
     if outcome.startswith("queued (paused"):
