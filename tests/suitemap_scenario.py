@@ -1883,6 +1883,7 @@ for label, table in (("as recorded, release and release_queue measured at three 
     else:
         check(f"shard balance ({label}): no shard is planned over {BALANCE} times the median shard", max(ld) <= BALANCE * median(ld), ld)
 y = yaml.safe_load(open(os.path.join(SCR, "..", ".github", "workflows", "tests.yml"), encoding="utf-8"))
+SUITES_NAME = "${{ github.event.pull_request.draft == true && 'draft check (suites not run)' || 'suites' }}"
 pj, mj, uj = y["jobs"]["shards"], y["jobs"]["measure"], y["jobs"]["suites"]
 plan_step = next(st for st in pj["steps"] if st.get("id") == "plan")
 measure_step = next(st for st in mj["steps"] if st.get("name") == "run this shard's suites")
@@ -1912,8 +1913,8 @@ check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n>
       report_step["uses"].startswith("actions/upload-artifact@") and report_step["with"]["name"] == "suiterun-shard-${{ matrix.shard }}" and report_step["with"]["path"] == ".suitemap/run-${{ matrix.shard }}.json"
       and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 2
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
-check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
-      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "route", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
+check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`), and is named `suites` except on a draft",
+      sorted(uj["needs"]) == ["changes", "client-probe", "fast-check", "measure", "proof", "route", "shards", "start-set"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and uj["name"] == SUITES_NAME
       and suites_steps.index("the shards' reports") < suites_steps.index("check that every suite ran") < suites_steps.index("run every suite, measured"), (uj.get("needs"), suites_steps))
 reports_step = next(st for st in uj["steps"] if st.get("name") == "the shards' reports")
 check_step = next(st for st in uj["steps"] if st.get("name") == "check that every suite ran")
@@ -1945,13 +1946,14 @@ check("verdict step: without a proof, the plan, the shards and the check that ev
 import tomllib
 push_on = y[True]["push"]["branches"]   # YAML 1.1 reads the key `on` as True
 mq = tomllib.load(open(os.path.join(SCR, "..", ".github", "mergequeue.toml"), "rb"))
-def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=False):
+def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=False, draft=False):
     """the value of an `if:` expression of tests.yml for an event, a ref and the proof job's verdict: the subset of the expression language the file uses (== and != on github.event_name and github.ref, startsWith(github.ref, …), &&, ||, parentheses, always(), !cancelled(), `hashFiles(…) != ''`, taken as true: the map exists, `needs.proof.outputs.proven == 'true'` read as `proven`, `needs.shards.result == 'success'` as `shards_ok`, `needs.changes.result == 'success'` as true, `needs.shards.outputs.large (==|!=) 'true'` as `large` (the plan job's verdict on a pull request's selection), `runner.environment == 'github-hosted'` as true, and a step's outcome or output named in a comparison taken as the success path)"""
     e = " ".join(str(expr).split("#")[0].replace("${{", " ").replace("}}", " ").split())
     e = e.replace("!cancelled()", "True").replace("always()", "True")
     e = re.sub(r"hashFiles\([^)]*\) != ''", "True", e)
     e = re.sub(r"startsWith\(github\.ref, '([^']*)'\)", lambda m: repr(ref.startswith(m.group(1))), e)
     e = re.sub(r"github\.event\.pull_request\.draft == false && github\.event\.action != 'synchronize'", repr(bool(ready)), e)   # the one full run of a ready pull request (not a draft, and not a push to it): `ready`
+    e = e.replace("github.event.pull_request.draft != true", repr(not draft))
     if "pull_request.draft" in e: raise ValueError(f"a draft test outside the full-run form: {expr!r}")
     e = re.sub(r"github\.event_name (==|!=) '([^']*)'", lambda m: repr((event == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"github\.ref (==|!=) '([^']*)'", lambda m: repr((ref == m.group(2)) == (m.group(1) == "==")), e)
@@ -1978,10 +1980,10 @@ MEASURED_ONLY = ["the shards' reports", "check that every suite ran", "run every
 SHARDS_REPORTS = ["the shards' reports", "check that every suite ran"]   # a proven push to main has no shards, so no reports to download and check
 SELECTION, MANUAL = "run the suites the change reaches", "run the suites named, or every suite"
 SHARDED = "run the selection, sharded"   # a large pull request selection's verdict, in the suites job
-def what_runs(event, ref, proven=False, large=False, shards_ok=True, ready=False):
-    step = {st.get("name"): holds(st.get("if", "True"), event, ref, proven, large, ready=ready) for st in uj["steps"]}
-    return {"proof": holds(prj.get("if", "True"), event, ref, proven, large, ready=ready), "shards": holds(pj.get("if", "True"), event, ref, proven, large, ready=ready), "measure": holds(mj.get("if", "True"), event, ref, proven, large, ready=ready),
-            "suites job": holds(uj["if"], event, ref, proven, large, ready=ready), "measured steps": [n for n in MEASURED_ONLY if step[n]], "selection": step[SELECTION], "manual": step[MANUAL], "sharded": step[SHARDED]}
+def what_runs(event, ref, proven=False, large=False, shards_ok=True, ready=False, draft=False):
+    step = {st.get("name"): holds(st.get("if", "True"), event, ref, proven, large, ready=ready, draft=draft) for st in uj["steps"]}
+    return {"proof": holds(prj.get("if", "True"), event, ref, proven, large, ready=ready, draft=draft), "shards": holds(pj.get("if", "True"), event, ref, proven, large, ready=ready, draft=draft), "measure": holds(mj.get("if", "True"), event, ref, proven, large, ready=ready, draft=draft),
+            "suites job": holds(uj["if"], event, ref, proven, large, ready=ready, draft=draft), "measured steps": [n for n in MEASURED_ONLY if step[n]], "selection": step[SELECTION], "manual": step[MANUAL], "sharded": step[SHARDED]}
 def expected(kind, queue_suites):
     return {**expected_before(kind, queue_suites), "sharded": kind == "a large pull request"}
 def expected_before(kind, queue_suites):
@@ -2004,7 +2006,7 @@ def expected_before(kind, queue_suites):
     return {"proof": False, "shards": False, "measure": False, "suites job": True, "measured steps": [], "selection": not manual, "manual": manual}
 check("mergequeue.toml and tests.yml agree on the queue: `suites` is all or select, queue_prefix starts with the `queue/` the push trigger lists and ends with /, and the check mq reads (`required`) is the job named `suites`",
       mq.get("suites") in ("all", "select") and push_on == ["main", "queue/**"] and mq["queue_prefix"].startswith("queue/") and mq["queue_prefix"].endswith("/")
-      and "suites" in mq["required"] and "suites" in y["jobs"] and "name" not in uj, (mq.get("suites"), push_on, mq.get("queue_prefix"), mq.get("required")))
+      and "suites" in mq["required"] and "suites" in y["jobs"] and uj["name"] == SUITES_NAME, (mq.get("suites"), push_on, mq.get("queue_prefix"), mq.get("required")))
 # the salamander queue runs as a chain (each PR an entry stacked on the one ahead, all tested at once): the rules file pins it, and carries none of the retired group keys (group_max, bisect), which salamander only warns about
 check("mergequeue.toml: the queue runs as a chain, its entries keep the queue/ prefix, and the check mq reads is still `suites`",
       mq.get("queue_mode") == "chain" and mq["queue_prefix"].startswith("queue/") and mq["queue_prefix"].endswith("/") and "suites" in mq["required"] and mq.get("base") == "main", mq)
@@ -2013,6 +2015,10 @@ check("mergequeue.toml: no retired group keys (group_max, bisect), and inflight_
 check("mergequeue.toml: the snapshot-only conflict hook is still there for the chain's build and merge steps (on_conflict, with conflict_paths naming only the generated snapshot)",
       isinstance(mq.get("on_conflict"), str) and "tool_text.py update" in mq["on_conflict"] and all(p.startswith("tests/tool_text.snapshot/") for p in mq.get("conflict_paths") or [""]), mq)
 got = {k: what_runs(*ev) for k, ev in EVENTS.items()}
+drafted = what_runs("pull_request", "refs/pull/7/merge", shards_ok=False, draft=True)
+check("tests.yml runs for a draft pull request no shard plan, no shard, no selection and no start set: the suites job alone, for its lint-class steps",
+      drafted == {"proof": False, "shards": False, "measure": False, "suites job": True, "measured steps": [], "selection": False, "manual": False, "sharded": False}
+      and all("github.event.pull_request.draft != true" in y["jobs"][j]["if"] for j in ("changes", "shards", "start-set", "client-probe")), drafted)
 for kind in EVENTS:
     want = expected(kind, mq["suites"] if kind == "a push to a queue branch" else None)
     check(f"tests.yml runs for {kind} what mergequeue.toml (suites = {mq['suites']!r}) says: proof job {'yes' if want['proof'] else 'no'}, shard plan and shards {'yes' if want['shards'] else 'no'}, selection step {'yes' if want['selection'] else 'no'}, steps of the full run's verdict {len(want['measured steps'])} of {len(MEASURED_ONLY)}",

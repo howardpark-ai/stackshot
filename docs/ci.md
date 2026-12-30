@@ -8,7 +8,7 @@ network beyond what uv needs to fetch fastmcp. A PR is merged by the builder (ex
 ## The gate
 
 The merge queue's run is plain (no tracing) and runs the suites the entry's change reaches plus one slice of the rest; the scheduled refresh runs every suite; main's push only checks that it happened. Per event:
-* a pull request, a draft or a ready one, on any of its events (`opened`, `reopened`, `ready_for_review`, `synchronize`), runs only the suites its own change reaches by the newest map (tests/suitemap.py select --base HEAD^1; the reasons are in the job summary), and all of them when the map is missing, the selection fails or the pull request changes the harness itself.
+* a ready pull request, on any of its events (`opened`, `reopened`, `ready_for_review`, `synchronize`), runs only the suites its own change reaches by the newest map (tests/suitemap.py select --base HEAD^1; the reasons are in the job summary), and all of them when the map is missing, the selection fails or the pull request changes the harness itself.
     HEAD is refs/pull/N/merge, whose first parent is the tip of the base branch: the files counted are the pull request's alone, each diffed from the map's commit (not what main merged since the map). So a pull request's run can miss
     a suite whose reads changed on main after the map was made; the merge queue's run picks suites by the entry's own change plus one slice of the rest, so it catches that within four days at most, and the scheduled refresh runs every suite. The two jobs that select check out two commits deep (`fetch-depth: 2`) for that parent.
     The selection is made once, by the `shards` job. A small one (fewer than SHARD_MIN = 40 suites, tests/suitemap.py) runs in the `suites` job as it always did; a large one (a harness change, a missing map and a wide change all give about 200 suites, 22 minutes serially)
@@ -28,9 +28,16 @@ The merge queue's run is plain (no tracing) and runs the suites the entry's chan
   A bare `uv run --locked --only-group tests pytest -k <name>` runs suites the same way (tests/conftest.py).
 The map and the audit of the selection ("audit the selection") are made by suitemap-refresh.yml, not by this workflow: a run of `tests.yml` makes no map, saves no cache and publishes no artifact.
 
+## A draft runs a short check
+
+A draft pull request runs no suite, no shard, no browser check and no second-user job. `tests.yml` runs the lint-class steps of its last job (the lock files, the lint and type
+ratchets), `tool-text` and `single-writer`; `clean-text.yml` runs as always. That job is named `draft check (suites not run)` on a draft, so the required check `suites` is not
+reported for the commit and nothing can merge on it. Marking the pull request ready (`ready_for_review`) runs the full set. A draft's code, a `vm/` branch's included,
+is therefore tested in full only once it is marked ready.
+
 ## A ready pull request selects its suites, even on its first run
 
-A pull request that is not a draft is no longer run whole when it is opened, reopened or marked ready (`opened`, `reopened`, `ready_for_review`): the `shards` job selects with `tests/suitemap.py select --base HEAD^1`, as it does for a draft and for a push to a ready pull request, and a failed selection is every suite (step "the suites the change reaches").
+A pull request that is not a draft is no longer run whole when it is opened, reopened or marked ready (`opened`, `reopened`, `ready_for_review`): the `shards` job selects with `tests/suitemap.py select --base HEAD^1`, as it does for a push to a ready pull request, and a failed selection is every suite (step "the suites the change reaches").
 
 Why: every ready pull request ran every suite on its first run and again in the merge queue, so each merged pull request cost about 217 job-minutes (goal: 127), 96% of them in the six shards. A queue entry (`merge_group`, above) runs the suites its change reaches plus one slice of the rest, so every suite runs at least once in four days, and the scheduled refresh runs every suite; a push to main, a pull request and the fast lane are unchanged. The queue's run keeps the plan in shards, the reports, the check that every planned suite ran once and none failed, and the step "run every suite, measured" in the `suites` job, which is the required check and is never skipped.
 

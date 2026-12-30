@@ -4,19 +4,21 @@
 name: second-user
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 concurrency:
   group: second-user-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   route:   # hosted or not, for every job below: docs/ci.md, "VM builders' branches"
+    if: ${{ github.event.pull_request.draft != true }}   # a draft runs no test
     uses: ./.github/workflows/route.yml
     permissions:
       contents: read
       pull-requests: read
   second-user:
     needs: route
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     strategy:
       fail-fast: false
       matrix:

@@ -84,7 +84,7 @@ check("an event the plan does not know fails rather than guesses", planned("push
 # ================================================================= 3. the workflow
 jobs = wf["jobs"]
 check("the workflow is named browser and runs on pull_request, merge_group and workflow_dispatch", wf["name"] == "browser" and set(on) == {"pull_request", "merge_group", "workflow_dispatch"}, on)
-check("the pull_request trigger has no paths filter (the plan job decides)", "paths" not in (on["pull_request"] or {}) and "paths-ignore" not in (on["pull_request"] or {}), on["pull_request"])
+check("the pull_request trigger has no paths filter (the plan job decides)", "ready_for_review" in on["pull_request"]["types"] and "paths" not in (on["pull_request"] or {}) and "paths-ignore" not in (on["pull_request"] or {}), on["pull_request"])
 check("the concurrency group is per pull request (or ref) and cancels the older run, as the old workflows did",
       wf["concurrency"]["cancel-in-progress"] is True and "github.event.pull_request.number" in wf["concurrency"]["group"] and "github.ref" in wf["concurrency"]["group"], wf["concurrency"])
 check("the jobs are plan, home-look, light-checks, brief-queue, one-check and browser-gate", set(jobs) == {"plan", "home-look", "light-checks", "brief-queue", "one-check", "browser-gate"}, sorted(jobs))
@@ -92,7 +92,7 @@ check("brief-queue runs on merge_group only, and runs brief_check and nothing el
       jobs["brief-queue"]["if"].strip().replace("${{", "").replace("}}", "").strip() == "github.event_name == 'merge_group'" and re.findall(r"tests/run-suite (\w+)", str(jobs["brief-queue"])) == ["brief_check"], jobs["brief-queue"].get("if"))
 for j in ("home-look", "light-checks"):
     check(f"{j} never runs on merge_group, and runs only when the plan asks for one of its checks",
-          "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'}}", (jobs[j].get("if"), jobs["plan"].get("if")))
+          "needs.plan.outputs" in str(jobs[j]["if"]) and jobs[j]["needs"] == "plan" and "github.event_name != 'merge_group'" in str(jobs[j]["if"]) and jobs["plan"]["if"].replace(" ", "") == "${{github.event_name!='merge_group'&&github.event.pull_request.draft!=true}}", (jobs[j].get("if"), jobs["plan"].get("if")))
 home_want = ["home_look_check", "dark_default_check", "hcard_height_check", "home_step_command_check", "home_step_send_check"]
 check("home-look runs its checks by tests/run-suite, each as its own step", sorted(re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"]))) == sorted(home_want), re.findall(r"tests/run-suite (\w+)", str(jobs["home-look"])))
 LIGHT = {   # each check of light-checks -> the plan output that asks for it
@@ -130,7 +130,7 @@ check("the playwright version comes from the lock file, not a second copy", "uv.
 
 # ================================================================= 5. the gate
 gate = jobs["browser-gate"]; gtext = str(gate)
-check("browser-gate reports always and needs every other job", str(gate["if"]).replace("${{", "").replace("}}", "").strip() == "always()" and set(gate["needs"]) == set(jobs) - {"browser-gate"}, (gate.get("if"), gate.get("needs")))
+check("browser-gate reports always, a draft aside, and needs every other job", str(gate["if"]).replace("${{", "").replace("}}", "").strip() == "always() && github.event.pull_request.draft != true" and set(gate["needs"]) == set(jobs) - {"browser-gate"}, (gate.get("if"), gate.get("needs")))
 check("browser-gate fails on a failed or a cancelled job and passes a skipped one", "failure" in gtext and "cancelled" in gtext and "skipped" not in gtext.replace("skipped job", ""), gtext[:500])
 check("browser-gate is not given a runner it needs a checkout for", not any("actions/checkout" in str(s.get("uses")) for s in gate["steps"]))
 
