@@ -2072,5 +2072,35 @@ check("second review: asked once, about this PR, its head and this repository, a
 s = fast("second-review-refused", merge="ok", gate_refuse="23")
 check("second review: a refusal merges and deploys nothing", s["rc"] != 0 and not merges(s) and not s["deployed"], (s["rc"], merges(s), s["log"][-900:]))
 check("second review: the log says the step and why", "FAILED at second review: PR #23 is not released: it changes a sensitive path and no verify comment" in s["log"], s["log"][-900:])
+def gated(s): return [l.split() for l in (s["dir"] / "gate.log").read_text().splitlines()] if (s["dir"] / "gate.log").exists() else []
+def merged_asks(s): return [l for l in gated(s) if "--merged" in l]
+def owed(s): p = s["dir"] / "releases/review-owed"; return p.read_text().splitlines() if p.exists() else []
+# [release] review_verdicts off (the default): the gate is asked exactly as without it, a merged PR is not asked at all, nothing is noted
+s = fast("second-review-off", merge="ok")
+check("second review, switch off: one call, three words, nothing noted", s["rc"] == 0 and [len(l) for l in gated(s)] == [3] and not owed(s), (s["rc"], gated(s), owed(s)))
+s = fast("second-review-off-merged", viewstate="MERGED", gate_alarm="23")
+check("second review, switch off: a PR merged already is deployed and the gate is not asked", s["rc"] == 0 and s["deployed"] and not gated(s) and not owed(s), (s["rc"], gated(s)))
+# on
+s = fast("second-review-alarm", merge="ok", gate_alarm="23", verdicts="on")
+check("second review: a gate that finds no usable server verdict (exit 3) merges nothing and raises an alarm", s["rc"] != 0 and not merges(s) and not s["deployed"] and any("ALARM" in m and "holds no PASS" in m for m in s["msgs"]), (s["rc"], s["msgs"], s["log"][-600:]))
+s = fast("second-review-on", merge="ok", verdicts="on")
+check("second review, on: asked before the merge and again after it with the merge commit, both with --server", s["rc"] == 0 and s["deployed"] and [len(l) for l in gated(s)][0] == 4 and gated(s)[0][-1] == "--server"
+      and len(merged_asks(s)) >= 1 and len(merged_asks(s)[0][4]) >= 7, (s["rc"], gated(s), s["log"][-600:]))
+s = fast("second-review-on-fail-in-queue", merge="ok", verdicts="on", gate_alarm="23", gate_merged_only="1")
+check("second review, on: a refusal that comes only after the merge deploys nothing, pauses the release queue and stays owed", s["rc"] != 0 and merges(s) and not s["deployed"] and s["paused"] and "FAILED at second review" in s["log"]
+      and any(l.startswith("23 ") for l in owed(s)), (s["rc"], s["paused"], owed(s), s["log"][-600:]))
+s = fast("second-review-merged", viewstate="MERGED", verdicts="on")
+check("second review: a PR merged already is asked about with its merge commit, before the deploy", s["rc"] == 0 and s["deployed"] and merged_asks(s) and len(merged_asks(s)[0][4]) >= 7, (s["rc"], gated(s), s["log"][-600:]))
+s = fast("second-review-merged-refused", viewstate="MERGED", gate_alarm="23", gate_merged_only="1", verdicts="on")
+check("second review: a refused PR that is merged already is not deployed", s["rc"] != 0 and not s["deployed"] and "FAILED at second review" in s["log"] and s["paused"], (s["rc"], s["log"][-600:]))
+# an earlier release left PR 25 merged and refused: the next release, of another PR, does not deploy it along
+EARLIER = "ea" * 20
+s = fast("second-review-held", merge="ok", verdicts="on", gate_alarm="25", history=",".join([GOOD, BASE, EARLIER, MERGE]), live=BASE, live_after=MERGE, fplist=f"{MERGE},{EARLIER}", fullshas=EARLIER, files={"releases/review-owed": f"25 {EARLIER}\n"})
+check("second review, on: a commit an earlier release still owes is judged before the deploy, and its refusal stops the deploy", s["rc"] != 0 and merges(s) and not s["deployed"] and s["paused"]
+      and any(l[0] == "25" and l[3:5] == ["--merged", EARLIER] for l in gated(s)), (s["rc"], gated(s), s["log"][-900:]))
+s = fast("second-review-held-passes", merge="ok", verdicts="on", history=",".join([GOOD, BASE, EARLIER, MERGE]), live=BASE, live_after=MERGE, fplist=f"{MERGE},{EARLIER}", fullshas=EARLIER, files={"releases/review-owed": f"25 {EARLIER}\n"})
+check("second review, on: once it passes the deploy goes on", s["rc"] == 0 and s["deployed"] and any(l[0] == "25" for l in gated(s)), (s["rc"], gated(s), s["log"][-900:]))
+s = fast("second-review-held-off", merge="ok", gate_alarm="25", history=",".join([GOOD, BASE, EARLIER, MERGE]), live=BASE, live_after=MERGE, files={"releases/review-owed": f"25 {EARLIER}\n"})
+check("second review, off: the list is not read", s["rc"] == 0 and s["deployed"] and [l[0] for l in gated(s)] == ["23"], (s["rc"], gated(s)))
 
 finish()

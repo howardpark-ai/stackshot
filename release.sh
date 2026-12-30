@@ -129,6 +129,8 @@ LOGDIR="$(python3 "$ENGINE/stackshot/core/config.py" state releases)"; mkdir -p 
 REPORT_TO="$(engine_py -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
 DEPLOY_SSH="$(engine_py -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
 fi
+# [release] review_verdicts of the releasing box's config (default off): "on" = the server is asked for its review verdicts too (tools/review_gate.py --server). Off, nothing of it runs. A config that cannot be read is on: it may only refuse more
+VERDICTS="$(engine_py -c 'from stackshot.core import config; print("on" if getattr(config, "release_review_verdicts", lambda: False)() else "")' 2>/dev/null)" || VERDICTS=on
 deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of release.toml, through tools/release_config.py. Each is off only when the file says so (ssh = "", a boolean false): a missing key and a file that cannot be read leave it on, as before the switch existed. They only switch: the host is the host file's [release] deploy_ssh
     local out
     SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
@@ -2458,11 +2460,49 @@ queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     hold_note
     q_locked queue_add_locked "$@"
 }
-review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff;
-                  # whatever it cannot read is refused). Its words, the reason of a refusal among them, come out on stdout. Another repository released through --repo is not asked: the list is this one's
+review_gate() {   # $1 = the PR, $2 = its head commit, $3 (a PR merged already) its merge commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff;
+                  # whatever it cannot read is refused). Its words, the reason of a refusal among them, come out on stdout. Another repository released through --repo is not asked: the list is this one's.
+                  # With $VERDICTS on, a repository the server's [review_verdicts] repos names needs the server's PASS too (--repo and merged PRs included), and exit 3 of the gate raises an alarm
+    local out rc=0 to
     trace "fn review_gate"
-    [ -z "$OTHER" ] || return 0
-    python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
+    if [ -z "$VERDICTS" ]; then
+        [ -z "$OTHER" ] || return 0
+        python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
+        return
+    fi
+    out="$(python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" ${3+--merged "$3"} ${OTHER:+--other} --server 2>&1 9>&-)" || rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out"
+    if [ "$rc" = 3 ]; then
+        tell "[release] ALARM: no usable review verdict for $REPO PR #$1, it is not released: $out"
+        to="$(engine_py -c 'from stackshot.core import config; print(config.get("review_verdicts", "alert_to", default="") or "")' 2>/dev/null)" || to=""
+        [ -z "$to" ] || REPORT_TO="$to" tell "[release] ALARM: no usable review verdict for $REPO PR #$1: $out"
+    fi
+    return "$rc"
+}
+# What still owes the second review ($VERDICTS on): one "PR commit" line per PR handed to a merge, the commit its head or its merge commit. Lines are only ever added; a commit that is live owes nothing, one a rollback took out owes it again
+review_owe() {   # $1 = the PR, $2 = the commit (head:<oid> reads as <oid>). Non-zero when it cannot be written
+    [ -n "$VERDICTS" ] && [ -n "${2#head:}" ] || return 0
+    grep -qxF "$1 ${2#head:}" "$LOGDIR/review-owed" 2>/dev/null || printf '%s %s\n' "$1" "${2#head:}" >> "$LOGDIR/review-owed"
+}
+review_merged() {   # $1 = a merged PR, $2 = its merge commit. A refusal pauses the release queue: the words are on stdout
+    local rc=0
+    review_gate "$1" "$(gh_head "$1")" "$2" || rc=$?
+    [ $rc = 0 ] || q_locked review_pause_locked "$1" >&2
+    return $rc
+}
+review_pause_locked() { [ -f "$QUEUE.paused" ] || printf '%s\n' "PR #$1 is merged and the second review refuses it, $(date -u +%FT%TZ)" > "$QUEUE.paused"; }
+review_before_deploy() {   # $1 = the commit about to be deployed: every owed commit it would bring live is judged again, this release's and earlier ones. 1 when one is refused, with the reason on stdout
+    [ -n "$VERDICTS" ] || return 0
+    local line n c land out seen=" "; local -a owed=()
+    [ ! -e "$LOGDIR/review-owed" ] || mapfile -t owed < "$LOGDIR/review-owed" || { echo "the list of commits that still owe the second review cannot be read"; return 1; }
+    for line in ${owed[@]+"${owed[@]}"}; do
+        n="${line%% *}"; c="${line#* }"
+        git merge-base --is-ancestor "$c" "$1" 2>/dev/null || continue
+        ! git merge-base --is-ancestor "$c" HEAD 2>/dev/null || continue
+        land="$(mq_landing "$c")"
+        [[ "$seen" != *" $n:$land "* ]] || continue; seen="$seen$n:$land "
+        out="$(review_merged "$n" "$land")" || { echo "$out (${c:0:7} is on main and owes the second review, so ${1:0:7} is not deployed; the list: $LOGDIR/review-owed)"; return 1; }
+    done
 }
 gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
     gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
@@ -2789,7 +2829,18 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     done
     [ -z "$premerged" ] || pre_note="; $premerged had been merged by an earlier run of this group and went out with it"
     [ ${#merged_prs[@]} -eq 0 ] || q_fail=pause
-    if [ -z "$OTHER" ] && [ ${#addprs[@]} -gt 0 ]; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
+    if [ -n "$VERDICTS" ] && [ ${#merged_prs[@]} -gt 0 ]; then   # merged before this group started: judged before any other PR is merged on top
+        local mg_out i land
+        fetch_retry || fail "second review" "main cannot be fetched to judge what is merged already; nothing of this group was deployed"
+        for i in "${!merged_prs[@]}"; do
+            review_owe "${merged_prs[$i]}" "${shas[$i]}" || fail "second review" "the list of commits that still owe the second review cannot be written"
+            land="$(mq_landing "${shas[$i]#head:}")"
+            [ -n "$land" ] || continue   # not on main: lost below, and still owed
+            mg_out="$(review_merged "${merged_prs[$i]}" "$land")" || { q_fail=pause; fail "second review" "$mg_out (PR #${merged_prs[$i]} is merged; nothing of this group was deployed)"; }
+            [ -z "$mg_out" ] || gsay "$mg_out"
+        done
+    fi
+    if [ ${#addprs[@]} -gt 0 ] && { [ -z "$OTHER" ] || [ -n "$VERDICTS" ]; }; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
         local mhead rg_out i kept=() checked=()
         for m in "${addprs[@]}"; do
             mhead="$(gh_head "$m")"
@@ -2800,7 +2851,9 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
         addprs=()
         for i in "${!kept[@]}"; do   # `mq add` takes no head: each is read again right before it, and one that moved since its check is not handed over
             m="${kept[$i]}"; mhead="$(gh_head "$m")"
-            if [ "$mhead" = "${checked[$i]}" ]; then addprs+=("$m")
+            if [ "$mhead" = "${checked[$i]}" ]; then
+                review_owe "$m" "$mhead" || { member_fail "$m" "second review" "the list of commits that still owe the second review cannot be written"; continue; }
+                addprs+=("$m")
             else member_fail "$m" "second review" "the PR's head is not the one that was checked (${checked[$i]:0:7}, now ${mhead:0:7}): queue the PR again"; fi
         done
     fi
@@ -2933,6 +2986,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     done
     [ -n "$M" ] || fail "merge commit" "the merge commits the queue reported (${uniq[*]}) are not in one line; merged, not live ($(deploy_by_hand "by hand"))"
     git merge-base --is-ancestor "$M" "$T" || fail "merge commit" "the merge commit ${M:0:7} is not in main's history (tip ${T:0:7}); merged, not live ($(deploy_by_hand "by hand"))"
+    for i in "${!merged_prs[@]}"; do review_owe "${merged_prs[$i]}" "${fulls[$i]}" || fail "second review" "the list of commits that still owe the second review cannot be written; merged, not live"; done
     gsay "merged by the merge queue: $(mn) at ${M:0:7} (main's tip ${T:0:7}); deploying them once"
     stage_event merged merged "$M"
     take_lock "merged, not live ($(deploy_by_hand "by hand once it is free"))"
@@ -2960,6 +3014,8 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     if [ $live_now = 1 ]; then boards_live; boards_pause "$live_pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"; restarted=nothing
     else
         local before; before="$(git rev-parse HEAD)"
+        out="$(review_before_deploy "$verified")" || { pending_clear; exec 9>&-; q_fail=pause; fail "second review" "$out (main is merged: merged, not live)"; }
+        [ -z "$out" ] || gsay "$out"
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
         deploy_facts "$out"
@@ -3277,6 +3333,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         rg_out="$(review_gate "$pr" "$headsha")" || fail "second review" "$rg_out (nothing was merged)"   # on the head about to be enqueued, a regenerated one too
         [ -z "$rg_out" ] || say "$rg_out"
         queued_head="$headsha"
+        review_owe "$pr" "$headsha" || fail "second review" "the list of commits that still owe the second review cannot be written (nothing was merged)"
         enqueue_pr
         wait_merged && break
         mergeable_stage removed
@@ -3296,6 +3353,12 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         say "queuing PR #$pr again, the one retry of this release: the merge group failed its required checks ($retry_run); the head is still ${headsha:0:7} and its own checks pass"
         merge_note="$merge_note; queued twice: the first merge group failed its required checks ($retry_run)"
     done
+    fi
+    if [ -n "$VERDICTS" ]; then   # merged: judged again (a FAIL may have come while it was queued), before the queue hands on
+        q_fail=pause
+        review_owe "$pr" "$mergeoid" || fail "second review" "the list of commits that still owe the second review cannot be written (merged, not deployed)"
+        rg_out="$(review_merged "$pr" "$mergeoid")" || fail "second review" "$rg_out (merged as ${mergeoid:0:7}, not deployed by this release)"
+        [ -z "$rg_out" ] || say "$rg_out"
     fi
     q_fail=after   # from here a failure is one of a merged release: the PR leaves the release queue now, the next waiting PR starts, and a failure after this pauses nothing of the queue unless main's own run failed (before the merge it was skipped)
     dp_at_merge="$(dp_stamp)"   # the deploy pause as it stood at the merge: one that appears or changes while this release waits stops its deploy (q_paused_deploy_stop)
@@ -3332,6 +3395,8 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     local out="" rc=0
     if [ $live_now = 1 ]; then boards_live; boards_pause "PR #$pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"
     else
+        rg_out="$(review_before_deploy "$verified")" || { pending_clear; exec 9>&-; q_fail=pause; fail "second review" "$rg_out (merged as ${mergeoid:0:7}, not deployed by this release)"; }
+        [ -z "$rg_out" ] || say "$rg_out"
         local hlog=""; [ -z "$PAUSE_HOLDS" ] || hlog="$(head_log)"   # as it stands before the deploy (deploy_fail_rollback)
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
