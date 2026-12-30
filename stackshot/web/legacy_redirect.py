@@ -23,6 +23,7 @@ EXEMPT = {
     "mcp": "the machines' route", "client": "the machines' routes", "keys": "the machines' routes", "frontdoor": "the front door's check",
     ".well-known": "the discovery documents", "authorize": "the OAuth routes", "token": "the OAuth routes", "register": "the OAuth routes", "consent": "the OAuth routes",
     "auth": "the OAuth routes", "join": "the invitation page", "verify": "the front door's check", "login": "the sign-in", "ui": "the sign-in",
+    "review-verdicts": "the board member's allow of a review rerun (web/routes/review_allow.py): its address holds no board's name, and it never had another one",
     "healthz": "the health check", "render-stamp": "the render stamp of the root board", "answer-tokens": "a script's data route", "colors": "a script's data route",
     "app-signin": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)", "app-update": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)",
     "shell": "the way into a person's own shell (web/routes/user_shell.py), served at the root address alone; it never had another address",

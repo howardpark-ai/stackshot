@@ -52,6 +52,7 @@ from stackshot.service import fleet_events as _fleetev
 from stackshot.service import handoff as _handoff
 from stackshot.service import proofs as _proofs
 from stackshot.service import green_tick as _greentick
+from stackshot.service import review_verdicts as _reviews
 from stackshot.service import job_alert as _jobalert
 from stackshot.service import page_debt as _page_debt
 from stackshot.service import stall_tick as _stalltick
@@ -150,6 +151,7 @@ def ticks() -> "list[_minute.Tick]":
         T("silence_tick", lambda: _audit_ticks._silence_tick(), "tenmin", "tenmin", board=True),
         T("archive_tick", lambda: _audit_ticks._archive_tick(), "tenmin", "tenmin", board=True),
         T("anchor_sweep", lambda: _anchor_sweep.sweep_tick() and _hooks().publish(), "tenmin", "tenmin", board=True),
+        T("review_verdicts_tick", lambda: _reviews.tick(), "tenmin", "tenmin", board=True),
     ]
 
 

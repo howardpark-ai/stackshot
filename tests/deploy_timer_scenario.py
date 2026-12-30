@@ -1,6 +1,5 @@
 """Scenario test for the deploy timer (tools/deploy_timer.py, tools/deploy_timer_install.sh, units/stackshot-deploy-timer*, docs/deploy-timer.md): real git, a local bare repository standing for GitHub, a server
-checkout with stand-ins for deploy.sh, the board check, the live check, the config, the token lookup, the board client and uv, the timer installed beside it, a loopback server standing for GitHub's REST API, and a
-stand-in gh. No root, no second account (the suite's STACKSHOT_DEPLOY_STANDIN), no systemd, no network beyond loopback, no live server. The scratch folder is removed when the suite ends."""
+checkout with stand-ins for deploy.sh, the board check, the live check, the config, the token lookup, the board client and uv, the timer installed beside it, a loopback server standing for GitHub's REST API. No root, no second account (the suite's STACKSHOT_DEPLOY_STANDIN), no systemd, no network beyond loopback, no live server. The scratch folder is removed when the suite ends."""
 import contextlib
 import fcntl
 import hashlib
@@ -32,15 +31,6 @@ def check(name, ok, got=""):
         FAILED.append(name)
 
 
-# gh's stand-in: the comments of a pull request are what verdicts.json beside bin/ holds for its number
-GH = """#!/usr/bin/env python3
-import json, pathlib, sys
-n = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("number="))
-body = json.loads((pathlib.Path(__file__).resolve().parent.parent / "verdicts.json").read_text()).get(n)
-who = lambda kind, i, login: {"__typename": kind, "databaseId": i, "login": login}
-nodes = [] if body is None else [{"databaseId": 1, "createdAt": "2030-01-01T00:00:00Z", "body": body, "author": who("Bot", 352082364, "the-bot")}]
-print(json.dumps({"data": {"repository": {"pullRequest": {"author": who("User", 1, "the-builder"), "comments": {"nodes": nodes}}}}}))
-"""
 # deploy.sh's stand-in: logs its settings and moves HEAD; a commit holding a file `broken` moves and then fails
 DEPLOY = """#!/bin/sh
 echo "to=$DEPLOY_TO rollback=${DEPLOY_ROLLBACK:-}${DEPLOY_ROLLED_BACK_FROM:+ from=$DEPLOY_ROLLED_BACK_FROM}" >> ../deploys.log
@@ -119,10 +109,23 @@ def git(cwd, *args):
 class Api(http.server.BaseHTTPRequestHandler):
     """Every commit came through the queue and passed on main, unless `queue[sha]` / `main[sha]` says otherwise: None (no run), "going" or "failed"."""
     queue, main, ids = {}, {}, {}
+    comments, seen, limited = {}, [], []      # number -> the comments of that pull request; the paths asked; non-empty: every read is out of GitHub's hourly reads
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         q = dict(urllib.parse.parse_qsl(url.query))
+        Api.seen.append(url.path)
+        if Api.limited:
+            self.send_response(403)
+            self.send_header("x-ratelimit-remaining", "0")
+            self.send_header("x-ratelimit-reset", str(int(time.time()) + 3000))
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if "/pulls/" in url.path:
+            return self.reply({"user": user("User", 1, "the-builder")})
+        if "/issues/" in url.path:
+            number, page = url.path.split("/")[-2], int(q["page"])
+            return self.reply(Api.comments.get(number, [])[(page - 1) * 100:page * 100])
         if url.path.endswith("/runs"):
             sha, event = q["head_sha"], q["event"]
             state = (Api.queue if event == "merge_group" else Api.main).get(sha, "passed")
@@ -147,6 +150,14 @@ class Api(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def user(kind, number, login):
+    return {"type": kind, "id": number, "login": login}
+
+
+def comment(number, body, by=("Bot", 352082364, "the-bot[bot]")):
+    return {"id": number, "created_at": f"2030-01-01T00:{number // 60:02}:{number % 60:02}Z", "body": body, "user": user(*by)}
+
+
 class World:
     def __init__(self, top, api):
         self.top, self.api = top, api
@@ -160,7 +171,7 @@ class World:
         self.lib.chmod(0o755)
         for name in PROGRAM:
             text = (STACK / "tools" / name).read_text()
-            (self.lib / name).write_text(text.replace("LIVE_TIMEOUT = 240", "LIVE_TIMEOUT = 5"))
+            (self.lib / name).write_text(text.replace("LIVE_TIMEOUT = 240", "LIVE_TIMEOUT = 5").replace("RETRY = 600 ", "RETRY = 0 ").replace("PER_READ = 90 ", "PER_READ = 0 "))
             (self.lib / name).chmod(0o644)
         for folder in (top, top / "etc", top / "gate", top / "gate/allow"):
             folder.mkdir(exist_ok=True)
@@ -173,7 +184,7 @@ class World:
             (self.author / name).write_text(text)
         (self.author / "deploy.sh").chmod(0o755)
         (self.author / ".gitignore").write_text("__pycache__/\n")
-        self.prs, self.verdicts = 100, {}
+        self.prs = 100
         git(self.author, "add", "-A")
         git(self.author, "commit", "-q", "-m", "first")
         git(self.author, "push", "-q", "origin", "main")
@@ -183,8 +194,7 @@ class World:
         (top / "bin").mkdir()
         (top / "bin/uv").write_text(UV)
         (top / "bin/uv").chmod(0o755)
-        (top / "bin/gh").write_text(GH)
-        (top / "bin/gh").chmod(0o755)
+        Api.comments.clear()      # one world at a time: PR numbers start over in each
         self.cfg(**{})
 
     def cfg(self, **over):
@@ -193,6 +203,10 @@ class World:
         (self.top / "etc/settings.toml").write_text("".join(f"{k} = {json.dumps(v)}\n" for k, v in cfg.items()))      # JSON's strings, lists and booleans are TOML's
         (self.top / "etc/settings.toml").chmod(0o644)
         (self.top / "cfg.json").write_text(json.dumps({"fleet.notice_cmd": notice}))
+
+    def say(self, number, body, **kw):
+        found = Api.comments.setdefault(str(number), [])
+        found.append(comment(len(found) + 1, body, **kw))
 
     def commit(self, name, file=None, message=None, verdict="PASS", reader="\n\nreader: example-reader"):
         """A merged pull request, as the merge queue leaves it, with the verifier's comment (verdict=None: none); `reader` is what stands below its first line."""
@@ -208,8 +222,7 @@ class World:
         diff = git(self.author, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", f"main...{head}", "--")
         pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=self.author, env=ENV, input=diff + "\n", capture_output=True, text=True).stdout.split()[0]
         if verdict:
-            self.verdicts[str(number)] = f"verify: {verdict} patch-id={pid} head={head}{reader}"
-        (self.top / "verdicts.json").write_text(json.dumps(self.verdicts))
+            self.say(number, f"verify: {verdict} patch-id={pid} head={head}{reader}")
         git(self.author, "checkout", "-q", "main")
         git(self.author, "merge", "-q", "--no-ff", "-m", message or f"Merge pull request #{number} from someone/{name}", "topic")
         git(self.author, "push", "-q", "origin", "main")
@@ -541,7 +554,7 @@ def scenarios(root, api):
         w.commit("reviewed")
         said = w.timer("facts", w.main_head()).stdout
         a, r = w.timer("allow", w.main_head()), w.timer()
-        check(f"a merged PR with {what}: not allowed, not deployed, and `facts` says both", a.returncode == 1 and not w.allows() and w.head() == w.first and not w.read("deploys.log") and "verify" in alarms(w)[0][2]
+        check(f"a merged PR with {what}: not allowed, not deployed, and `facts` says both", a.returncode == 1 and not w.allows() and w.head() == w.first and not w.read("deploys.log") and "verify" in a.stderr
               and "THE TIMER WILL REFUSE" in said and "ALLOW WILL REFUSE" in said, (a.stderr, r.stdout, r.stderr, said))
 
     for what, reader in (("names no reader", ""), ("names its reader in running words only", "\n\nRead by example-reader."), ("leaves the reader unfilled", "\n\nreader: <session>")):
@@ -553,16 +566,17 @@ def scenarios(root, api):
     w = world()
     new = w.commit("new")
     head = git(w.author, "rev-parse", "topic")
-    w.verdicts = {k: v.replace(f"head={head}", f"head={'1' * 40}") for k, v in w.verdicts.items()}
-    (w.top / "verdicts.json").write_text(json.dumps(w.verdicts))
+    for c in Api.comments["101"]:
+        c["body"] = c["body"].replace(f"head={head}", f"head={'1' * 40}")
     r = w.timer("allow", new)
     check("a PASS that names another head, for the same diff: `allow` refuses", r.returncode == 1 and not w.allows() and f"head={head}" in r.stderr, (r.stdout, r.stderr))
 
     w = world()
-    w.commit("new")
-    w.verdicts = {k: re.sub("patch-id=[0-9a-f]{40}", f"patch-id={'0' * 40}", v) for k, v in w.verdicts.items()}
-    (w.top / "verdicts.json").write_text(json.dumps(w.verdicts))
-    r = w.go()
+    new = w.commit("new")
+    w.timer("allow", new)
+    for c in Api.comments["101"]:
+        c["body"] = re.sub("patch-id=[0-9a-f]{40}", f"patch-id={'0' * 40}", c["body"])
+    r = w.timer()
     check("a PASS for another diff does not count", w.head() == w.first and "another diff" in r.stdout, (r.stdout, r.stderr))
 
     w = world()
@@ -730,7 +744,78 @@ def scenarios(root, api):
     r, m = w.timer("check"), w.timer("check", "--modes")
     check("`check` fails with fewer than two alarm names; the installer's `--modes` looks at owners and modes alone", r.returncode == 1 and "two names" in r.stdout and m.returncode == 0, (r.stdout, m.stdout))
 
+    anonymous(world)
     owners(world)
+
+
+def anonymous(world):
+    """No token and no gh: what a public commenter can and cannot do, what is read and when, and a rate limit."""
+    w = world()
+    new = w.commit("new", verdict=None)
+    head = git(w.author, "rev-parse", "topic")
+    w.commit("other")
+    passed = Api.comments.pop("102")[0]["body"]
+    git(w.author, "reset", "-q", "--hard", new)
+    git(w.author, "push", "-q", "-f", "origin", "main")
+    diff = git(w.author, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", f"{w.first}...{head}", "--")
+    pid = subprocess.run(["git", "patch-id", "--verbatim"], cwd=w.author, env=ENV, input=diff + "\n", capture_output=True, text=True).stdout.split()[0]
+    verdict = f"verify: PASS patch-id={pid} head={head}\n\nreader: example-reader"
+    stranger = ("User", 4242, "the-bot[bot]")
+    w.say(101, verdict, by=stranger)
+    r = w.timer("allow", new)
+    check("a stranger's `verify: PASS`, under the bot's login, is not a verdict", passed and r.returncode == 1 and not w.allows() and "no verify PASS" in r.stderr, (r.stdout, r.stderr))
+    w.say(101, verdict)
+    r = w.timer("allow", new)
+    check("the bot account's is, read with no token and no gh", r.returncode == 0 and w.allows() == [new], (r.stdout, r.stderr))
+    w.say(101, "verify: FAIL")
+    for _ in range(120):
+        w.say(101, "noise", by=stranger)
+    r = w.timer()
+    check("a later FAIL still holds behind a flood of strangers' comments", w.head() == w.first and "FAIL" in r.stdout, (r.stdout, r.stderr))
+    for _ in range(400):
+        w.say(101, "noise", by=stranger)
+    r = w.timer()
+    check("a PR with more comments than are read is refused", w.head() == w.first and "more than 500 comments" in r.stdout, (r.stdout, r.stderr))
+
+    w = world()
+    new = w.commit("new")
+    Api.seen.clear()
+    w.timer()
+    check("with no allow nothing is read from GitHub, and the allow is asked for", not Api.seen and len(asked(w)) == 2, (Api.seen, w.read("client.log")))
+    w.patch("deploy_timer.py", "RETRY = 0 ", "RETRY = 600 ")
+    w.patch("deploy_timer.py", "PER_READ = 0 ", "PER_READ = 90 ")
+    Api.main[new] = "going"
+    w.timer("allow", new)
+    Api.seen.clear()
+    w.timer()
+    first = len(Api.seen)
+    r = w.timer()
+    check("an allowed commit that is not ready is not read again at the next tick", first == 3 and len(Api.seen) == first and "asked again" in r.stdout, (Api.seen, r.stdout))
+    Api.main[new] = "passed"
+    w.timer("allow", new)
+    Api.seen.clear()
+    w.timer()
+    check("…a new allow looks at once; the deploying tick's reads, the server account's two included", w.head() == new and len(Api.seen) == 9, Api.seen)
+
+    w = world()
+    new = w.commit("new")
+    w.timer("allow", new)
+    Api.limited.append(True)
+    try:
+        r = w.timer()
+        w.timer()
+    finally:
+        Api.limited.clear()
+    check("out of GitHub's hourly reads: nothing passes, the allow stays, one alarm to each receiver", w.head() == w.first and w.allows() == [new] and len(alarms(w)) == 2 and "cannot be read" in alarms(w)[0][2] and "waiting" in r.stdout, (r.stdout, r.stderr, w.read("client.log")))
+
+    w = world()
+    w.cfg(notice_cmd=["no-such-command", "add"])
+    new = w.commit("t", file="tests/tool_text.snapshot/x.txt")
+    w.go()
+    w.timer()
+    w.timer()
+    said = [c[2] for c in alarms(w)]
+    check("a notice_cmd the box lacks: one alarm to each, nothing left to try again", w.head() == new and len(said) == 2 and "does not have" in said[0] and state_of(w)["alarms"] == [], (said, state_of(w)))
 
 
 def state_of(w):

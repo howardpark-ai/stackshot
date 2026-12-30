@@ -103,7 +103,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "consent",               # the days from which the consent rules apply
     "session_state",         # the boards whose agents VM may report its sessions' state (service/session_state.py)
 )
-BOARD_FILE_ONLY = ("vm_github", "slack_post")             # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -1336,6 +1336,10 @@ VM_GITHUB_TOKEN_MACHINES: Setting[Any] = Setting("vm_github", "token_machines", 
 VM_GITHUB_GROUP: Setting[Any] = Setting("vm_github", "group", {}, _as_is)
 VM_GITHUB_DELIVERY: Setting[Any] = Setting("vm_github", "delivery", {}, _as_is)      # { <VM> = "<its delivery key's client name>" }, the one token given GitHub tokens
 VM_DELIVERY_SUFFIX = "-deliver"      # a client name that ends so is a delivery key, held to its own route (web/delivery_gate.py)
+REVIEW_VERDICTS_KEY: Setting[Any] = Setting("review_verdicts", "key", "", _as_is)      # the reviewer's client name; these three judged by core/review_verdicts.py
+REVIEW_VERDICTS_REPOS: Setting[Any] = Setting("review_verdicts", "repos", [], _as_is)      # the repositories where only the server's verdicts count
+REVIEW_VERDICTS_ALERT_TO: Setting[Any] = Setting("review_verdicts", "alert_to", "", _as_is)
+REVIEW_KEY_SUFFIX = "-verdict"      # a client name that ends so is a reviewer's key, held to its own route (web/delivery_gate.py)
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
@@ -1454,6 +1458,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
                                       JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS, VM_GITHUB_TOKEN_MACHINES, VM_GITHUB_GROUP,
                                       VM_GITHUB_DELIVERY,
+                                      REVIEW_VERDICTS_KEY, REVIEW_VERDICTS_REPOS, REVIEW_VERDICTS_ALERT_TO,
                                       CROSSING_REPORT_ENABLED, CROSSING_REPORT_TO, CROSSING_REPORT_SENDER,
                                       REFUSAL_REPORT_ENABLED, REFUSAL_REPORT_TO, REFUSAL_REPORT_TOP, REFUSAL_REPORT_SENDER,
                                       RULEBOOK_ENABLED, RULEBOOK_FILES, RULEBOOK_KEEPER, RULEBOOK_TERMS, RULEBOOK_SERVER, RULEBOOK_SALA, RULEBOOK_HELP_VERBS, RULEBOOK_SENDER, RULEBOOK_SALA_LIB, RULEBOOK_SALA_KEEPER,

@@ -310,6 +310,8 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
     name = str(body.get("name") or "").strip()
     if name in (".", "..") or len(name.encode(errors="replace")) > _NAME_MAX:      # before anything is written: a name whose token file cannot be made would stay taken
         raise _No(400, f"name = its fleet name, at most {_NAME_MAX} bytes, and not . or ..", "bad_name")
+    if name.endswith(_cfg.REVIEW_KEY_SUFFIX):      # a reviewer's key writes what a release trusts: no token over the API may make one
+        raise _No(403, "a reviewer's key is minted on the server box only", "reviewer_key", {"name": name})
     with _client.RECORD_LOCK:      # the name is still free when `mint` writes
         try:
             held = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))
