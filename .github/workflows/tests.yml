@@ -91,6 +91,8 @@ jobs:
     name: fast-lane checks
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # it runs a few suites: hosted, so a fork's pull request never runs on our machines; a merge-queue entry runs on QUEUE_RUNNER, where it waits for a free queue runner (the shape is the gate jobs' one; this job never runs on a push to main)
     timeout-minutes: 20
+    permissions:
+      contents: read        # the checkout
     env:
       SUITE_T: 900
       CAIO_IMPL: linux
@@ -302,6 +304,8 @@ jobs:
       matrix: ${{ fromJSON(needs.shards.outputs.matrix) }}   # {"shard":[0,…]}: a selection of fewer suites runs fewer shards, and a shard not planned is not started (a matrix leg cannot be skipped by an `if`)
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.HEAVY_RUNNER || '["ubuntu-latest"]') }}   # the full run's shards (job id kept from when they measured: nothing is traced here now). A pull request: HEAVY_RUNNER names heavy self-hosted runners while enough are free; unset or empty it is a hosted runner. A merge-queue entry: QUEUE_RUNNER, which names our queue runners while at least 8 are free
     timeout-minutes: 60   # a shard runs about 50 suites plainly in 8 to 10 minutes; a suite that hangs is stopped by its own limit (SUITE_T)
+    permissions:
+      contents: read        # the checkout
     env:
       SUITE_T: 900       # seconds a suite gets on a plain run (as in the suites job)
       CAIO_IMPL: linux
@@ -347,6 +351,8 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a fork's pull request stays hosted
     timeout-minutes: 20
+    permissions:
+      contents: read        # the checkout
     env:
       SUITE_T: 900
       CAIO_IMPL: linux
@@ -377,6 +383,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ fromJSON(matrix.os == 'windows-latest' && '["windows-latest"]' || needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # Windows has no self-hosted runner
     timeout-minutes: 10
+    permissions:
+      contents: read        # the checkout
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -395,6 +403,8 @@ jobs:
     # 180 min: a short limit once cancelled a passing run on a hosted runner, which is small. The limit counts the job's run time, not the wait for a runner (a merge-queue entry may wait for a free queue runner first).
     # Each suite has its own limit (SUITE_T below).
     timeout-minutes: 180   # a generous limit, sized for a run of suites on a small hosted runner (to be tightened once measured); a merge-queue entry's job runs no suite
+    permissions:
+      contents: read        # the checkout
     env:
       SUITE_T: 900        # seconds one suite gets on a plain run; a hosted runner has 2 cores
       CAIO_IMPL: linux   # as stackshot.service: avoids an io_uring fault on some hosts
