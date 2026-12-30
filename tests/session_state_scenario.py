@@ -1,7 +1,7 @@
 """Scenario test for the state a board's agents VM reports of its own sessions (service/session_state.py, `POST /client/session-state`) and the `sessions` tool that shows it to the board's owner.
 Fixture sessions in a temporary folder, the real server's routes, keys issued by the real key store; no live store, no network, no model call.
 
-  1  off unless the board's own entry says so: the VM key is refused and nothing is shown
+  1  off unless `[session_state] boards` lists the board: the VM key is refused and nothing is shown
   2  the VM is the key's: one VM's push never overwrites or ends another's; a push creates no agent, board entry or permission; a name live on another machine is left out, unsaid
   3  fixed fields and words only: an unknown field or value refuses the whole body; the size and the number of sessions are capped
   4  `window` "unknown", `since` null and `activity` "asleep" or "unknown" are taken and shown as they are
@@ -10,6 +10,7 @@ Fixture sessions in a temporary folder, the real server's routes, keys issued by
   7  only the owner's own sign-in reads it
   8  the VM's key opens this one call and no other; no other key or token posts here
   9  `client.py post session-state --file` sends the file with the key in $STACKSHOT_CLIENT_PASS, and prints the key nowhere
+ 10  the main board is named like any other, with no `[agents_box]` entry: on when listed, off when not
 
     tests/run-suite session_state       -> exit 0 / 1"""
 import ast, contextlib, hashlib, io, json, logging, os, pathlib, sys, time, types, urllib.error, urllib.parse
@@ -64,11 +65,10 @@ _env.notices(lambda *a, **k: sent.append(("notice", a)))
 
 _cfg.CFG["agent_keys"] = {"mode": "enforce"}
 _cfg.CFG.setdefault("behind_frontdoor", {})["board_name"] = "testboard"
-SVC._ab = types.SimpleNamespace(own_board=lambda: "testboard")      # this board has an entry of its own; session_state alone reads the stand-in
-def turn(value):
-    box = _cfg.CFG.setdefault("agents_box", {})
-    box.pop("session_state", None)
-    if value is not None: box["session_state"] = value
+def turn(listed):
+    """`[session_state] boards = listed`; None = no table."""
+    _cfg.CFG.pop("session_state", None)
+    if listed is not None: _cfg.CFG["session_state"] = {"boards": listed}
 
 VM_TOKEN = {m: f"{m}-token-" + "t" * 40 for m in ("vm-one", "vm-two")}
 records = {m: {"sha256": hashlib.sha256(t.encode()).hexdigest(), "member": "Rio"} for m, t in VM_TOKEN.items()}
@@ -105,14 +105,14 @@ with TestClient(app) as c:
         return c.post(path, content=content, headers={"authorization": f"Bearer {token}"})
 
     # ------------------------------------------------------------ 1. off by default
-    for value in (None, False, "true"):
+    for value in (None, True, "testboard", [], ["main"], ["nosuch"]):
         turn(value)
         r = post(ONE, report({"vm-front": entry()}))
-        check(f"1 session_state = {value!r}: a VM key is refused and nothing is stored", r.status_code == 401 and not FILE.exists(), (r.status_code, r.text))
-    turn(True)
-    SVC._ab = types.SimpleNamespace(own_board=lambda: "")
-    check("1 a board with no entry of its own is off whatever the setting says", post(ONE, report({})).status_code == 401 and not SVC.enabled() and not FILE.exists())
-    SVC._ab = types.SimpleNamespace(own_board=lambda: "testboard")
+        check(f"1 boards = {value!r}: a VM key is refused and nothing is stored", r.status_code == 401 and not FILE.exists(), (r.status_code, r.text))
+    _cfg.CFG["session_state"] = ["testboard"]
+    check("1 a session_state that is no table is off", not SVC.enabled())
+    check("1 the table is the instance config's on every board", "session_state" in _cfg.INSTANCE_TABLES)
+    turn(["testboard"])
     check("1 nothing is shown before any report", row(OWNER, "vm-front") and "report" not in listing(OWNER), listing(OWNER))
 
     # ------------------------------------------------------------ 2. the VM is the key's
@@ -205,10 +205,10 @@ with TestClient(app) as c:
     for who in (MEMBER, "agent:vm-front", "agent:owner-build", "machine:box-a", ""):
         check(f"7 not read by {who!r}", not SVC.read_by(who))
     with_report = listing(MEMBER)
-    turn(False)
+    turn([])
     check("7 another member sees what they saw before", with_report == listing(MEMBER) and "VM reports" not in with_report, with_report)
     check("7 turned off, the owner sees nothing of it", "VM reports" not in listing(OWNER))
-    turn(True)
+    turn(["testboard"])
 
     # ------------------------------------------------------------ 9. the script client (before 8, which ends by revoking the VM's token)
     def through(req, timeout=None):
@@ -263,6 +263,32 @@ with TestClient(app) as c:
     clients_file.write_text(json.dumps({k: v for k, v in json.loads(clients_file.read_text()).items() if k != "vm-one"}))
     r = post(ONE, report({}))
     check("8 refused: the key of a VM whose token was revoked", r.status_code == 401 and stored() == kept, (r.status_code, r.text))
+
+    # ------------------------------------------------------------ 10. the main board
+    _cfg.CFG.pop("agents_box", None)
+    _cfg.CFG["behind_frontdoor"]["board_name"] = "main"
+    main_key = vm_key("vm-moved", "vm-two")      # a key signs in on the board it was issued on
+    FILE.unlink()
+    turn(["testboard"])
+    r = post(main_key, report({"other-build": entry()}))
+    check("10 main board not listed: the VM key is refused, nothing stored or shown", r.status_code == 401 and not FILE.exists() and not SVC.read_by(OWNER), (r.status_code, r.text))
+    turn(["main"])
+    r = post(main_key, report({"other-build": entry()}))
+    check("10 main board listed: taken with no [agents_box], and shown to the owner", r.status_code == 200 and set(stored()) == {"vm-two"} and "VM reports working" in row(OWNER, "other-build"), (r.status_code, r.text, listing(OWNER)))
+
+    del _cfg.CFG["behind_frontdoor"]["board_name"]
+    was_door, was_instance = _cfg.CFG.get("frontdoor"), _cfg.INSTANCE_CONFIG
+    try:
+        _cfg.CFG["frontdoor"] = {}
+        check("10 the front door's config with no board_name is `main`", SVC.enabled())
+        del _cfg.CFG["frontdoor"]
+        _cfg.INSTANCE_CONFIG = str(_cfg.PATH)
+        check("10 the instance config with no front door is `main`", SVC.enabled())
+        _cfg.INSTANCE_CONFIG = str(T / "another.toml")
+        check("10 a config nothing names is off", not SVC.enabled())
+    finally:
+        _cfg.INSTANCE_CONFIG = was_instance
+        if was_door is not None: _cfg.CFG["frontdoor"] = was_door
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
