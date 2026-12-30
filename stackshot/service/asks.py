@@ -241,6 +241,25 @@ def _ask_authors(item: dict[str, Any]) -> "list[str]":
     return [x for x in (_telling.holder(item), str(meta.get("owner") or "")) if x and not _members.is_member(x)]
 
 
+def _drop_question(meta: dict[str, Any]) -> None:
+    """Take the stored question off `meta`: the ask, its options and the reference links that stood beside it (the draft and the canvas are the item's and stay)."""
+    meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None)
+
+
+def _decision_left(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, Any], asking: bool, dropping: bool) -> str:
+    """For an update that takes `decision` out of the needs of an open item with a stored ask and writes no question (`asking`): when the call itself drops or wipes steps (`dropping`) the question goes
+    with it, else it stays stored, hidden, so needs=decision can put it back. A write that leaves the item waiting or in his your-call state, and a watcher's or consent ask, are left alone. → the reply note."""
+    was = meta_of(item_was)
+    if asking or not is_open(item) or "decision" not in _needs_kinds(was) or not was.get("ask") or meta.get("ask") != was.get("ask") or "decision" in _needs_kinds(meta):
+        return ""
+    if meta.get("state") == "your-call" or _watch.asked_of(meta) or meta.get("consent") or _item_read._model_of({**item, "metadata": meta}).state == _model.WAITING:
+        return ""
+    if not dropping:
+        return "\n(note: the question stays stored, hidden, so needs=decision can put it back; if it is withdrawn, pass clear_ask=true, or an agent key held in a VM cannot update this item)"
+    _drop_question(meta)
+    return "\n(note: the decision left needs and this call drops steps, so its ask and options are removed too; write a new ask to ask again)"
+
+
 def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: str = "") -> str:
     """Take the standing ask off the owner's move: the ask, its options and his stored your-call go, `decision` leaves needs, the item goes back to its author (a live session; else as any answered
     decision's hand-over leaves it), one History line says what and why, and metadata.ask_left keeps the ask and its options so that his late answer is kept as a comment (_answer). Only its
@@ -263,7 +282,7 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
         back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
         shown_opts = _hooks().options_of(item)
         offered = _draft.of(item) and (_draft._offer(meta) or not _draft.owner_steps(item))      # did this ask offer the item's draft (the test draft.settle makes for his pick), read before the take-off changes what is open
-        meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None); meta.pop("idle", None)      # the reference links go with the ask they stood beside
+        _drop_question(meta); meta.pop("idle", None)
         _holders._state_end(meta, "your-call")
         _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))
         if back and _handover._then_live(back, meta):
