@@ -1253,7 +1253,7 @@
    "status": "open",
    "subject": "[home] an item"
   },
-  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin"
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(note: the question stays stored, hidden, so needs=decision can put it back; if it is withdrawn, pass clear_ask=true, or an agent key held in a VM cannot update this item)"
  },
  "needs '-'": {
   "item": {
@@ -1282,7 +1282,7 @@
    "status": "open",
    "subject": "[home] an item"
   },
-  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin"
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(note: the question stays stored, hidden, so needs=decision can put it back; if it is withdrawn, pass clear_ask=true, or an agent key held in a VM cannot update this item)"
  },
  "needs 'clear'": {
   "item": {
@@ -1311,7 +1311,7 @@
    "status": "open",
    "subject": "[home] an item"
   },
-  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin"
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(note: the question stays stored, hidden, so needs=decision can put it back; if it is withdrawn, pass clear_ask=true, or an agent key held in a VM cannot update this item)"
  },
  "needs 'none'": {
   "item": {
@@ -1340,7 +1340,7 @@
    "status": "open",
    "subject": "[home] an item"
   },
-  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin"
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(note: the question stays stored, hidden, so needs=decision can put it back; if it is withdrawn, pass clear_ask=true, or an agent key held in a VM cannot update this item)"
  },
  "needs a list": {
   "item": {
@@ -1409,7 +1409,7 @@
    "status": "open",
    "subject": "[home] an item"
   },
-  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin"
+  "reply": "updated a1.\na1 [open] home \u00b7 an item\nmover: falcon-main\n- Goal: Done when it is done\n- A second bullet\ngoal: Done when it is done\nmodel: alive \u00b7 mover falcon-main \u00b7 backstop 2099-03-02\nproject: projects/example\ndue: 2099-04-01\nwake: 2099-03-02\ncontact: falcon-main\nconfirmed: <day> <time> (fresh)\nnext:\nfalcon-main: begin\nchecklist:\n1. [open] falcon-main: begin\n(note: the question stays stored, hidden, so needs=decision can put it back; if it is withdrawn, pass clear_ask=true, or an agent key held in a VM cannot update this item)"
  },
  "new options": {
   "item": {
