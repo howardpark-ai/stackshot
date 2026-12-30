@@ -100,6 +100,7 @@ from stackshot.web.routes import client_api as _rt_client
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc, recycle as recycle_svc
+client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 from stackshot.service import released as released_svc, released_live as rlive_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service import agent_names as _agent_names

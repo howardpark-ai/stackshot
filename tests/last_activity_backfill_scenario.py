@@ -360,6 +360,19 @@ check("13 …and the pass over the subdirectory store gives the record the flat 
 deeper = LP.store_log(T2 / "board-data" / "g")
 check("13 a folder one level deeper reads the same way (its prefix is longer), and a folder that does not exist is a problem, not an empty History", deeper[1] == "" and list(deeper[0]) == ["11.json"] and LP.store_log(T2 / "no-such-folder")[1] != "", (deeper[1], list(deeper[0])))
 
+# a walk another call is making (its lock held here) is never waited for past LOG_WAIT_S, and an older head's log is never given
+kept_ = LP.store_log(SUB)
+with LP._LOG_LOCK:
+    began = time.monotonic(); again = LP.store_log(SUB); took_kept = time.monotonic() - began
+check("13 while another call walks, the kept log of this head is given without waiting for the lock", again == kept_ and again[1] == "" and took_kept < 10, (again[1], took_kept))
+commit2("board-data/g/12.json", {"id": "12", **version(now0 - MIN, now0 - MIN)}, now0 - MIN)
+with LP._LOG_LOCK:
+    began = time.monotonic(); busy = LP.store_log(SUB); vs_busy = LP.git_versions(SUB, "g/11.json"); took_busy = time.monotonic() - began
+check("13 …after a new commit, a call that finds the walk running comes back with cannot-tell, never the older head's log, and so do the versions read from it",
+      busy == ({}, LP.LOG_BUSY) and vs_busy == ([], LP.LOG_BUSY) and took_busy < 10, (busy, vs_busy, took_busy))
+log_new, why_new = LP.store_log(SUB)
+check("13 …and once the walk is free the new head's log is read", why_new == "" and "g/12.json" in log_new and len(log_new["g/11.json"]) == 3, (why_new, list(log_new)))
+
 # ---- 14. a time that is `now`
 check("14 the pass marks a record that is `now` as clamped (the version ten minutes ahead) and no other", dry[20]["clamped"] is True and all(dry[i]["clamped"] is False for i in (11, 12, 13, 14, 16, 19, 22)), {i: dry[i].get("clamped") for i in dry})
 
