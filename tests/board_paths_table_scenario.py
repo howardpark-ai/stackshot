@@ -139,6 +139,21 @@ def p_agent_names():
     return got
 
 
+def p_sender_proof():
+    """Each board in turn declares itself personal; the check of a message must see it."""
+    from stackshot.service import sender_proof
+    got = set()
+    for n in OTHERS:
+        conf = BD / n / "stackshot.toml"
+        was = conf.read_text()
+        conf.write_text(was + '[board]\nkind = "personal"\n')
+        try:
+            if sender_proof._a_board_may_be_personal(): got.add(n)
+        finally:
+            conf.write_text(was)
+    return got
+
+
 PROBES = {      # row id -> function returning the names of the other boards the path covers
     "client-boards-read": p_listing,
     "audit-tick": lambda: {n for n, _c, _t in all_boards.run(dry=True)} - {"main"},
@@ -152,6 +167,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "client-inbox": lambda: {n for n, _b in client._every_board()} - {client._boards()[0]},
     "client-released": p_listing_client,
     "crossing-report": p_listing,
+    "sender-proof": p_sender_proof,
     "anchors-hub": p_hub,
     "green-tick-anchors": p_green_anchors,
     "roles-roster": lambda: set(_boards.other_roles_by_board()) - {"main"},

@@ -472,6 +472,20 @@ _tver(801, _t0 - 2 * _D, status="completed", steps=_done_step, activity=_t0 - 2 
 _tver(803, _t0 - 20 * _D, status="completed", steps=_done_step, activity=_t0 - 20 * _D, outcome="done")   # closed before any window below
 _w = _wt_get._when
 from stackshot.service import item_times as _it_times
+from stackshot.model import last_activity_pass as _lap_t
+from stackshot.web import page_debts as _pd_t
+_walked = []
+def _no_walk(*a, **k):
+    _walked.append(1); raise AssertionError("get and brief run no git history work")
+_real = _lap_t.store_log, _lap_t.git_versions, _pd_t._owed_settle
+_lap_t.store_log = _lap_t.git_versions = _pd_t._owed_settle = _no_walk
+try:
+    _cold = [_wt_get.stackshot_get("a801"), _wt_brief.stackshot_brief(), _wt_brief.stackshot_brief(completed_since="7d")]
+finally:
+    _lap_t.store_log, _lap_t.git_versions, _pd_t._owed_settle = _real
+check("times: a cold get and brief answer without walking the History or settling page debts, and show no times", not _walked and "a801" in _cold[0] and "\ntimes: " not in _cold[0] + _cold[1] and "created " not in _cold[2], (_walked, _cold[0][:300]))
+for _i in ("a801", "a802"):
+    _it_times.of(_i, time.time())                    # get and brief show only times already kept
 _g801, _g802 = _wt_get.stackshot_get("a801"), _wt_get.stackshot_get("a802")
 check("times: get says when the item was created, completed and last moved, in the board's time zone, under its title",
       _g801.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · completed {_w(_t0 - 2 * _D)} · last progress {_w(_t0 - 2 * _D)}", _g801.splitlines()[:3])

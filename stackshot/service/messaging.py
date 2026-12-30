@@ -289,7 +289,10 @@ def _need_proof(sender: str, to: str, auth: str) -> None:
 def _proven(line: str) -> str:
     """A held line with the server's words on the proven sender after it, where the call needed them."""
     said = _proof.footer()
-    return f"{line}\n— {said}" if said else line
+    if not said:
+        return line
+    tail = f"\n— {said}"      # an overlong line is cut before the server's words, never through them: what is left last is the server's
+    return _held.cut_whole(_held.keep_whole(line), _held.WHOLE_MAX - len(tail)) + tail
 
 
 class _Retired(Refused):
@@ -907,7 +910,7 @@ def _hold_at_door(passed: "_Pass", text: str, sender: str, who_: str, why: str) 
     print(f"front door: the send to {passed.to} failed ({_clip_line(why, 120)}); {'held for its next turn' if held else 'not held, the sender is refused'}, not sent to {passed.front}", file=sys.stderr, flush=True)
     if not held:
         raise Refused("door-not-held", f"Delivery failed: {passed.to}, {passed.front}'s back session, could not take this ({_clip_line(why, 120)}) and it could not be held; it was not sent to {passed.front}. Send it again.")
-    return f"Held for {passed.to}, {passed.front}'s back session, which could not take it now; it arrives with that session's next turn and was not sent to {passed.front}."
+    return f"Held for {passed.to}, {passed.front}'s back session, which could not take it now; it arrives with that session's next turn and was not sent to {passed.front}." + _proof.waiting(passed.to)
 
 
 def _reroute_at_door(rerouted: "_Pass | _Hold | None", to: str, text: str, sender: str, front: str, project: str) -> "_Pass | _Hold | None":
@@ -1907,14 +1910,14 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             if filed:
                 lead_ = "(fyi: it asks nothing, so it starts no turn)" if fyi and not hold_say else f"({hold_why}, so it starts no turn)"
                 return (f"held for {to}'s next turn {lead_} — it is handed over with the first turn {to} takes, whatever causes it, once, "
-                        f"oldest first; an open item it names gets a History line. " + (hold_tail or f"If it does ask something of {fwho}, send it again without fyi, its first line carrying {fmark}."))
+                        f"oldest first; an open item it names gets a History line. " + (hold_tail or f"If it does ask something of {fwho}, send it again without fyi, its first line carrying {fmark}.") + _proof.waiting(to))
             if origin:          # a script reads the status, not the sentence: an fyi that could not be held is a failure to it, as it was before the gate took a script's fyi
                 raise Refused("script-fyi-not-held", f"Refused: {to} is a front agent whose hook cannot fetch held lines, so an fyi cannot be held for its next turn and nothing was sent to its pane. "
                                 f"An open item the text names has it on its History, and the message log has it. Send it to the project's page key (to=projects/<slug>), which the router rules, "
                                 f"or, when it asks something of {fwho}, send it without fyi with {fmark} on its first line.")
             return (f"not passed on — {to} is a front agent, {'an fyi' if fyi else 'a message that is not for ' + fwho} starts no turn there, and the message could not be held for its next turn ({why_}). {to}'s pane was not given it; "
                     f"an open item it names has it on its History, and the message log has it. If {to} must have it, put it on an item (update, complete), or send it again without fyi, "
-                    f"its first line carrying {fmark}, when it asks something of {fwho}.")
+                    f"its first line carrying {fmark}, when it asks something of {fwho}." + _proof.waiting(to))
     if fyi and not held and _agent_names._back_agent(to, idx):         # an fyi to a background agent starts no turn; it is handed over with the next one (it names the agent in no item's needs: it asked nothing)
         if _telling.hold_notice(to, _proven(f"[stackshot message] from {held_who}: {text}"), "fyi", sender=who, whole=True):
             try:
@@ -1925,7 +1928,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             except Exception:  # noqa: BLE001
                 pass
             return (f"held for {to}'s next turn (fyi: it asks nothing, so it starts no turn) — it is handed over with the first turn {to} takes, whatever causes it, once, "
-                    "oldest first; it names no item in its needs. If it does ask something, send it again without fyi.")
+                    "oldest first; it names no item in its needs. If it does ask something, send it again without fyi." + _proof.waiting(to))
     now = dt.datetime.now(_hooks().zone()).strftime("%Y-%m-%d %H:%M %Z")
     first_one = _members.first_name()      # an agent-to-agent text names no member of a board of several: it is read by a session that may belong to any of them
     runs_for, works_for = _alone_or(f"for {first_one}", "for this board"), _alone_or(f"working for {first_one}", "working on this board")
@@ -1991,7 +1994,10 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                 "a reply, if any, comes back through the message tool to " + repr(sender) + ". "
                 + (f"NOT PASSED ON: you move {own} yourself, so this reaches no one; to hand the step on, write the item (update: reword the step to its session, or set mover). " if own else "")
                 + (f"A script reads the ruling with client.py get notice {nid}; " if origin else "") + f'get(item_id="{nid}") shows its ruling'
-                )
+                + _proof.waiting(to))
+    row = idx.get(to) or max((r for r in idx.values() if r.get("name") == to), key=lambda r: str(r.get("seen", "")), default=None)
+    if not outcome.startswith("delivered") or (row and (row.get("gone") or _lv.sleeping(row))):      # a proven sender is told that nobody has read it
+        named += _proof.waiting(to)
     if outcome.startswith("delivered"):
         return f"{outcome} — arrives as a labelled [stackshot message] turn" + ("" if origin else f"; the reply, if any, comes back through the message tool to {sender!r}") + named
     if outcome.startswith("queued (paused"):

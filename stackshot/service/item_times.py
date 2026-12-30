@@ -31,16 +31,33 @@ class Times(NamedTuple):
 
 
 NONE = Times(None, None, None, None)
+_KEPT: dict[str, tuple[tuple[int, int, int], Times]] = {}      # item file: (its version as read, the times `of` worked out for it)
 
 
 def _rel(gid: str) -> str:
     return f"{gid[0]}/{gid[1:]}.json"
 
 
+def _version(path: Path) -> tuple[int, int, int]:
+    st = path.stat()
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
+def kept(gid: str, store: Path | None = None) -> Times:
+    """The times `of` already worked out for this version of the item's file, else NONE: no git, no lock, no replay."""
+    path = Path(store if store is not None else _cstore.STORE) / _rel(gid)
+    try:
+        got = _KEPT.get(str(path))
+        return got[1] if got and got[0] == _version(path) else NONE
+    except OSError:
+        return NONE
+
+
 def of(gid: str, now: float, store: Path | None = None) -> Times:
     """The times of item `gid` (the letter and number as the store names it: "s5"), None where they cannot be told."""
     store = Path(store if store is not None else _cstore.STORE)
     try:
+        version = _version(store / _rel(gid)) if (store / _rel(gid)).exists() else None      # before the read: a write meanwhile leaves the kept times stale, not wrong
         log, why = _lap.store_log(store)
         if why:
             return NONE
@@ -70,6 +87,9 @@ def of(gid: str, now: float, store: Path | None = None) -> Times:
             if rec and rec["kind"] == _la.UPDATE and (progress is None or rec["at"] > progress):
                 progress = float(rec["at"])
         confirmed = max((_lap._num(v.get("confirmed")) for _ct, v in versions), default=0.0)
-        return Times(created or None, completed, progress, confirmed or None)
+        times = Times(created or None, completed, progress, confirmed or None)
+        if version:
+            _KEPT[str(store / _rel(gid))] = (version, times)
+        return times
     except Exception:  # noqa: BLE001 — a time that cannot be read never fails a read of the item
         return NONE

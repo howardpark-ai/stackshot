@@ -54,7 +54,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.web import render as _rmod
 from stackshot.web.answers import _answer_words
 from stackshot.web.auth import oauth as _oauth
-from stackshot.web.page_debts import _nag, _shown_needs, _shown_ref
+from stackshot.web.page_debts import _shown_needs, _shown_ref
 from stackshot.web.tools import notes as _notes
 from stackshot.web.tools import text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
@@ -337,7 +337,7 @@ def _when(t: float) -> str:
 
 def times_line(gid: str, tm: _item_times.Times | None = None) -> str:
     """`times: created <t> · completed <t> · last progress <t> · confirmed <t>` from the item's History (service/item_times.py), "" when none can be read. A time shows only when known; `completed` only for a closed item, `confirmed` only when a confirm is newer than the last progress."""
-    tm = tm or _item_times.of(gid, time.time())
+    tm = tm or _item_times.kept(gid)
     parts = [f"{w} {_when(t)}" for w, t in (("created", tm.created), ("completed", tm.completed), ("last progress", tm.progress)) if t]
     if tm.confirmed and tm.confirmed > (tm.progress or 0):      # a confirm is not progress, but a live item reads stalled without its time
         parts.append(f"confirmed {_when(tm.confirmed)}")
@@ -447,7 +447,7 @@ def stackshot_get(item_id: Annotated[str, Field(description=_T.param("item_id"))
     if nid:
         return _notice_report(nid)
     gid = _norm_id(item_id, bare=True); it = _load(gid); it["gid"] = gid
-    return fmt_timed(it) + _nag()
+    return fmt_timed(it)      # no pages-owed line: settling runs git, and the unsettled ledger can name a paid debt
 
 
 def register(mcp) -> None:

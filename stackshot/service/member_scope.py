@@ -101,6 +101,12 @@ def instance_owner(member: str) -> bool:
     return p is not None and _runs_instance(p)
 
 
+def member_name(member: str) -> str:
+    """The name this board lists the member a key records by, else what the key records, for service/sender_proof.py."""
+    p = _recorded(member)
+    return p.name if p is not None else member
+
+
 def _token_member(machine: str) -> str | None:
     """The member the clients file records for the token `machine`: "" for none, None when the file is there and cannot be read. For a key's pass (`pass:<fingerprint>`), the member
     on the key's entry (`keys approve --member`)."""
