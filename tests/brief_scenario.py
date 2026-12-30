@@ -730,7 +730,7 @@ def part_brief():
         seen = lambda doc, tags: [doc.shown()] + list(doc.tips.values()) + [a.get(n, "") for _, a in tags for n in ("aria-label", "title", "placeholder", "alt")]
         panel = Doc(home.split('<div id="brief-scrim"', 1)[1].split('<div id="brief-toast"', 1)[0])
         said = [x for x in seen(fd, fd.tags) + seen(panel, panel.tags) + seen(d, d.tags) if "brief" in x.lower() and x != CATALOG["brief.help"]]
-        check("the view names itself nowhere a person reads: not in its words, labels or tab title", not named and not said and "<title>a1 · titleword of item a1</title>" in full, (named, said[:5]))
+        check("the view names itself nowhere a person reads: not in its words, labels or tab title", not named and not said and "<title>a1 · titleword of item a1 - stackshot</title>" in full, (named, said[:5]))
         ran_by = {"card": "window.ssCards=", "box": ui_render._ABOX_JS, "send-key": "form.ianswer textarea,form.hanswer textarea", "brief": "getElementById('brief-page')"}
         gone = [name for name, mark in ran_by.items() if sum(mark in s for s in fd.scripts) != 1]
         check("it runs the card, box, send-key and brief scripts once each, not the item page's sender", not gone and not any("location.replace('/items/" in s for s in fd.scripts), (gone, [s[:60] for s in fd.scripts]))
@@ -787,6 +787,7 @@ def part_item_brief():
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
     from stackshot.model import brief_text as BT
+    from stackshot.core import members as _members
     from stackshot.service import update as _update_svc
     from stackshot.web import publish as _web_publish
     from stackshot.web.tools import create as _wt_create, get as _wt_get, update as _wt_update
@@ -929,8 +930,8 @@ def part_item_brief():
     WANT6 = ("a step for him needs a brief", "brief=<text>", "Question", "Next (", "happened=<", "2000 characters", "Nothing was written")
     s_plain = made(create(subject="[home] plain item that gets a step of his", mover="team-back", next="team-back: do it"))
     refused_nw("6 update: a step for him with no brief is refused, naming what to add", key(s_plain), lambda: sess(lambda: upd(s_plain, step=STEP)), *WANT6)
-    r = sess(lambda: upd(s_plain, step=STEP, brief=BRIEF))
-    check("6 update: the step with a brief is accepted and stores it", r.startswith("updated") and rd(key(s_plain))["metadata"].get("brief") == BRIEF and rd(key(s_plain))["metadata"].get("state") == "your-step", (r[-300:], rd(key(s_plain))["metadata"]))
+    r = sess(lambda: upd(s_plain, step=STEP, brief=BRIEF_S))
+    check("6 update: the step with a brief is accepted and stores it", r.startswith("updated") and rd(key(s_plain))["metadata"].get("brief") == BRIEF_S and rd(key(s_plain))["metadata"].get("state") == "your-step", (r[-300:], rd(key(s_plain))["metadata"]))
     r = sess(lambda: upd(s_plain, next="team-back: a note"))
     check("6 update: an item that has the brief is not refused on a later write", r.startswith("updated"), r[-300:])
     # an old item of his step with no brief: a write that leaves the step alone is not refused; one that changes the step is
@@ -952,35 +953,96 @@ def part_item_brief():
           and not BT.owed({**S, "status": "completed"}) and not BT.owed({**S, "metadata": {"state": "doing", "step": "a"}}) and not BT.owed({**S, "metadata": {"state": "your-step", "step": ""}}, S)
           and not BT.owed({"status": "open", "metadata": {"state": "doing"}}, S), BT._put(S))
 
+    # ================================================================ 6b. a step (like a decision) says what was searched in his earlier answers and orders
+    OWNER_NAME = _members.first_name()
+    WANT6B = ("needs a Searched: line", "answers and orders", "why none of it settles", "does not settle this because", "Nothing was written")
+    q = made(create(subject="[home] step that owes its search", mover="team-back", next="team-back: do it"))
+    refused_nw("6b step: a brief with no Searched: line is refused, with a worked example", key(q), lambda: sess(lambda: upd(q, step=STEP, brief=BRIEF)), "a step for him", *WANT6B)
+    refused_nw("6b step: \"none\" is no search", key(q), lambda: sess(lambda: upd(q, step=STEP, brief=BRIEF + "\nSearched: none")), *WANT6B)
+    refused_nw("6b step: a bare \"none found\" says not what was searched", key(q), lambda: sess(lambda: upd(q, step=STEP, brief=BRIEF + "\nSearched: none found.")), "not what was searched", *WANT6B)
+    refused_nw("6b decision: a bare \"none found\" is refused too", key(q), lambda: sess(lambda: upd(q, needs=["decision"], ask=ASK, brief=BRIEF + "\nSearched: none found")), "a decision put to him", "not what was searched")
+    r = sess(lambda: upd(q, step=STEP, brief=BRIEF_S))
+    check("6b step: with the line it is accepted", r.startswith("updated") and rd(key(q))["metadata"].get("state") == "your-step", r[-300:])
+    r = sess(lambda: upd(q, step=STEP, description=SDESC + "\n- more"))
+    check("6b standing step: the same text again is not judged", r.startswith("updated"), r[-300:])
+    refused_nw("6b reword: a new action is judged again", key(q), lambda: sess(lambda: upd(q, step=STEP + " and also the log", brief=BRIEF)), *WANT6B)
+    old6 = made(create(subject="[home] old step with no search", mover="team-back", next="team-back: do it")); upd(old6, step=STEP)
+    check("6b not a session's write: a step with no brief is stored", rd(key(old6))["metadata"].get("state") == "your-step", rd(key(old6))["metadata"])
+    r = sess(lambda: upd(old6, description=SDESC + "\n- more"))
+    check("6b standing step with no brief: a write that leaves it alone is not judged", r.startswith("updated"), r[-300:])
+    refused_nw("6b next line: a new line for him beside his standing step is judged", key(old6), lambda: sess(lambda: upd(old6, next=f"{OWNER_NAME}: also send the run log to the vendor")), "a step for him", *WANT6B)
+    r = sess(lambda: upd(old6, next=f"{OWNER_NAME}: also send the run log to the vendor", brief=BRIEF_S))
+    check("6b next line: with the line it is accepted", r.startswith("updated") and "vendor" in raw(key(old6)), r[-300:])
+    r = sess(lambda: upd(old6, description=SDESC + "\n- and more"))
+    check("6b next line: once there it is not judged again", r.startswith("updated"), r[-300:])
+    _cfg.CFG.setdefault("board", {})["agents"] = False
+    q2 = made(create(subject="[home] a member's own step on a board with no agents", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(q2, step=STEP))
+    check("6b a board with no agents: the member's own step is not judged", r.startswith("updated"), r[-300:])
+    del _cfg.CFG["board"]["agents"]
+
+    # a member who is no admin, writing through their own connector, owes no Searched: line for a step or a next line; a decision of theirs owes it as any decision did, and the brief is owed as ever
+    from stackshot.service import member_scope as _scope
+    qm = made(create(subject="[home] a step a member's own connector writes", mover="team-back", next="team-back: do it"))
+    qd = made(create(subject="[home] a decision a member's own connector writes", mover="team-back", next="team-back: do it"))
+    held_as = _scope.CALLER.set("member@example.test")
+    try:
+        check("6b member connector: the caller is a held member", _scope.held_member(_scope.CALLER.get()))
+        refused_nw("6b member connector: a step with no brief is still refused", key(qm), lambda: sess(lambda: upd(qm, step=STEP)), "needs a brief")
+        r = sess(lambda: upd(qm, step=STEP, brief=BRIEF))
+        check("6b member connector: step= with no Searched: line is accepted", r.startswith("updated") and rd(key(qm))["metadata"].get("state") == "your-step", r[-300:])
+        r = sess(lambda: upd(qm, next=f"{OWNER_NAME}: also send the run log to the vendor", brief=BRIEF))
+        check("6b member connector: a next line with no Searched: line is accepted", r.startswith("updated") and "vendor" in raw(key(qm)), r[-300:])
+        refused_nw("6b member connector: a decision with no Searched: line is still refused", key(qd), lambda: sess(lambda: upd(qd, needs=["decision"], ask=ASK, brief=BRIEF)), "needs a Searched: line")
+        r = sess(lambda: upd(qd, needs=["decision"], ask=ASK, brief=BRIEF + "\nSearched: none found"))      # a member who does not own the board: the write is then held for the owner's OK (service/owner_ok.py)
+        check("6b member connector: a decision with a bare \"none found\" is accepted", r.startswith("updated"), r[:300])
+    finally:
+        _scope.CALLER.reset(held_as)
+
+    # the member's own writes and the server's: no tool call, so nothing is asked of them (no brief here names a search)
+    from stackshot.service import answer as _answer_svc, watching as _watching
+    def note_on(title, text):
+        g = made(create(subject=title, mover="team-back", next="team-back: do it")); upd(g, step=STEP)
+        return g, _answer_svc._answer(key(g), "", text, "note")
+    mine, code = note_on("[home] a step the member answers", "what does this mean?")
+    check("6b the member's note on a step with no Searched: line is recorded", bool(rd(key(mine))["metadata"].get("answers")), (code, rd(key(mine))["metadata"]))
+    later = made(create(subject="[home] a step the member put off", mover="team-back", next="team-back: do it"))
+    upd(later, wake=time.strftime("%Y-%m-%d", time.localtime(now0 + 2 * 86400)), hold=True, wait_basis="the export window ends " + time.strftime("%Y-%m-%d", time.localtime(now0 + 2 * 86400)))
+    f = T / f"store/{key(later)[0]}/{key(later)[1:]}.json"      # as a "tomorrow" on their step leaves it: parked, with the step kept (waits/parked_step.py)
+    it = json.loads(f.read_text()); it["metadata"]["noted_step"] = {"step": STEP, "step_lines": None, "who": _members.first_name(), "armed": True, "line": False, "note": "tomorrow", "at": now0}; f.write_text(json.dumps(it))
+    _watching.watch_pass(time.time() + 4 * 86400)
+    back = rd(key(later))["metadata"]
+    check("6b the server hands a parked step back with no Searched: line", back.get("state") == "your-step" and back.get("step") == STEP, back)
+
     # ================================================================ 7. a step that changes over a brief written for the earlier one; one language for the step, his lines and the brief
     # (the repository holds no Hangul: the Korean texts are escapes)
     STEP_EN = "Open the export run page and say if the 40 seconds holds"
     STEP_KO = "\uc2e4\ud589 \ud398\uc774\uc9c0\ub97c \uc5f4\uc5b4 40\ucd08\uac00 \ub9de\ub294\uc9c0 \ub9d0\ud574 \uc8fc\uc138\uc694"
-    BRIEF_KO = "Question: \uc2e4\ud589 \ud398\uc774\uc9c0\uc758 40\ucd08\ub97c \ud655\uc778\ud574 \uc8fc\uc138\uc694\nRecommendation: \uc608, \uc791\uc740 \ubcc0\uacbd\uc785\ub2c8\ub2e4\nRisk: \uccab \ubc24\uc774 \ub290\ub9b4 \uc218 \uc788\uc74c"
+    BRIEF_KO = "Question: \uc2e4\ud589 \ud398\uc774\uc9c0\uc758 40\ucd08\ub97c \ud655\uc778\ud574 \uc8fc\uc138\uc694\nRecommendation: \uc608, \uc791\uc740 \ubcc0\uacbd\uc785\ub2c8\ub2e4\nRisk: \uccab \ubc24\uc774 \ub290\ub9b4 \uc218 \uc788\uc74c\nSearched: \ud56d\ubaa9 \uac80\uc0c9 \uacb0\uacfc \uc5c6\uc74c"
     WANT7 = ("written for an earlier step", "brief=<text>", "clear_brief", "Nothing was written")
     LANG = "reads"      # the note's own word: "<owner> reads one language, and these differ: the step is English, the brief is Korean"
     s7 = made(create(subject="[home] step that changes over its brief", mover="team-back", next="team-back: do it"))
-    r = sess(lambda: upd(s7, step=STEP_EN, brief=BRIEF))
+    r = sess(lambda: upd(s7, step=STEP_EN, brief=BRIEF_S))
     check("7 first step with its brief: accepted, no language note (English and English)", r.startswith("updated") and LANG not in r, r[-400:])
     refused_nw("7 stale brief: a new step text over a brief this call leaves alone is refused, naming both fixes", key(s7), lambda: sess(lambda: upd(s7, step=STEP_EN + " again")), *WANT7)
     refused_nw("7 stale brief: a reworded step in the other language is refused the same way", key(s7), lambda: sess(lambda: upd(s7, step=STEP_KO)), *WANT7)
     r = sess(lambda: upd(s7, step=STEP_EN))
-    check("7 unchanged step: the same step text again is not refused", r.startswith("updated") and rd(key(s7))["metadata"].get("brief") == BRIEF, r[-300:])
+    check("7 unchanged step: the same step text again is not refused", r.startswith("updated") and rd(key(s7))["metadata"].get("brief") == BRIEF_S, r[-300:])
     r = sess(lambda: upd(s7, description=SDESC + "\n- and this"))
     check("7 unrelated write: a write that leaves the step alone is not refused", r.startswith("updated"), r[-300:])
-    BRIEF2 = BRIEF + "\nAnswer: it was 38 seconds"
+    BRIEF2 = BRIEF_S + "\nAnswer: it was 38 seconds"
     r = sess(lambda: upd(s7, step=STEP_EN + " again", brief=BRIEF2))
     check("7 new brief in the same call: accepted and stored", r.startswith("updated") and rd(key(s7))["metadata"].get("brief") == BRIEF2 and rd(key(s7))["metadata"].get("step") == STEP_EN + " again", r[-300:])
     _cfg.CFG["model"]["brief_required"] = False      # a step of his with no brief is otherwise refused for the missing brief; this check is about the stale one
     r = sess(lambda: upd(s7, step=STEP_EN + " a third time", clear_brief=True))
     check("7 clear in the same call: clear_brief=true with a new step is accepted and the brief is gone", r.startswith("updated") and "brief" not in rd(key(s7))["metadata"], (r[-300:], rd(key(s7))["metadata"]))
-    upd(s7, brief=BRIEF)
+    upd(s7, brief=BRIEF_S)
     r = sess(lambda: upd(s7, step=STEP_EN + " a fourth time", brief="none"))
     check("7 clear in the same call: brief=\"none\" with a new step is accepted", r.startswith("updated") and "brief" not in rd(key(s7))["metadata"], (r[-300:], rd(key(s7))["metadata"]))
     r = sess(lambda: upd(s7, step=STEP_EN + " a fifth time"))
     check("7 no brief held: a new step text with no brief to go stale is not refused", r.startswith("updated"), r[-300:])
     _cfg.CFG["model"]["brief_required"] = True
-    s7b = made(create(subject="[home] script write over a brief", mover="team-back", next="team-back: do it")); upd(s7b, step=STEP_EN, brief=BRIEF)
+    s7b = made(create(subject="[home] script write over a brief", mover="team-back", next="team-back: do it")); upd(s7b, step=STEP_EN, brief=BRIEF_S)
     r = upd(s7b, step=STEP_EN + " by a script write")
     check("7 not a session's write: a new step over a kept brief is not refused", r.startswith("updated"), r[-300:])
     # the language note: a note in the reply, never a refusal
@@ -989,7 +1051,7 @@ def part_item_brief():
     check("7 Korean brief over an English step: written, and the reply says which differ", r.startswith("updated") and LANG in r and "the step is English" in r and "the brief is Korean" in r and "nothing was refused" in r, r[-500:])
     check("7 Korean brief over an English step: stored as written", rd(key(s8))["metadata"].get("brief") == BRIEF_KO and rd(key(s8))["metadata"].get("step") == STEP_EN, rd(key(s8))["metadata"])
     s9 = made(create(subject="[home] korean step english brief", mover="team-back", next="team-back: do it"))
-    r = sess(lambda: upd(s9, step=STEP_KO, brief=BRIEF))
+    r = sess(lambda: upd(s9, step=STEP_KO, brief=BRIEF_S))
     check("7 English brief under a Korean step: the note names the other way round", LANG in r and "the step is Korean" in r and "the brief is English" in r, r[-500:])
     s10 = made(create(subject="[home] korean step korean brief", mover="team-back", next="team-back: do it"))
     r = sess(lambda: upd(s10, step=STEP_KO, brief=BRIEF_KO))
@@ -1008,10 +1070,10 @@ def part_item_brief():
     r, row = logged(lambda: sess(lambda: upd(s13, step=STEP_KO, brief=BRIEF_KO)))
     check("7 call log: an update that did not mix languages has no note tag", LANG not in r and "note" not in row, (r[-300:], row))
     s11 = made(create(subject="[home] english step name-only brief", mover="team-back", next="team-back: do it"))
-    r = sess(lambda: upd(s11, step=STEP_EN, brief="Question: box-a `stackshot update` box-b\nRisk: #12"))
+    r = sess(lambda: upd(s11, step=STEP_EN, brief="Question: box-a `stackshot update` box-b\nRisk: #12\nSearched: items, none found"))
     check("7 a brief of ASCII names, ids and a code span is neutral: no note", r.startswith("updated") and LANG not in r, r[-400:])
     s12 = made(create(subject="[home] english step backtick korean", mover="team-back", next="team-back: do it"))
-    r = sess(lambda: upd(s12, step=STEP_EN, brief="Question: open `" + STEP_KO + "` and read the run page\nRisk: none"))
+    r = sess(lambda: upd(s12, step=STEP_EN, brief="Question: open `" + STEP_KO + "` and read the run page\nRisk: none\nSearched: items, none found"))
     check("7 Hangul inside backticks is ignored: an English brief with a quoted Korean span agrees with an English step", r.startswith("updated") and LANG not in r, r[-400:])
     # the model: language_of reads Hangul outside backticks, links and ids; no letters left is neutral
     L = BT.language_of
@@ -1046,14 +1108,14 @@ def part_item_brief():
     # ================================================================ 9. two next lines of his: one marked done is no changed step; a reworded one is
     own = _cfg.owner()
     s13 = made(create(subject="[home] two lines of his and a brief", mover="team-back", next="team-back: do it"))
-    upd(s13, step=STEP_EN, brief=BRIEF)
+    upd(s13, step=STEP_EN, brief=BRIEF_S)
     upd(s13, next=f"{own}: second thing to check on the run page")
     nx13 = rd(key(s13))["metadata"].get("next", "")
-    check("9 setup: the item holds two next lines of his and a brief", nx13.count(f"{own}:") == 2 and rd(key(s13))["metadata"].get("brief") == BRIEF, nx13)
+    check("9 setup: the item holds two next lines of his and a brief", nx13.count(f"{own}:") == 2 and rd(key(s13))["metadata"].get("brief") == BRIEF_S, nx13)
     r = sess(lambda: upd(s13, done=[1]))
-    check("9 done=[1] on the mover's line beside two lines of his: not refused, the brief kept (no step text changed)", r.startswith("updated") and rd(key(s13))["metadata"].get("brief") == BRIEF, (r[-300:], nx13, rd(key(s13))["metadata"].get("next")))
+    check("9 done=[1] on the mover's line beside two lines of his: not refused, the brief kept (no step text changed)", r.startswith("updated") and rd(key(s13))["metadata"].get("brief") == BRIEF_S, (r[-300:], nx13, rd(key(s13))["metadata"].get("next")))
     s14 = made(create(subject="[home] two lines of his reworded", mover="team-back", next="team-back: do it"))
-    upd(s14, step=STEP_EN, brief=BRIEF)
+    upd(s14, step=STEP_EN, brief=BRIEF_S)
     upd(s14, next=f"{own}: second thing to check on the run page")
     nx14 = rd(key(s14))["metadata"].get("next", "")
     keep14 = "\n".join(ln for ln in nx14.splitlines() if STEP_EN in ln)
@@ -1088,15 +1150,15 @@ def part_item_brief():
     check("10 update: a sentence of exactly the cap is kept", said(t1)[-1] == "y" * 160, said(t1))
 
     ONLY = ("needs happened=", "at most 160 characters", "Nothing was written")
-    refused("10 create: a session's decision with a brief and no sentence is refused", lambda: sess(lambda: screate(subject="[home] no sentence", needs=["decision"], ask=ASK, brief=BRIEF)), "a decision put to him", *ONLY)
-    t2 = made(create(subject="[home] step with a kept brief", mover="team-back", next="team-back: do it", brief=BRIEF))
-    refused_nw("10 update: a new step for him with no sentence is refused though the brief is given", key(t2), lambda: sess(lambda: upd(t2, step=STEP, brief=BRIEF, happened="")), "a step for him", *ONLY)
+    refused("10 create: a session's decision with a brief and no sentence is refused", lambda: sess(lambda: screate(subject="[home] no sentence", needs=["decision"], ask=ASK, brief=BRIEF_S)), "a decision put to him", *ONLY)
+    t2 = made(create(subject="[home] step with a kept brief", mover="team-back", next="team-back: do it", brief=BRIEF_S))
+    refused_nw("10 update: a new step for him with no sentence is refused though the brief is given", key(t2), lambda: sess(lambda: upd(t2, step=STEP, brief=BRIEF_S, happened="")), "a step for him", *ONLY)
     try:
         sess(lambda: upd(t2, needs=["decision"], ask=ASK, happened="")); msg10 = "not refused"
     except Exception as e:
         msg10 = str(e)
     check("10 update: with a kept brief only the sentence is asked for", "needs happened=" in msg10 and "needs a brief" not in msg10, msg10)
-    r = sess(lambda: upd(t2, step=STEP, brief=BRIEF, happened="Built the export, so it needs a check"))
+    r = sess(lambda: upd(t2, step=STEP, brief=BRIEF_S, happened="Built the export, so it needs a check"))
     check("10 update: the same write with the sentence is accepted", r.startswith("updated") and said(t2) == ["Built the export, so it needs a check"], r[-300:])
     check("10 folded: a brief that uses an old part is accepted and the reply says it is folded", "folds away Now, How to check, First said" in r, r[-500:])
     r = sess(lambda: upd(t2, brief="Question: ship it?\nRecommendation: yes\nNext: it goes out tonight"))
@@ -1127,13 +1189,13 @@ def part_item_brief():
     check("10 config: brief_required=false asks for no sentence either", out.startswith("created"), out[:200])
     _cfg.CFG["model"]["brief_required"] = True
 
-    # ================================================================ 11. the Searched: line a decision's brief carries
-    SRCH = ("needs a Searched: line", "items", "none found", "Nothing was written")
+    # ================================================================ 11. the Searched: line a decision's (and a step's) brief carries
+    SRCH = ("needs a Searched: line", "items", "why none of it settles", "Nothing was written")
     NOSRCH = BRIEF + "\nRisk: none"      # a full brief with no Searched part
     refused("11 create: a session's decision with a brief and a sentence but no Searched line is refused, naming the fix", lambda: sess(lambda: screate(subject="[home] no searched line", needs=["decision"], ask=ASK, brief=NOSRCH, happened=H)), "a decision put to him", *SRCH)
     for bad in ("Searched: nothing", "Searched:", "Searched: items", "Searched: I looked around"):
         refused(f"11 create: a shape-failing line ({bad!r}) is refused", lambda: sess(lambda: screate(subject="[home] bad searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + bad, happened=H)), *SRCH)
-    for good in ("Searched: items for the export change, found nothing that settles it", "Searched: none found", "Searched: the board search for nightly run found two closed decisions, neither settles this"):
+    for good in ("Searched: items for the export change, found nothing that settles it", "Searched: items and pages, none found", "Searched: the board search for nightly run found two closed decisions, neither settles this"):
         out = sess(lambda: screate(subject="[home] good searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + good, happened=H))
         check(f"11 create: a valid line ({good[:30]!r}) passes and is stored in the brief", out.startswith("created") and good in rd(key(made(out)))["metadata"].get("brief", ""), out[:300])
     for good in ("Searched: the board brief and stackshot-dev pages for KPI, lead time and release speed: found no earlier decision",
@@ -1147,24 +1209,28 @@ def part_item_brief():
             sess(lambda: screate(subject="[home] lacking line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + bad, happened=H)); m = "not refused"
         except Exception as e:
             m = str(e)
-        check(f"11 refusal: says what {bad!r} lacks and shows a shape that passes", lacks in m and "Searched: items for" in m and "Searched: none found" in m, m)
-        shown = re.findall(r"Searched: (?:items for [^;]+|none found)", m)
-        check(f"11 refusal: each shape shown for {bad!r} passes the check itself", len(shown) >= 2 and all(BT.searched_ok(x) for x in shown), str(shown))
-    check("11 parts: Searched is a part of its own", BT.parts("Question: q\nSearched: items, none")[1] == ("searched", "items, none") and BT.searched_ok("Searched: none found") and not BT.searched_ok("Searched: nothing"), BT.parts("Searched: x"))
+        check(f"11 refusal: says what {bad!r} lacks and shows a shape that passes", lacks in m and "Searched: items and" in m and "does not settle this because" in m, m)
+        shown = re.findall(r"Searched: items and [^;]+", m)
+        check(f"11 refusal: each shape shown for {bad!r} passes the check itself", len(shown) >= 1 and all(BT.searched_ok(x) for x in shown), str(shown))
+    check("11 parts: Searched is a part of its own", BT.parts("Question: q\nSearched: items, none")[1] == ("searched", "items, none") and not BT.searched_ok("Searched: none found") and BT.searched_ok("Searched: items, none found") and not BT.searched_ok("Searched: nothing"), BT.parts("Searched: x"))
     # a Searched: line in Korean is judged on the same terms (the escapes: this file holds no Hangul)
     KO_GOOD = ("\ud56d\ubaa9\uc5d0\uc11c \ub0b4\ubcf4\ub0b4\uae30 \ubcc0\uacbd\uc744 \ucc3e\uc558\uace0 \uc815\ud560 \uacb0\uc815\uc740 \uc5c6\uc5c8\uc74c",      # names items, says what was found
                "\ub0b4\ubcf4\ub0b4\uae30 \ubcc0\uacbd\uc744 \uac80\uc0c9\ud588\uace0 \ub2eb\ud78c \uacb0\uc815 \ud558\ub098",      # names a search, says what was found
                "items\uc5d0\uc11c export \ubcc0\uacbd\uc744 search\ud588\uace0 \ub2eb\ud78c \uacb0\uc815 \ud558\ub098",      # English words with particles attached
-               "\uac80\uc0c9 \uacb0\uacfc \uc5c6\uc74c", "\ucc3e\uc740 \uac83 \uc5c6\uc74c", "\ubabb \ucc3e\uc74c", "\ucc3e\uc9c0 \ubabb\ud568", "\ubc1c\uacac\ub418\uc9c0 \uc54a\uc74c",      # nothing found
-               "none found\uc600\uc74c")
+               )
     KO_BAD = ("\uc5c6\uc74c", "\uac80\uc0c9", "\uac80\uc0c9 \uc548 \ud568", "items\ub97c", "\ub300\ucda9 \uc774\uac83\uc800\uac83 \ub458\ub7ec \ubd24\uc74c",      # no content, or vague
               "\uc544\uc9c1 \ubabb \ucc3e\uc544\ubd04", "\uc798\ubabb \ucc3e\uc74c", "myitems\uc5d0\uc11c \ud558\ub098\ub97c \ubcf4\uc558\uc74c \uadf8\ub9ac\uace0")
-    KO_GOOD += ("\uac80\uc0c9 \uacb0\uacfc\ub3c4 \uc5c6\uc74c", "\ucc3e\uc740 \uac74 \uc5c6\uc74c", "\ucc3e\uc740 \uac83\uc740 \ud558\ub098\ub3c4 \uc5c6\uc74c", "\ucc3e\uc9c0\ub294 \ubabb\ud568",      # more ways to say nothing was found
-                "\ucc3e\uc9c0\ub3c4 \ubabb\ud568", "\ubc1c\uacac \ubabb \ud568", "\uacb0\uacfc \uc5c6\uc74c", "\uac80\uc0c9 \uacb0\uacfc 0\uac74", "\ucc3e\uc740 \ub0b4\uc6a9 \uc5c6\uc74c",
-                "\ucc3e\uc744 \uc218 \uc5c6\uc5c8\uc74c", "\ubabb \ucc3e\uc558\uc74c")
     KO_BAD += ("\uc544\uc9c1 \ubabb \ucc3e\uc544\ubd10\uc11c \ubaa8\ub984", "\uc2dc\uac04\uc774 \uc5c6\uc5b4 \ubabb \ucc3e\uc544\ubd10\uc694", "\uc544\uc9c1 \ubabb \ucc3e\uc544 \ubd10\uc11c \ubaa8\ub984",      # has not looked yet
                "\uc544\uc9c1 \ubabb \ucc3e\uc544\ubd05\ub2c8\ub2e4", "\uc544\uc9c1 \uacb0\uacfc \uc5c6\uc74c", "\uc544\uc9c1 \uc548 \ubd10\uc11c \uacb0\uacfc \uc5c6\uc74c", "\uac80\uc0c9 \uacb0\uacfc 10\uac74",
                "\uc544\uc9c1 \ucc3e\uc744 \uc218 \uc5c6\uc744 \uac83 \uac19\uc74c", "\uc798\ubabb \ucc3e\uc740 \ub0b4\uc6a9", "\uacb0\uacfc \uc5c6\uc74c\uc774 \uc544\ub2c8\ub77c \uc544\uc9c1 \uc548 \ubd04")
+    KO_NONE = ("\uac80\uc0c9 \uacb0\uacfc \uc5c6\uc74c", "\ucc3e\uc740 \uac83 \uc5c6\uc74c", "\ubabb \ucc3e\uc74c", "\ucc3e\uc9c0 \ubabb\ud568", "\ubc1c\uacac\ub418\uc9c0 \uc54a\uc74c",      # ways to say nothing was found
+               "\uac80\uc0c9 \uacb0\uacfc\ub3c4 \uc5c6\uc74c", "\ucc3e\uc740 \uac74 \uc5c6\uc74c", "\ucc3e\uc740 \uac83\uc740 \ud558\ub098\ub3c4 \uc5c6\uc74c", "\ucc3e\uc9c0\ub294 \ubabb\ud568",
+               "\ucc3e\uc9c0\ub3c4 \ubabb\ud568", "\ubc1c\uacac \ubabb \ud568", "\uac80\uc0c9 \uacb0\uacfc 0\uac74", "\ucc3e\uc740 \ub0b4\uc6a9 \uc5c6\uc74c",
+               "\ucc3e\uc744 \uc218 \uc5c6\uc5c8\uc74c", "\ubabb \ucc3e\uc558\uc74c", "none found\uc600\uc74c")
+    for i, v in enumerate(KO_NONE + ("\uacb0\uacfc \uc5c6\uc74c", "\uac80\uc0c9 \uacb0\uacfc\uac00 \uc5c6\uc2b5\ub2c8\ub2e4.", "\uc544\ubb34\uac83\ub3c4 \ubabb \ucc3e\uc74c")):
+        lack = BT.searched_lacks("Searched: " + v)
+        check(f"11 korean: bare nothing-found line {i} is refused as a bare \"none found\" is", "not what was searched" in lack, (v, lack))
+    for i, v in enumerate(KO_NONE): check(f"11 korean: nothing-found line {i} with what was searched passes", BT.searched_ok("Searched: \ud56d\ubaa9\uc5d0\uc11c " + v), v)
     for i, v in enumerate(KO_GOOD): check(f"11 korean: valid line {i} passes", BT.searched_ok("Searched: " + v), v)
     for i, v in enumerate(KO_BAD): check(f"11 korean: empty or vague line {i} is refused", not BT.searched_ok("Searched: " + v), v)
     out = sess(lambda: screate(subject="[home] korean searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\nSearched: " + KO_GOOD[1], happened=H))
@@ -1194,8 +1260,7 @@ def part_item_brief():
     out = create(subject="[home] script decision with no searched line", needs=["decision"], ask=ASK, brief=NOSRCH)
     check("11 script: a decision from a script with no Searched line is created", out.startswith("created"), out[:200])
     sp = made(create(subject="[home] a step with no decision", mover="team-back", next="team-back: do it"))
-    r = sess(lambda: upd(sp, step=STEP, brief=BRIEF, happened=H))
-    check("11 step: a step for him needs no Searched line", r.startswith("updated"), r[:300])
+    refused_nw("11 step: a step for him needs the line too", key(sp), lambda: sess(lambda: upd(sp, step=STEP, brief=NOSRCH, happened=H)), "a step for him", *SRCH)
     # a decision whose question a closed decision already settled names that decision in its Searched line (the server reads the closed ones itself)
     ASK_Q = "Decide: whether held parcels are ordered oldest first when two parcels arrive together · Recommend: yes · Stakes: none · By: no date"
     ASK_Q2 = "Decide: whether two held parcels that arrive together are ordered newest first · Recommend: yes · Stakes: none · By: no date"
@@ -1205,7 +1270,7 @@ def part_item_brief():
     CITE = ("closed decision", _gh_shown(old11), "Searched:", "Nothing was written")
     SHAPE_OK = "Searched: items for held parcel order, found nothing that settles it"      # a line of the right shape that names no item
     refused("11 cite: a decision on a settled question whose Searched line names no such item is refused, naming the item", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)), *CITE)
-    refused("11 cite: 'none found' does not pass either", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\nSearched: none found", happened=H)), *CITE)
+    refused("11 cite: 'none found' does not pass either", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\nSearched: items, none found", happened=H)), *CITE)
     refused("11 cite: another item's number is no citation", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\nSearched: items for parcels, found " + _gh_shown(old11) + "9 only", happened=H)), *CITE)
     for how in (f"Searched: items for held parcel order, found {_gh_shown(old11)}, which does not settle this", f"Searched: items for parcels, found #{key(old11)[1:]} that does not settle it"):
         out = sess(lambda: screate(subject="[home] parcels cited", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\n" + how, happened=H))
@@ -1214,6 +1279,11 @@ def part_item_brief():
     check("11 cite: a question that matches no closed decision needs no citation", out.startswith("created"), out[:300])
     s11b = made(sess(lambda: screate(subject="[home] parcels update", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)))
     refused_nw("11 cite: an update that changes the ask to a settled question is refused", key(s11b), lambda: sess(lambda: upd(s11b, ask=ASK_Q2, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)), *CITE)
+    held_as = _scope.CALLER.set("member@example.test")      # a member's own decision cites as any decision does
+    try:
+        refused_nw("11 cite: a member connector's decision on a settled question is refused too", key(s11b), lambda: sess(lambda: upd(s11b, ask=ASK_Q2, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)), *CITE)
+    finally:
+        _scope.CALLER.reset(held_as)
     out = create(subject="[home] script parcels", needs=["decision"], ask=ASK_Q2, brief=NOSRCH)
     check("11 cite: a script's decision is not judged", out.startswith("created"), out[:200])
     check("11 cite: cited() reads the number in each form", BT.cited("Searched: see a7 and more", "a7") and BT.cited("Searched: item-7 done", "a7") and not BT.cited("Searched: a77 only", "a7") and not BT.cited("Risk: a7", "a7"))

@@ -11,6 +11,8 @@ import html
 import re
 import unicodedata
 
+from stackshot.core.text import one_line
+
 _DROP = re.compile(r"<(script|style)\b.*?</\1\s*>", re.I | re.S)
 _COMMENT = re.compile(r"<!--.*?-->", re.S)
 _TAG = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>|<[^>]*>")
@@ -28,7 +30,7 @@ _EMPH = re.compile(r"\*+|`+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])")     # an unde
 
 
 def _flat(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", html.unescape(text)).translate(_CHARS).split()).casefold()
+    return one_line(unicodedata.normalize("NFC", html.unescape(text)).translate(_CHARS)).casefold()
 
 
 def _tag(m: "re.Match[str]") -> str:

@@ -31,7 +31,9 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
+from stackshot.fleet.client import TOKEN_SHAPE as _TOKEN_SHAPE
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
@@ -104,13 +106,19 @@ _Handler = Callable[[str, dict[str, Any]], tuple[int, dict[str, Any]]]
 _CLIENTS = _cfg.secrets("clients.json")     # {machine: {"sha256": <hex of its token>, "created": <iso>}}, written by client.py mint
 
 
+def _presented(authorization: str) -> str:
+    """The client token a header presents, "" when it presents none: a `Bearer` value of at least 32 characters."""
+    tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
+    return tok if len(tok) >= 32 else ""
+
+
 def _client_machine(authorization: str, request: Any = None) -> str:
     """The machine a client token belongs to, "" when it belongs to none. The server keeps the token's SHA-256, never the token. With the request, the machine is also the caller of its line in the request log. A jobs-only token (`mint --jobs-only`) belongs to a machine only on `job`, `jobs` and `decision-time`: on every other route, and with no request, it is nobody's.
     A token that names a member (`mint --member`) is nobody's too while that member does not have this board (member_scope.has_board; a member registry that cannot be read refuses every such token), with a line in the access log."""
     import hashlib
     import hmac
-    tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
-    if len(tok) < 32:
+    tok = _presented(authorization)
+    if not tok:
         return ""
     h = hashlib.sha256(tok.encode()).hexdigest()
     try:
@@ -134,9 +142,12 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 
 def _token_gone(authorization: str) -> bool:
-    """Whether the token record was read and holds no such token. A record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
+    """Whether a token of the shape `client.py mint` makes was presented and the token record was read and holds no such token. A header with no such token (a proxy dropped, cut, added to or replaced it), a record that cannot be read, or one that still holds a token this server refuses, says nothing about whether it ended."""
     import hashlib
-    h = hashlib.sha256(authorization[7:].strip().encode()).hexdigest()
+    tok = _presented(authorization)
+    if not _TOKEN_SHAPE.fullmatch(tok):
+        return False
+    h = hashlib.sha256(tok.encode()).hexdigest()
     try:
         return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -245,6 +256,7 @@ def _stale_wake_after_release(body: dict[str, Any]) -> None:
     _stale_wake.check_later("release")
 
 
+@_passmemo.drawing()      # reads only: the roster is built once for every key named
 def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
     """(403, why) when the token is held to its own sessions (service/member_scope.py) and `keys` names one that is not theirs; None otherwise. The answer is the same whether or not a hold is there."""
     keys = body.get("keys")
@@ -279,6 +291,7 @@ def _holds_machine(machine: str) -> bool:
     return _scope.restricted(_scope.MACHINE + machine)
 
 
+@_passmemo.drawing()      # reads only
 def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
     """(status, why) when `who` is held to what is its own (service/member_scope.py) and this write reaches past it; None when it may go on. `message` is judged where the
     tool's messages are (service/messaging.py)."""
@@ -528,14 +541,15 @@ def _setup_result(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, An
 
 
 def _ack(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """A puller confirms what it delivered and what it could not."""
+    """A puller confirms what it delivered and what it could not: lines that were handed to its machine."""
     d, f = body.get("delivered") or [], body.get("failed") or []
     if not (isinstance(d, list) and isinstance(f, list)):
         return 400, {"error": "delivered and failed are lists of line ids"}
     who = _scope.MACHINE + machine
-    d, f = ([str(x) for x in ids] for ids in (d, f))
+    d, f = (_inbox.taken_by(machine, [str(x) for x in ids]) for ids in (d, f))
     if _holds_machine(machine):
-        d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
+        with _passmemo.drawing():      # reads only: one roster for both lists
+            d, f = [_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f)]
     acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
     removed = _inbox.ack(d, f)
     if acked:
@@ -573,18 +587,22 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 400, {"error": "uuid = the session's transcript id"}
     rec = _clients.sessions_on(machine).get(uuid)
     claimed = str((rec or {}).get("name") or body.get("name") or "").strip()
-    if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
-        return 200, {"deliveries": []}
-    if rec is None:
-        if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
+    new: dict[str, Any] = {}
+    with _passmemo.drawing():      # the checks only read: closed before the writes below
+        if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
             return 200, {"deliveries": []}
+        if rec is None:
+            if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
+                return 200, {"deliveries": []}
+            new = _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")})
+    if rec is None:
         try:
-            rec = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")}))
+            rec = _clients.register(machine, new)
         except ValueError as e:
             return 400, {"error": str(e)}
     else:
         _clients.seen(machine, uuid)
-    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)}
+    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked, taker=machine)}
 
 
 def _token_machines() -> set[str]:
@@ -676,6 +694,7 @@ _PASS_VERBS = tuple(name for name, v in _VERBS.items() if v.pass_ok)
 _PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
+@_passmemo.drawing()      # reads only: the roster is looked at once for all the sessions
 def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The sessions of a poll as the server records them (`member_scope.as_reported`): all of them, or for a token held to its own, those `member_scope.may_report` lets through."""
     who = _scope.MACHINE + machine
@@ -686,6 +705,7 @@ def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, 
     return [_scope.as_reported(who, x, held) for x in sessions]
 
 
+@_passmemo.drawing()      # reads only
 def _may_sleep(machine: str, sleeping: Any) -> Any:
     """A poll's `sleeping` as the server takes it: all of it, or for a token held to its own, the marks on rows whose lines it may take (`member_scope.may_take`)."""
     who = _scope.MACHINE + machine
@@ -822,12 +842,18 @@ async def client_write(request: Request):
         # a relaunched pane reports ("pane-x": its lines then matched nobody); the newest registration settles namesakes
         live = {u: str(mine[u].get("name") or n) for u, n in live.items() if u in mine}
         who = _scope.MACHINE + machine
-        live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
+        live = await run_in_threadpool(_passmemo.drawing()(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)}))
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
         deadline = time.time() + wait
+        seen, full_at = None, 0.0      # the stamp the last take stood on, and when the next one is due whatever the stamp says
         try:
             while True:
-                deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked)) if live else []
+                deliveries = []
+                if live:      # a take is costly (the session index): only when something it reads has moved, on the interval, and at the poll's end
+                    stamp = await run_in_threadpool(lambda: (_inbox.stamp(), _owners.stamp()))      # before the take, so a write during it is seen next turn
+                    if stamp != seen or time.time() >= min(full_at, deadline):
+                        deliveries = await run_in_threadpool(lambda: _inbox.take(_owners.deliverable(machine, live), rank=rank, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked, taker=machine))
+                        seen, full_at = stamp, time.time() + _inbox.FULL_TAKE
                 if deliveries or time.time() >= deadline or _stopping.stopping():      # the server was told to stop: the poll ends now with what it has, the puller polls again once the server is back
                     break
                 await _stopping.pause(1.0)
@@ -935,7 +961,7 @@ async def client_api(request: Request):
     if not machine:
         # vm/create.py reads `unauthorized:` from whoami as "this token has ended" (`signins_ended`), so only a record that says so gets that word
         if request.path_params.get("what") == "whoami" and not _token_gone(request.headers.get("authorization", "")):
-            return PlainTextResponse("not accepted: the token record cannot be read, or still holds this token", status_code=401)
+            return PlainTextResponse("not accepted: no token was presented, or the token record cannot be read or still holds it", status_code=401)
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
     what = str(request.path_params.get("what", ""))
     caller = _scope.CALLER.set(_scope.MACHINE + machine)      # who service/member_scope.py asks about, for the reads further down
@@ -951,6 +977,13 @@ async def client_api(request: Request):
     if not (resp.status_code == 404 and bytes(resp.body).startswith(_NO_SUCH_READ.encode())):
         _requestlog.note(request, route="/client/" + what)          # a verb a branch took is a route of its own; a guess stays `/client/{other}` in the request log
     return resp
+
+
+def _client_read(what: str, params: dict[str, str]):
+    """`_client_get` in a worker thread. A read asks the same of the same files for every item, session or name it goes over (`item-facts`: about 1800 stats for 20 items; a held token's: whether the roster's files changed, once per name), and in a thread each
+    stat hands the interpreter to another read and waits for it back: it runs as a page draw does, looking at each of them once (core/passmemo.py `drawing`; a read writes nothing)."""
+    with _passmemo.drawing():
+        return _client_get(what, params)
 
 
 async def _client_api_read(request: Request, machine: str, what: str):
@@ -1001,18 +1034,16 @@ async def _client_api_read(request: Request, machine: str, what: str):
             return JSONResponse(await run_in_threadpool(_project_activity.payload), headers={"Cache-Control": "no-store"})
         except _project_activity.Unreadable as e:   # a record it needs cannot be read: an error with the reason, never a smaller answer
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
-    if what in ("items", "involved", "open-records", "inbox-holds", "inbox-waiting", "your-move", "page-ts", "asks-named", "requests", "consents", "project-fields", "agent-listed"):   # a scan of the board, a read of the hold files, a walk of the inbox, a render of the board and a page's time (git, and a few seconds' wait for a fetch): off the event loop, so the pages keep answering while it runs
-        from starlette.concurrency import run_in_threadpool
-        status, ctype, body = await run_in_threadpool(_client_get, what, dict(request.query_params))
-    else:
-        status, ctype, body = _client_get(what, dict(request.query_params))
+    from starlette.concurrency import run_in_threadpool
+    # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
+    status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
     if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
-        status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
+        status, ctype, body = await run_in_threadpool(_vm_reads.answer, what, str(request.query_params.get("key") or ""), status, ctype, body)      # it builds the roster: off the loop too
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 
 async def client_vm_github(request: Request):
-    """`POST /client/vm-github-tokens`: the GitHub tokens of the one VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    """`POST /client/vm-github-tokens`: the GitHub tokens for a VM [vm_github] names (service/vm_github.py). A machine token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
     from starlette.concurrency import run_in_threadpool
     status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})

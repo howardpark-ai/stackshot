@@ -19,12 +19,11 @@ Imports point down only: this module imports the domain, core and the services b
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
 import sys
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -42,12 +41,13 @@ from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID
 from stackshot.model import said as _said
-from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.projects import projects as _prj
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import handoff_cold as _hcold
+from stackshot.service.handoff_read import handoff_builder  # noqa: F401  — service/gates.py reads it here
+from stackshot.service.handoff_read import handoff_minutes, handoff_num, handoff_on, handoff_pane_row, handoff_peer, handoff_text, ho_same
 from stackshot.service import telling as _telling
 from stackshot.service import item_read as _item_read
 from stackshot.service import writes as _writes
@@ -66,14 +66,6 @@ from stackshot.model.item import is_open, meta_of
 _ho.STORE_REF = _store_ref      # the hand-off record names its `to` and `from` by the session's permanent id when the registry resolves one (a rename then leaves the record alone)
 
 
-CLI_SESSIONS = Path.home() / ".claude" / "sessions"    # the CLI's own registry of its panes on this box (push.py reads it too): status busy | idle | shell and when it changed
-
-
-def handoff_on() -> bool:
-    """[model] handoff (default true): the hand-off machinery. false: no record is written, no clock runs, no gone mover is looked for, no hand-off is refused for a dead pane."""
-    return bool(_cfg.get("model", "handoff", default=True))
-
-
 def handoff_paused() -> bool:
     """[model] pause (default false): the board-wide pause switch (design section 5): the clock and the gone-mover pass do nothing while it is true. The key is SHARED with the
     watchers (they own it and document it in stackshot.example.toml; this reads it with the same reader, `_cfg.get("model", "pause")`)."""
@@ -82,32 +74,6 @@ def handoff_paused() -> bool:
 
 def cold_call_on() -> bool:
     return bool(_cfg.get("model", "cold_call", default=True))
-
-
-def handoff_num(key: str, default: float) -> float:
-    try:
-        v = float(_cfg.get("model", key, default=default))
-        return v if v > 0 else default
-    except (TypeError, ValueError):
-        return default
-
-
-def ho_same(a: Any, b: Any) -> bool:
-    """Two references are one session: the same text, the same registry session, or the same canonical id (as the guards resolve sessions); the owner only with himself."""
-    a, b = str(a or "").strip(), str(b or "").strip()
-    if not a or not b:
-        return False
-    if a.casefold() == b.casefold():
-        return True
-    if _members.is_member(a) or _members.is_member(b):
-        return _members.is_member(a) and _members.is_member(b)
-    try:
-        s = _sr.same(a, b)
-        if s is not None:
-            return bool(s)
-    except Exception:  # noqa: BLE001
-        pass
-    return _hooks().session_id(a) == _hooks().session_id(b)
 
 
 def ho_ident(who: str) -> str:
@@ -151,24 +117,11 @@ def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
     return whys[0] if all(whys) else ""
 
 
-def handoff_registered(who: str, idx: dict[str, Any] | None = None) -> bool:
-    """Is there a row in the CLI's registry on this box for the session `who`, of any kind and of a live process (`liveness.registered`)? The names and ids are `handoff_pane_row`'s."""
-    w = str(who or "").strip()
-    idx = _sessions_index() if idx is None else idx
-    names = {x for x in (w, _session_label(w)) if x}
-    ids = {w, _hooks().session_id(w)} | {k for k, r in dict.items(idx) if isinstance(r, dict) and r.get("name") in names}
-    return _lv.registered(names, ids, CLI_SESSIONS)
-
-
-def handoff_pane_row(who: str, idx: dict[str, Any] | None = None) -> tuple[float, dict[str, Any]] | None:
-    """(the epoch second its status last changed, the row) of a pane on this box, from the CLI's own registry (~/.claude/sessions/<pid>.json; push.py reads the same): None for a
-    session this box does not run. Only an interactive pane's row counts (`kind` == "interactive": a headless `claude -p` of the same session is no pane that holds a notice), its
-    process must be alive, and the most recently updated row wins. The one place both `handoff_status` and `handoff_started` read, so the two never disagree about which row is the pane."""
-    w = str(who or "").strip()
-    idx = _sessions_index() if idx is None else idx
-    names = {x for x in (w, _session_label(w)) if x}
-    ids = {w, _hooks().session_id(w)} | {k for k, r in dict.items(idx) if isinstance(r, dict) and r.get("name") in names}
-    return _lv.pane_row(names, ids, CLI_SESSIONS)       # the shared engine reads the registry; CLI_SESSIONS is read at call time
+def handoff_taker_pane(who: str, idx: dict[str, Any] | None = None) -> str:
+    """`handoff_pane` for a session that is to be given work: a retired one takes none, whatever its heartbeat row still reads."""
+    if _sr.retired(who):
+        return "a retired session"
+    return handoff_pane(who) if idx is None else handoff_pane(who, idx)
 
 
 def handoff_status(who: str, idx: dict[str, Any] | None = None) -> tuple[str, float]:
@@ -206,31 +159,10 @@ def handoff_admitted(project: str) -> list[str]:
     return _admission.order(project, [n for c, _o, n in handoff_ranked(project) if c < 2])
 
 
-def handoff_builder(project: str) -> list[str]:
-    """Where a hand-off nobody took falls first: the project's BUILDER alone (anchors.builder_of, which front_only reads too: the builder the roster stores for the
-    project or its hub; not every background agent on the page). A list of one, or none."""
-    return _anc.builder_of(project)
-
-
 def handoff_exempt(item: dict[str, Any], who: str) -> bool:
     """Never clocked: a front agent (a session the owner talks to: no item notice wakes one, so nothing was delivered to start a clock), except the peer case (`handoff_peer`): a hand-off to a front agent of a front-only project by a session some page lists is told by a notice and then has nothing else watching it, so it is clocked like a builder's."""
     m = meta_of(item)
     return _telling.front_keeper(who, str(m.get("project") or ""))[0] and not handoff_peer(item, who)
-
-
-def handoff_peer(item: dict[str, Any], who: str) -> bool:
-    """Is the open hand-off of `item` to the front agent `who` a peer's (front_handed_by_peer: a session some page lists handed the item to a live front agent of the item's own front-only project, so a project that lists a
-    background agent, another project's front agent, a sender no page lists and the owner never are), and does `who` have someone above it to ask? The project's -main agent does not (nor does a project with none): the ladder's last rung asks the -main agent, and
-    with none or with the quiet one being it the request would fall to the fleet's builder, so a hand-off there stays unclocked as before. The hander is never told anything; only `who` and, at the ladder's end, the -main agent are."""
-    try:
-        proj = str((meta_of(item)).get("project") or "")
-        r = _ho.record_of(item)
-        if not r or r.get("taken_at") or not (ho_same(r.get("to"), who) or ho_same(r.get("to_id"), who)) or not front_handed_by_peer(r, who, proj):
-            return False      # a taken hand-off is no one's to watch (the stall pass treats the item as any quiet one)
-        main = _anc.own_main(proj)      # the project's front/-main agent itself, not its back session: a front agent that is its own project's -main has no one above it (the ladder's last rung asks anchors.chore_main instead, pane_recovery._recovery_target: in a project with a background agent and no front that is its lead, which this does not count as someone above)
-        return bool(main) and not (ho_same(main, who) or _hooks().session_id(main) == (_hooks().session_id(who) or who))
-    except Exception:  # noqa: BLE001  — an extra: a failed read keeps the exemption
-        return False
 
 
 def handoff_peer_tried(item: dict[str, Any], quiet: str, gid: str = "", gone: bool = False) -> str:
@@ -280,20 +212,8 @@ def handoff_reminder_target(who: str, roles: dict[str, Any] | None, front: bool 
 def handoff_env(now: float) -> "_ho.Env":
     from stackshot.service import ladder as _laddersvc      # at the call: it imports this module
     idx = _sessions_index()          # read once for the pass
-    cells: dict[str, Any] = {}       # read at most once per pass, and only when an item would act: the anchors, the role map
+    cells: dict[str, Any] = {}       # read at most once per pass, and only when an item would act: the role map
     reminded: dict[tuple[str, bool], str] = {}
-
-    def anchored(gid: str, item: dict[str, Any]) -> bool:
-        try:
-            if "anchors" not in cells:
-                try:
-                    cells["anchors"] = _anc.load()
-                except Exception:  # noqa: BLE001
-                    cells["anchors"] = {}                       # unreadable: nothing counts as anchored, the clock runs as before
-            at = float((_ho.record_of(item) or {}).get("at") or 0)      # an anchor older than the hand-off (an earlier pull request, one added before the hand-over) says nothing about it
-            return any(float(e.get("added") or 0) >= at for e in _item_read._scoped_anchors(str((meta_of(item)).get("project") or ""), gid, cells["anchors"]))
-        except Exception:  # noqa: BLE001
-            return False
 
     def remind(item: dict[str, Any], who: str) -> str:
         key = (who, handoff_peer(item, who))      # a peer front agent is reminded as a background agent is; any other front agent is not
@@ -306,14 +226,10 @@ def handoff_env(now: float) -> "_ho.Env":
             reminded[key] = handoff_reminder_target(who, cells["roles"], front=key[1])
         return reminded[key]
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
-                   gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
+                   gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx), retired=_sr.retired,
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
-                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
+                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_item_read._switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), remind=remind,
                    ladder=_laddersvc.ladder_on(), laddered=lambda g, w, at: _laddersvc.laddered(g, w, now, at))
-
-
-def handoff_minutes() -> float:
-    return handoff_num("handoff_minutes", _ho.MINUTES)
 
 
 # ---- recording: every real write
@@ -495,41 +411,12 @@ def handoff_told_text(to: str, text: str, outcome: str, err: str = "", link_only
         print(f"handoff: delivery of a push to {to} not recorded: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
 
-def handoff_text(gid: str, item: dict[str, Any], r: dict[str, Any], again: bool = False) -> str:
-    """The notice a hand-off sends. `again`: the second one, after the pane was relaunched before the item was written to; it says so. A record whose mover was reminded
-    (`reminded_at`) words it as the reminder: the item was handed over, no work on it has started, start its subagent alongside the current work."""
-    meta = meta_of(item)
-    nxt = _clip_line((_steps.shown(meta.get("next")).strip().splitlines() or [""])[0], 160)
-    by = _session_label(str(r.get("from") or "")) or "a session"      # the sender as its current name, whatever the record holds (a permanent id, an old name)
-    if float(r.get("reminded_at") or 0) > float(r.get("resent_at") or 0):      # the later of the two is what this notice is (a reminder's retry stays a reminder; a resend after it is a resend)
-        if handoff_peer(item, str(r.get("to") or "")):      # a front agent has no subagent to start: it takes the item by working it, or hands it back
-            return (f"[stackshot] reminder: {_gh.shown(gid)} was handed to you by {by} and no work on it has started in {handoff_minutes():g} min: {_anc.notice_title(item)} ({meta.get('project') or ''})"
-                    + (f"; next: {nxt}" if nxt else "")
-                    + f". Take it by marking a step done, or by writing a work line set to in progress or done (a note does not count), or hand it back (sender={by!r}). → {_telling.notice_link(gid)}")
-        return (f"[stackshot] reminder: {_gh.shown(gid)} was handed to you by {by} and no work on it has started in {handoff_minutes():g} min: {_anc.notice_title(item)} ({meta.get('project') or ''})"
-                + (f"; next: {nxt}" if nxt else "")
-                + f". Start its subagent alongside the current work (or hand it back, sender={by!r}); starting work on it (a step marked done, a step status in progress) counts as taking it; a note does not. → {_telling.notice_link(gid)}")
-    words = _clip_line(str(r.get("words") or ""), 240)      # a front agent's hand-off to a sibling carries the owner's words that allowed it
-    return (f"[stackshot] {_gh.shown(gid)} is handed to you by {by}" + (f", on {_model.member_word()}'s words: \"{words}\"" if words else "") + (" (sent again: your pane restarted before the item was written to)" if again else "")
-            + f": {_anc.notice_title(item)} ({meta.get('project') or ''})" + (f"; next: {nxt}" if nxt else "")
-            + f". Do your part and close it or hand it back (sender={by!r}); starting work on it (a step marked done, a step status in progress) counts as taking it; a note does not. → {_telling.notice_link(gid)}")
-
-
-def front_handed_by_peer(rec: dict[str, Any], to: str, project: str) -> bool:
-    """Is the hand-off `rec` (to the front agent `to`) one a session that some project page lists made to a front agent of a front-only project (anchors.front_only; the case gates.fix_front_mover lets through)?"""
-    try:
-        _roles, key = _holders._role_of(to)
-        return bool(key) and _holders._front_handover_ok(str(rec.get("from") or ""), key, project)
-    except Exception:  # noqa: BLE001
-        return False
-
-
 # ---- delivery: every push about an item
 def handoff_pushed(gids: str, owner: str, outcome: str, why: str = "") -> None:
     """Called by tell_woken when a push to `owner` about these items is over: `outcome` is push.py's last line (delivered … | queued … | inbox …), or "failed". A delivered push
     makes the open hand-off to that session delivered now (its clock starts); one that waits (`inbox`, `queued`: the machine is away, the pane is not reachable now, a reboot's pause)
     is neither delivered nor failed: the puller's ack makes it delivered (handoff_acked), else the clock starts [model] handoff_inbox_grace_minutes after it was queued; only a
-    refusal or an error is a failure: sent once more, and a second failure sends the item down section 5 with the sender told on the item (a front agent that is not clocked, one handed the item by the server in a step hand-over or an orphan
+    refusal or an error is a failure: sent once more, and a second failure sends an item whose mover's pane is gone down section 5 with the sender told on the item; while the pane is there the item stays and the take clock runs from that failure (a front agent that is not clocked, one handed the item by the server in a step hand-over or an orphan
     hand-over, is neither sent it again nor laddered: the failure is a History line and the item stays with it; a peer's hand-off is clocked, so it is retried once and then laddered). Never raises."""
     if not handoff_on():
         return
@@ -554,6 +441,11 @@ def handoff_pushed(gids: str, owner: str, outcome: str, why: str = "") -> None:
                     if act and handoff_exempt(it, owner):      # a front agent that is not clocked (the notice of a front-only project's step hand-over or orphan hand-over, the server's own record with no clock; a peer hand-off, a listed session's own move, is clocked, so it is retried and laddered): no second push and no ladder, whose last rung would ask the project's -main agent (maybe this one) to recover; the failure stays on the item
                         _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} was not delivered ({_clip_line(why or outcome, 100)}): a front agent is sent no second notice, the item shows on the board")
                         act = ""
+                    elif act == "fallback":      # the start time is set whichever branch follows: a fallback that cannot move the item leaves the record with a start time, so it comes due again
+                        _ho.record_of(it).setdefault("failed_at", now)
+                        if not handoff_taker_pane(str((_ho.record_of(it) or {}).get("to") or owner)):      # a failed delivery alone moves nothing: the pane is there, so the clock runs as for a line that waits
+                            _stall.note(it["metadata"], now, f"the hand-off notice to {_session_label(owner)} could not be delivered ({_clip_line(why or outcome, 100)}): the item stays with it")
+                            act = ""
                 if changed:
                     _writes.save(g, it)
             if act == "retry":
@@ -591,6 +483,23 @@ def handoff_acked(lines: list[dict[str, Any]]) -> None:
         print(f"handoff: ack not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
 
+# ---- what a pass leaves alone
+_SKIPPED: dict[tuple[str, str], str] = {}      # (pass, item) -> the reason last logged
+
+
+def log_skips(name: str, skips: "dict[str, tuple[str, str] | str]", looked: "Iterable[str] | None" = None) -> None:
+    """One stderr line for each item a pass leaves alone, said once until its reason changes. `skips` is {gid: reason}, or {gid: (reason, line)} where the caller words the line; `looked` names the items
+    this run looked at (None: the whole board). One of them that is not in `skips` is forgotten, so a later skip of it is said again."""
+    for gid, v in skips.items():
+        why, line = v if isinstance(v, tuple) else (v, f"{name}: {_gh.shown(gid)} skipped: {v}")
+        if _SKIPPED.get((name, gid)) != why:
+            _SKIPPED[(name, gid)] = why
+            print(line, file=sys.stderr, flush=True)
+    seen = None if looked is None else set(looked)
+    for key in [k for k in _SKIPPED if k[0] == name and k[1] not in skips and (seen is None or k[1] in seen)]:
+        del _SKIPPED[key]
+
+
 # ---- the pass: the clock, the turn end, the gone mover
 def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" = None) -> list[str]:
     """The periodic pass (the runner calls it every 60 s): every open item that is alive with a session as its mover, looked at by handoff.plan, and what is due is done:
@@ -606,7 +515,11 @@ def handoff_tick(now: float | None = None, only: "set[str] | list[str] | None" =
             it["gid"] = gid
             items[gid] = it
     env = handoff_env(now)            # one env for the plan and for the steps' re-check: the anchors and the role map are read once a tick
-    return handoff_exec(_ho.plan(items, env), now, env=env)
+    skips: dict[str, str] = {}
+    env.skip = skips.__setitem__
+    steps = _ho.plan(items, env)
+    log_skips("handoff", skips, items)      # ahead of the steps: their re-check plans again over one item
+    return handoff_exec(steps, now, env=env)
 
 
 ORPHAN_CEILING = 10        # more orphans than this, or than a quarter of the open items, is read as a partial view of the fleet (a machine's rows missing): reported, nothing moved
@@ -653,7 +566,7 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
         if not mine and partial and why == "no pane of it is in the heartbeat":
             return ""                                                          # no row, while a machine's view is partial: it may be on that machine
         return why
-    rows = _succ.plan(items, reg, ho_derive, gone, _session_label, back_of=handoff_background, front_only=_anc.front_only)
+    rows = _succ.plan(items, reg, ho_derive, gone, _session_label, back_of=handoff_background, front_only=_anc.front_only, retired=_sr.retired)
     out.update(checked=True, read=len(items), found=len(rows))
     if len(rows) > ORPHAN_CEILING or len(rows) > len(items) // 4:
         out.update(ceiling=True, moved=[{"id": _gh.shown(r["gid"]), "project": r["project"], "from": _session_label(r["from"]) if r["from"] else "", "to": r["to"], "tier": r["tier"], "why": r["why"]} for r in rows if r["to"]][:ORPHAN_MAX],
@@ -697,7 +610,7 @@ def handoff_fallback(gid: str, why: str, cold_ok: bool = True, cold_at: float | 
             return []
         if r.get("reason") and r["reason"] not in why:
             why = f"{r['reason']}; {why}"
-        if _laddersvc.ladder_on() and not r.get("stall"):      # the one ladder: two failed pushes mean the ask cannot reach the mover, so the item starts at the cold call
+        if _laddersvc.ladder_on() and not r.get("stall"):      # the one ladder: what brings an item here (no usable cold call; two failed pushes to a pane that is gone) leaves no ask to make, so it starts at the cold call
             st = _ho.Step("enter", gid, why, str(r.get("to") or ""), via="gone")
         else:
             st = _ho.next_step({**item, "gid": gid}, r, str(r.get("to") or ""), why, handoff_env(now), gid=gid, cold_ok=cold_ok)

@@ -4,7 +4,7 @@ Two boards on one machine: this one and `side-board` (a folder of boards_dir wit
 token, with the instance admin's, and with one that records no member. The member's answers name nothing of the other board and no session that is no agent of this board; the other two are answered as ever.
 
     tests/run-suite member_client_reads        -> exit 0 / 1"""
-import datetime, hashlib, json, logging, os, pathlib, re, socket, sys, time
+import contextlib, datetime, hashlib, json, logging, os, pathlib, re, socket, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _stored_roles, _env
 
@@ -82,6 +82,7 @@ sr.TTL = 0
 from stackshot.web import server
 from stackshot.projects import project_registry as PR
 from stackshot.fleet import clients as _clients, inbox_holds as _inbox_holds
+from stackshot.service import jobs as jobs_svc
 from starlette.testclient import TestClient
 
 PR._roles_sync_safe()
@@ -109,6 +110,11 @@ with TestClient(app) as web:
         status, text = get("sambox", read)
         check(f"member: {read} is answered", status == 200, (status, text))
         check(f"member: {read} names nothing that is not this board's", not leaks(read, text), (leaks(read, text), text))
+
+    status, text = get("sambox", "consents?member=Pat%20Example")
+    check("member: consents of another member are refused", status == 403, (status, text))
+    for machine in ("patbox", "plainbox"):
+        check(f"{machine}: consents answers for any member", get(machine, "consents?member=Sam%20Example")[0] == 200)
 
     for read in ("project-fields?key=projects/ferry", "project?key=projects/ferry"):
         status, text = get("sambox", read)
@@ -156,6 +162,18 @@ with TestClient(app) as web:
         check(f"{machine}: every hold is listed", {SHARED, THEIRS} <= {h["key"] for h in json.loads(get(machine, "inbox-holds")[1])["holds"]})
         check(f"{machine}: inbox-waiting answers for any session", any(json.loads(get(machine, f"inbox-waiting?key={THEIRS}")[1])["held"].values()))
         check(f"{machine}: puller-lag lists every machine", get(machine, "puller-lag")[1] == "sambox 1 2\nferrybox 1 2\n", get(machine, "puller-lag"))
+
+    # ---------------------------------------------------------------- the jobs read asks the record for the token's member; the request narrows the machine alone
+    # no database here: the record's calls are stood in for, and what it then shows a member is tests/registry_jobs_scenario.py
+    asked = []
+    jobs_svc._connect.settings = lambda: object()
+    jobs_svc._connect.connect = lambda s: contextlib.nullcontext()
+    jobs_svc._jobs.has_table = lambda conn: True
+    jobs_svc._jobs.rows = lambda conn, machine, member, admins: asked.append((machine, member, admins)) or []
+    for machine, member in (("sambox", "Sam Example"), ("patbox", "Pat Example"), ("plainbox", "")):
+        asked.clear()
+        status, text = get(machine, "jobs?machine=hostbox&member=Pat%20Example&operations=1")
+        check(f"{machine}: jobs is read for the token's own member, whatever the request says", status == 200 and asked == [("hostbox", member, ())], (status, text, asked))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

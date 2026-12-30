@@ -452,6 +452,7 @@ check("member's machine: nor as an agent listed as theirs", not ok and not sent,
 (T / "sala/a/session-registry.json").write_text(registry)
 
 # ---------------------------------------------------------------- a member's machine takes and holds its own sessions' lines alone
+import hashlib
 import time
 from starlette.requests import Request
 from stackshot.fleet import inbox as _inbox, inbox_holds as _holds
@@ -922,12 +923,16 @@ finally:
 
 # lines are removed by the machine they are for
 theirs, mine = _inbox.put(PRIVATE, FOR_THEM, "hub"), _inbox.put("sam-laptop", "a line for sam", "hub")
+_inbox._note_taken("sambox", [theirs, mine])
 status, out = code("sambox", "ack", delivered=[theirs, mine])
 check("member's machine: an ack removes its own lines alone", status == 200 and out == {"removed": 1} and bool(_inbox.peek([theirs])) and not _inbox.peek([mine]), (status, out))
 status, out = code("sambox", "ack", failed=[theirs])
 check("member's machine: a failed ack of another's line is nothing", status == 200 and out == {"removed": 0}, (status, out))
 status, out = code("plainbox", "ack", delivered=[theirs])
-check("a token with no member acks any line as before", status == 200 and out == {"removed": 1}, (status, out))
+check("a token with no member: a line not handed to it stays", status == 200 and out == {"removed": 0} and bool(_inbox.peek([theirs])), (status, out))
+_inbox._note_taken("plainbox", [theirs])
+status, out = code("plainbox", "ack", delivered=[theirs])
+check("a token with no member acks a line handed to it", status == 200 and out == {"removed": 1}, (status, out))
 
 # a member's agent key writes under its own name
 item(1, mover=BUILDER)
@@ -2059,6 +2064,61 @@ _listing = _other_boards.listing
 _other_boards.listing = lambda: ([types.SimpleNamespace(main=False, store=far, state=None, config="", name="far")], [])
 check("another board's written front is no member's to report", not _scope.may_report("machine:sambox", uid(993), "Dock-Front-Old"))
 _other_boards.listing = _listing
+
+# ---------------------------------------------------------------- the roster is built once until a file it reads changes, however many sessions a machine reports
+from stackshot.projects import project_registry as _registry
+from stackshot.core import filecache as _filecache
+many = [{"uuid": uid(940 + n), "name": f"sam-many-{n}"} for n in range(12)]
+for x in many:
+    _reports.register("sambox", dict(x))
+builds = []
+_built = _registry.roster_build
+def _counted_build(*a, **kw):
+    builds.append(1)
+    return _built(*a, **kw)
+def settle_files():      # a roster built while a file it reads was just written is not kept
+    time.sleep(_filecache.FRESH_NS / 1e9 + 0.1)
+_registry.roster_build = _counted_build
+kept_members = _cfg.CFG["members"]
+kept_record = REC.read_text()
+try:
+    settle_files()
+    for _ in range(2):
+        status, out = post("sambox", "ack", delivered=["no-such-line"], failed=["nor-this-one"])
+        check("an ack of a member's machine with many sessions is taken", status == 200, (status, out))
+        polled("sambox", many)
+    _scope.own_names(); _scope.own_names()
+    check("acks, polls and reads of an unchanged board build the roster once between them", len(builds) == 1, len(builds))
+    ros = _registry.roster_held()
+    ros.entries.clear()
+    check("a caller that changes its roster does not change the kept one", _registry.roster_held().entries, None)
+
+    record = json.loads(kept_record)
+    record["board"] = {"front": "dock-new-front"}
+    record.pop("board_ids", None)
+    REC.write_text(json.dumps(record))
+    check("a changed record is read by the very next call", "dock-new-front" in _scope.own_names())
+    REC.write_text(kept_record)
+    check("...and so is its removal", "dock-new-front" not in _scope.own_names())
+
+    # access decisions that do not read the roster: they are read at each request, as before
+    check("the member has the board", _scope.has_board("Sam Example"))
+    _cfg.CFG["members"] = [m for m in kept_members if m.get("name") != "Sam Example"]
+    check("a removed member is refused at the very next request", not _scope.has_board("Sam Example"))
+    _cfg.CFG["members"] = kept_members
+    clients_file = T / "secrets/clients.json"
+    kept_clients = clients_file.read_text()
+    doc = json.loads(kept_clients)
+    gone = "gone-token-" * 4      # long enough to count as a presented token (`_presented`)
+    doc["gonebox"] = {"sha256": hashlib.sha256(gone.encode()).hexdigest()}
+    clients_file.write_text(json.dumps(doc))
+    check("a token on record is its machine's", _client_api._client_machine(f"Bearer {gone}") == "gonebox")
+    clients_file.write_text(kept_clients)
+    check("a revoked token is refused at the very next request", _client_api._client_machine(f"Bearer {gone}") == "")
+finally:
+    _registry.roster_build = _built
+    _cfg.CFG["members"] = kept_members
+    REC.write_text(kept_record)
 
 print(f"member_sessions: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

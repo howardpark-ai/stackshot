@@ -146,8 +146,8 @@ def _episode(st: dict[str, Any], gid: str, trig: str, mover: str, why: str, now:
 def _decide(gid: str, item: dict[str, Any], trig: str, why: str, now: float, calls: Calls, st: dict[str, Any], mover: str, mover_pane: str,
             cands: list[tuple[str, str]], tried: list[str]) -> dict[str, str]:
     dec = _route.choose(mover, trig, mover_pane, cands, _seams.pane, tried, _seams.usable)
-    if dec["action"] == "wait" and dec["rung"] == "" and mover_pane in _route.WORKING:
-        return dec      # a working pane has taken it: no call is made for that
+    if dec["action"] == "wait" and dec["rung"] == "" and mover_pane in (*_route.WORKING, "relaunching"):
+        return dec      # a working pane has taken it, or one is on its way back: no call is made for that
     if not calls.allowed():
         return dec
     listed = [mover, *[n for _r, n in cands]]
@@ -287,7 +287,7 @@ def _raise(gid: str, ep: dict[str, Any], st: dict[str, Any], now: float, minutes
         try:
             with _writes.cold_write():
                 _update_svc._update(gid, needs=["decision"], ask=_raise_ask(_seams.shown(gid), title, mover, minutes), options=options,
-                                    next=f"{_members.first_name()}: answer the ask on the item", clear_next=True, sender=_cfg.HEALTH_SENDER,
+                                    next=f"{_members.first_name()}: answer the ask on the item", sender=_cfg.HEALTH_SENDER,
                                     **({"clear_mover": True} if meta.get("mover") else {}))
         except Exception as e:  # noqa: BLE001
             ep["raised_at"] = 0.0

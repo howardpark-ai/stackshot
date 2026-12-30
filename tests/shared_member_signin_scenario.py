@@ -179,7 +179,7 @@ if ROLE == "first":
             return type("Token", (), {"claims": {"email": CLAIMS["email"], "sub": "sub-" + CLAIMS["email"], "email_verified": True}})()
 
     _signin._SERVER["mcp"] = type("Server", (), {"auth": _Auth()})()
-    _signin._ui_client_id = lambda: "test-client"
+    _env.client_id()
     _signin._ui_http = lambda method, path, data, form=False: (200, {"access_token": "made-up"})
 
     def sign_in(c, email, nxt):

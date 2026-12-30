@@ -13,7 +13,6 @@ from stackshot.audit import hourly_log as _log
 from stackshot.audit import silence as _silence
 from stackshot.core import config as _cfg
 from stackshot.model import last_activity as _la
-from stackshot.model import model as _model
 from stackshot.core import members as _members
 from stackshot.waits import waiting as _wt
 

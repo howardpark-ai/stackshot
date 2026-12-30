@@ -15,6 +15,8 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
   A machine none of whose runners carries a role label (heavy, light, pool, [runners] role_labels), while other machines' do, was taken out of the router: no job reaches it. Its runners read
                       "disabled" with "taken out of CI on purpose" and no button, never idle and never a warning. While the machine answers its offline runners are left off; with none online they are kept and read the same.
                       An outage removes no label, so a routed machine that stops by itself still reads offline.
+  A machine [runners] off_machines names is switched off on purpose: its offline runners have no row of their own, only one line "N off (machine)", and are in no count; an online or
+                      busy runner of it shows as ever. It is applied when the page is drawn (split_off): the snapshot and /runners.json keep every runner, and nothing is removed at GitHub.
   POST /runners/switch   (server.py) the button: box + action (off = Disable, on = Enable) + the page's token → switch_box() below runs pool-mode.sh for that machine.
 
 Where the facts come from (read only; nothing here changes the pool except the button):
@@ -59,6 +61,7 @@ Pure of the server: server.py serves the routes and the board's header links /ru
 from __future__ import annotations
 
 import base64
+import collections
 import copy
 import html as _html
 import http.client
@@ -88,6 +91,7 @@ from stackshot.core import atomic as _atomic
 DEFAULTS: dict[str, Any] = {
     "owner": "",             # the GitHub owner of the repos below; "" = none set (a repo with no ID then reads "set [runners] owner"). no default holds a person's login
     "repos": [],             # the repos whose runners are read; an instance lists its own
+    "off_machines": [],      # machines whose runners are switched off on purpose (any name the machine goes by): their offline runners are folded into one line, their online ones show as ever; [] = nothing folded
     "boxes": [],             # the machine rows; shown in the Machines panel's order, one it does not list after those, in this order (any other machine a runner's labels name gets a row after these)
     "cache_s": 120,          # the server reads the runners from GitHub once per this long, on its own schedule (tick); a page view reads nothing
     "webhook_secret_file": "",   # the file holding the secret of GitHub's webhook (web/routes/github_hook.py); "" = POST /hook/github answers 404 and everything is polled
@@ -116,6 +120,7 @@ DEFAULTS: dict[str, Any] = {
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
     "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
+    "test_vm_hosts": {},     # test host -> the machine it is a test-only virtual machine on: that host's row in the test slots gets a "?" that says so
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long
 }
 MAX_RUNS = 30            # in-progress runs looked at for a busy runner's job
@@ -486,6 +491,20 @@ def retired(runners: list[dict[str, Any]], box: str) -> bool:
     return bool(mine) and all(x.get("retired") for x in mine)
 
 
+def split_off(runners: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """(the runners that get a row, {machine: how many are folded}): the offline runners of the machines [runners] off_machines names are folded. An entry may be any name the machine goes by."""
+    ren = _fleet.renamed()
+    off = {_fleet.current_name(str(m), ren).lower() for m in conf("off_machines") or []}
+    shown: list[dict[str, Any]] = []
+    folded: collections.Counter[str] = collections.Counter()
+    for x in runners:
+        if x["state"] == "offline" and x["box"].lower() in off:
+            folded[x["box"]] += 1
+        else:
+            shown.append(x)
+    return shown, dict(folded)
+
+
 def _box_of(r: dict[str, Any]) -> str:
     """The machine a runner is on, with no config. A registration carries its machine as a label (box-a, box-b, …) beside GitHub's own
     labels (self-hosted, Linux, X64, …) and the pool's role tags (heavy, light, pool); those are dropped and what is left names the machine:
@@ -523,6 +542,20 @@ def _box_of(r: dict[str, Any]) -> str:
         return _fleet.current_name(pre, ren) if pre and pre != name else cands[0]
     pre = re.sub(r"(?:-light)?-\d+$", "", name)          # no label names a machine (ci-box-1 carries self-hosted, Linux, X64 and heavy only): the name's prefix before -<n> does, so a new machine needs no config
     return _fleet.current_name(pre, ren) if pre and pre != name else "other"
+
+
+def shown_name(runner: str, table: dict[str, str]) -> str:
+    """A runner's registration name as a page shows it: a registration keeps the machine name it was made with, so that leading name is told as the machine's current one."""
+    low = runner.lower()
+    old = max((n for n in table if low == n or low.startswith(n + "-")), key=len, default="")
+    return runner if not old or table[old].lower() == old else table[old] + runner[len(old):]
+
+
+def shown_names(runners: list[str], table: dict[str, str]) -> dict[str, str]:
+    """Each registration name -> the name a page shows: shown_name, except that registrations which would then read the same keep their own names, so they can be told apart."""
+    new = {r: shown_name(r, table) for r in runners}
+    seen = collections.Counter(n.lower() for n in new.values())
+    return {r: n if seen[n.lower()] == 1 else r for r, n in new.items()}
 
 
 # ----------------------------------------------------------------------------- the CI switch
@@ -1549,6 +1582,9 @@ def restore(newer: bool = False) -> bool:
         return False
     if not _valid(d):
         return False
+    ren = _fleet.renamed()                               # saved before a rename: the rows are taken back under the machines' current names
+    d["runners"] = [{**x, "box": _fleet.current_name(x["box"], ren)} for x in d["runners"]]
+    d["switch"] = {_fleet.current_name(b, ren): s for b, s in d["switch"].items()}
     with _LOCK:
         have = _CACHE.get("snap")
         if have and not (newer and float(d["ts"]) > float(have["ts"])):
@@ -1766,12 +1802,13 @@ def counts(snap: dict[str, Any]) -> list[dict[str, Any]]:
     runner list could not be read (snapshot["failed"]; a failed read of the running jobs does not count) reads "unknown" on every box, since silence would read as
     no runners."""
     runners = snap.get("runners") or []
+    shown, folded = split_off(runners)
     failed = set(snap.get("failed") or [])
     out = []
     for b in _machines(runners):
         lines = []
         for r in _columns(snap):
-            mine = [x for x in runners if x["box"] == b and x["repo"] == r]
+            mine = [x for x in shown if x["box"] == b and x["repo"] == r]
             if not mine:
                 if r in failed or (r.endswith(ORG_MARK) and "org:" + r[:-len(ORG_MARK)] in failed):
                     lines.append({"repo": r, "label": label(r), "active": 0, "online": 0, "state": "unknown"})
@@ -1780,7 +1817,7 @@ def counts(snap: dict[str, Any]) -> list[dict[str, Any]]:
             lines.append({"repo": r, "label": label(r), "active": sum(1 for x in on if x["state"] == "running"), "online": len(on), "state": "ok" if on else "offline"})
         sw = (snap.get("switch") or {}).get(b) or {}
         card: dict[str, Any] = {"box": b, "lines": lines}
-        if retired(runners, b):
+        if retired(runners, b) or (folded.get(b) and not lines):      # nothing but folded runners (a list that could not be read is a line, so it keeps the card from saying this)
             card["disabled"] = True
         if sw.get("ok") and sw.get("mode") == "off" and not any(x["box"] == b and x["state"] == "running" for x in runners):
             card["disabled"] = True                           # the machine's CI switch is off and no job is left on it: the panel reads "disabled"

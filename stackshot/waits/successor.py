@@ -152,14 +152,14 @@ def orphans(items: dict[str, dict[str, Any]], derive: Callable[[dict[str, Any]],
 
 def plan(items: dict[str, dict[str, Any]], reg: dict[str, dict[str, Any]], derive: Callable[[dict[str, Any]], Any], gone: Callable[[str], str],
          label: Callable[[str], str] = str, general: Callable[[str, dict[str, dict[str, Any]]], tuple[str, str]] | None = None,
-         back_of: Callable[[str], list[str]] | None = None, front_only: Callable[[str], bool] | None = None) -> list[dict[str, Any]]:
+         back_of: Callable[[str], list[str]] | None = None, front_only: Callable[[str], bool] | None = None, retired: Callable[[str], bool] = lambda name: False) -> list[dict[str, Any]]:
     """Each orphan with its successor: the orphan's row plus `to` (the session, "" when nothing is live), `tier`, `reason` and `why`, the sentence the item's History carries
-    (`<session> is gone (<why>); closest live agent: …`). The candidates are asked for liveness once each."""
+    (`<session> is gone (<why>); closest live agent: …`). The candidates are asked for liveness once each; a `retired` one is never picked."""
     memo: dict[str, bool] = {}
 
     def live(name: str) -> bool:
         if name not in memo:
-            memo[name] = not gone(name)
+            memo[name] = not retired(name) and not gone(name)
         return memo[name]
 
     def no_agent(project: str) -> bool:

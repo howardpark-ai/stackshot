@@ -1239,6 +1239,17 @@ cl = card_lines((R._CACHE.__setitem__("snap", snap), runners_section(board_html(
 check("…the side panel's card is the new name too", "new-rig" in cl and "old-rig" not in cl, list(cl))
 check("…a runner with no machine label is placed by a former name in its own name, case ignored", box("rig-ws01-3", *GH) == "new-rig" and box("old-rig-2", *GH) == "new-rig" and box("Old-Rig-light-1", *GH) == "new-rig", (box("rig-ws01-3", *GH), box("old-rig-2", *GH)))
 check("…an old and a new label of the one machine are one candidate", box("zz-1", *GH, "old-rig", "new-rig") == "new-rig")
+drawn = R2.table_html(snap, T0)
+check("…its registrations, made under the old name, are listed under the new one", "new-rig-1</b>" in drawn and "new-rig-light-1</b>" in drawn and "old-rig" not in drawn, rows_of2(drawn).get("new-rig"))
+twin = {**snap, "runners": [*snap["runners"], {**next(x for x in snap["runners"] if x["name"] == "old-rig-1"), "name": "new-rig-1"}]}
+drawn2 = R2.table_html(twin, T0)
+check("…two registrations that would read the same keep their own names, the rest the new one", all(drawn2.count(f"{n}</b>") == 1 for n in ("old-rig-1", "new-rig-1", "new-rig-light-1")), rows_of2(drawn2).get("new-rig"))
+stored = {**snap, "version": 1, "runners": [{**x, "box": "old-rig"} if x["box"] == "new-rig" else x for x in snap["runners"]], "switch": {"old-rig": snap["switch"]["new-rig"]}}
+R._file().write_text(json.dumps(stored))
+R.reset(); taken = R.restore()
+drawn = R2.table_html(R.peek(), T0) if taken else ""
+check("…a snapshot saved before the rename is taken back under the new name", taken and "new-rig" in rows_of2(drawn) and "old-rig" not in drawn, (taken, list(rows_of2(drawn))))
+R._file().unlink()
 R._cfg.CFG["runners"].update(boxes=["box-a", "old-rig"], ssh_hosts={"old-rig": "rig-host"})
 check("…[runners.ssh_hosts] keyed by the old name still reaches the machine, and the button names it by the new one", R._ssh_host("new-rig") == "rig-host" and "new-rig" in R.switch_boxes() and "old-rig" not in R.switch_boxes(), (R._ssh_host("new-rig"), R.switch_boxes()))
 R._cfg.CFG["runners"].pop("ssh_hosts")
@@ -1253,6 +1264,40 @@ if NAMES_BEFORE is None:
 else:
     NAMES.write_text(NAMES_BEFORE)
 R._cfg.CFG["runners"]["boxes"] = BOXES_BEFORE
+R.reset()
+
+# 10f3. [runners] off_machines: a machine whose runners are switched off on purpose. Its offline runners are folded into one line, never removed; an online or busy one still shows
+NAMES.write_text("\t".join(("BARN-WS", "shed-rig", "s", "active", "", "shed1", "barn-rig")) + "\n")
+BARN = [orn(100 + i, f"barn-rig-{i}", "barn-rig", online=False) for i in range(1, 12)]
+def barn(off, extra=()):
+    if off is None: R._cfg.CFG["runners"].pop("off_machines", None)
+    else: R._cfg.CFG["runners"]["off_machines"] = off
+    world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET + BARN + list(extra)})
+    R.reset(); snap = R.snapshot()
+    return snap, R2.table_html(snap, T0, token=lambda b: "tok")
+def barn_panel(snap):
+    R._CACHE["snap"] = snap
+    return card_lines(runners_section(board_html()))
+snap, drawn = barn(None)
+plain_tally = R2.tally(snap)
+check("off_machines unset: nothing is folded, every offline runner has its row", len(re.findall(r'<li class="rn ', rows_of2(drawn)["shed-rig"])) == 11 and " off (" not in drawn and plain_tally["runners"] == len(FLEET) + 11, plain_tally)
+check("…and /runners.json marks no runner as folded", not any("folded" in x for x in R2.data(snap, T0)["runners"]))
+for said in (["shed-rig"], ["Barn-Rig"]):
+    snap, drawn = barn(said)
+    cell = row(drawn, "shed-rig")
+    check(f"off_machines = {said}: the machine's offline runners are one line under its present name", words(cell).count("11 off (shed-rig)") == 1 and '<li class="rn ' not in cell and "barn-rig" not in drawn, words(cell))
+    check("…its row reads disabled, with no warning and no button", "disabled" in words(cell) and "offline" not in words(cell) and "⚠" not in cell and "<button" not in cell, words(cell))
+    check("…the count cards leave the folded runners out", R2.tally(snap)["runners"] == len(FLEET) and tcard(drawn, "Runners") == len(FLEET) and tcard(drawn, "Offline") == plain_tally["offline"] - 11, (R2.tally(snap), plain_tally))
+    check("…an offline runner of a machine that is not named still shows", "box-c-2</b>" in row(drawn, "box-c") and " off (" not in row(drawn, "box-c"), row(drawn, "box-c"))
+    check("…the side panel's card for the machine reads disabled", barn_panel(snap).get("shed-rig") == ["disabled"], barn_panel(snap))
+    d = R2.data(snap, T0)
+    check("…/runners.json still lists every runner, the folded ones marked", len(d["runners"]) == len(snap["runners"]) == len(FLEET) + 11 and sum(1 for x in d["runners"] if x.get("folded")) == 11 and d["counts"]["runners"] == len(FLEET), d["counts"])
+snap, drawn = barn(["shed-rig"], extra=[orn(120, "shed-rig-1", "shed-rig"), orn(121, "shed-rig-2", "shed-rig", busy=True)])
+cell = row(drawn, "shed-rig")
+check("a named machine's online and busy runners still show, beside the line for the offline ones", "shed-rig-1</b>" in cell and "shed-rig-2</b>" in cell and len(re.findall(r'<li class="rn ', cell)) == 2 and "11 off (shed-rig)" in words(cell), words(cell))
+check("…and the side panel counts the live ones", barn_panel(snap).get("shed-rig") == ["1/2"], barn_panel(snap))
+R._cfg.CFG["runners"].pop("off_machines")
+NAMES.unlink() if NAMES_BEFORE is None else NAMES.write_text(NAMES_BEFORE)
 R.reset()
 
 # 10g. the owner is cached, and an owner change is picked up

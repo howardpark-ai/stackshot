@@ -553,7 +553,7 @@ The board shows what the owner does as a list: the step is a one-line summary (t
 numbered list (step_commands.py, render.step_nexts_html). A step written as one long sentence chain, several actions in one line, reads badly there. This module turns such a text into the shape
 the board draws; it never refuses and never drops a word.
 
-WHEN A TEXT IS SPLIT (`actions`). SPLIT_OVER characters, one line and not already structured (a numbered or fenced step is the writer's own shape and is kept), with at least two clauses. An action is a
+WHEN A TEXT IS SPLIT (`actions`). SPLIT_OVER characters (a link counted by its text, a bare address not at all; or over states.LINE_MAX in all), one line and not already structured (a numbered or fenced step is the writer's own shape and is kept), with at least two clauses. An action is a
 clause cut at the end of a sentence or at a semicolon (bullet_text._clauses: never inside a link, a naked URL, a code span or a parenthesis, nor after an abbreviation or a number), at the
 numbered items written inline (`1) … 2) …`, the numbers dropped, the list draws its own), and, for a clause still over the line limit on its own, at its last comma or colon that leaves the piece within
 it (bullet_text._soft_units), else at a space. A text under SPLIT_OVER, or one action, is left as written, and so is one with a piece no cut brings within the line limit (a word, a link's words or a code span

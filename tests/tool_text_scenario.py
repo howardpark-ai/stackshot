@@ -501,7 +501,7 @@ one
 
     # ================================================================= 6. the real files
     TEXT_DIR = pathlib.Path(STACK, "stackshot", "web", "tools", "text")
-    mods = ["anchors", "autonomy", "brief", "canvas", "complete", "create", "files", "get", "invite", "message", "route", "rules", "sessions", "start", "update"]
+    mods = ["anchors", "autonomy", "brief", "canvas", "complete", "create", "files", "get", "invite", "message", "route", "rules", "sessions", "slack_post", "start", "update"]
     check("there is a text file for each tool module and the shared one, and nothing else in the folder", sorted(p.name for p in TEXT_DIR.iterdir()) == sorted([f"{m}.md" for m in mods] + ["shared.md"]), sorted(p.name for p in TEXT_DIR.iterdir()))
     import tool_text as tt
     tt.live_snapshot()          # builds the server on a throwaway config, so every module has asked for its text
@@ -734,8 +734,8 @@ def part_examples():
             ("a question to a background agent (the id in backticks)", 'to="widgets-builder", sender="my-x", text="Does `<board name>#N` need the export in the nightly run?"'),
             ("a hand-off of a done step (the id as a plain word)", 'to="widgets-builder", sender="my-x", text="<board name>#N: the design is done, build the export"')]
     # a message marked for him starts a front agent's turn only while he is talking with it (or on his ask, service/front_turn.py): stage that, the CLI's registry row of its pane and the stamp of his last prompt
-    from stackshot.service import handoff as _handoff
-    (T / "cli").mkdir(exist_ok=True); _handoff.CLI_SESSIONS = T / "cli"
+    from stackshot.service import handoff_read as hread_svc
+    (T / "cli").mkdir(exist_ok=True); hread_svc.CLI_SESSIONS = T / "cli"
     (T / f"cli/{os.getpid()}-home-alpha-main.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": FRONT, "name": "home-alpha-main", "status": "idle", "startedAt": int((now - 7200) * 1000)}))
     (T / "state/prompts").mkdir(parents=True, exist_ok=True); (T / "state/prompts" / FRONT).write_text(f"{time.time() - 60:.0f}\n")
     for what, frag in MSGS:

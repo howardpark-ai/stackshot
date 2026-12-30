@@ -2,7 +2,7 @@
 
 What a machine's hooks read: the page registry, the brief, the rulebook, a page's freshness, the open items a session moves (`items?key=`), the open items it is the contact of or an observer on (`involved?key=`), the owner's whole Your move group (`your-move`), the open asks a message named to a session this turn (`asks-named?key=&since=`, service/ask_named.py) and what the end-of-turn check needs about the items a reply names
 (`item-facts`), served to a machine that proves itself with its own token, so a client needs no checkout of the repository. `_client_get` is the one entry of the read calls (web/routes/client_api.py is the thin
-surface that serves it); `_client_items`, `_client_involved` and `_client_item_facts` read the store once per call; `_wait_fields`, `_then_label_raw`, `_item_mover_label`, `_basis_wait_of` and
+surface that serves it); `_client_involved` and `_client_item_facts` read the store once per call, `_client_items` answers from one view of it that every session shares and that no ask waits long for (`_items_view`); `_wait_fields`, `_then_label_raw`, `_item_mover_label`, `_basis_wait_of` and
 `_item_list` are the readers of an item's mover (read by service/item_read.py's `_item_mover`), its `then`, its wait and its list that those two (and the wake passes, the update's hand-over and the tools that probe an item) share.
 
 A read that looks at every open item can ask for the session roles once per item (`involved`: its contact lookup; `your-move`: the queue rule's front-agent test, while the rule is on), so `_client_get` runs those two inside a pass
@@ -15,6 +15,7 @@ module (and `time` here, since this module reads its own clock).
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
 from __future__ import annotations
 
+import contextvars
 import datetime as dt
 import json
 import os
@@ -48,7 +49,7 @@ from stackshot.model import queued as _queued
 from stackshot.model import states as _states
 from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
-from stackshot.model.needs import _needs_of, _needs_sessions, _observers_of
+from stackshot.model.needs import _after_of, _needs_of, _needs_sessions, _observers_of
 from stackshot.projects import page_upstream as _page_upstream
 from stackshot.projects import project_registry as _pr
 from stackshot.projects import projects as _prj
@@ -67,10 +68,10 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import outside_reads as _outside
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
-from stackshot.service.store import _legacy_needs, _path
+from stackshot.service.store import _as_current, _legacy_needs, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
-from stackshot.model.item import meta_of
+from stackshot.model.item import is_open, meta_of
 
 
 NO_SUCH_READ = "no such read"       # what the client API answers (404) to a verb no branch of _client_get took; the route reads it to tell a verb it handled from a guess
@@ -392,10 +393,17 @@ _ROLE_MOVER, _ROLE_THEN, _ROLE_NEEDS = "mover", "then", "needs"     # the values
 
 
 _VIEW_TTL = 30.0        # s: the longest a board view is served whatever else holds. A backstop only: the files are in the stamp, the dates the rows read in `valid_until` (`_next_edge`, `_clock_edge`) and the queue map is compared at each read; no input is left to this bound
-_VIEW_FRESH_NS = 200_000_000   # a file written within this long before its stamp is read could be written again with the same stamp: such a view is never kept
+_VIEW_FRESH_NS = 200_000_000   # a file written within this long before its stamp is read could be written again with the same stamp: such a view is never taken to hold
 _VIEW_KEYS_MAX = 512    # the answers kept per view, one per asking session; a view that has this many serves the others without keeping them
-_VIEW_BUILD = threading.Lock()      # one rebuild at a time: a reader that finds the view stale waits here, then looks again (a hit never takes it)
+VIEW_WAIT_S = 0.2       # s: the longest an ask waits for the look made after it arrived before it is answered from the kept view (`_kept_answer`)
+VIEW_COLD_WAIT_S = 5.0  # s: the longest it waits in all when the kept view may not answer or there is none; a caller gives up at 6 s
+VIEW_WAITERS_MAX = 8    # the asks that may wait past `VIEW_WAIT_S` at once, so that waiting never takes all the route's worker threads: one over this is told at once that the items cannot be read
+VIEW_FAILED_MAX_AGE_S = 120.0  # s: while the latest look failed, the oldest kept view an ask is answered from, counted from when its read began
+_OVERLAY_MAX = 128      # item files this process wrote since the kept view was read that an ask reads itself; with more the view is not answered from
+_VIEW_BUILD = threading.Lock()      # held by the thread that looks, for the length of one look (`_make_looks`); no ask takes it
 _VIEW: dict[str, "_ItemsView | None"] = {"v": None}
+_LOOK_FAILED = {"v": False}                          # did the latest look that ended fail
+_WAITERS = threading.BoundedSemaphore(VIEW_WAITERS_MAX)
 _EDGE_FIELDS = ("until", "wake", "ask_by")      # the metadata fields that hold a date the model, the dated-wait rule or a relay's ask-by day reads against the clock
 
 
@@ -481,27 +489,28 @@ def _clock_edge(now: float) -> float:
 
 class _ItemsView:
     """The board read once for every asking session: per open item its parsed file and the identities of who moves it, who takes it after the answer and who its needs name (the part that asks
-    nothing of the asker), the fleet's names as they were then, the queue map the rows read, and, built when a session first needs them, each item's row. `body_for(key)` is one session's answer.
-    `valid_until` is the first instant the clock alone changes an answer (`_next_edge`, `_clock_edge`); the view is not served from then on."""
-    __slots__ = ("stamp", "at", "nm", "ctx", "entries", "rows", "bodies", "lock", "queue", "queue_on", "cfg", "valid_until", "sc")
+    nothing of the asker), the fleet's names as they were then, the queue map the rows read and each item's row. `body_for(key)` is one session's answer. Nothing in it depends on who asks: the thread that
+    reads it has no caller, and what a caller may see is narrowed from the answer on its way out (web/routes/client_api.py).
+    `valid_until` is the first instant the clock alone changes an answer (`_next_edge`, `_clock_edge`); the view does not hold from then on. `seq` is the store's write count when its read began."""
+    __slots__ = ("stamp", "at", "seq", "nm", "ctx", "entries", "rows", "bodies", "queue", "queue_on", "cfg", "valid_until", "sc", "settled")
 
-    def __init__(self, stamp: frozenset, at: float, nm: Any, ctx: Any, entries: list, queue: dict[str, str], queue_on: bool, valid_until: float) -> None:
-        self.stamp, self.at, self.nm, self.ctx, self.entries, self.queue, self.queue_on, self.valid_until = stamp, at, nm, ctx, entries, queue, queue_on, valid_until
+    def __init__(self, stamp: frozenset, at: float, seq: int, nm: Any, ctx: Any, entries: list, queue: dict[str, str], queue_on: bool, valid_until: float) -> None:
+        self.stamp, self.at, self.seq, self.nm, self.ctx, self.entries, self.queue, self.queue_on, self.valid_until = stamp, at, seq, nm, ctx, entries, queue, queue_on, valid_until
         self.cfg = _cfg.CFG
         self.rows: dict[str, dict[str, Any]] = {}
         self.bodies: dict[str, str] = {}
-        self.lock = threading.Lock()
         self.sc: tuple[dict, dict, dict] | None = None      # the registry, id file and marks the rows' group is read from, taken at the first row
+        self.settled = True      # no file it stands on was a moment old when it was read (`_VIEW_FRESH_NS`)
 
     def holds(self, stamp: frozenset, now: float) -> bool:
-        """Is this view what the per-read path would answer now: the files it stands on are as they were, the running config is the one it was built under, no date it read has come, it is younger than `_VIEW_TTL`,
-        and the queue map the rows read (a derived reading of the board that its own cache renews every few seconds, `_queue_map`) is the map now."""
+        """Is this view what the per-read path would answer now: the files it stands on are as they were and were not a moment old, the running config is the one it was built under, no date it read has come, it is
+        younger than `_VIEW_TTL`, and the queue map the rows read (a derived reading of the board that its own cache renews every few seconds, `_queue_map`) is the map now."""
         from stackshot.service import audit_ticks as _audit_ticks
-        return (self.stamp == stamp and self.cfg is _cfg.CFG and 0 <= now - self.at < _VIEW_TTL and now < self.valid_until
+        return (self.settled and self.stamp == stamp and self.cfg is _cfg.CFG and 0 <= now - self.at < _VIEW_TTL and now < self.valid_until
                 and (not self.queue_on or self.queue == _audit_ticks._queue_map()))
 
     def row(self, gid: str, p: Any, it: dict[str, Any]) -> dict[str, Any]:
-        """The session-free part of an item's row (everything but `roles` and `role`), built once per view."""
+        """The session-free part of an item's row (everything but `roles` and `role`), built once per view: by the look that reads it, else (a row that failed there) by the ask that lists it."""
         r = self.rows.get(gid)
         if r is None:
             if self.sc is None:
@@ -509,86 +518,238 @@ class _ItemsView:
             r = self.rows[gid] = _item_row(gid, p, it, self.ctx, self.queue, self.sc)
         return r
 
-    def selected(self, k: str) -> list[tuple[str, Any, dict[str, Any], list[str], bool]]:
+    def to_read_over(self) -> "list[Any] | None":
+        """The item files to read over this view for it to say what the board holds now: the ones this process wrote since its read began. None when that does not do it: the view was built from a file written a
+        moment before (`settled`) or under another config, a date it read has come, a file it stands on is not as it was and is none of those writes, or the writes cannot be told or are more than `_OVERLAY_MAX`.
+        The view's age is no part of it. The queue map is not compared: a row's `list` alone reads it, and working it out may read the whole board."""
+        if not (self.settled and self.cfg is _cfg.CFG and self.at <= time.time() < self.valid_until):
+            return None
+        stamp = contextvars.Context().run(_board_stamp)[0]      # as the thread that looks takes it
+        paths = _store.written_since(self.seq)      # asked after the stamp: a write between the two is read over the view as well
+        if paths is None or len(paths) > _OVERLAY_MAX:
+            return None
+        told = {("store/" + p.parent.name, p.name) for p in paths if p.parent.parent == _store.STORE}
+        return paths if all(e[:2] in told for e in self.stamp ^ stamp) else None
+
+    def written_over(self, paths: list[Any]) -> "dict[str, tuple | None]":
+        """The items of `paths` (`to_read_over`) as their files hold them now: gid -> its entry as `entries` holds one, None for one that is no open item with anyone on it any more. With any of them, every item of the
+        view that waits on another (`after`) is read again too: its row and its mover read the other's file."""
+        if paths:
+            paths = paths + [p for _gid, p, it, *_on in self.entries if _after_of(meta_of(it))]
+        over: dict[str, tuple | None] = {}
+        ids = _identities(self.nm)
+        for p in paths:
+            letter = p.parent.name
+            if p.parent.parent != _store.STORE or len(letter) != 1 or not p.stem.isdigit():
+                continue
+            gid = letter + p.stem
+            over[gid] = None
+            rec, _why = _raw_record(p)
+            if rec is None or _store.is_test(rec):
+                continue
+            _as_current(rec)
+            if is_open(rec):
+                over[gid] = _entry(gid, p, rec, ids)
+        return over
+
+    def selected(self, k: str, over: dict[str, "tuple | None"]) -> list[tuple[str, Any, dict[str, Any], list[str], bool]]:
         """The one rule of which open items a session is asked about: [(gid, path, item, roles, named in needs)] of every item the session moves, takes after the answer (`then`) or is named on in its needs,
-        in the store's order. `items` rows and `open-records` both read it."""
+        in the store's order, with `over` (`written_over`) in place of what the view holds of those items. `items` rows and `open-records` both read it."""
+        entries = self.entries
+        if over:
+            by_gid = {e[0]: e for e in entries}
+            for gid, e in over.items():
+                if e is None:
+                    by_gid.pop(gid, None)
+                else:
+                    by_gid[gid] = e
+            entries = sorted(by_gid.values(), key=lambda e: (e[0][0], int(e[0][1:])))      # the store's order
         nm = self.nm
         me = {k, _anc.canonical(k, nm)}
         me |= {nm.get(x, "") for x in list(me)}
         me.discard("")
         out = []
-        for gid, p, it, mover_ids, then_ids, linked_ids in self.entries:
+        for gid, p, it, mover_ids, then_ids, linked_ids in entries:
             is_mover, is_then, linked = bool(mover_ids & me), bool(then_ids & me), bool(linked_ids & me)
             if not (is_mover or is_then or linked):
                 continue
             out.append((gid, p, it, ([_ROLE_MOVER] if is_mover else []) + ([_ROLE_THEN] if is_then else []) + ([_ROLE_NEEDS] if linked else []), linked))
         return out
 
-    def body_for(self, k: str) -> str:
-        with self.lock:
-            hit = self.bodies.get(k)
-            if hit is not None:
-                return hit
-            out = [{**self.row(gid, p, it), "roles": roles, **({"role": "agent"} if linked else {})} for gid, p, it, roles, linked in self.selected(k)]
-            body = json.dumps({"items": out}, ensure_ascii=False)
-            if len(self.bodies) < _VIEW_KEYS_MAX:
-                self.bodies[k] = body
-            return body
+    def body_for(self, k: str, over: dict[str, "tuple | None"]) -> str:
+        """The `items` answer for the session `k`. Kept per key only with nothing laid over the view; a row of a written item is read now and never kept in it."""
+        hit = None if over else self.bodies.get(k)
+        if hit is not None:
+            return hit
+        out = []
+        for gid, p, it, roles, linked in self.selected(k, over):
+            row = _item_row(gid, p, it, _agents._WaitCtx(time.time()), self.queue, self.sc) if gid in over else self.row(gid, p, it)
+            out.append({**row, "roles": roles, **({"role": "agent"} if linked else {})})
+        body = json.dumps({"items": out}, ensure_ascii=False)
+        if not over and len(self.bodies) < _VIEW_KEYS_MAX:
+            self.bodies[k] = body
+        return body
 
 
-def _items_pass(stamp: frozenset) -> _ItemsView:
-    """One scan of the store for every session: each open item's file is read once, its mover, `then` and the sessions its needs name are resolved to the identities a session may be asked by, and the first instant
-    a date of the board changes an answer is worked out (the item's own dates and the clock's: `_next_edge`, `_clock_edge`)."""
-    from stackshot.service import audit_ticks as _audit_ticks
-    nm = _anc.names()
-    now = time.time()
-    queue_on = _queued.enabled()
-    queue = dict(_audit_ticks._queue_map()) if queue_on else {}     # read once, as the rows are built from it (the per-read path read it at each row)
-    ctx = _agents._WaitCtx(now)                # every open item has a mover, listed whatever wait it is in
+def _identities(nm: Any) -> Any:
+    """`ids(who)`: the identities a session may be asked by (the stored form and what it resolves to in the names `nm`), each resolved once."""
     canon: dict[str, frozenset] = {}
-    soon_s = _wt.dated_wait_min_hours() * 3600.0
-    edge = _clock_edge(now)
 
     def ids(who: str) -> frozenset:
         r = canon.get(who)
         if r is None:
             r = canon[who] = frozenset({who, _anc.canonical(who, nm)})
         return r
-    entries = []
-    for gid, p, it in _open_items():
-        m = meta_of(it)
-        try:
-            e = _next_edge(m, now, soon_s)
-        except Exception:  # noqa: BLE001  — a date that cannot be read drops the view at once: it is built again at the next read
-            e = now
-        if e is not None and e < edge:
-            edge = e
-        linked_ids = frozenset().union(*[ids(ag) for ag in _needs_sessions(m)])      # named in its needs
-        mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
-        mover_ids = ids(mv_) if (alive_ and mv_ and not _members.is_member(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
-        th_ = _then_label_raw(dict(it, gid=gid))
-        then_ids = ids(th_) if th_ else frozenset()
-        if mover_ids or then_ids or linked_ids:
-            entries.append((gid, p, it, mover_ids, then_ids, linked_ids))
-    return _ItemsView(stamp, now, nm, ctx, entries, queue, queue_on, edge)
+    return ids
 
 
-def _items_view() -> _ItemsView:
-    """The view of the board as it stands: the kept one while it holds (`_ItemsView.holds`), else one new scan (one at a time: the readers that arrive meanwhile wait for it and take it). The stamp is read before the scan,
-    so a write during the scan reads as a change at the next call. A view built from a file written within `_VIEW_FRESH_NS` of that read is served but not kept."""
-    stamp, _newest = _board_stamp()
+def _entry(gid: str, p: Any, it: dict[str, Any], ids: Any) -> "tuple | None":
+    """An open item as a view holds it, (gid, path, item, mover, then, named in needs), the last three as identities; None when nobody is on it."""
+    linked_ids = frozenset().union(*[ids(ag) for ag in _needs_sessions(meta_of(it))])      # named in its needs
+    mv_, alive_ = _item_read._item_mover_model(dict(it, gid=gid))
+    mover_ids = ids(mv_) if (alive_ and mv_ and not _members.is_member(mv_)) else frozenset()      # the item's mover, by its needs, its stored mover or the project's default (builder, else -main agent)
+    th_ = _then_label_raw(dict(it, gid=gid))
+    then_ids = ids(th_) if th_ else frozenset()
+    return (gid, p, it, mover_ids, then_ids, linked_ids) if (mover_ids or then_ids or linked_ids) else None
+
+
+def _items_pass(stamp: frozenset) -> _ItemsView:
+    """One scan of the store for every session: each open item's file is read once, its mover, `then` and the sessions its needs name are resolved to the identities a session may be asked by, the first instant
+    a date of the board changes an answer is worked out (the item's own dates and the clock's: `_next_edge`, `_clock_edge`) and each row is built, so that an ask builds none."""
+    from stackshot.service import audit_ticks as _audit_ticks
+    seq = _store.writes()      # before the first read: a write from here on is laid over the view by the ask that reads it (`written_over`)
+    with _passmemo.scope():         # each row asks for its contact, which reads the board roster: built once for the read
+        nm = _anc.names()
+        now = time.time()
+        queue_on = _queued.enabled()
+        queue = dict(_audit_ticks._queue_map()) if queue_on else {}     # read once, as the rows are built from it (the per-read path read it at each row)
+        ctx = _agents._WaitCtx(now)                # every open item has a mover, listed whatever wait it is in
+        ids = _identities(nm)
+        soon_s = _wt.dated_wait_min_hours() * 3600.0
+        edge = _clock_edge(now)
+        entries = []
+        for gid, p, it in _open_items():
+            try:
+                e = _next_edge(meta_of(it), now, soon_s)
+            except Exception:  # noqa: BLE001  — a date that cannot be read drops the view at once: it is built again at the next read
+                e = now
+            if e is not None and e < edge:
+                edge = e
+            entry = _entry(gid, p, it, ids)
+            if entry:
+                entries.append(entry)
+        view = _ItemsView(stamp, now, seq, nm, ctx, entries, queue, queue_on, edge)
+        for gid, p, it, *_on in entries:
+            try:
+                view.row(gid, p, it)
+            except Exception:  # noqa: BLE001  — one row that cannot be built fails the asks that list it, which build it again, not every ask
+                pass
+        return view
+
+
+class _Look:
+    """One look at the store on behalf of every ask that joined it before it began: the view it found or built, or why it failed."""
+    __slots__ = ("done", "view", "error")
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.view: _ItemsView | None = None
+        self.error: Exception | None = None
+
+
+class _NotRead(Exception):
+    """No view to answer from: the look is still going after the wait, was not waited for or failed, and no kept view may answer."""
+
+
+_LOOK_JOIN = threading.Lock()                       # guards the two below, for a few instructions
+_NEXT_LOOK: dict[str, _Look | None] = {"v": None}   # the look that has not begun yet, which an ask arriving now joins
+_LOOKER: dict[str, threading.Thread | None] = {"v": None}      # the one thread that makes the looks, while there is one to make
+
+
+def _ask_look() -> _Look:
+    """The look that has not begun yet, with the thread that makes it running. An ask joins it, so a burst costs at most the look under way and one after it, also while the board is being written, and no
+    look that began before an ask is taken as its answer within the wait."""
+    with _LOOK_JOIN:
+        look = _NEXT_LOOK["v"]
+        if look is None:
+            look = _NEXT_LOOK["v"] = _Look()
+        t = _LOOKER["v"]
+        if t is None or not t.is_alive():
+            t = threading.Thread(target=contextvars.Context().run, args=(_make_looks,), name="client-items-look", daemon=True)      # an empty context: no asker's identity or language in what every asker shares
+            t.start()
+            _LOOKER["v"] = t
+    return look
+
+
+def _make_looks() -> None:
+    """The looks asked for, one at a time, until none is."""
+    while True:
+        with _VIEW_BUILD:
+            with _LOOK_JOIN:
+                look, _NEXT_LOOK["v"] = _NEXT_LOOK["v"], None
+                if look is None:
+                    _LOOKER["v"] = None
+                    return
+            try:
+                look.view = _current_view()
+            except Exception as e:  # noqa: BLE001  — the asks of this look get the failure; a kept view stays
+                look.error = e
+                print(f"client items: the board was not read: {type(e).__name__}", file=sys.stderr, flush=True)
+            finally:
+                _LOOK_FAILED["v"] = look.view is None
+                look.done.set()
+
+
+def _current_view() -> _ItemsView:
+    """The kept view while it holds (`_ItemsView.holds`), else one new scan; on the thread that looks. A write by any process shows in the stamp (each file's name, mtime, size and inode). The stamp is read before the scan,
+    so a write during the scan reads as a change at the next look. A view built from a file written within `_VIEW_FRESH_NS` of that read is kept but never taken to hold."""
+    stamp, newest = _board_stamp()
     v = _VIEW["v"]
     if v is not None and v.holds(stamp, time.time()):
         return v
-    with _VIEW_BUILD:
-        stamp, newest = _board_stamp()
-        v = _VIEW["v"]
-        if v is not None and v.holds(stamp, time.time()):
-            return v
-        t_ns = time.time_ns()
-        v = _items_pass(stamp)
-        _VIEW["v"] = v if t_ns - newest >= _VIEW_FRESH_NS else None
-        return v
+    t_ns = time.time_ns()
+    v = _items_pass(stamp)
+    v.settled = t_ns - newest >= _VIEW_FRESH_NS
+    _VIEW["v"] = v
+    return v
+
+
+def _kept_answer() -> "tuple[_ItemsView, dict, float] | None":
+    """The kept view with this process's later writes to lay over it and when its read began, while that says what the board holds now (`_ItemsView.to_read_over`), however old it is: an age limit would refuse every
+    ask of a board read that takes longer than the wait and is asked for more seldom than the limit. None with no view, when something else changed, and after a failed look once the view is older than
+    `VIEW_FAILED_MAX_AGE_S`."""
+    v = _VIEW["v"]
+    if v is None or (_LOOK_FAILED["v"] and time.time() - v.at > VIEW_FAILED_MAX_AGE_S):
+        return None
+    paths = v.to_read_over()
+    return None if paths is None else (v, v.written_over(paths), v.at)
+
+
+def _aged(body: str, taken: float) -> str:
+    """A kept view's answer with `taken`, when the read it is answered from began: the reader's measure of how old the rows are."""
+    return json.dumps({**json.loads(body), "taken": taken}, ensure_ascii=False)
+
+
+def _items_view() -> "tuple[_ItemsView, dict, float | None]":
+    """(the view this ask is answered from, the items written since it was read to lay over it, when a kept view's read began: None for the view of a look made after the ask). The ask asks for such a look, which
+    starts a new read on the thread that looks as soon as the board is not as the kept view has it, and waits `VIEW_WAIT_S` for it: in time, that look's view as it is; else the kept view if it may answer
+    (`_kept_answer`) while the look goes on behind. Else it waits, `VIEW_COLD_WAIT_S` in all, as one of `VIEW_WAITERS_MAX` at most. `_NotRead` when no view may answer then: never the old or partial rows."""
+    look = _ask_look()
+    if not look.done.wait(VIEW_WAIT_S):
+        kept = _kept_answer()
+        if kept:
+            return kept
+        if _WAITERS.acquire(blocking=False):
+            try:
+                look.done.wait(max(0.0, VIEW_COLD_WAIT_S - VIEW_WAIT_S))
+            finally:
+                _WAITERS.release()
+    if look.view is not None:
+        return look.view, {}, None
+    kept = _kept_answer()      # a read that began before the ask may have ended meanwhile; after a failed look a young view still answers
+    if kept:
+        return kept
+    raise _NotRead from look.error
 
 
 def _scope_ctx() -> tuple[dict, dict, dict]:
@@ -625,12 +786,18 @@ def _client_items(key: str) -> tuple[int, str, str]:
     """`items?key=<session>`: the open items a session moves, for the end-of-turn board check in
     pages.py. key = the asking session as its hook knows it: a transcript uuid, a cse_ id or a pane name. An item is its own when
     it moves (its needs, its stored mover, or the project's builder, else its -main agent when nothing names one) or takes after the answer (`then`: the creator is no
-    one's), or when it names the session in its needs, with role "agent" (the key the hooks have read since an earlier change). Every row carries `roles`: the asking session's live roles on the item, from "mover", "then" and "needs" (named in it); the alive item a session moves without keeping or being named is listed too. One pass over the store serves every session (`_items_view`: kept while the files it stands on, the dates it read against the clock and the queue map are as they were, `_VIEW_TTL` seconds at most), one read of
-    the fleet's names. Held items, items that wait on an open item (after) and doing items the board lists as waiting for a wake that states its reason (wait_basis) are listed with held: true (the hook skips them). Every row carries `list`: the home page's list the item is in, "your-move", "agents" or "waiting" (home.list_of), the key the fleet tool's items sheet groups by, so it shows the page's three groups; never empty (an item the page cannot place is in "agents", as there)."""
+    one's), or when it names the session in its needs, with role "agent" (the key the hooks have read since an earlier change). Every row carries `roles`: the asking session's live roles on the item, from "mover", "then" and "needs" (named in it); the alive item a session moves without keeping or being named is listed too. One pass over the store serves every session (`_ItemsView`: it holds while the files it stands on, the dates it read against the clock and the queue map are as they were, `_VIEW_TTL` seconds at most), one read of
+    the fleet's names, made on a thread of its own. An ask that the pass does not reach in `VIEW_WAIT_S` is answered from the last view, with this process's later item writes read over it, only while nothing else it
+    stands on has changed (`_items_view`); such an answer carries `taken`. Else it waits for the pass, `VIEW_COLD_WAIT_S` at most; 503 when that does not end in time, fails, or `VIEW_WAITERS_MAX` asks wait already. Held items, items that wait on an open item (after) and doing items the board lists as waiting for a wake that states its reason (wait_basis) are listed with held: true (the hook skips them). Every row carries `list`: the home page's list the item is in, "your-move", "agents" or "waiting" (home.list_of), the key the fleet tool's items sheet groups by, so it shows the page's three groups; never empty (an item the page cannot place is in "agents", as there)."""
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
         return 400, "text/plain", "key = the asking session: its transcript uuid, cse_ id or pane name"
-    return 200, "application/json", _items_view().body_for(k)
+    try:
+        view, over, taken = _items_view()
+    except _NotRead:
+        return 503, "text/plain", f"the items {_UNREADABLE}"
+    body = view.body_for(k, over)
+    return 200, "application/json", body if taken is None else _aged(body, taken)
 
 
 def _back_on(item: dict[str, Any]) -> str | None:
@@ -878,7 +1045,11 @@ def _client_open_records(key: str) -> tuple[int, str, str]:
     anchors = _anchors_file()
     if anchors is None:
         return 503, "text/plain", f"the anchors file {_UNREADABLE}"
-    sel = _items_view().selected(k)
+    try:
+        view, over, taken = _items_view()
+    except _NotRead:
+        return 503, "text/plain", f"the items {_UNREADABLE}"
+    sel = view.selected(k, over)
     out: list[dict[str, Any]] = []
     bad: list[str] = []
     size, listed, gone = 0, 0, 0
@@ -896,7 +1067,8 @@ def _client_open_records(key: str) -> tuple[int, str, str]:
         if len(out) >= _RECORDS_MAX or (out and size + n > _RECORDS_BYTES):
             break
         out.append(row); size += n; listed += 1
-    return 200, "application/json", json.dumps({"session": k, "total": len(sel) - gone, "truncated": listed < len(sel), "unreadable": bad, "items": out}, ensure_ascii=False)
+    got = json.dumps({"session": k, "total": len(sel) - gone, "truncated": listed < len(sel), "unreadable": bad, "items": out}, ensure_ascii=False)
+    return 200, "application/json", got if taken is None else _aged(got, taken)
 
 
 def _client_anchors_record() -> tuple[int, str, str]:

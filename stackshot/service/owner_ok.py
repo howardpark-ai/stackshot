@@ -21,6 +21,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import members as _members
 from stackshot.core import store as _cstore
+from stackshot.core.text import one_line
 from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
 from stackshot.model import key_card as _key_card
@@ -85,7 +86,7 @@ def _rows(meta: dict[str, Any]) -> tuple[list[str], list[str]]:
 
 
 def _cut(v: Any) -> str:
-    text = " ".join(str(v or "").split())
+    text = one_line(v)
     return text if len(text) <= _SHOWN else text[:_SHOWN].rstrip() + " …"
 
 
@@ -166,7 +167,7 @@ def card_passes(meta: dict[str, Any], step: str) -> bool:
     """Whether `step` is the owner's OK line of a held card that the card's own write is clearing: it holds no close up."""
     if not in_card_write() or not isinstance(meta.get(MARK), dict):
         return False
-    asked = " ".join(str(meta.get("ask") or "").split("\n")[0].split())
+    asked = one_line(str(meta.get("ask") or "").split("\n")[0])
     return bool(asked) and asked in " ".join(step.split())
 
 

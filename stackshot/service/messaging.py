@@ -27,7 +27,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -40,6 +40,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import interp as _interp
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
+from stackshot.fleet import front_door as _front_door
 from stackshot.fleet import fleet as _fleetstate   # publisher(): the box that runs this server
 from stackshot.fleet import front_door as _front_door
 from stackshot.fleet import liveness as _lv
@@ -65,8 +66,10 @@ from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
+from stackshot.service import other_board as _other_board
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import terminal_prompt as _terminal
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import held as _held
@@ -336,18 +339,26 @@ def _dead_recipient(to: str, cands: list[dict[str, Any]], idx: dict[str, dict[st
         if not all(whys):
             return
         why = whys[0]
+    board = _other_board.works_on(name)
+    if board:
+        why = f"it works on the {board} board"
     if name and idx.get(to) is cands[0] and any(r.get("name") == name and r is not cands[0] and _lv.running(r) for r in idx.values()):
         raise Refused("session-id-use-name", f"Refused: the session with id {to!r} cannot receive this ({why}), but a pane named {name!r} is running under another id: address it by name, to={name!r}.")
     proj = _project_of_name(name, roles, idx)
     if proj:
         refused = (f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive. "
                    f"Send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
+        if board:
+            refused = (f"Refused: {name!r} {_other_board.works_there(name, board)}. "
+                       f"On this board, send it to {_project_takes(proj)} instead: message(to={proj!r}, …).")
         if _rr.takes_other(proj, name):
             raise _Retired(refused, name, proj, why)      # the router can pass it to another agent of the page: `_message` sends it there
         raise Refused("no-receiver", refused)                          # the page's only agent is this one: no receiver, the refusal goes back to the sender
     live = sorted({str(r.get("name")) for r in idx.values() if r.get("name") and _lv.present(r)})
     near = difflib.get_close_matches(name, live, n=3, cutoff=0.6)
-    raise Refused("dead-recipient", f"Refused: {name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive, and no project page that reaches someone else could be told for it "
+    lead = (f"{name!r} {_other_board.works_there(name, board)}. On this board, no project page" if board
+            else f"{name!r} cannot receive this ({why}), so a message to it would sit in the queue and never arrive, and no project page")
+    raise Refused("dead-recipient", f"Refused: {lead} that reaches someone else could be told for it "
                     f"(a project is addressed as to=projects/<slug>). " + (f"Did you mean {', '.join(near)}? " if near else "") + f"Panes right now: {', '.join(live) or 'none'}.")
 
 
@@ -497,6 +508,38 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
                                f"It does not wake {target}, which reads it on the item. If {target} or {_front_person(target)} has something to do, decide or know, send it again saying what and it is delivered.", cut=cut)
     except Exception as e:  # noqa: BLE001  — the check is an extra: a failure in it delivers as before
         print(f"report: message to {target} not checked, delivered as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
+ALERT_SENDER = "sala-watch"      # the session manager's alerts: a pane left at a question, a promise past due
+_ALERT_ABOUT = re.compile(r"\[sala watch\] (\S+) has waited |\[sala promise\] session (\S+) promised ")      # the session an alert is about: a question's, an overdue promise's
+
+
+def _alert_taker(to: str, raw: str, idx: dict[str, dict[str, Any]], about: str = "", barred: Callable[[str], bool] | None = None) -> str:
+    """Who an alert of `ALERT_SENDER` to `to` (a session or a page key) is pushed to: it is only of use read within minutes, so it goes down the wake order (`fleet_events.wake_taker`) past a session that is
+    asleep or gone, waits at a question itself (an open terminal-prompt item), is the one the alert is about or is a front agent (its gate would hold the line); for a page key also past a stand-in nothing knows. `about` names that session when `raw` is no alert line, and `barred` passes over one the caller cannot use (service/job_alert.py). "" when nobody there can take it, or on a failed read: sent as ever, as is an alert whose taker the send refuses."""
+    try:
+        if page := bool(re.match(_cfg.page_dirs_re() + "/", to)):
+            project = to.rstrip("/").removesuffix(".md")
+            to = _telling.stand_in_keeper(project)
+        else:
+            project = _project_of_name(to, _anc.session_roles(), idx)
+        about = about or ((m.group(1) or m.group(2)) if (m := _ALERT_ABOUT.match(raw)) else "")
+
+        def skip(who: str) -> str:
+            if about and (who == about or _sr.same(who, about) is True):
+                return "the alert is about it"
+            if barred and barred(who):
+                return "the item cannot name it"
+            if _telling.front_sender(who) or _front_door.door_for(who):
+                return "a front agent"
+            if page and not _fleetev.known(who):
+                return "no heartbeat or registry knows it"
+            return "it waits at a question itself" if _terminal._terminal_open_items(who) else ""
+
+        return _fleetev.wake_taker(project, to, skip=skip)[0]
+    except Exception as e:  # noqa: BLE001
+        print(f"message: no taker read for an alert to {to!r}, sent as ever: {e!r}", file=sys.stderr, flush=True)
         return ""
 
 
@@ -1000,7 +1043,7 @@ def _cross_board(to: str, raw: str, sender: str, auth: str, origin: str, fyi: bo
     if origin or auth == "server" or fyi or question or reply_to.strip() or not raw or len(raw) > _hooks().msg_max():
         return none
     try:
-        board = _request_item_svc.asker_board(sender)
+        board = _other_board.asker_board(sender)
         if not board or not _hands_off_unrecorded(raw, _anc.session_roles()) or _only_informs(raw):
             return none
         idx = _sr._sessions_index()
@@ -1526,14 +1569,16 @@ def _front_fyi_name(to: str, raw: str, idx: dict[str, dict[str, Any]]) -> str:
 _REDIRECTED: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("message_redirected", default=None)
 _NO_REDIRECT: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_no_redirect", default=False)      # inside a reroute's send: a retired agent cannot take the message, which does not go to its project instead
 _AT_DOOR: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_at_door", default=False)      # inside the door's send to the back session: no address check refuses it, the line waits there
+_ALERT_SENT: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_alert_sent", default=False)      # inside an alert's send to its taker: no second taker is picked
 _FORWARDING: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_forwarding", default=False)      # inside `_sent_instead`'s send to the project: its "For <front agent>" line reroutes nothing, so no send comes back on itself
 
 
 def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth: str, origin: str, fyi: bool) -> str:
     """A message to a retired session (or a name no pane has) goes to the project it belongs to, as a message to the page key (the router rules it); the sender's reply says so in front of the usual
     answer ("held for the router — the router rules notice <id> …"), so it knows the receiver is retired and where the message went."""
+    board = _other_board.works_on(name)
     if _NO_REDIRECT.get():
-        raise Refused("reroute-to-retired", f"Refused: {name!r} is retired ({why})")
+        raise Refused("reroute-to-retired", f"Refused: {name!r} {_other_board.works_there(name, board)}" if board else f"Refused: {name!r} is retired ({why})")
     token = _FORWARDING.set(True)
     try:
         got = _message(project, raw, sender, auth, origin, fyi)
@@ -1542,7 +1587,8 @@ def _sent_instead(name: str, why: str, project: str, raw: str, sender: str, auth
     seen = _REDIRECTED.get()
     if seen is not None:
         seen.append(name)          # a pass-on in progress (`_message_body`) learns that its agent was retired
-    return f"{name!r} is retired ({why}), so this went to its project {project!r} instead — {got}"
+    gone = f"{name!r} works on the {board} board" if board else f"{name!r} is retired ({why})"      # it went to the page: no words that ask for a second send
+    return f"{gone}, so this went to its project {project!r} instead — {got}"
 
 
 def _page_fold(key: str) -> str:
@@ -1715,6 +1761,14 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     reported: "str | _Hold | _Pass | _Turn | None" = None
     request_turn_ = bool(_CROSS_TURN.get()) and _CROSS_TURN.get() == to      # another board's request filed for a front agent with no back session: the message is the push for its item, past the front gate
     hold_why = hold_project = hold_tail = hold_kind = ""            # why a message to a front agent that is no fyi is held for its next turn all the same (_gate_front's _Hold), and the kind of refusal that hold replaces
+    if origin and sender == ALERT_SENDER and not _ALERT_SENT.get() and (taker := _alert_taker(to, raw, idx)) and taker != to:      # a page key too: the router's pick is not asked whether it can read the line now
+        token = _ALERT_SENT.set(True)
+        try:
+            return _message_body(taker, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
+        except ToolError as e:          # whatever the send refuses the taker for, the alert goes on to `to`, as with no taker
+            print(f"message: the alert's taker {taker!r} did not get it, sent to {to!r} instead: {e}", file=sys.stderr, flush=True)
+        finally:
+            _ALERT_SENT.reset(token)
     front_fyi = bool(fyi) and not re.match(_cfg.page_dirs_re() + "/", to) and bool(_front_fyi_name(to, raw, idx))      # an fyi for a front agent is not refused for its missing mark: the front gate below takes it
     if not re.match(_cfg.page_dirs_re() + "/", to):
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message

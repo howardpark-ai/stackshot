@@ -19,7 +19,6 @@ import datetime as dt
 import functools
 import inspect
 import json
-import re
 import sys
 import time
 from typing import Any
@@ -31,6 +30,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
@@ -53,7 +53,6 @@ from stackshot.model import step_commands as _sc
 from stackshot.model import step_ledger as _ledger
 from stackshot.model import steps as _steps
 from stackshot.model import timeline as _timeline
-from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
 from stackshot.model.ask_shape import _ASK_NONE
 from stackshot.model.bullet_text import _clip_line
@@ -83,7 +82,6 @@ from stackshot.service import wake_event as _wake_event
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service import row_text as _row_text
-from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
 from stackshot.service.complete_args import CompleteArgs
 from stackshot.service.update_args import UpdateArgs
@@ -646,8 +644,8 @@ def update_unlocked(call: UpdateArgs) -> str:
         if added != next:
             next, next_drop, next_touch = added, False, True
             _stall.note(meta, time.time(), f"step: split by the server into a summary and {len(step_lines)} lines of next")
-    if (next_given.strip() or reword_ix or his_added) and _writes.session_next() and not reformat and not closing and not call.sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
-        written = "\n".join([next_given, *reword_ix.values(), *his_added])
+    if (next_given.strip() or reword_ix or his_added or work_made) and _writes.session_next() and not reformat and not closing and not call.sender.strip().startswith("a script on "):      # the writer's own words, never a line the server made
+        written = "\n".join([next_given, *reword_ix.values(), *his_added, *([work_made] if work_made else [])])      # a step made from a work status is the writer's words too
         stored_lines = {_steps.first_line(s["text"]) for s in _steps.view(item_was.get("metadata"), keeper=keeper_was)}      # every step on the checklist, done ones too: a line already there is no new report
         for f_ in [*_fg.bare_command_faults(written, open_keys, f"an update of {_gh.shown(gid)}", _model.item_name(meta)), *_fg.next_hash_faults(written, stored_lines), *_fg.next_report_faults(written, stored_lines, f"an update of {_gh.shown(gid)}")]:
             fc.add(f_, text=True)
@@ -1350,6 +1348,7 @@ def said_preread(call: UpdateArgs) -> None:
 
 
 @_rlive.reading()      # one write: a [released.repos] checkout its waits name is read once, before the lock, and the gate under it uses that read
+@_passmemo.scope()     # one write: the roster and the roles are built once; each is stamped with the files it reads, so a write made inside the update is read at the next ask
 def update_item(*args: Any, **kwargs: Any) -> str:
     """update_unlocked under the item lock (a failed delivery's record writes items from another thread; an
     update reads, changes and saves, so they take turns). The one entry of the update write: the update and complete tools, and every write of an item that the server makes (a wake, a cold call, a script's row)

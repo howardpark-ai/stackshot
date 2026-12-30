@@ -16,6 +16,7 @@ It makes no folder under `tmp`. It returns the config text as written. Every rep
     _env.no_owing_note()   a write's reply says nothing of a page debt (web.page_debts._owing_note); returns the call that puts the earlier one back
     _env.clock(read, "runners")  the clocks of the named areas (CLOCKS: runners, signin, access_log) answer `read()`, epoch seconds; returns the call that puts the earlier ones back
     _env.sign_in("google") the server's sign-in mode from here on; returns the call that puts the earlier one back
+    _env.client_id()       the board's sign-in client is "test-client" (web.auth.signin._ui_client_id) and nothing is registered at the server; `read()` answers in its place; returns the call that puts the earlier one back
 
     prefixes=True          prefixes = ["[work] ", "[home] "]
     transcripts=("a", "b") transcripts = ["tmp/a", "tmp/b"]
@@ -127,6 +128,13 @@ def sign_in(mode):
     was = signin._auth_mode
     signin._auth_mode = lambda: mode
     return lambda: setattr(signin, "_auth_mode", was)
+
+
+def client_id(read=lambda: "test-client"):
+    from stackshot.web.auth import signin
+    was = signin._ui_client_id
+    signin._ui_client_id = read
+    return lambda: setattr(signin, "_ui_client_id", was)
 
 
 def write(tmp, toml, *, prefixes=False, transcripts=None, person=False, require_marks=True, rulebook=True, home=False, timezone="Asia/Dubai", rules=True, sessions=None):

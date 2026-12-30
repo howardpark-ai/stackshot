@@ -155,7 +155,7 @@ def part_stamp():
     ran, fails, check = _checker()
 
     sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-    from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.waits import waiting as W; from stackshot.model import model as _model; from stackshot.waits import dated_wait as _dw; from stackshot.waits import watchers as wk; from stackshot.tools import stamp_phase as SP
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.waits import waiting as W; from stackshot.model import model as _model; from stackshot.waits import dated_wait as _dw; from stackshot.waits import watchers as wk; from stackshot.tools import stamp_phase as SP
     from stackshot.service import stamp as stamp_svc
     from stackshot.web.routes import client_api as _rt_client
     from stackshot.service import update as _update_svc
@@ -674,18 +674,17 @@ def part_stamp():
     else:
         print("replay: skipped (PHASE_REPLAY_STORE names no store here)")
 
-    # ---- the names the passes written against the server module read off `S` all resolve on the host the server hands them (stamp.PassHost), and the project-id pass's own `S` (the stamp module) holds its own
-    from stackshot.service import retire_passes as retire_svc
-    from stackshot.service import merge_progress as mprog_svc
-    _HOST = stamp_svc.PassHost(server, stamp_svc, retire_svc, mprog_svc, wiring.PASS_NAMES)
+    # ---- the names the passes read off `S` all resolve on the host the server hands them (migrations.pass_host), and the project-id pass's own `S` (the stamp module) holds its own
+    from stackshot.web import render
+    _HOST = migsvc.pass_host()
     from _import_graph import parse, read_off
     def _reads(rel): return sorted(read_off(parse(f"stackshot/{rel}"), "S"))
     for _rel in ("waits/until_pass.py", "model/last_activity_pass.py", "waits/members_pass.py"):
         _gone = [n for n in _reads(_rel) if not hasattr(_HOST, n)]
-        check(f"the names {_rel} reads off S all resolve on the host (stamp.PassHost over the server, the stamp and the retire modules)", not _gone and len(_reads(_rel)) >= 7, _gone)
+        check(f"the names {_rel} reads off S all resolve on the host (migrations.pass_host)", not _gone and len(_reads(_rel)) >= 7, _gone)
     _gone = [n for n in _reads("model/item_project_pass.py") if not hasattr(stamp_svc, n)]
     check("the names model/item_project_pass.py reads off S all resolve on the stamp module", not _gone and len(_reads("model/item_project_pass.py")) >= 2, _gone)
-    check("the host answers a name that is on none of its modules with AttributeError (hasattr False), and prefers the server's own", not hasattr(_HOST, "_no_such_name_s9") and _HOST._gh is server._gh and _HOST._stamp_write is stamp_svc._stamp_write)
+    check("the host answers a name that is on none of its modules with AttributeError (hasattr False), and reads the renderer the wiring hands over", not hasattr(_HOST, "_no_such_name_s9") and _HOST._rmod is render and _HOST._stamp_write is stamp_svc._stamp_write)
     return ran, fails
 
 
@@ -704,6 +703,7 @@ def part_phase():
     from stackshot.web.tools import notes as _notes_tool
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import item_read as _item_read
     from stackshot.service import update as _update_svc
@@ -1345,6 +1345,7 @@ def part_stored_pair():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.core import config; from stackshot.model import model as _model; from stackshot.tools import stamp_phase as SP; from stackshot.web import render as root_render
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import stamp as stamp_svc
     from stackshot.service import agents as _agents
     from stackshot.service import item_read as _item_read

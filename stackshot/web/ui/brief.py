@@ -18,6 +18,7 @@ import html as _html
 import re
 from typing import Any
 
+from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
 from stackshot.model import canvas_field as _cfield
@@ -330,7 +331,7 @@ def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "", c
         header = _fragment.bare_top(header)
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
-            f'<title>{esc(_r.rid(r))} · {esc(title)}</title><link rel="icon" href="{_r.icon_href("favicon.svg")}" type="image/svg+xml">'
+            f'{_pt.head(f"{_r.rid(r)} · {title}", _pt.board_name())}'
             + (f'<link rel="stylesheet" href="{esc(font)}">' if font else "")
             + _r._THEME_HEAD + _r._FOLD_HEAD + _r._APP_HEAD + f'<style>{board._css()}</style></head>'
             + _r._frame_open('class="briefpage" id="top"') + header

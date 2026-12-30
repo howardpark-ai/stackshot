@@ -413,7 +413,8 @@ def _read_items() -> dict[str, dict[str, Any]]:
     return items
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     if set(argv) - {"--dry-run"}:
         print("usage: python -m stackshot.audit.stale_waits [--dry-run]", file=sys.stderr)
         return 2
@@ -430,4 +431,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())

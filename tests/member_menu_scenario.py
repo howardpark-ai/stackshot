@@ -2,7 +2,7 @@
 has sala) and the boards `shop` and `barn` behind the same address; zed is on `shop`, pia on both, neither on `main`.
 
   - the menu's rows are the pinned record of sala's menu (shared/sala-menu.json), written by tools/sync_sala_menu.py and named in the catalog as sala names them (less sala's "(in preparation)" on a row stackshot has a page for);
-  - the frame is the owner's: the fold button, the icon and the account name at the menu's head, no `stackshot: <name>` title, and at its foot the account row with the sign-in address, theme, language and sign out;
+  - the frame is the owner's: the fold button, the icon and the account name at the menu's head, no `stackshot` header title, and at its foot the account row with the sign-in address, theme, language and sign out;
   - every row and popup entry of the record that is not the admins' is drawn for a member, and no admin one;
   - a member without sala has the menu on every page they open, each row goes to a page that answers, and each sala screen's row opens a two-line page;
   - the owner, a frame's load, a fragment, a refusal and a signed-out browser get no menu;
@@ -233,7 +233,7 @@ def frame(boards, who, address):
     check(f"{who} {address}: every row and account entry that is not the admins' is drawn, and no admin one", not missing and not shown, (missing, shown))
     nav = text.split('<nav id="mm"', 1)[-1].split("</nav>", 1)[0]
     check(f"{who} {address}: the fold button, the icon and the account name head the menu", all(w in nav for w in ('id="mm-fold"', 'class="mm-mark" href="/"', f'<span class="mm-l">{who}</span>')), nav[:600])
-    check(f"{who} {address}: no `stackshot: <name>` title on the page", 'class="site acct-n"' not in text)
+    check(f"{who} {address}: no `stackshot` header title on the page", 'class="site acct-n"' not in text)
     check(f"{who} {address}: sign out is the popup's alone, no second link on the page", text.count('href="/ui/logout"') == 1, text.count('href="/ui/logout"'))
     said = re.findall(r'id="mm-email">([^<]*)<', nav)
     check(f"{who} {address}: the account row opens a popup with their own sign-in address", 'popovertarget="mm-pop"' in nav and said == [f"{who}@example.invalid"], said)
@@ -303,7 +303,7 @@ def pages(boards):
             want = f"{labels[rid]} {labels[rid]} is not set up yet. It comes with your own machine."
             check(f"zed {address}: the row's name and the one sentence, nothing else", html.unescape(words) == want, words)
             drawn = [html.unescape(a) for a in re.findall(r'(?:href|src|action)="([^"]*)"', r.text)]
-            through = [a for a in drawn if a != "/chat" and "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
+            through = [a for a in drawn if a != "/chat" and "/not-set-up/" not in a and re.match(r"(?:/[\w-]+)?/(?:sessions|chat|overview|machines|agents|usage|jobs|board|s|lane|new|side|find|harness)(?:[/?#]|$)", urlsplit(a).path or "")]
             check(f"zed {address}: no link to a sala screen, no frame", not through and "<iframe" not in r.text, through)
             check(f"zed {address}: not kept by the browser", "no-store" in r.headers.get("cache-control", ""), r.headers.get("cache-control"))
     for address, who in (("/not-set-up/chat", "ada"), ("/shop/not-set-up/shell", "ada"), ("/not-set-up/runners", "zed"), ("/not-set-up/audits", "zed"), ("/not-set-up/open", "zed"),
@@ -478,7 +478,7 @@ def sala_stays_the_owners(boards):
     with Manager() as manager:
         _cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{manager.port}", "host": "manager.example.invalid", "key_file": str(keyf), "chat_at_root": True, "timeout_seconds": 5}
         try:
-            addresses = ("/s/x", "/overview", "/machines", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
+            addresses = ("/s/x", "/overview", "/machines", "/agents", "/usage", "/jobs", "/jobs/x", "/new", "/side", "/find", "/harness", "/board", "/lane/1", "/sessions", "/sessions/", "/sessions/chat",
                          "/sessions/terminal", "/sessions/tty/", "/sessions/api/list", "/runners", "/audits", "/shop/audits", "/shop/sessions/terminal", "/shop/chat")
             with logged() as lines:
                 for address in ("/machines", "/usage", "/board"):

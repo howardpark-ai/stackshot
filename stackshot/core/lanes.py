@@ -115,6 +115,20 @@ def code(word: Any) -> str:
     return FIXED_ALIASES.get(low) or alias.get(low) or s
 
 
+def check_changed(new: Any, old: Any) -> bool:
+    """A write changed an item's check: the two stored strings differ once each lane word is read by its code (a re-sent old word over a stored one is no change)."""
+    return check_lane_shown(new or "") != check_lane_shown(old or "")
+
+
+def check_lane_shown(check: str) -> str:
+    """A stored lane check with its lane name in the current word (an old code in `lane box-a <old>` reads as the current one); any
+    other text as it is."""
+    parts = str(check or "").split(" ")
+    if len(parts) == 3 and parts[0] in ("lane", "sala_lane"):
+        parts[2] = code(parts[2])
+    return " ".join(parts)
+
+
 def display_name(word: Any) -> str:
     """The name to show for a lane word: its display name from the file, else its code (the file missing, unreadable, or not listing the lane)."""
     c = code(word)

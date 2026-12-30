@@ -12,9 +12,9 @@ an agent whose key records such a member (`agent_keys.member_of`, vm/keys.py), a
 its member's own alone (`_reach`), itself only when nothing else says which are theirs. Not held: the instance's admin and the agents listed as theirs, an agent no member lists, a machine token that records no member or an admin, the server's own
 sends and a board with auth off.
 
-One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and the machine [vm_github] names on every call, to the
+One hold is no member's (`_board_only`): a board that serves its client API at its own name ([web] client_api_under_name) holds every machine token and key pass on a call that came in there, and each machine [vm_github] names on every call, to the
 board's own sessions. The fleet's one session list, transcripts and push are every board's, and a board's own token would reach them all. A machine token held this way also opens only the client routes web/member_reach.py names (`VM_TOKEN_ROUTES`), polls, acks and has
-recorded only the session names `[vm_github] sessions` gives it (`_assigned`), and reads through service/vm_reads.py.
+recorded only the session names `[vm_github] sessions` gives that machine (`_assigned`), and reads through service/vm_reads.py.
 
 A service module: imports point down only."""
 from __future__ import annotations
@@ -29,6 +29,7 @@ from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core import store as _store
 from stackshot.core.store import _item_files
 from stackshot.fleet import caller_keys as _keys
@@ -148,13 +149,12 @@ _BOARD: Any = _Board()
 
 
 def _board_only(who: str) -> bool:
-    """Whether the machine token or key pass `who` is held to this board's own whoever it names: its call came in by the board's name, or it is the machine [vm_github] names on a board that serves its client API there."""
+    """Whether the machine token or key pass `who` is held to this board's own whoever it names: its call came in by the board's name, or it is a machine [vm_github] names on a board that serves its client API there."""
     if not who.startswith(MACHINE):
         return False
     if BY_NAME.get():
         return True
-    vm = str(_cfg.get("vm_github", "machine") or "").strip()
-    return bool(vm) and who.removeprefix(MACHINE) == vm and _cfg.web_client_api_under_name()
+    return _cfg.vm_token_held(who.removeprefix(MACHINE))
 
 
 def board_held() -> bool:
@@ -163,10 +163,15 @@ def board_held() -> bool:
 
 
 def _assigned(name: str, machine: str) -> bool:
-    """Whether [vm_github] `sessions` gives the session name `name` to `machine`, the machine [vm_github] names: the only names a board-held token polls, acks or has recorded. The list is the board's own
-    file, so no token writes it; a machine that is not that one is assigned none."""
-    names = _cfg.VM_GITHUB_SESSIONS.value()
-    return bool(name) and machine == str(_cfg.get("vm_github", "machine", default="") or "") and isinstance(names, list) and name in names
+    """Whether [vm_github] `sessions` gives the session name `name` to `machine`, a machine [vm_github] names: the only names a board-held token polls, acks or has recorded. It is read from the board's own
+    file, so no token writes it; a machine that is not named is assigned none. `sessions` is a table of one list a machine, or one list while one machine is named: with several, a list cannot say
+    whose each name is, so it assigns none."""
+    named, names = _cfg.VM_GITHUB_MACHINE.value(), _cfg.VM_GITHUB_SESSIONS.value()
+    if isinstance(names, dict):
+        names = names.get(machine)
+    elif len(named) != 1:
+        return False
+    return bool(name) and machine in named and isinstance(names, list) and name in names
 
 
 def _runs_on(name: str, machine: str) -> bool:
@@ -285,6 +290,7 @@ def reach(who: str) -> list[str] | None:
     return mine
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def own_names(who: str = "") -> frozenset[str]:
     """The names and aliases of this board's own sessions; for a caller `reach` narrows (`who`, else the one of the tool call in hand), those of them that are their member's. A roster
     that cannot be read gives none, with one line: nothing is then anyone's to reach."""
@@ -313,6 +319,7 @@ def _own_id(ref: str, names: frozenset[str], index: Any) -> bool:
     return name in names and not _sr.resolve(name)
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def own_rows(index: Any) -> Any:
     """The heartbeat index (`sessions_registry._sessions_index`) with the rows of this board's own sessions alone."""
     names = own_names()
@@ -321,13 +328,13 @@ def own_rows(index: Any) -> Any:
     return mine
 
 
-def _known(ref: str) -> bool:
+def _known(ref: str, roster: Any = None) -> bool:
     """Whether `ref` is a session the registry or the heartbeat holds, or an agent the roster places on a board."""
     index = _sr._sessions_index()
     if _sr.resolve(ref) or ref in index or any(v.get("name") == ref for v in index.values()):
         return True
     try:
-        return _roster_read.load_roster().board_of(ref) is not None      # an agent that runs nowhere is still its board's
+        return (roster or _roster_read.load_roster()).board_of(ref) is not None      # an agent that runs nowhere is still its board's
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         return True
@@ -343,6 +350,7 @@ def _spellings(ref: str, roster: Any) -> list[str]:
     return list(dict.fromkeys([ref, *_sr.spellings(ref), *(n for n in names if n.casefold() == low)]))
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def foreign(ref: Any) -> bool:
     """Whether `ref`, in any case, is a session, and not one of this board's own."""
     ref = str(ref or "").strip()
@@ -353,7 +361,7 @@ def foreign(ref: Any) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"member scope: roster unread: {e.__class__.__name__}", file=sys.stderr, flush=True)
         roster = None
-    return any(_known(s) and not own(s) for s in _spellings(ref, roster))
+    return any(_known(s, roster) and not own(s) for s in _spellings(ref, roster))
 
 
 def _same(ref: str, name: str) -> bool:
@@ -383,6 +391,7 @@ def _anothers_agent(name: str, p: _members.Person | None) -> bool:
         return True
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def owns_agent(member: str, name: str) -> bool:
     """Whether `name` is an agent of the member `member`, as a key or a token names them: listed as theirs (`[[members]] agents`), or one this board's record or roster holds and
     `_anothers_agent` leaves to them. A name the board holds nowhere is nobody's, and so is every name while the record or the roster cannot be read. vm/keys.py and
@@ -554,17 +563,20 @@ def _token_person(machine: str) -> _members.Person | None:
     return p
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def anothers_agent(who: str, name: str) -> bool:
     """Whether `name` is an agent of this board that the held machine token `who` may not list (`_anothers_agent`)."""
     return _anothers_agent(name, _token_person(who.removeprefix(MACHINE)))
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def agent_member_of(who: str) -> str:
     """The member an agent that the machine token `who` lists belongs to; "" for a caller who is not held."""
     p = _token_person(who.removeprefix(MACHINE)) if restricted(who) else None
     return p.name if p else ""
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_take(who: str, sid: str, name: str) -> bool:
     """Whether what waits for the session `sid`, named `name`, may be handed to the machine token `who` (`machine:<name>`): a held one takes for sessions of its own alone (`_theirs`)."""
     if not restricted(who):
@@ -575,6 +587,7 @@ def may_take(who: str, sid: str, name: str) -> bool:
     return _theirs(sid, name, _clients.sessions_on(machine), _token_person(machine))
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_claim(who: str, sid: str) -> bool:
     """Whether the report of the session `sid` by the machine token `who` may be written down. A held one's is not when it would take the id from someone else (`_anothers_id`); an
     id already on this machine's record moves nothing."""
@@ -586,6 +599,7 @@ def may_claim(who: str, sid: str) -> bool:
     return sid in rows or not _anothers_id(sid, rows, _token_person(machine))
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_report(who: str, sid: str, name: str, held: Held = held_names) -> bool:
     """Whether the server may record what the machine token `who` says of a session: its id (`may_claim`) and its name. A held one records none under another's name, one
     that would move what is stored under it: a name another machine's record or heartbeat row has, one `_anothers` judges, or a name or id that an open item holds already
@@ -606,6 +620,7 @@ def may_report(who: str, sid: str, name: str, held: Held = held_names) -> bool:
     return not _takes_held(sid, name, rows, p, held)
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict[str, Any]:
     """`rec`, a session the machine token `who` reports, as the server writes it down. A held one's is marked `member`, which makes its word give way to a later report that is no member's
     (`clients._yield_to`), is marked `unfollowed` when the name on record is another's agent (no rename of it is followed), and loses a cloud session id (`bridge`) that another machine's report named first. A report cannot set the mark itself. `held`: `restricted(who)` where the
@@ -626,6 +641,7 @@ def as_reported(who: str, rec: dict[str, Any], held: bool | None = None) -> dict
     return rec
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
     """The ids of the waiting inbox lines `who` may remove or hand back: a held machine token's are those addressed to a session it may take for (`may_take`)."""
     if not restricted(who):
@@ -639,6 +655,7 @@ def own_lines(who: str, lines: list[dict[str, Any]]) -> list[str]:
     return [str(x["id"]) for x in lines if any(str(x.get(k) or "") in refs for k in ("to", "uuid", "pid"))]
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def takes_every(who: str, keys: list[str]) -> bool:
     """Whether each of `keys` is the transcript id or the name of a session on record for the machine token `who` whose lines it may take (`may_take`)."""
     mine: set[str] = set()
@@ -649,11 +666,13 @@ def takes_every(who: str, keys: list[str]) -> bool:
     return all(k in mine for k in keys)
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_hold(who: str, key: str) -> bool:
     """Whether `who` may hold or release the inbox of the session `key` names: a held one, only of a session they may send as, so of no other session of this board."""
     return not restricted(who) or may_send_as(who, key)
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_send_as(who: str, sender: str) -> bool:
     """Whether `who` may send under the label `sender`. A caller who is not held may use any. A held one uses their own: their name or an alias, an agent listed as theirs, the agent's own name for a key,
     a session their machine reports for a token (unless its id or name is another's), or a cloud session id that neither the registry nor the heartbeat holds."""
@@ -675,6 +694,7 @@ def may_send_as(who: str, sender: str) -> bool:
     return any(_same(ref, n) for n in mine) or (ref.startswith("cse_") and not _known(ref))
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_prompt(who: str, session: str) -> bool:
     """Whether `who` may raise or clear the terminal prompt of `session`, repoint what it holds or mark a recycle on an item it holds. A held machine token's is a session its machine reports or an agent listed as theirs: not a name of
     the member's own, and no cloud session id the server does not hold, both of which `may_send_as` takes."""
@@ -693,6 +713,7 @@ def _former(machine: str, p: _members.Person | None) -> list[str]:
     return [was for sid, row in rows.items() if (was := str(row.get("previous_name") or "")) and was.casefold() not in elsewhere and _theirs(sid, was, rows, p)]
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_end_wait(who: str, session: str) -> bool:
     """Whether a report from the machine token `who` may end a wait on an item `session` holds: a session it may prompt (`may_prompt`), or the name one of its sessions had before a
     rename (`_former`), which the items written before the rename still carry."""
@@ -733,6 +754,7 @@ def _member_sessions(p: _members.Person | None) -> list[str]:
     return mine
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def members_session(ref: str) -> bool:
     """Whether `ref` (a session's name or id) is a session of a member who is no admin of the instance: what a server pass, which has no caller to judge, asks about the session it is about to tell."""
     ref = str(ref or "").strip()
@@ -751,6 +773,7 @@ def members_session(ref: str) -> bool:
     return any(_same(r, n) for p in held for n in (*_member_sessions(p), *(agent for agent, whose in theirs if whose == p)) for r in refs if r)
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for the whole answer
 def may_rule(who: str, recipient: str) -> bool:
     """Whether `who` may rule a notice delivered to `recipient` (one session's name, or several with commas): a caller who is not held may rule any; a held one a notice whose every
     recipient is a session of their own (`_sessions_of`). A ruling can release the items that wait on the notice's anchor, so no other member's notice is theirs to rule."""

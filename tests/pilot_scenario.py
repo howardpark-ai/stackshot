@@ -100,6 +100,7 @@ from stackshot.web.routes import client_api as _rt_client
 from stackshot.web.tools import notes as _notes_tool
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc, recycle as recycle_svc
+client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 from stackshot.service import released as released_svc, released_live as rlive_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service import agent_names as _agent_names
@@ -653,7 +654,7 @@ GONE = "2026-01-01T00:00:00Z"
 _sl = lambda n, label=None, arrow="": f'<a href="https://sala.example.org/#s={n}" target="_blank" rel="noopener" title="open this session in sala">{label or n}{arrow}</a>'
 sala_on(); bs.sess[S]["gone"] = GONE                  # the keeper's pane is gone; work-osprey-main's is live
 ph = bs.routing_html("projects/alpha"); sec = ph[ph.find("<h2>Sessions"):ph.find("<h2>Anchors")]
-check("project page: titled by the project, no '— routing'", "<title>work/Alpha</title>" in ph and "<h1>work/Alpha</h1>" in ph and "— routing" not in ph, ph[:900])
+check("project page: titled by the project, no '— routing'", "<title>work/Alpha - stackshot</title>" in ph and "<h1>work/Alpha</h1>" in ph and "— routing" not in ph, ph[:900])
 check("project page: Sessions comes before Anchors, with Agents / Background agents in that order and no Keeper group",
       0 < ph.find("<h2>Sessions") < ph.find("<h2>Anchors") and 0 < sec.find(">Agents</h3>") < sec.find(">Background agents</h3>") and "steward" not in sec.lower(), sec)
 _g = lambda t: sec[sec.find(f">{t}</h3>"):][:sec[sec.find(f">{t}</h3>"):].find("</ul>")]
@@ -956,7 +957,7 @@ check("markdown keeps its expanded items", "- It lives here." in bd.markdown())
 
 # ---- 14. the item page (/items/<gid>): fields, whose move in words, links
 ip = bq.item_html("a61")
-check("item page: titled by its id and subject, back link to the board, no theme switch", '<h1><span class="hid">a61</span> queue item 61</h1>' in ip and '<p class="site"><a href="/"><img class="logo"' in ip and '<a href="/">← ' not in ip and ip.count('id="theme"') == 0 and "<title>a61 · queue item 61</title>" in ip, ip[:900])
+check("item page: titled by its id and subject, back link to the board, no theme switch", '<h1><span class="hid">a61</span> queue item 61</h1>' in ip and '<p class="site"><a href="/"><img class="logo"' in ip and '<a href="/">← ' not in ip and ip.count('id="theme"') == 0 and "<title>a61 · queue item 61 - stackshot</title>" in ip, ip[:900])
 _side = lambda h: h[h.find('<aside class="iside"'):h.find("</aside>")]       # the right-hand sidebar (GitHub's issue layout)
 _istat = lambda h: h[h.find('<div class="istat">'):h.find("</div>", h.find('<div class="istat">'))]
 check("item page: the state line (item model) — the state tag and since; the mover and who takes it next are the sidebar's Mover and Then rows, due and priority are in the sidebar too, not here (the id in the title)",
@@ -1104,7 +1105,7 @@ witem(110, "[work] wk done 110", "projects/wk", 6 * H_, status="completed"); wit
 witem(112, "[home] box relay 112", "ops/box", 8 * H_, needs="external")
 bw = ui_render.Board(str(W), now=qnow); wh = bw.html()
 check("scope groups: the stored subject keeps its tag; board.md, a home row's goal and the item page's title show it without the tag", bw.item("a21")["subject"] == "[work] wk call 21"
-      and "<title>a21 · wk call 21</title>" in bw.item_html("a21") and '<span class="hgoal">wk call 21</span>' in wh and "[work] wk call 21</span>" not in wh
+      and "<title>a21 · wk call 21 - stackshot</title>" in bw.item_html("a21") and '<span class="hgoal">wk call 21</span>' in wh and "[work] wk call 21</span>" not in wh
       and "work · wk call 21" in bw.markdown() and "[work] wk call 21" not in bw.markdown() and " · box parked 106" in bw.markdown() and "[home] box parked 106" not in bw.markdown(), bw.markdown()[:600])
 check("scope groups: the sub-heading is a small bold line with a rule under it", "h3.iscope{font-size:12px;font-weight:600;color:var(--fg);" in bw._css()
       and "border-bottom:1px solid var(--mut)" in bw._css()[bw._css().find("h3.iscope{"):])
@@ -2739,7 +2740,7 @@ check("mentions: nothing inside backticks, an existing link or its href is touch
 check("mentions: the text is still escaped (an injected tag stays text, the id beside it linked)", f"&lt;b&gt;{_ia('a84')}&lt;/b&gt;" in md_ and "<b>a84" not in md_, md_)
 check("mentions: next and the ask link too; the item's own id stays plain on its page, the pinned line's link to the item itself aside",
       f"ask {_sa} about {_ia('a85')}" in mp_ and "then close a88" in mp_ and f"is {_ia('a86')} still needed?" in mp_ and "/items/a88" not in re.sub(r'<div class="pinline">.*?</div>', "", mp_, flags=re.S), mp_[mp_.find("<h2>Next"):mp_.find("<h2>Description")])
-check("mentions: the subject in the page title links another item, never its own id", f'<span class="hid">a88</span> mentions {_ia("a81")} and a88</h1>' in mp_ and "<title>a88 · mentions a81 and a88</title>" in mp_, mp_[:900])
+check("mentions: the subject in the page title links another item, never its own id", f'<span class="hid">a88</span> mentions {_ia("a81")} and a88</h1>' in mp_ and "<title>a88 · mentions a81 and a88 - stackshot</title>" in mp_, mp_[:900])
 check("mentions: on raw HTML, code and existing links are left whole and an entity is no id",
       mb.mentions('<code>a81 work-osprey</code> <a href="/x">a81</a> it&#x27;s a81') == f'<code>a81 work-osprey</code> <a href="/x">a81</a> it&#x27;s {_ia("a81")}')
 check("mentions: the regex is built once per Board", mb._mention_rx() is mb._mention_rx())

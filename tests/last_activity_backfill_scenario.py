@@ -54,12 +54,12 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
 
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-from stackshot.web import server, wiring; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.model import last_activity as LA, last_activity_pass as LP, progress as PROG
+from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.model import last_activity as LA, last_activity_pass as LP, progress as PROG      # noqa: F401  — the server's import installs the hooks
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import merge_progress as mprog_svc
 from stackshot.service import stamp as stamp_svc
-from stackshot.service import retire_passes as retire_svc
-HOST = stamp_svc.PassHost(server, stamp_svc, retire_svc, mprog_svc, wiring.PASS_NAMES)   # the `S` of last_activity_pass: the server module, then the stamp and retire modules that own the names it reads
+from stackshot.service import migrations as migsvc
+HOST = migsvc.pass_host()   # the `S` the server hands the pass (service/migrations.py)
 from stackshot.anchors import anchors as _anc
 from stackshot.model import merge_tie as _mtie
 from stackshot.core import config as _cfg
@@ -359,6 +359,19 @@ check("13 …and the pass over the subdirectory store gives the record the flat 
       and (in_sub["kind"], in_sub["what"], in_sub["at"]) == (in_flat["kind"], in_flat["what"], in_flat["at"]), (in_sub, in_flat))
 deeper = LP.store_log(T2 / "board-data" / "g")
 check("13 a folder one level deeper reads the same way (its prefix is longer), and a folder that does not exist is a problem, not an empty History", deeper[1] == "" and list(deeper[0]) == ["11.json"] and LP.store_log(T2 / "no-such-folder")[1] != "", (deeper[1], list(deeper[0])))
+
+# a walk another call is making (its lock held here) is never waited for past LOG_WAIT_S, and an older head's log is never given
+kept_ = LP.store_log(SUB)
+with LP._LOG_LOCK:
+    began = time.monotonic(); again = LP.store_log(SUB); took_kept = time.monotonic() - began
+check("13 while another call walks, the kept log of this head is given without waiting for the lock", again == kept_ and again[1] == "" and took_kept < 10, (again[1], took_kept))
+commit2("board-data/g/12.json", {"id": "12", **version(now0 - MIN, now0 - MIN)}, now0 - MIN)
+with LP._LOG_LOCK:
+    began = time.monotonic(); busy = LP.store_log(SUB); vs_busy = LP.git_versions(SUB, "g/11.json"); took_busy = time.monotonic() - began
+check("13 …after a new commit, a call that finds the walk running comes back with cannot-tell, never the older head's log, and so do the versions read from it",
+      busy == ({}, LP.LOG_BUSY) and vs_busy == ([], LP.LOG_BUSY) and took_busy < 10, (busy, vs_busy, took_busy))
+log_new, why_new = LP.store_log(SUB)
+check("13 …and once the walk is free the new head's log is read", why_new == "" and "g/12.json" in log_new and len(log_new["g/11.json"]) == 3, (why_new, list(log_new)))
 
 # ---- 14. a time that is `now`
 check("14 the pass marks a record that is `now` as clamped (the version ten minutes ahead) and no other", dry[20]["clamped"] is True and all(dry[i]["clamped"] is False for i in (11, 12, 13, 14, 16, 19, 22)), {i: dry[i].get("clamped") for i in dry})

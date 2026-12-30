@@ -1,7 +1,7 @@
 """seams.py: the one file of the board health check that calls the other passes' functions about panes, wakes, hand-overs and the fleet's fallback. Everything else in health/ asks through these; when one of those
 passes changes how it tells a pane is awake, how it sends a notice or whom it falls back to, this file is where the check follows it.
 
-  pane(who)                  busy | idle | shell | asleep | gone | none | remote: what the session's pane is doing now
+  pane(who)                  busy | idle | shell | asleep | relaunching | gone | none | remote: what the session's pane is doing now
   awake(who)                 the pane is awake and a turn is running or ready for one (busy, idle, shell, or a pane of another machine the heartbeat shows running): a sleeping or gone pane is not
   taken(who)                 the pane is working now (busy): a session that is awake but idle has not taken the item
   subagent_on(items, gid, mover, now)   a running subagent of the mover is tied to the item, as the hourly audit reads it
@@ -45,7 +45,7 @@ def _rows(who: str) -> list[dict[str, Any]]:
 
 
 def pane(who: str) -> str:
-    """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt), shell (the turn is over and a background task runs: claude is alive at its prompt and takes a line; a pane with no claude reads gone or none), asleep (every running row of it sleeps), gone (a retired session
+    """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt), shell (the turn is over and a background task runs: claude is alive at its prompt and takes a line; a pane with no claude reads gone or none), asleep (every running row of it sleeps), relaunching (no row runs, one is gone for less than the grace), gone (a retired session
     or a pane that ended), none (no heartbeat row at all), remote (running on another machine: the server cannot see its turn, so it counts as working), or "" for a name that is no session (a person)."""
     from stackshot.service import handoff as _h
     from stackshot.fleet import liveness as _lv
@@ -67,7 +67,13 @@ def pane(who: str) -> str:
         run = []
     if run and all(_lv.sleeping(r) for r in run):
         return "asleep"
-    return "remote" if run else "none"
+    if run:
+        return "remote"
+    try:
+        back = any(_lv.present(r) for r in _rows(who))
+    except Exception:  # noqa: BLE001
+        back = False
+    return "relaunching" if back else "none"
 
 
 def awake(who: str) -> bool:

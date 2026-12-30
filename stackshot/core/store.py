@@ -6,9 +6,11 @@ A suite that points the server at a copy of the store sets `STORE` on this modul
 reads (`_store.STORE`) see the same value. `NEXT_ID` is read where this module was imported, as it was when it lived in server.py."""
 from __future__ import annotations
 
+import collections
 import json
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -127,16 +129,35 @@ def _next_id() -> str:
 
 
 _writes = 0      # moved by wrote(): a reader that keeps what it drew from the item files compares writes()
+_WRITTEN_MAX = 1024
+_written: "collections.deque[tuple[int, Path | None]]" = collections.deque(maxlen=_WRITTEN_MAX)      # (writes() as of the write, the item file) of the newest writes
+_written_lock = threading.Lock()      # guards the two above, for a few instructions: nothing is read or written under it
 
 
-def wrote() -> None:
-    """An item file was written by this process (called after the file is in place)."""
+def wrote(p: "Path | None" = None) -> None:
+    """The item file `p` was written or removed by this process (called after the change is in place). Without `p`, which file changed cannot be told."""
     global _writes
-    _writes += 1
+    with _written_lock:
+        _writes += 1
+        _written.append((_writes, p))
 
 
 def writes() -> int:
     return _writes
+
+
+def written_since(n: int) -> "list[Path] | None":
+    """The item files this process wrote or removed after `writes()` read `n`, each once, for a reader that keeps what it drew; None when that cannot be told (a write that named no file, or more writes than are kept).
+    A write by another process is not in it."""
+    with _written_lock:
+        if _writes == n:
+            return []
+        rows = list(_written)
+    if not rows or rows[0][0] > n + 1:
+        return None
+    since = [p for at, p in rows if at > n]
+    paths = [p for p in since if p is not None]
+    return list(dict.fromkeys(paths)) if len(paths) == len(since) else None
 
 
 def _write_item(p: Path, item: dict[str, Any]) -> None:
@@ -145,4 +166,4 @@ def _write_item(p: Path, item: dict[str, Any]) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(item, f, ensure_ascii=False, indent=1)
     os.replace(tmp, p)
-    wrote()
+    wrote(p)

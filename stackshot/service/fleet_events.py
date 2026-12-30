@@ -17,7 +17,7 @@ import re
 import sys
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
@@ -142,7 +142,7 @@ def inbox_flag_tick(now: float | None = None) -> list[str]:
 
 
 def _usable(name: str) -> bool:
-    """Can a call to this session be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not marked gone. `name` may be the session's permanent id or an old
+    """Can a call to this session be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not gone past the grace (a relaunch under way is not gone). `name` may be the session's permanent id or an old
     name as well: the page is read under the name it lists the session by now."""
     if not name:
         return False
@@ -151,7 +151,7 @@ def _usable(name: str) -> bool:
         if _sr.retired(name) or (roles.get(_sr._role_name(roles, name)) or {}).get("retired"):
             return False
         row = _sessions_index().get(_sr.resolve(name) or name)
-        return row is None or _lv.running(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row marked gone says so
+        return row is None or _lv.present(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row gone past the grace says so
     except Exception:  # noqa: BLE001
         return True
 
@@ -208,6 +208,14 @@ def _agent_state(who: str, now: float) -> Any:
     return _as.state_of(who, now, _as.snapshot(), (label,) if label else ())
 
 
+def _runs_elsewhere(rows: list[dict[str, Any]]) -> bool:
+    """True when every awake row of a session is on a machine other than the one that pushed the agent-state snapshot, and one of those is checking in: the sender reads its own panes, so what it says of this one is old."""
+    snap = _save_hooks().audit_mod("agent_state").snapshot() or {}
+    sender = _clients.load()["machines"].get(snap.get("machine"), {}).get("letter")
+    live = [r.get("machine") for r in rows if _lv.running(r) and not _lv.sleeping(r)]
+    return bool(sender) and sender not in live and any(_lv.machine_online_ok(_fleet.read(str(m), "machine")) for m in live)
+
+
 def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     """(True, "") when a wake sent to `name` starts a turn: its pane is in a turn or idle at the prompt. (False, why) when the pane is asleep (the sessions index marks it sleeping, or the agent-state snapshot's pane word
     is `sleeping`), runs only a shell (`NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The snapshot's `shell` word is not that: it is a pane whose turn is over with a background task
@@ -223,10 +231,14 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
         byid = idx.get(_sr.resolve(name) or name)
         rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") == name] + ([byid] if isinstance(byid, dict) else [])
         if rows and not any(_lv.running(r) for r in rows):
+            if any(_lv.present(r) for r in rows):
+                return True, ""      # being relaunched: the line waits for the new process
             return False, "its pane is gone"
         slept = next((_lv.sleeping(r) for r in rows if _lv.sleeping(r)), "")
         if slept and not any(_lv.running(r) and not _lv.sleeping(r) for r in rows):
             return False, f"its pane is asleep (since {slept})"
+        if _runs_elsewhere(rows):
+            return True, ""
         _as = _save_hooks().audit_mod("agent_state")
         st = _agent_state(name, now)
         if st.state == _as.UNKNOWN:
@@ -239,11 +251,20 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     return True, ""
 
 
-def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> tuple[str, list[str]]:
+def known(name: str) -> bool:
+    """Does the registry or a heartbeat know the session `name` names (a cloud session, `cse_…`, is in neither and counts as known). A read that fails knows it."""
+    try:
+        idx = _sessions_index()
+        return name.startswith("cse_") or bool(_sr.resolve(name)) or name in idx or any(isinstance(r, dict) and r.get("name") == name for r in idx.values())
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def wake_taker(project: str = "", mover: str = "", now: float | None = None, skip: Callable[[str], str] | None = None) -> tuple[str, list[str]]:
     """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the board's operator ([fleet] operator_session, fleet_builder), the keeper of `project`
-    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it (the board's front agent behind the board's `back` field too, which may be another board's: front_door.door_for): it is only the person's contact, and work for it does not arrive by fallback
+    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake` (a fallback rung, not the mover, also has to be `known`). A front agent is never on the order, whatever rung names it (the board's front agent behind the board's `back` field too, which may be another board's: front_door.door_for): it is only the person's contact, and work for it does not arrive by fallback
     (the mover itself is asked first, as ever). → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is, and the caller records the wake undelivered. The mover itself comes back when it is awake:
-    nothing is rerouted. Each session counts once."""
+    nothing is rerouted. Each session counts once. `skip(who)`: the caller's own reason to pass a session over ("" for none), asked of every rung, the mover's too."""
     now = time.time() if now is None else now
     proj = str(project or "").strip()
     rungs: list[tuple[str, str]] = [("session", str(mover or "").strip())]
@@ -265,6 +286,10 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> 
             tried.append(f"{rung} {_sr.display_name(who) or who}: a front agent takes no work by fallback")
             continue
         ok, why = awake(who, now)
+        if ok and rung != "session" and not known(who):
+            ok, why = False, "no heartbeat or registry knows it"
+        if ok and skip and (why := skip(who)):
+            ok = False
         if ok:
             return who, tried
         tried.append(f"{rung} {_sr.display_name(who) or who}: {why}")

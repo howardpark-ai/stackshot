@@ -1,4 +1,4 @@
-"""gates.py: the write gates of the create, update and complete tools, and the checks that come before the item lock: the rules that refuse a write, with the text of each refusal.
+"""gates.py: the write gates of the create, update and complete tools, and the checks that come before the item lock: the rules that refuse a write. The text of many refusals is a row of the table of rules (model/model_guards.py `rules`), the rest is worded here.
 
 Every gate raises `ToolError` itself, with the sentence the writer reads, and returns nothing (a few return what they normalized: the stored form of a list, the replacing item's id of a close). A gate judges the item a
 write leaves, or the arguments it passes, against a rule of the model (model/, waits/, anchors/) and never writes. `service/create.py` and `service/update.py` call them in the order those modules keep; the order is part
@@ -87,6 +87,7 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import member_scope as _scope
 from stackshot.service import mover_steps as _mover_steps
+from stackshot.service import other_board as _other_board
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import proofs as _proofs
 from stackshot.service import released_live as _rlive
@@ -498,7 +499,7 @@ def gate_needs(needs: Any, project: str, owner: str, also: str = "", current: An
     if isinstance(needs, str):
         needs = [x for x in re.split(r"[,\n]", needs) if x.strip()]
     if not isinstance(needs, list):
-        raise ToolError("Refused: needs is a list of decision, external and session names (or one comma-separated string)")
+        raise ToolError(_mg.gate_refusal("needs", {}, "not_list"))
     kinds = [str(x).lower() for x in (((_cfg.CFG.get("metadata") or {}).get("needs") or {}).get("enum") or _NEEDS_KINDS)]
     out = []
     for x in needs:
@@ -508,7 +509,7 @@ def gate_needs(needs: Any, project: str, owner: str, also: str = "", current: An
         if x.lower() in kinds:
             out.append(x.lower())
         elif x.lower() in _NEEDS_KINDS:
-            raise ToolError(f"Refused: needs {x!r} is not allowed here; the kinds are {kinds}")
+            raise ToolError(_mg.gate_refusal("needs", {"name": x, "kinds": kinds}, "kind"))
         else:
             out.append(gate_needs_session(x, project, owner, also, current=current))
     return _canon_needs(out, _anc.names())
@@ -519,7 +520,7 @@ def gate_observers(observers: Any, current: Any = (), door: bool = True) -> list
     if isinstance(observers, str):
         observers = [x for x in re.split(r"[,\n]", observers) if x.strip()]
     if not isinstance(observers, list):
-        raise ToolError("Refused: observers is a list of session names (or one comma-separated string)")
+        raise ToolError(_mg.gate_refusal("observers", {}, "not_list"))
     nm = _anc.names(); roles = _anc.session_roles(); out = []
     for x in observers:
         x = str(x).strip()
@@ -530,7 +531,7 @@ def gate_observers(observers: Any, current: Any = (), door: bool = True) -> list
         if door:
             refuse_door("observers", [x], current)      # the front agent is no new observer (the board's `back` field); tell_him is no observers list (door=False)
         if not known:
-            raise ToolError(f"Refused: observer {x!r} names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists")
+            raise ToolError(_mg.gate_refusal("observers", {"name": x}, "unknown"))
         name = _sr._store_ref(nm.get(me, "") or x)
         if name not in out:
             out.append(name)
@@ -541,8 +542,7 @@ def gate_tell_him(names: Any, said_l: list[dict[str, Any]]) -> list[str]:
     """tell_him: the front agents he asked to tell him about an item → the names stored, when this very write carries his own words (a checked Acked-by said entry, never a kind acted one); refused otherwise.
     Only his request starts a front agent's turn while he is away (service/front_turn.py), so a session cannot record it for him."""
     if not any(e.get("checked") and e.get("tag") == "Acked-by" and e.get("kind") != _said.ACTED for e in said_l or []):
-        raise ToolError(f"Refused: tell_him records that {_model.member_word()} asked a front agent to tell him about this item, so the write carries his own words: said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}], "
-                        "checked against the transcript (an unchecked one is not enough). Without it nothing is recorded; tell_him=\"none\" takes an ask back without it.")
+        raise ToolError(_mg.gate_refusal("tell_him", {"member": _model.member_word()}))
     return gate_observers(names, door=False)
 
 
@@ -557,8 +557,7 @@ def gate_work_writer(gid: str, writer: str, owner: str, meta: dict[str, Any], fi
     if finishing or same(owner) or any(same(s) for s in _needs_sessions(meta)):
         return
     named = ", ".join(h.shown_ref(x) for x in _needs_sessions(meta)) or "none named"
-    raise ToolError(f"Refused: the status of a step on {_gh.shown(gid)} is written by its mover ({_session_label(owner) or 'none'}) or a session named in its needs ({named}); "
-                    f"{writer} is neither. Have its mover name you in needs (needs=[…, {writer!r}]), or pass the step to it.")
+    raise ToolError(_mg.gate_refusal("work_writer", {"item": _gh.shown(gid), "owner": _session_label(owner) or "none", "named": named, "writer": writer}))
 
 
 def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
@@ -566,16 +565,16 @@ def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
     only its line breaks are made \\n and its blank lines before and after dropped); at most draft.MAX characters. draft="none" (or clear, or -) clears like clear_draft=true; "" is the default,
     not passed. A clear does not go with a new text."""
     if draft is not None and not isinstance(draft, str):
-        raise ToolError(f"Refused: draft is a string, the text exactly as {_model.member_word()} is to paste it")
+        raise ToolError(_mg.gate_refusal("draft_args", {"member": _model.member_word()}, "not_string"))
     raw = draft or ""
     if _draft.is_clear(raw):
         clear, raw = True, ""
     text = _draft.normalize(raw)
     faults: list[str] = []
     if clear and text.strip():
-        faults.append("Refused: clear_draft drops the draft; it does not go with a new one")
+        faults.append(_mg.gate_refusal("draft_args", {}, "with_clear"))
     if len(text) > _draft.MAX:
-        faults.append(f"Refused: draft is at most {_draft.MAX} characters (got {len(text)}); a longer text goes in a document, and the step links it")
+        faults.append(_mg.gate_refusal("draft_args", {"max": _draft.MAX, "got": len(text)}, "long"))
     if faults:
         raise _faults.refusals(faults)
     return (text if text.strip() else ""), bool(clear)
@@ -604,9 +603,9 @@ def draft_head_faults(head: dict[str, Any] | None, has_draft: bool, links: list[
         return []
     out = []
     if not has_draft:
-        out.append("Refused: draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out")
+        out.append(_mg.gate_refusal("draft_head", {}, "no_draft"))
     if head.get("in_gmail_draft") and not _draft_head.gmail_linked(links):
-        out.append("Refused: draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it")
+        out.append(_mg.gate_refusal("draft_head", {}, "no_gmail_link"))
     return out
 
 
@@ -623,16 +622,16 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     only its line breaks are made \\n and its blank lines before and after dropped); at most brief_text.MAX characters, and over the cap is refused with the cap in the line. brief="none"
     (or clear, or -) clears like clear_brief=true; "" is the default, not passed. A clear does not go with a new text. (The item's brief, not the `brief` tool.)"""
     if brief is not None and not isinstance(brief, str):
-        raise ToolError("Refused: brief is a string, the item's brief written as lines: Question, Recommendation, Next, Risk when there is a real one")
+        raise ToolError(_mg.gate_refusal("brief_args", {}, "not_string"))
     raw = brief or ""
     if _brief_text.is_clear(raw):
         clear, raw = True, ""
     text = _brief_text.normalize(raw)
     faults: list[str] = []
     if clear and text.strip():
-        faults.append("Refused: clear_brief drops the item's brief; it does not go with a new one")
+        faults.append(_mg.gate_refusal("brief_args", {}, "with_clear"))
     if len(text) > _brief_text.MAX:
-        faults.append(f"Refused: brief is at most {_brief_text.MAX} characters (got {len(text)}); say less, and link a document for the rest")
+        faults.append(_mg.gate_refusal("brief_args", {"max": _brief_text.MAX, "got": len(text)}, "long"))
     if faults:
         raise _faults.refusals(faults)
     return (text if text.strip() else ""), bool(clear)
@@ -641,10 +640,10 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
 def gate_happened_args(happened: Any) -> str:
     """create/update/complete(happened=...): the timeline sentence as it is to be stored ("" when none is passed); over timeline.MAX characters is refused with the cap in the line."""
     if happened is not None and not isinstance(happened, str):
-        raise ToolError("Refused: happened is a string, one sentence on what happened and why")
+        raise ToolError(_mg.gate_refusal("happened_args", {}, "not_string"))
     text = _timeline.clean(happened)
     if len(text) > _timeline.MAX:
-        raise ToolError(f"Refused: happened is one sentence of at most {_timeline.MAX} characters (got {len(text)}); say what happened and why in fewer words")
+        raise ToolError(_mg.gate_refusal("happened_args", {"max": _timeline.MAX, "got": len(text)}, "long"))
     return text
 
 
@@ -655,12 +654,22 @@ def _brief_judged(writer: str) -> bool:
 
 def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "", happened: bool = False) -> None:
     """A session's write (the create and update tools' own call) that newly puts a decision or a step to the owner carries its brief (brief_text.owed), a timeline sentence (`happened`: the call
-    passes one) and, for a decision, a Searched: line (brief_text.searched_lacks): refused with what to add and how, all named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
-    if not _writes.session_next() or not _brief_judged(writer) or not _brief_text.put_anew(item, was):
+    passes one) and a Searched: line (brief_text.searched_lacks): refused with what to add and how, all named in one refusal, nothing written. A new line of theirs beside what already stands on their move
+    (brief_text.line_anew) owes the Searched: line alone. The router's and the server's own writes are not judged, nor those _brief_judged leaves out.
+    A member who is no admin of the instance, writing through their own connector, owes the Searched: line on a decision alone (there a bare nothing-found line passes), never for a step or a next line: the earlier answers and orders are their own."""
+    if not _writes.session_next() or not _brief_judged(writer):
+        return
+    anew = _brief_text.put_anew(item, was)
+    if not anew and not _brief_text.line_anew(item, was):
         return
     if _cfg.get("board", "agents") is False and not _brief_text.decision_anew(item, was):
         return          # a step on a board with no agents is the member's own, filed by their app: no agent is putting it to them, so there is nothing to brief
-    lacks = _brief_text.searched_lacks(_brief_text.kept(item)) if _brief_text.decision_anew(item, was) else ""      # a decision's ask is new or changed and its brief names no search of his earlier ones
+    member = _scope.held_member(_scope.CALLER.get())      # who is calling, not the `sender` the write passes
+    lacks = "" if member and not _brief_text.decision_anew(item, was) else _brief_text.searched_lacks(_brief_text.kept(item), bare_ok=member)      # the brief names no search of his earlier answers and orders
+    if not anew:
+        if lacks:
+            raise ToolError(_brief_text.SEARCHED_REFUSAL.format(what="a step for him", lacks=lacks))
+        return
     searched = _brief_text.SEARCHED_ALSO.format(lacks=lacks) if lacks else ""
     also = _timeline.ALSO if not happened else ""
     if _brief_text.owed(item, was):
@@ -761,18 +770,19 @@ def gate_state_args(carry: dict[str, str], split_note: str = "") -> tuple[str, d
     withdraw = str(carry.get("step") or "").strip().lower() in _ASK_NONE and bool(str(carry.get("step") or "").strip())
     if withdraw:
         if str(carry.get("supplies") or "").strip():
-            faults.append('Refused: step="none" withdraws the step and supplies sets a wait on another item: pass one of them')
+            faults.append(_mg.gate_refusal("state_args", {}, "withdraw_with_supplies"))
         carry = {**carry, "step": ""}
     given = {k: _states.carry_text(k, v) for k, v in carry.items() if k not in _states.RETIRED_FIELDS and _states.carry_text(k, v)}      # expected_by and expected_reason are accepted and not kept (RETIRED_NOTE, in service/update.py)
     for k, v in given.items():
         if k == "step":
             faults.extend(_cf.link_faults(step=v))      # a canvas is the `canvas` field's, not a link in the step
             if _states.step_problem(v):
-                faults.append(f"Refused: {_states.step_problem(v)}" + (f" (the server did not split it into lines of next: {split_note})" if split_note else ""))
+                unsplit = _mg.gate_words("state_args", {"note": split_note}, "unsplit") if split_note else ""
+                faults.append(_mg.gate_refusal("state_args", {"why": _states.step_problem(v), "unsplit": unsplit}, "step_form"))
         elif len(v) > _states.LINE_MAX:
-            faults.append(f"Refused: {k} is one line of at most {_states.LINE_MAX} characters — got {len(v)}")
+            faults.append(_mg.gate_refusal("state_args", {"field": k, "max": _states.LINE_MAX, "got": len(v)}, "long"))
     if "step" in given and "supplies" in given:
-        faults.append("Refused: step is a step for the person it names and supplies says what another item gives this one (a wait on that item): pass one of them")
+        faults.append(_mg.gate_refusal("state_args", {}, "step_and_supplies"))
     if faults:
         raise _faults.refusals(faults)
     return ("your-step" if "step" in given else "blocked" if "supplies" in given else ""), given, withdraw
@@ -803,11 +813,12 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
                 instead = ""
                 if "wait_kind" in clash:      # only the kind takes a new value's place: a stored anchor and event stay beside it, so the call to send names them
                     stays = [k for k in ("wait_anchor", "wait_event") if _model.clean((stored or {}).get(k)) and k not in setv and k not in drop]
-                    instead = ". The new wait_kind takes the place of the stored kind: send this call again without clear_wait"
+                    instead = _mg.gate_words("model_args", {}, "kind_replaces")
                     if stays:
-                        instead += (f", and for {' and '.join(stays)}, which the item stores and would keep beside the new kind, send the new wait's own value or "
-                                    + " and ".join(f'{k}="none"' for k in stays) + " to drop " + ("them" if len(stays) > 1 else "it"))
-                faults.append(f"Refused: clear_{flag} drops {', '.join(k for k in fields if k not in _NOT_PASSED)}; it does not go with a new {', '.join(clash)}{instead}")      # `until`, `waits` and `wait_mode` are no write field of this call: the refusal names the five a caller can pass
+                        nones = " and ".join(f'{k}="none"' for k in stays)
+                        instead += _mg.gate_words("model_args", {"stays": " and ".join(stays), "nones": nones, "them": "them" if len(stays) > 1 else "it"}, "kept")
+                dropped = ", ".join(k for k in fields if k not in _NOT_PASSED)      # `until`, `waits` and `wait_mode` are no write field of this call: the refusal names the five a caller can pass
+                faults.append(_mg.gate_refusal("model_args", {"flag": flag, "dropped": dropped, "given": ", ".join(clash), "instead": instead}, "clear_clash"))
             else:
                 drop.update(fields)
     if "wait_kind" in setv:
@@ -836,26 +847,25 @@ class WaitsPlan:
 
 def waits_clash(names: list[str]) -> ToolError:
     """The refusal of a list passed beside single-wait parameters (one way to say a wait): the names passed, and what to do instead."""
-    return ToolError(f"Refused: waits is a wait on a list and does not go with {', '.join(names)}: put each thing waited on in a line of waits and the backstop day in until ({_wlw.FORM}); "
-                     "clear_wait=true ends a wait on its own")
+    return ToolError(_mg.gate_refusal("wait_list", {"names": ", ".join(names), "form": _wlw.FORM}, "single_waits"))
 
 
 def _line_refusal(i: int, e: ToolError) -> ToolError:
-    return ToolError(f"Refused: waits[{i}]: " + str(e).removeprefix("Refused: "))
+    return ToolError(_mg.gate_refusal("wait_list", {"i": i, "why": str(e).removeprefix("Refused: ")}, "line"))
 
 
 def _no_repeat(lines: list[dict[str, Any]], held: "Counter[tuple[str, ...]]") -> None:
     """Refuse a wait given twice in one list, naming both lines; a line the stored list holds that many times is not a repeat when the list is sent again."""
     dup = _wlw.duplicate(lines, held)
     if dup:
-        raise ToolError(f"Refused: waits[{dup[1]}] repeats waits[{dup[0]}] (the same {lines[dup[1] - 1]['kind']} line twice); give each wait once")
+        raise ToolError(_mg.gate_refusal("wait_list", {"again": dup[1], "first": dup[0], "kind": lines[dup[1] - 1]["kind"]}, "repeat"))
 
 
 def gate_time_lines(dated: list[tuple[int, str]], backstop: str) -> None:
     """Refuse a time line (its 1-based position in the list, its date) that falls later than the backstop day: it could never arrive before the item comes back."""
     for i, until in dated:
         if _wlw.time_before(backstop, until):
-            raise ToolError(f"Refused: waits[{i}] is a date ({until}) later than the backstop day {backstop}, so it could never arrive before the item comes back: give an earlier date or a later until")
+            raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "until": until, "backstop": backstop}, "after_backstop"))
 
 
 def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: bool, stored: dict[str, Any], backstop: str, others: dict[str, Any],
@@ -869,7 +879,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     mode_given = bool(_model.clean(wait_mode)) and _model.clean(wait_mode).lower() not in _ASK_NONE
     if not _wlw.passed(waits):
         if mode_given:
-            raise ToolError("Refused: wait_mode is the mode of a list and goes with waits; to change the mode of a list the item stores, send its lines again with the new wait_mode (what has arrived is kept)")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "mode_without_waits"))
         return None
     clash = [k for k, v in others.items() if v]
     if clash:
@@ -881,7 +891,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
     holds = _wl.valid(stored)
     if not lines:
         if mode_given:
-            raise ToolError("Refused: wait_mode does not go with a clear of the list (waits=[])")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "mode_with_clear"))
         return WaitsPlan("clear", []) if holds else None
     try:
         mode = _wlw.mode_of(wait_mode, stored)
@@ -912,9 +922,9 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
             try:
                 ln["until"] = str(_wakes.parse_wake(ln["until"]))
             except ToolError:
-                raise ToolError(f"Refused: waits[{i}]: a time line's until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({_cfg.tz_abbr()}), a real date (got {ln['until']!r})")
+                raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "tz": _cfg.tz_abbr(), "got": ln["until"]}, "time_form"))
             if _wl.line_key(ln) not in have and _wakes.wake_at(ln["until"]) <= _pages.zone_now():
-                raise ToolError(f"Refused: waits[{i}]: a time line's until must be in the future ({_cfg.tz_abbr()})")
+                raise ToolError(_mg.gate_refusal("wait_list", {"i": i, "tz": _cfg.tz_abbr()}, "time_past"))
     _no_repeat(lines, held)
     lines = _wlw.carry_arrived(lines, stored)
     kind, why = _wlw.shape(lines, holds)
@@ -924,7 +934,7 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
         return WaitsPlan("clear", [], note="\n(the one line left had already arrived, so the wait is over and is cleared)")
     if kind == "list":
         if not backstop and not _faults.current().marked(_faults.UNTIL):
-            raise ToolError("Refused: a list needs its backstop day, the day the item comes back at the latest whatever has arrived: pass until=YYYY-MM-DD (or YYYY-MM-DDTHH:MM) beside waits")
+            raise ToolError(_mg.gate_refusal("wait_list", {}, "no_backstop_day"))
         gate_time_lines([(i, ln["until"]) for i, ln in enumerate(lines, 1) if ln["kind"] == "time"], backstop)      # a backstop day the call gave but the gate refused is "" here, which holds no time line (time_before is False for no date)
     note = ""
     for i, ln in enumerate(lines, 1):
@@ -1474,21 +1484,22 @@ def gate_after(after: Any, gid: str = "", line: int = 0) -> list[str]:
     if isinstance(after, str):
         after = [x for x in re.split(r"[,\s]+", after) if x.strip()]
     if not isinstance(after, list):
-        raise ToolError("Refused: after is a list of item ids (or one comma-separated string)")
+        raise ToolError(_mg.gate_refusal("after", {}, "not_list"))
     out = []
     for x in after:
         g = _norm_id(str(x), bare=True)
         if not _path(g).exists():
-            raise ToolError(f"Refused: after names {g}, which does not exist")
+            raise ToolError(_mg.gate_refusal("after", {"name": g}, "missing"))
         g = _mover_steps._follow_superseded(g)
         if g == gid:
-            raise ToolError(f"Refused: {gid} cannot wait on itself")
+            raise ToolError(_mg.gate_refusal("after", {"item": gid}, "self"))
         it = _load(g)
         if not is_open(it):
-            raise ToolError(f"Refused: {g} is already {it.get('status')}" + (f" ({(meta_of(it)).get('outcome')})" if (meta_of(it)).get("outcome") else "")
-                            + "; after names open items that must close first")
+            outcome = (meta_of(it)).get("outcome")
+            raise ToolError(_mg.gate_refusal("after", {"other": g, "status": it.get("status"), "outcome": f" ({outcome})" if outcome else ""}, "closed"))
         if gid and _mover_steps._after_reaches([g], gid):
-            raise ToolError(f"Refused: a loop: {g} itself waits on {gid}{'' if line else ' (after)'}, so {gid} cannot wait on {g}" + (f"; take {g} out of waits[{line}] or end its wait on {gid} first" if line else ""))
+            take = _mg.gate_words("after", {"other": g, "line": line, "item": gid}, "loop_take") if line else ""
+            raise ToolError(_mg.gate_refusal("after", {"other": g, "item": gid, "after": "" if line else " (after)", "take": take}, "loop"))
         if g not in out:
             out.append(g)
     return out
@@ -1896,6 +1907,14 @@ def _refuse_foreign(before: dict[str, Any] | None, after: dict[str, Any]) -> Non
         raise ToolError("Refused: an item of this board names only this board's own sessions (the sessions listing shows them), members and outside parties.")
 
 
+def _elsewhere(who: str) -> str:
+    board = _other_board.works_on(who)
+    return _other_board.works_there(who, board) if board else ""
+
+
+_mg.elsewhere = _elsewhere
+
+
 def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any], writer: str) -> None:
     """The send-time guard (design section 3): a hand-off made by a write (needs, mover or then set to a session) is refused when that session has no live pane, with the
     project's background agent named: the message tool's rule since an earlier change. A failure of the check itself lets the write through."""
@@ -1912,15 +1931,18 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
         named = [x for x in (_model.norm_who(am.get("mover")), _model.norm_who(am.get("then")), *_needs_sessions(am)) if x and not (dflt and _handoff.ho_same(x, dflt) and _anc.same_session(x, _model.norm_who(am.get("then"))) and not _anc.same_session(x, _model.norm_who(am.get("mover"))))]
         if not any(_handoff.ho_same(to, x) for x in named):      # a session the write did not name (the project's builder or -main agent, which an item with no mover falls to) is no hand-off the writer made
             return
-        why = _handoff.handoff_pane(to)
+        why = _handoff.handoff_taker_pane(to)
         if not why:
             return
+        board = _other_board.works_on(to)
         project = str((meta_of(after)).get("project") or "")
-        live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_pane(n)]
+        live = [n for n in _handoff.handoff_background(project) if not _handoff.ho_same(n, to) and not _handoff.handoff_taker_pane(n)]
     except Exception as e:  # noqa: BLE001
         print(f"handoff: {gid} send-time check failed, writing as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return
-    raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {_session_label(to)}: {why}, so the hand-off would never be read. "
+    label = _session_label(to)
+    said = f"{label} {_other_board.works_there(label, board)}. On this board: " if board else f"{why}, so the hand-off would never be read. "
+    raise ToolError(f"Refused: {_gh.shown(gid) if gid else 'this item'} cannot be handed to {label}: {said}"
                     + (f"The project's background agent {live[0]} has a pane: hand it to {live[0]} (needs=[\"{live[0]}\"]) and it takes it from there." if live
                        else f"The project has no background agent with a pane either: hand it to a session that has one, or put the call to {_model.item_name(after.get('metadata'))} (needs=decision with its ask)."))
 
@@ -1950,8 +1972,7 @@ def ask_by_day(value: Any, param: str = "ask_by") -> str:
         return value
     final = keep or day
     if _wakes.wake_at(final) <= _pages.zone_now():
-        raise ToolError(f"Refused: on a relay or event wait {param} is its ask-by day, YYYY-MM-DD with no time of day, and a day falls due at 00:00 of that day: {final} is already past (got {v!r}); "
-                        f"give tomorrow at the earliest, {param}={(_pages.zone_now().date() + dt.timedelta(days=1)).isoformat()}")
+        raise ToolError(_mg.gate_refusal("until", {"param": param, "final": final, "got": v, "tomorrow": (_pages.zone_now().date() + dt.timedelta(days=1)).isoformat()}, "ask_by_past"))
     if not m:
         return value
     _calls.fixed("ask-by-day", f"{param} {v} had a time of day and a relay or event wait's ask-by is a day: {final} was kept and the time dropped", fields=[param], stored=final, sent=v)
@@ -1992,9 +2013,9 @@ def until_in(item_id: str, status: str, until: str, wake: str, ask_by: str, hold
         try:
             at = _wakes.wake_at(_wakes.parse_wake(u))
         except ToolError:
-            raise ToolError(f"Refused: until is YYYY-MM-DD or YYYY-MM-DDTHH:MM ({_cfg.tz_abbr()}), a real date (got {u!r})")
+            raise ToolError(_mg.gate_refusal("until", {"tz": _cfg.tz_abbr(), "got": u}, "shape"))
         if at <= _pages.zone_now():
-            raise ToolError(f"Refused: until must be in the future ({_cfg.tz_abbr()})")
+            raise ToolError(_mg.gate_refusal("until", {"tz": _cfg.tz_abbr()}, "past"))
     if slot == "ask_by":
         return "", u, True, used, given
     return u, "", True, used, given
@@ -2015,21 +2036,23 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
     if outcome == "superseded" and not superseded_by.strip():
         missing.append("superseded_by")
     if missing:
-        form = (f"accepted form: complete(item_id=\"{gid}\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); "
-                "outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too")
-        faults.append(f"Refused: closing {gid} needs {', '.join(missing)}; {form}." + (f" {no_default}." if no_default else "") + (f" {gid} is marked `State handling:`, so its outcome_text also needs the live data read: {_live_read.hint()}." if "outcome_text" in missing and outcome in ("", "done") and _live_read.marked(item) else "") + (_owner_words._RELAUNCH if {"outcome", "reason", "outcome_text"} <= set(missing) else ""))
+        form = _mg.gate_words("close", {"item": gid}, "form")
+        tail = _mg.gate_words("close", {"text": no_default}, "no_default") if no_default else ""
+        if "outcome_text" in missing and outcome in ("", "done") and _live_read.marked(item):
+            tail += _mg.gate_words("close", {"item": gid, "hint": _live_read.hint()}, "state_marked")
+        if {"outcome", "reason", "outcome_text"} <= set(missing):
+            tail += _owner_words._RELAUNCH
+        faults.append(_mg.gate_refusal("close", {"item": gid, "missing": ", ".join(missing), "form": form, "tail": tail}, "missing"))
     if outcome == "unrecorded":
-        faults.append("Refused: outcome unrecorded means the item closed before the model with no outcome in its record; only the migration writes it. A close says how it ended: "
-                      f"{' | '.join(_owner_words.OUTCOMES)}")
+        faults.append(_mg.gate_refusal("close", {"outcomes": " | ".join(_owner_words.OUTCOMES)}, "unrecorded"))
     elif outcome and outcome not in _owner_words.OUTCOMES:
-        faults.append(f"Refused: outcome must be one of {' | '.join(_owner_words.OUTCOMES)} — got {outcome!r}")
+        faults.append(_mg.gate_refusal("close", {"outcomes": " | ".join(_owner_words.OUTCOMES), "got": outcome}, "outcome"))
     if reason.strip():
         if len([ln for ln in reason.splitlines() if ln.strip()]) > 1:
-            faults.append("Refused: reason is one line: the end state reached and why the item closed")
+            faults.append(_mg.gate_refusal("close", {}, "reason_lines"))
         rmax = _fg._close_reason_max()
         if rmax and len(reason) > rmax:
-            faults.append(f"Refused: the reason is {len(reason)} characters and the limit is {rmax}. Shorten it to the end state reached and why the item closed; "
-                          "the detail goes in the outcome_text bullets (and the project page's timeline)." + _reason_cut(reason, rmax))
+            faults.append(_mg.gate_refusal("close", {"got": len(reason), "max": rmax, "cut": _reason_cut(reason, rmax)}, "reason_long"))
     if outcome_text.strip():
         faults.extend(_fg.description_faults(outcome_text, "outcome_text"))
     if outcome_text.strip() and (lf := _live_read.fault(gid, item, outcome, outcome_text)):
@@ -2037,7 +2060,7 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
     rep = ""
     if superseded_by.strip():
         if outcome != "superseded":
-            faults.append(f"Refused: superseded_by goes with outcome=superseded, not {outcome}")
+            faults.append(_mg.gate_refusal("close", {"outcome": outcome}, "superseded_outcome"))
         else:
             try:
                 rep = _norm_id(superseded_by, bare=True)
@@ -2046,9 +2069,9 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
             if not rep:
                 pass
             elif rep == gid:
-                faults.append(f"Refused: {gid} cannot be superseded by itself")
+                faults.append(_mg.gate_refusal("close", {"item": gid}, "superseded_self"))
             elif not _path(rep).exists():
-                faults.append(f"Refused: superseded_by names {rep}, which does not exist; name the item that replaces {gid}")
+                faults.append(_mg.gate_refusal("close", {"name": rep, "item": gid}, "superseded_missing"))
     if faults:
         raise _faults.refusals(faults)
     return rep
@@ -2064,10 +2087,8 @@ def gate_close_steps(gid: str, steps: list[dict[str, Any]], others: list[int]) -
     more = f" and {len(others) - 5} more" if len(others) > 5 else ""
     n = [i + 1 for i in others]
     many = len(others) > 1
-    raise ToolError(f"Refused: {_gh.shown(gid)} is not closed and nothing is ticked. To close it now, mark {'those steps' if many else 'that step'} in the closing call itself: "
-                    f"update(item_id=..., status=\"completed\", outcome=..., reason=..., outcome_text=..., sender=..., dropped={n}) "
-                    f"(done={n} when {'their' if many else 'its'} work was done; the complete tool takes no marks). Otherwise leave the item open: ask the session that owes {'them' if many else 'it'} to finish, or mark your own steps with update (done=[n]). "
-                    f"A close ticks only the steps you wrote or that open with your name, and a step another session still owes stays open. Still open and not yours: {lines}{more}.")
+    raise ToolError(_mg.gate_refusal("close_steps", {"item": _gh.shown(gid), "those": "those steps" if many else "that step", "n": n, "their": "their" if many else "its",
+                                               "them": "them" if many else "it", "lines": lines, "more": more}))
 
 
 def _said_roots() -> tuple[str, ...]:
@@ -2318,11 +2339,7 @@ def gate_cap(item: dict[str, Any], said_l: list[dict[str, Any]], what: str, show
         return why
     if basis:                                         # a real-world date the wait stands on (wait_basis, checked by the caller): it lifts the cap for this wake
         return _owner_words._BASIS_WORDS
-    raise ToolError(f"Refused: a wait runs at most {cap:g} days from the item's last move ([waiting] cap_days), and this {what} ({shown}) is {days:.0f} days out. "
-                    f"A longer one needs {_members.first_name()}'s words behind it: ask {_members.first_name()} to answer on the item (his answer there counts until the item moves again); "
-                    f"or, when his words are in your own transcript on this box, pass said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}] "
-                    f"(checked against the transcript, a message from the last {cap:g} days); or, as a front agent relaying his typed words, pass said=\"<his sentence verbatim>\" once sala has vouched for it (sala makes that call over its own key; a plain connector vouches for nothing); or, when the item waits for a date outside the board (a vendor's reply date, a release freeze), "
-                    f"pass wait_basis=\"<what happens> YYYY-MM-DD\" with it; or set a {what} within {cap:g} days and set it again then.")
+    raise ToolError(_mg.gate_refusal("wait_cap", {"cap": cap, "what": what, "shown": shown, "days": days, "member": _members.first_name()}))
 
 
 def basis_unneeded(item: dict[str, Any], wake: str, held: bool = False) -> float | None:
@@ -2346,30 +2363,24 @@ def gate_wait_basis(item: dict[str, Any], text: str, wake: str, held: bool = Fal
     these waits once a week (render.Board)."""
     t = " ".join(str(text or "").split())
     if is_completed(item):
-        raise ToolError("Refused: a completed item waits for nothing; wait_basis goes with an open item's wake")
+        raise ToolError(_mg.gate_refusal("wait_basis", {}, "completed"))
     if not wake:
-        raise ToolError("Refused: wait_basis explains the wake of a time wait (a park's or a verifying item's), or a wake past the cap, by the real-world date it waits for, and this item has no wake date. A park with no date is refused too: "
-                        f"give the date (until=YYYY-MM-DD with wait_kind=\"time\", the date the outside event or {_members.first_name()}'s words give) and the basis with it")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"member": _members.first_name()}, "no_wake"))
     cap = _wt.cap_days()
     days = (_wakes.wake_at(wake).timestamp() - time.time()) / 86400.0
     if not held and (not _wt.cap_needs_owner() or days <= cap):
-        raise ToolError(f"Refused: wait_basis is not needed: this wake ({wake}) is {max(days, 0):.0f} days out, within the {cap:g} days a wait may run "
-                        "([waiting] cap_days). It is for the wake of a time wait (a park, or a verifying item), which carries a reason at any length, and for a wake past the cap; a date alone within the cap is a wait on its own and needs none")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"wake": wake, "days": max(days, 0), "cap": cap}, "not_needed"))
     if days > _wt.BASIS_MAX_WAKE_DAYS:
-        raise ToolError(f"Refused: wait_basis stands for a wake at most {_wt.BASIS_MAX_WAKE_DAYS} days from now, and this wake ({wake}) is {days:.0f} days out. "
-                        "A wait that long is not a basis for the cap but a date to set again nearer the time")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"most": _wt.BASIS_MAX_WAKE_DAYS, "wake": wake, "days": days}, "too_far"))
     if not 12 <= len(t) <= 300:
-        raise ToolError(f"Refused: wait_basis is one line of 12 to 300 characters, what the wait stands on and its date (\"The API token expires 2099-09-19\") — got {len(t)}")
+        raise ToolError(_mg.gate_refusal("wait_basis", {"got": len(t)}, "length"))
     wake_day = _wakes.wake_at(wake).date()
     why = _wt.basis_problem(t, wake_day)
     if why:
         day = wake_day.isoformat()
         base = t if why.startswith("it names no date") and len(t) + 11 <= 300 else "<what the wait stands on>"
-        raise ToolError(f"Refused: wait_basis must name the real-world date the wait stands on as a real YYYY-MM-DD, from the wake or ask-by day ({day}) to "
-                        f"{_wt.BASIS_WINDOW_DAYS} days after it: {why}. \"The vendor visits Tue 2099-03-10 14:00\" on a wake of 2099-03-10 is a basis; "
-                        "a date years off, or one that is not on the calendar, is a way around the rule. "
-                        f"The forms it takes are \"<what happens> YYYY-MM-DD\" and, for a window the work itself needs, \"<what the window collects> ends YYYY-MM-DD\". "
-                        f"Send the same call again with wait_basis={json.dumps(f'{base} {day}', ensure_ascii=False)}, the date being the day the wait ends")
+        example = json.dumps(f'{base} {day}', ensure_ascii=False)
+        raise ToolError(_mg.gate_refusal("wait_basis", {"day": day, "window": _wt.BASIS_WINDOW_DAYS, "why": why, "example": example}, "date"))
     return t
 
 

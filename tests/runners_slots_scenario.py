@@ -3,7 +3,7 @@
 process is gone is not counted, and a reading that is old or missing is told as such, never as no slot in use. A token held to its member's own is not listened to.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, shutil, subprocess, sys, time
+import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="runnersslots-"); T = pathlib.Path(tmp)
@@ -99,7 +99,7 @@ h = view_hosts().get("test-host-a", {})
 check("one run holds a slot, two wait; the dead and the finished are left out", len(h.get("running", [])) == 1 and len(h.get("waiting", [])) == 2, h)
 check("slots in use out of the total read from the record", "1 of 7 slots in use" in html and "2 waiting" in html, html)
 check("the session, the cut-down command and its length are shown", "made-up-builder" in html and "run-suite board_demo" in html and f'data-since="{int(T0 - 125)}">2m' in html, html)
-check("missing fields are said", "session not recorded" in html and "command not shown" in html, html)
+check("waiting runs are a count with the longest wait, not rows", html.count("<li ") == 1 and f'longest <span class="since" data-since="{int(T0 - 40)}">' in html, html)
 check("the explanation opens on a click alone", 'data-xp="runners-slots" data-xp-click' in html, html)
 
 # ---- a second host, and the total's shapes --------------------------------------------------------------------------
@@ -118,7 +118,7 @@ put("20260101T000000Z-0a1b2c3d.json", session="made-up-builder", label="made-up-
 put("20260101T000001Z-0a1b2c3e.json", session="made-up-builder", label="made-up-repo: command", host="test-host-a", state="waiting", queued_at=iso, started_at=None, pid=os.getpid())
 (D / "tmp1234.tmp").write_text("{")
 html = reread()
-check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting" in html and "made-up-repo: pytest" in html and "made-up-repo: command" in html, html)
+check("totals per host and each run's repository and tool", "1 of 7 slots in use" in html and "0 of 2 slots in use" in html and "1 waiting" in html and "made-up-repo: pytest" in html and "made-up-repo: command" not in html, html)
 check("the times with a Z are read", [r["since"] for r in S.latest()["hosts"]["test-host-a"]["running"]] == [T0 - 90], S.latest())
 
 # ---- never 0 when it cannot be read ---------------------------------------------------------------------------------
@@ -127,6 +127,7 @@ html = reread()
 check("a record that does not parse: the count is not given as 0", "0 of 7" not in html and "not readable" in html and "could not be read: 1" in html, html)
 fresh(); put("r1.json", host="test-host-a", state="running", started_at=T0, pid=os.getpid())
 html = reread()
+check("missing fields of a run are said", "session not recorded" in html and "command not shown" in html, html)
 check("no total: said as not readable", "1 slots in use, total not readable" in html, html)
 fresh(); html = reread()
 check("an empty folder: not readable, no figure", "Test slots are not readable." in html and "slots in use" not in html, html)
@@ -182,6 +183,46 @@ check("a pipe, an oversized file, a link and a too-deep one are counted bad, non
 put("old.json", host="test-host-a", state="running"); os.utime(D / "old.json", (T0 - F.NO_PID_MAX_S - 600,) * 2)
 reread()
 check("a record with no pid is dropped once old", len(view_hosts()["test-host-a"]["running"]) == 1, view_hosts())
+
+# ---- every row is named by a real machine, under its current name ---------------------------------------------------
+NAMES = T / "slot-names.tsv"
+NAMES.write_text("".join("\t".join(r) + "\n" for r in (
+    ("new-rig-b", "new-rig-b", "d", "active", "", "id-d", "old-rig-b"), ("new-rig-a", "new-rig-a", "g", "active", "", "id-g", "old-rig-a"),
+    ("new-rig-c", "new-rig-c", "x", "active", "", "id-x", "old-rig-c"))))
+names_before = C.CFG.setdefault("paths", {}).get("fleet_names")
+C.CFG["paths"]["fleet_names"] = str(NAMES)
+def hosts_shown(h): return re.findall(r'<div class="mname">([^<]*)</div>', h)
+def run(n, host, **d): put(f"r{n}.json", session=f"made-up-builder-{n}", host=host, state="running", started_at=T0, pid=os.getpid(), **d)
+BANNED = ("old-rig-b", "old-rig-a", "old-rig-c", "testrun")
+
+fresh(); put("totals.json", **{"old-rig-b": {"slots": 7}, "old-rig-a": {"slots": 4}, "old-rig-c": {"slots": 1}}); run(1, "old-rig-b"); run(2, "user@old-rig-a")
+html = reread()
+check("a record's old host names are shown as the machines' current names", hosts_shown(html) == ["new-rig-a", "new-rig-b", "new-rig-c"] and not [n for n in BANNED if n in html], html)
+check("…each with the count the record holds", "1 of 7 slots in use" in html and "1 of 4 slots in use" in html and "0 of 1 slots in use" in html, html)
+
+C.CFG["runners"]["test_vm_hosts"] = {"old-rig-a": "old-rig-b"}
+html = reread()
+check("a test VM host named by former names is told under the current ones", "A virtual machine on new-rig-b, used only to run tests." in html and 'id="xpb-runners-slots-host-new-rig-a"' in html and not [n for n in BANNED if n in html], html)
+del C.CFG["runners"]["test_vm_hosts"]
+fresh(); put("totals.json", **{"new-rig-b": {"slots": 3}, "new-rig-a": {"slots": 5}, "testrun": {"slots": 2}})
+run(1, "testrun", machine="new-rig-b"); run(2, "testrun", machine="old-rig-a")
+html = reread()
+check("a run that names its machine is counted on that machine, not under the VM's name", hosts_shown(html) == ["new-rig-a", "new-rig-b"] and "1 of 3 slots in use" in html and "1 of 5 slots in use" in html and "testrun" not in html, html)
+
+fresh(); put("totals.json", testrun={"slots": 2}); run(1, "testrun")
+html = reread()
+check("a run that names no machine is shown, as one whose machine is not recorded", hosts_shown(html) == ["machine not recorded"] and "1 of 2 slots in use" in html and "made-up-builder-1" in html and "testrun" not in html, html)
+fresh(); put("totals.json", testrun={"slots": 2})
+check("…and with nothing else to show, its idle total stands under the same words", hosts_shown(reread()) == ["machine not recorded"] and "0 of 2 slots in use" in U.panel_html(), U.panel_html())
+C.CFG["runners"]["test_vm_hosts"] = {"testrun": "old-rig-b"}
+fresh(); put("totals.json", testrun={"slots": 2}); run(1, "testrun")
+html = reread()
+check("an entry keyed by the shared VM name keeps its \"?\" on the row of no recorded machine", html.count('class="mname"') == 1 and '<div class="mname">machine not recorded <span' in html and 'id="xpb-runners-slots-host-no-machine"' in html and "A virtual machine on new-rig-b, used only to run tests." in html and "testrun" not in html, html)
+del C.CFG["runners"]["test_vm_hosts"]
+if names_before is None:
+    C.CFG["paths"].pop("fleet_names")
+else:
+    C.CFG["paths"]["fleet_names"] = names_before
 
 # ---- on the runners page -------------------------------------------------------------------------------------------
 fresh(); put("test-host-a.total", total=7, host="test-host-a")

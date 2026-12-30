@@ -77,6 +77,24 @@ def _name(value: Any) -> str:
     return value if isinstance(value, str) and 0 < len(value) <= NAME_MAX and value == value.strip() and value.isprintable() else ""
 
 
+def owner(name: str) -> str:
+    """The machine that owns the session `name` (a record in state "owned"), "" for none or records that cannot be read."""
+    try:
+        r = _load().get(name)
+    except Unreadable:
+        return ""
+    return r["machine"] if r and r["state"] == "owned" else ""
+
+
+def stamp() -> tuple[int, int, int] | None:
+    """A cheap value that differs once the records `deliverable` reads were rewritten (inbox.stamp's counterpart for them)."""
+    try:
+        st = _cfg.state(FILE).stat()
+        return st.st_ino, st.st_mtime_ns, st.st_size
+    except OSError:
+        return None
+
+
 def deliverable(machine: str, live: dict[str, str]) -> dict[str, str]:
     """Of the sessions a machine reports (uuid → name), those whose lines it may be handed: a name with no record, or one this machine owns in state "owned". Records that cannot be read: none."""
     try:

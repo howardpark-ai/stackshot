@@ -160,7 +160,7 @@ An item's group (work, home, ops: the scope of the board row its page rolls up t
     def side(h): return strip(h[h.find('<aside class="iside"'):h.find("</aside>")])
     def grp_rows(h): return re.findall(r"<dt>Group</dt><dd>(.*?)</dd>", h)
     def proj_rows(h): return re.findall(r"<dt>Project</dt><dd>(.*?)</dd>", h)
-    check("3 the page title and the h1 show the title without the tag", '<h1><span class="hid">a10</span> Fix the export</h1>' in h10 and "<title>a10 · Fix the export</title>" in h10 and "[home]" not in h10.split("<aside")[0], h10[:700])
+    check("3 the page title and the h1 show the title without the tag", '<h1><span class="hid">a10</span> Fix the export</h1>' in h10 and "<title>a10 · Fix the export - stackshot</title>" in h10 and "[home]" not in h10.split("<aside")[0], h10[:700])
     check("3 the group row names the project's group once, from the project (work), not the tag's word (home): here the Project row already carries it (dsl has a page, on a multi-scope instance), so the sidebar's own Group row is left out — the group is read once, not twice",
           grp_rows(h10) == [] and any("work" in r_ for r_ in proj_rows(h10)) and h10.count("<dt>Group</dt>") == 0, (grp_rows(h10), proj_rows(h10)))
     check("3 an item with no tag in a home project shows home, once (again through the Project row, not a duplicate Group row)",

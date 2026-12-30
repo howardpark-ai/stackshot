@@ -465,6 +465,42 @@ with TestClient(app) as c:
     c.post("/client/ack", json={"delivered": d[0]["ids"]}, headers=HB)
     t0 = time.time(); r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "wait": 2}, headers=HB)
     check("http: …and comes back empty when nothing arrives", 1.8 < time.time() - t0 < 5 and r.json()["deliveries"] == [], r.text)
+    # a held poll takes only when what it reads has moved (or on FULL_TAKE): the route's clock and its pause are stood in for, so none of this sleeps
+    from stackshot.web.routes import client_api as _capi
+    from stackshot.fleet import owners as _own
+    def held_poll(wait=50, after_take=lambda n: None, at=lambda t: None):
+        now, takes, real_take, real_time, real_pause = [1000.0], [], inbox.take, _capi.time, _capi._stopping.pause
+        def take(*a, **k):
+            out = real_take(*a, **k); takes.append(now[0] - 1000.0); after_take(len(takes)); return out
+        async def pause(s):
+            now[0] += s; at(now[0] - 1000.0)
+        inbox.take, _capi.time, _capi._stopping.pause = take, type("Clock", (), {"time": staticmethod(lambda: now[0])}), pause
+        try:
+            r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "wait": wait}, headers=HB)
+        finally:
+            inbox.take, _capi.time, _capi._stopping.pause = real_take, real_time, real_pause
+        got = r.json()["deliveries"]
+        if got: c.post("/client/ack", json={"delivered": [i for x in got for i in x["ids"]]}, headers=HB)
+        return takes, [x["text"] for x in got], now[0] - 1000.0
+    takes, got, took = held_poll()
+    check("held poll: nothing changes → it takes at once, then on the interval and at its end, not every second", takes == [0, 10, 20, 30, 40, 50] and got == [] and took == 50, (takes, got, took))
+    takes, got, took = held_poll(after_take=lambda n: n == 1 and inbox.put(U(10), "between two reads", "hub"))
+    check("held poll: a line put right after a take, before the next look, is taken at the next turn", takes == [0, 1] and got == ["between two reads"], (takes, got))
+    takes, got, took = held_poll(at=lambda t: t == 3 and inbox.put(U(10), "during a pause", "hub"))
+    check("held poll: a line put during a pause is taken when the pause ends", takes == [0, 3] and got == ["during a pause"], (takes, got))
+    inbox.FLAGS.mkdir(parents=True, exist_ok=True); hold = inbox.FLAGS / "held-msg.txt"; hold.write_text(U(10) + "\n"); inbox.put(U(10), "held back", "msg")
+    takes, got, took = held_poll(at=lambda t: t == 4 and hold.unlink())
+    check("held poll: a lifted hold is noticed at the next turn", takes == [0, 4] and got == ["held back"], (takes, got))
+    stamps = [(inbox.stamp(), _own.stamp())]
+    for f in ("paused-hub.json", "release-hub.txt", "held-api-hub.txt", "held-resume-hub.txt"):
+        (inbox.FLAGS / f).write_text("x\n"); stamps.append((inbox.stamp(), _own.stamp())); (inbox.FLAGS / f).unlink()
+    from stackshot.core import config as _c
+    ofile = _c.state(_own.FILE); before = ofile.read_bytes() if ofile.exists() else None
+    ofile.write_text('{"owners": {}}'); stamps.append((inbox.stamp(), _own.stamp()))
+    if before is None: ofile.unlink()
+    else: ofile.write_bytes(before)
+    check("held poll: each hold, pause and release file and the owner records move the stamp", all(s != stamps[0] for s in stamps[1:]), stamps)
+
     HM = {"Authorization": "Bearer " + tok_me}
     inbox.put(U(10), "for the session on box-far only", "msg")
     r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "wait": 0}, headers=HM)
@@ -778,7 +814,7 @@ with TestClient(app) as c:
     check("…while the server cannot be asked nothing is dropped", "(no project)" in kept_ and "(no project)" in pg.load_state(sid).get("touches", {}), (kept_, pg.load_state(sid)))
     pg.save_state(sid, {"touches": {"(no project)": {"ts": int(time.time()), "task": "a9"}}})
     out = io.StringIO(); real_csid = os.environ.get("CLAUDE_CODE_SESSION_ID"); os.environ["CLAUDE_CODE_SESSION_ID"] = sid   # the caller is the session that owes it
-    with contextlib.redirect_stdout(out): rc_ = pg.main(["pages.py", "clear", "(no project)"])
+    with contextlib.redirect_stdout(out): rc_ = pg.main(["clear", "(no project)"])
     if real_csid is None: os.environ.pop("CLAUDE_CODE_SESSION_ID")
     else: os.environ["CLAUDE_CODE_SESSION_ID"] = real_csid
     check("no project: `clear \"(no project)\"` clears the literal key (no norm())", rc_ == 0 and not pg.load_state(sid).get("touches")
@@ -858,9 +894,9 @@ with TestClient(app) as c:
     r = c.get("/", cookies={"stackshot_ui": sess}, follow_redirects=False)
     check("with that cookie the board is served", r.status_code == 200 and "<html" in r.text.lower(), (r.status_code, r.text[:80]))   # the home is drawn per request
     r = c.get("/projects/alpha", cookies={"stackshot_ui": sess}, follow_redirects=False)
-    check("…and so is a project's details page at /<page key>, uncached", r.status_code == 200 and "<title>home/Alpha</title>" in r.text and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:120]))
+    check("…and so is a project's details page at /<page key>, uncached", r.status_code == 200 and "<title>home/Alpha - example - stackshot</title>" in r.text and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:120]))
     r1 = c.get("/routing/projects/alpha.html", cookies={"stackshot_ui": sess}, follow_redirects=False); r = c.get(r1.headers.get("location", "/x"), cookies={"stackshot_ui": sess}, follow_redirects=False)
-    check("…the old address lands on it too", r1.status_code == 301 and r.status_code == 200 and "<title>home/Alpha</title>" in r.text, (r1.status_code, r1.headers.get("location"), r.status_code))
+    check("…the old address lands on it too", r1.status_code == 301 and r.status_code == 200 and "<title>home/Alpha - example - stackshot</title>" in r.text, (r1.status_code, r1.headers.get("location"), r.status_code))
     nf = {u: c.get(u, cookies={"stackshot_ui": sess}, follow_redirects=False).status_code for u in ("/projects/nope", "/ops/nope", "/routing/projects/nope.html", "/nope/alpha", "/favicon.svg/x", "/healthz/x")}
     check("…an unknown project is 404 (its old address after the redirect), and so is a path that is not a page key", nf == {"/projects/nope": 404, "/ops/nope": 404, "/routing/projects/nope.html": 301, "/nope/alpha": 404, "/favicon.svg/x": 404, "/healthz/x": 404}, nf)
     r = c.get("/items/a1", cookies={"stackshot_ui": sess}, follow_redirects=False)
@@ -868,13 +904,14 @@ with TestClient(app) as c:
     nfi = {u: c.get(u, cookies={"stackshot_ui": sess}, follow_redirects=False).status_code for u in ("/items/a99", "/items/z1", "/items/A1", "/items/1", "/items/", "/items/a1/x")}
     check("…an id the store does not hold is 404, and so is a path that is not an item id", set(nfi.values()) == {404}, nfi)
     check("…and a project's details page still renders beside it", c.get("/projects/alpha", cookies={"stackshot_ui": sess}, follow_redirects=False).status_code == 200)
-    # the site title (title bar and tab) is the instance's title as it is
+    # an instance title `stackshot: <name>` is drawn in the header as `stackshot` with the name as its tag
     _site = lambda t: re.findall(r'<(?:h1|p) class="site"><a [^>]*>(?:<img [^>]*>)?([^<]*)</a>', t)
     _tab = lambda t: re.findall(r"<title>([^<]*)</title>", t)
     _pages = {u: c.get(u, cookies={"stackshot_ui": sess}, follow_redirects=False) for u in ("/", "/items/a1", "/projects/alpha", "/closed", "/search?q=item")}
-    check("titles: the board keeps the instance's title as it is in every title bar and tab",
+    check("titles: every title bar says stackshot with the board's name as its tag, and every tab ends in it",
           all(x.status_code == 200 for x in _pages.values())
-          and all("stackshot: example" in _site(_pages[u].text) for u in ("/", "/closed", "/search?q=item")), {u: (x.status_code, _site(x.text), _tab(x.text)) for u, x in _pages.items()})
+          and all(_site(_pages[u].text) == ["stackshot"] and '<span class="btag">example</span>' in _pages[u].text for u in ("/", "/closed", "/search?q=item"))
+          and all(_tab(x.text) and _tab(x.text)[0].endswith("example - stackshot") for x in _pages.values()), {u: (x.status_code, _site(x.text), _tab(x.text)) for u, x in _pages.items()})
     _bt = render.Board(str(_core_store.STORE)); _md = _bt.markdown()
     check("titles: Board.title is the plain instance title, and the markdown render (board.md) heads with it", _bt.title == "stackshot: example" and _md.startswith("# stackshot: example\n"), (_bt.title, _md[:60]))
     check("…and the files next to the board are served as before", c.get("/healthz").text == "ok" and c.get("/board.md", cookies={"stackshot_ui": sess}, follow_redirects=False).status_code in (200, 503)

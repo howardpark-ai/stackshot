@@ -93,11 +93,11 @@ from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import message as _wt_message
 from stackshot.service import telling
-from stackshot.service import handoff as handoff_svc
 _env.no_publish(); pushes = _env.push_log(T)
 # A marked pass or message starts a front agent's turn only while he is talking with it (or asked it about the item). That is staged as front_hold does: the CLI's registry row of the front agent's pane on this box,
 # and the prompt hook's stamp of his last message to it (`present(True)`); the gate's own function reads them. tests/front_turn_scenario.py covers the gate itself. Off by default: a marked pass or message is then not delivered to it (archived, sent to the builder, or refused), never held.
-handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
 (T / f"cli/{os.getpid()}-work-osprey-main.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": A, "name": "work-osprey-main", "status": "idle", "startedAt": int((time.time() - 7200) * 1000)}))
 def present(on):
     """He is talking with work-osprey-main (his prompt in its pane a minute ago), or is not (no stamp)."""

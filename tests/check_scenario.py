@@ -113,7 +113,7 @@ from stackshot.web import server
 from stackshot.service import wait_gates as wait_gates_svc
 from stackshot.service import update as _update_svc
 from stackshot.waits import waiting as _wt
-from stackshot.core import config as _cfg
+from stackshot.core import config as _cfg, lanes as _lanes
 from stackshot.model import said as _said
 from stackshot.core import ghbudget as _gb
 from fastmcp.exceptions import ToolError
@@ -183,9 +183,9 @@ refused("lane with a lane that is not a lowercase word", lambda: _update_svc._up
 refused("…with no lane-names file the refusal still names valid lanes (the floor's codes and the plain ones)", lambda: _update_svc._update("a1", check="lane home-x API", sender="home-owner"),
         "lane takes a session name and a lane", "; lanes such as aws-platform, subscription-1, subscription-2, api, sdk")
 check("a re-sent old lane word over a stored one is no changed check; another lane, or a cleared check, is",
-      not checks_svc.check_changed("lane home-x max", "lane home-x max") and not checks_svc.check_changed("lane home-x subscription-1", "lane home-x max")
-      and not checks_svc.check_changed("lane home-x max", "lane home-x subscription-1") and not checks_svc.check_changed(None, "") and not checks_svc.check_changed("unit_active a.service", "unit_active a.service")
-      and checks_svc.check_changed("lane home-x api", "lane home-x max") and checks_svc.check_changed("", "lane home-x max") and checks_svc.check_changed("lane home-y max", "lane home-x max"))
+      not _lanes.check_changed("lane home-x max", "lane home-x max") and not _lanes.check_changed("lane home-x subscription-1", "lane home-x max")
+      and not _lanes.check_changed("lane home-x max", "lane home-x subscription-1") and not _lanes.check_changed(None, "") and not _lanes.check_changed("unit_active a.service", "unit_active a.service")
+      and _lanes.check_changed("lane home-x api", "lane home-x max") and _lanes.check_changed("", "lane home-x max") and _lanes.check_changed("lane home-y max", "lane home-x max"))
 _cfg.CFG["client"]["lanes_file"] = ""
 refused("lane with no lane record configured (no fleet tool)", lambda: _update_svc._update("a1", check="lane home-x api", sender="home-owner"), "[client] lanes_file is empty")
 _cfg.CFG["client"]["lanes_file"] = f"{tmp}/sala/lanes.tsv"

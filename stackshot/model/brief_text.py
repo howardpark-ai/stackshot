@@ -17,6 +17,9 @@ import re
 from typing import Any
 
 from stackshot.model import draft as _draft
+from stackshot.model import owner_steps as _hs
+from stackshot.model import states as _states
+from stackshot.model import steps as _steps
 from stackshot.model.needs import _needs_of
 from stackshot.core.text import one_line, text_or_empty
 from stackshot.model.schema import Item
@@ -151,7 +154,21 @@ def put_anew(item: Item, was: Item | None = None) -> bool:
     return any(n is not None and n != b for n, b in zip(now, before))
 
 
-# A decision a session puts to him names the searches it made of his earlier decisions first (a Searched: part). The server cannot see that a search ran: it checks the part is there and has a minimum shape.
+def _lines_for_him(item: Item | None) -> set[str]:
+    """The open lines of the checklist that are a member's (steps.is_his, or `you:` / "<owner> to …"), as their keys."""
+    m = meta_of(item or {})
+    return {_steps.key(x["text"]) for x in _steps.view(m, keeper=str(m.get("owner") or ""))
+            if x["status"] == _steps.OPEN and (_steps.is_his(x["text"], unnamed_is_his=False) or _states.next_names_owner(x["text"]))}
+
+
+def line_anew(item: Item, was: Item | None = None) -> bool:
+    """Does this write put a new or reworded next line for a member on an item that is on their move (it holds a decision put to them or a step of theirs)? A line that stood already is not new, nor is the line the server
+    keeps for the step or the ask (owner_steps.recorded): that one is judged as what it says (put_anew)."""
+    return (deciding(item) or stepping(item)) and bool(_lines_for_him(item) - _lines_for_him(was) - {_steps.key(_hs.recorded(meta_of(item)))})
+
+
+# A decision or a step a session puts to him names what it searched in his earlier answers and orders, and why none of it settles the matter (a Searched: part). The server cannot see that a search ran:
+# it checks the part is there and has a minimum shape, and asks for the why in the refusal.
 SEARCHED = "searched"
 # The minimum shape: none found, or a place his earlier decisions are written (items, the search, a page, a timeline) named in SEARCHED_MIN_WORDS words or more.
 # The line is written in English or Korean. An English word is whole when no letter or digit touches it, but a Korean particle may (\b would not do: Hangul is a word character).
@@ -172,23 +189,27 @@ _NONE_FOUND = re.compile(
     + r"(?:\uc5c6|\uc548\s*\ub428|\ub418\uc9c0\s*\uc54a|\ud558\uc9c0\s*\ubabb|\ubabb\s*[\ud558\ud568\ud588\ud55c])",      # none discovered
     re.I)
 SEARCHED_MIN_WORDS = 4                         # a value that names a search and what it found takes at least this many words
-SEARCHED_WANT = ("a Searched: line in the brief that names where you searched his earlier decisions (the board's items or search, a page, a timeline) and what you found, e.g. "
-                 "Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found")
-SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". {lacks} Add or fix it in the brief and send the whole call again, brief= and happened= included: a refused call keeps none of it. If an earlier decision of his already "
-                    "settles the question, raise no new ask. Nothing was written.")
+# A value that is only a nothing-found phrase (_NONE_FOUND) says not what was searched: before it at most "nothing at all", after it at most its own verb ending.
+_BARE_BEFORE = re.compile(r"\W*(?:(?:\uc544\ubb34\uac83\ub3c4|\uc804\ud600)\W*)?")
+_BARE_AFTER = re.compile(r"[\uac00-\ud7a3]*\W*")
+SEARCHED_WANT = ("a Searched: line in the brief that names where you searched his earlier answers and orders (the board's items or search, a page, a timeline), what you found and why none of it settles this, e.g. "
+                 "Searched: items and the timeline for \"export queue\", found one closed decision on the nightly run; it does not settle this because it is about the schedule, not the order")
+SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". {lacks} Add or fix it in the brief and send the whole call again, brief= and happened= included: a refused call keeps none of it. If an earlier answer or order of his already "
+                    "settles it, put nothing to him and act on that. Nothing was written.")
 SEARCHED_CITE = ("Refused: {what} asks a question that closed decision(s) {ids} may already have settled, and its Searched: line does not name {each}. Open {each} and name {each} in the Searched: line with what "
                  "it settled, e.g. Searched: {first} settles the order, so no new ask; or Searched: {first} does not settle this because ... . If one settles the question, raise no new ask. Nothing was written.")
 SEARCHED_ALSO = " This call also needs " + SEARCHED_WANT + ". {lacks}"
 
 
-def searched_lacks(text: str) -> str:
-    """What the brief's Searched part lacks of the minimum shape, as a sentence for the refusal; "" when it has it: it says none found, or it names a place searched (_SEARCH_NAME) in at least SEARCHED_MIN_WORDS words."""
+def searched_lacks(text: str, bare_ok: bool = False) -> str:
+    """What the brief's Searched part lacks of the minimum shape, as a sentence for the refusal; "" when it has it: it says nothing was found (not the bare "none found", in English or Korean, unless `bare_ok`), or it names a place searched (_SEARCH_NAME) in at least SEARCHED_MIN_WORDS words."""
     v = " ".join(t for k, t in parts(text) if k == SEARCHED).strip()
     if not v:
         return "The brief has no Searched: line with text after it (it starts its own line)."
-    if _NONE_FOUND.search(v):
-        return ""
     lacks, words = [], len(re.findall(r"\w+", v))
+    if found := _NONE_FOUND.search(v):
+        bare = _BARE_BEFORE.fullmatch(v[:found.start()]) and _BARE_AFTER.fullmatch(v[found.end():])
+        return "Its Searched: line says nothing was found and not what was searched." if bare and not bare_ok else ""
     if not _SEARCH_NAME.search(v):
         lacks.append("names no place searched (write items, search, page or timeline)")
     if words < SEARCHED_MIN_WORDS:
