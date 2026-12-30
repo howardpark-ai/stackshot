@@ -12,7 +12,7 @@ import _scratch, _instance, _env
 tmp = _scratch.mkdtemp(prefix="claims-"); T = pathlib.Path(tmp)
 toml = _instance.apply(_instance.base_toml())
 toml += '\n[[members]]\nname = "Pat Example"\nemails = ["owner@example.test"]\nadmin = true\n'
-toml, n = re.subn(r'(?m)^sala_machines = \[\]', 'sala_machines = ["box-one", "box-two"]', toml); assert n == 1
+toml, n = re.subn(r'(?m)^sala_machines = \[\]', 'sala_machines = ["box-one", "box-two", "box-three"]', toml); assert n == 1
 _env.write(tmp, toml, prefixes=True, rulebook=False, rules=False)
 for k in ("STACKSHOT_URL", "ANCHOR_PUSH_MODE", "PUSH_FROM", "STACKSHOT_CLIENT_PASS"): os.environ.pop(k, None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
@@ -189,9 +189,26 @@ with TestClient(app) as c:
     r = c.post("/client/owner", json={"op": "set", "name": "taken", "epoch": 2, "to": "box-two"}, headers=TWO)
     check("takeover: a later set keeps who it was taken from", r.json()["record"]["by"] == "takeover" and r.json()["record"]["from"] == "box-one", r.text)
     r = c.post("/client/owner", json={"op": "rename", "name": "taken", "epoch": 3, "new": "taken-renamed"}, headers=TWO)
-    check("takeover: so does a rename, with the earlier name", r.json()["record"]["from"] == "box-one" and r.json()["record"]["was"] == "taken", r.text)
+    check("takeover: so does a rename, with the earlier name", r.json()["record"]["from"] == "box-one" and r.json()["record"]["lost"] == [{"machine": "box-one", "name": "taken"}], r.text)
     r = c.post("/client/owner", json={"op": "set", "name": "taken-renamed", "epoch": 4, "to": "box-one"}, headers=TWO)
-    check("takeover: set back, the marks go", "by" not in r.json()["record"] and "was" not in r.json()["record"], r.text)
+    check("takeover: set back, the marks go", "by" not in r.json()["record"] and "lost" not in r.json()["record"], r.text)
+
+    # ============================================================ a second takeover forgets nobody
+    THREE = auth("box-three")
+
+    def silent(machine):
+        offline(machine)
+        st = clients.load(); st["machines"][machine]["seen"] = "2000-01-01T00:00:00Z"; clients._write(clients.STATE, st)
+
+    poll(ONE, (24, "twice")); poll(THREE)
+    c.post("/client/owner", json={"op": "claim", "name": "twice"}, headers=ONE)
+    silent("box-one")
+    assert take(TWO, "twice", 1).status_code == 200
+    silent("box-two")
+    r = take(THREE, "twice", 2)
+    check("a second takeover keeps the first loser", r.status_code == 200 and [e["machine"] for e in r.json()["record"]["lost"]] == ["box-one", "box-two"], r.text)
+    r = c.post("/client/owner", json={"op": "set", "name": "twice", "epoch": 3, "to": "box-two"}, headers=THREE)
+    check("a machine the record returns to leaves the list, the other stays", r.json()["record"]["lost"] == [{"machine": "box-one", "name": "twice"}], r.text)
 
     # ============================================================ a refusal is never silent
     for op, body in (("claim", {}), ("set", {"epoch": 5, "to": "box-two"}), ("rename", {"epoch": 5, "new": "taken-again"})):

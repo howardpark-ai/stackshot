@@ -2,7 +2,7 @@
 
 One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
 and only rises: every change adds 1. `claim` makes a record for a name that has none; it and `rename`, which moves a record to such a name, are for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw), or by `takeover`.
-`takeover` gives a record to the calling sala machine, at the epoch it saw, while the recorded machine is not reporting (the route judges that: clients.takeover_block). The record then holds `by` "takeover" and `from`; a later `set` or `rename` keeps them (a rename adds `was`, the name at the takeover) until the record is set back to `from`.
+`takeover` gives a record to the calling sala machine, at the epoch it saw, while the recorded machine is not reporting (the route judges that: clients.takeover_block). The record then holds `by` "takeover", `from`, and `lost`: every machine a takeover took it from, with the name it knew the session by. A later `set`, `rename` or `takeover` keeps each one until the record is that machine's again.
 `release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
 There is no lease and no expiry. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
 A session with no record is not affected: a fleet that claims none is served as before.
@@ -26,7 +26,7 @@ FILE = "owners.json"    # in <paths.state>
 STATES = ("owned", "moving")
 NAME_MAX = 128
 REASON_MAX = 300
-MARKS = ("by", "from", "was")      # what a takeover leaves on a record
+MARKS = ("by", "from")      # who last took a record over, and from whom
 
 log = logging.getLogger("stackshot.owners")
 
@@ -80,9 +80,17 @@ def _name(value: Any) -> str:
     return value if isinstance(value, str) and 0 < len(value) <= NAME_MAX and value == value.strip() and value.isprintable() else ""
 
 
+def _lost(rec: dict[str, Any], *out: str) -> list[dict[str, str]]:
+    """The machines a takeover took the record from, each with the name it knew the session by, less those in `out`."""
+    return [e for e in rec.get("lost", []) if e["machine"] not in out]
+
+
 def _marks(rec: dict[str, Any], to: str) -> dict[str, Any]:
-    """The takeover's marks a record set to `to` keeps: none once it is back with the machine it was taken from."""
-    return {} if to == rec.get("from") else {k: rec[k] for k in MARKS if k in rec}
+    """What a record set to `to` keeps of its takeovers. A machine leaves `lost` only once the record is its own again."""
+    kept = {} if to == rec.get("from") else {k: rec[k] for k in MARKS if k in rec}
+    if lost := _lost(rec, to):
+        kept["lost"] = lost
+    return kept
 
 
 def why_of(body: dict[str, Any]) -> str:
@@ -178,7 +186,8 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str], takeov
             if why:
                 return refused(f"{stands}: {why}")
             was = rec["machine"]
-            owners[name] = {"machine": machine, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time()), "by": "takeover", "from": was}
+            owners[name] = {"machine": machine, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time()), "by": "takeover", "from": was,
+                            "lost": [*_lost(rec, machine, was), {"machine": was, "name": name}]}
             _save(owners)
             return 200, {"ok": True, "name": name, "record": owners[name], "from": was}
         else:
@@ -196,8 +205,6 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str], takeov
                 if new in owners:
                     return refused(f"'{new}' already has an ownership record")
                 rec = {**owners.pop(name), "epoch": rec["epoch"] + 1}
-                if rec.get("by") == "takeover":
-                    rec.setdefault("was", name)      # the name the earlier machine knows the session by
         owners[new] = {**rec, "at": int(time.time())}
         _save(owners)
         return 200, {"ok": True, "name": new, "record": owners[new]}
