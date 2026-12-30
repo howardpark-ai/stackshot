@@ -53,8 +53,8 @@ def git(*args: str, stdin: bytes | None = None) -> bytes:
     return run(["git", "-c", "core.attributesFile=" + os.devnull, *args], stdin, env)
 
 
-def diff(head: str, *extra: str) -> bytes:
-    return git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", *extra, f"refs/remotes/origin/main...{head}", "--")
+def diff(head: str, *extra: str, base: str = "refs/remotes/origin/main") -> bytes:
+    return git("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--full-index", *extra, f"{base}...{head}", "--")
 
 
 def have(commit: str) -> bool:
@@ -77,8 +77,8 @@ def fetch(pr: int) -> None:
             time.sleep(2)
 
 
-def patch_id(head: str) -> str:
-    ids = [line.split()[0] for line in git("patch-id", "--verbatim", stdin=diff(head)).decode().split("\n") if line.strip()]
+def patch_id(head: str, base: str = "refs/remotes/origin/main") -> str:
+    ids = [line.split()[0] for line in git("patch-id", "--verbatim", stdin=diff(head, base=base)).decode().split("\n") if line.strip()]
     return ids[0] if len(ids) == 1 else ""
 
 
@@ -142,6 +142,14 @@ def newest_verdict(pr: int, repo: str) -> tuple[str, str]:
     return m.group(1), m.group(2)
 
 
+def stands(pr: int, head: str, repo: str, base: str = "refs/remotes/origin/main") -> None:
+    """Refused unless the newest verdict is a PASS for `head`'s diff from `base` (after a merge: the merge commit's first parent)."""
+    passed, at = newest_verdict(pr, repo)
+    now = patch_id(head, base)
+    if now != passed and not (have(at) and patch_id(at, base) == passed and only_clean_merges_of_main(at, head)):
+        raise Refused(f"the newest PASS is for another diff (patch-id {passed[:12]}, this head's is {now[:12]})")
+
+
 def judge(pr: int, head: str, repo: str) -> str:
     """The line that says why the pull request may be released; Refused when it may not."""
     fetch(pr)
@@ -151,10 +159,7 @@ def judge(pr: int, head: str, repo: str) -> str:
         return "no sensitive path is changed"
     what = f"it changes {len(touched)} sensitive path(s) ({', '.join(touched[:3])}{', ...' if len(touched) > 3 else ''})"
     try:
-        passed, at = newest_verdict(pr, repo)
-        now = patch_id(head)
-        if now != passed and not (have(at) and patch_id(at) == passed and only_clean_merges_of_main(at, head)):
-            raise Refused(f"the newest PASS is for another diff (patch-id {passed[:12]}, this head's is {now[:12]})")
+        stands(pr, head, repo)
     except Refused as e:
         raise Refused(f"{what} and {e}: a verifier other than the builder records `verify: PASS patch-id=<40 hex> head=<40 hex>` for this head") from None
     return f"{what}; a verifier's PASS stands for this head"

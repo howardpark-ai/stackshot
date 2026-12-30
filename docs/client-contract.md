@@ -426,7 +426,16 @@ subagents are the detail a line says and the audit ties to an item by name. 200 
 
 ## The session state a board's agents VM reports
 
-A board's agents VM tells the server the state of its own sessions, and the board's owner reads it at the end of each session's row in the `sessions` tool. Off unless the board's own `[agents_box.boards.<name>]` entry says `session_state = true`.
+A board's agents VM tells the server the state of its own sessions, and the board's owner reads it at the end of each session's row in the `sessions` tool. Off unless the instance config names the board:
+
+```toml
+[session_state]
+boards = ["main", "example-board"]
+```
+
+- A name is the board's `[behind_frontdoor] board_name`. The main board is `main` when nothing else names it; another board with no `board_name` goes by its folder under the boards folder.
+- The table is read from the instance config on every board of the instance (a copy in a board's own file is not read). It routes nothing: it is not part of `[agents_box]`, and a board needs no entry there.
+- A missing table, a `boards` that is not a list and a name no board has leave the board off.
 
 - **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: a VM-held key that `vm/keys.py issue` made. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is the one the key's record names.
 - **The script client.** `stackshot/fleet/client.py post session-state --file <path>` sends the file byte for byte, with the VM's agent key in `STACKSHOT_CLIENT_PASS`. A file over 64,000 bytes is refused there.

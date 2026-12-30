@@ -148,7 +148,7 @@ tracked = subprocess.run(["git", "ls-files", "-z"], cwd=STACK, capture_output=Tr
 if len(tracked) > 1:
     stale = [e for e in entries if e != "stackshot/web/u[!i]*.py" and not any(review_gate.listed(f, [e]) for f in tracked)]      # that one waits for a file named u...: no web file is yet
     check("every entry of the list names a tracked file", not stale, stale)
-for f in ("tools/review_gate.py", ".github/second-review-paths", "release.sh", "stackshot/core/board_create.py", "stackshot/registry/store.py", "stackshot/frontdoor/provider.py", ".github/workflows/tests.yml",
+for f in ("tools/review_gate.py", ".github/second-review-paths", "release.sh", "tools/deploy_timer.py", "tools/deploy_unit.py", "tools/live_check.py", "stackshot/core/board_create.py", "stackshot/registry/store.py", "stackshot/frontdoor/provider.py", ".github/workflows/tests.yml",
           "tests/review_gate_scenario.py", "tests/all_boards_scenario.py",
           "stackshot/web/auth/oauth.py", "stackshot/web/app.py", "stackshot/web/middleware.py", "stackshot/web/door_guard.py", "stackshot/web/all_boards.py", "stackshot/web/search_json.py", "stackshot/web/routes/door_home.py",
           "stackshot/web/tools/invite.py", "stackshot/web/routes/door_verify.py", "stackshot/web/routes/search_json.py", "stackshot/web/routes/my_boards.py", "stackshot/web/routes/door_owns.py",

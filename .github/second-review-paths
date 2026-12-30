@@ -50,6 +50,11 @@ reboot-hooks/
 bin/stackshot
 install.sh
 deploy.sh
+tools/deploy_timer.py
+tools/deploy_timer_install.sh
+units/stackshot-deploy-timer*
+tools/deploy_unit.py
+tools/live_check.py
 portal-sync.sh
 release.sh
 release.toml

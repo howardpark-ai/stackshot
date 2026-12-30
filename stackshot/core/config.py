@@ -101,6 +101,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "registry_database",     # the one database that holds the members and the board addresses
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
+    "session_state",         # the boards whose agents VM may report its sessions' state (service/session_state.py)
 )
 BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call

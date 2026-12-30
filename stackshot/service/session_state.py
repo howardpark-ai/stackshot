@@ -6,7 +6,8 @@
 These fields and these words only: there is no free text, and an unknown field or value refuses the whole body. The caller is a VM's own agent key (`vm_of`) and the VM is the one the key's record names,
 never a field of the body. A push replaces that VM's last report and no other's. A name live on another machine is left out without a word: the answer is the same as for any name, so a key learns nothing of where one is.
 
-Off unless the board's own `[agents_box.boards.<name>]` entry says `session_state = true`: a VM key is then refused here as on every `/client` route, and nothing is shown.
+Off unless the instance config's `[session_state] boards` lists the board's name (`main` for the main board): a VM key is otherwise refused here as on every `/client` route, and nothing is shown.
+The table routes nothing: it is no part of `[agents_box]`, which says where a board's agents run.
 
 The report is for reading alone: it starts no turn, sends no notice and moves no item, and no stall, hand-on or alarm reads it (only the route and the `sessions` tool import this module). It is one file,
 `<paths.state>/session-state.json` (mode 0600), written whole and renamed over the last one, so no database holds it."""
@@ -20,11 +21,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import nums as _nums
 from stackshot.core import readonly as _ro
 from stackshot.fleet import clients as _clients, liveness as _lv, sessions_registry as _sr
+from stackshot.registry import agents as _registry_agents
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import member_scope as _scope
 
@@ -51,9 +52,18 @@ def path() -> Path:
     return _cfg.state(FILE)
 
 
+def _board() -> str:
+    """The running board's name: `registry.agents.own_board()`, else `main` when the running config is the instance config (a server with no front door), else ""."""
+    name = _registry_agents.own_board()
+    if name:
+        return name
+    return "main" if os.path.realpath(_cfg.PATH) == os.path.realpath(os.path.expanduser(_cfg.INSTANCE_CONFIG)) else ""
+
+
 def enabled() -> bool:
-    """[agents_box.boards.<board_name>] session_state = true; false on a board with no entry of its own."""
-    return bool(_ab.own_board()) and _cfg.get("agents_box", "session_state") is True
+    """`[session_state] boards` is a list that holds this board's name; false for a missing table, any other type and a board with no name."""
+    listed, name = _cfg.get("session_state", "boards"), _board()
+    return bool(name) and isinstance(listed, list) and name in listed
 
 
 def offered(token: str) -> bool:
