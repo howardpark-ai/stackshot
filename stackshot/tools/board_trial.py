@@ -4,14 +4,14 @@
     python -m stackshot.tools.board_trial shape --work W      print the copied board's counts and length distributions (JSON; no text)
     python -m stackshot.tools.board_trial synth --work W      make invented boards of a shape, at 1 and 5 times its size
     python -m stackshot.tools.board_trial check --work W      import the copy into a database and compare it item by item
-    python -m stackshot.tools.board_trial speed --work W      time the board, item and front pages by part, from files and from the database
+    python -m stackshot.tools.board_trial speed --work W      time pages by part, from files and from the database; on a generated board also writes, alone and beside many readers
     python -m stackshot.tools.board_trial clean --work W      stop the database and remove the work folder with all it holds
 
 A board is read only from inside the work folder. A copy of a board is laid out as `copy/data/` (its data repository, with `board-data/` in it), `copy/state/` and `copy/pages/`:
 after `init`, the person who may read the live board copies those three in. `init`, `shape`, `synth` and `clean` need only Python and git; `check` and `speed` need the `server` extra and
 PostgreSQL's server programs, and run as a plain user. Everything listens on 127.0.0.1 or a local socket; no network is used.
 
-Exit codes: 0 done; 1 the database differs from the files; 2 refused (the line says why); 3 an error (its class and where, never its message: a message can quote a board)."""
+Exit codes: 0 done; 1 the database differs from the files, or a write was lost or half done; 2 refused (the line says why); 3 an error (its class and where, never its message: a message can quote a board)."""
 from __future__ import annotations
 
 import argparse
@@ -31,6 +31,13 @@ def _labelled(value: str) -> tuple[str, Path]:
     if not sep or not label or not folder:
         raise argparse.ArgumentTypeError("--code is LABEL=CHECKOUT")
     return label, Path(folder).expanduser().resolve()
+
+
+def _numbers(value: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(v) for v in value.split(","))
+    except ValueError:
+        raise argparse.ArgumentTypeError("--clients is numbers with commas between, as 1,5,25") from None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -54,6 +61,10 @@ def _parser() -> argparse.ArgumentParser:
             c.add_argument("--runs", type=int, default=20, help="requests a page and state (default: %(default)s)")
             c.add_argument("--items", type=int, default=20, help="different item pages asked (default: %(default)s)")
             c.add_argument("--no-database", action="store_true", help="measure the checkouts only")
+            c.add_argument("--no-load", action="store_true", help="page reads only: no writes and no concurrent load (both run on generated boards only)")
+            c.add_argument("--writes", type=int, default=20, help="writes of each operation made alone (default: %(default)s)")
+            c.add_argument("--clients", type=_numbers, default=(1, 5, 25), help="readers at once, by level, a writer for every five; then five times the most readers (default: 1,5,25)")
+            c.add_argument("--seconds", type=float, default=60.0, help="how long each level of load runs (default: %(default)s)")
     return p
 
 
@@ -86,7 +97,7 @@ def _run(args: argparse.Namespace) -> int:
             return int(differs)
         boards = args.board or sorted(work.glob("synth-*x"), key=lambda p: (len(p.name), p.name)) or [work / "copy"]
         return _speed.run(work, boards, args.code or [("today", _speed.CHECKOUT)], runs=args.runs, items=args.items, member=args.member, database=not args.no_database,
-                          say=lambda line: print(line, flush=True))
+                          load=not args.no_load, writes=args.writes, clients=args.clients, seconds=args.seconds, say=lambda line: print(line, flush=True))
 
 
 def main(argv: list[str] | None = None) -> int:

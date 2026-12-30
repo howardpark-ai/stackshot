@@ -229,9 +229,9 @@ MEMBER, ADDRESS = "Sam", "trial@example.invalid"      # the invented board perso
 
 
 def scratch_instance(folder: Path, repo: Path, store: Path, state: Path, brain: Path, port: int = 8020, extra: str = "", open_ui: bool = True, member: str = MEMBER,
-                     example: Path = EXAMPLE) -> dict[str, str]:
+                     example: Path = EXAMPLE, off: tuple[tuple[str, str, str], ...] = ()) -> dict[str, str]:
     """A config of its own under `folder` (made here) for code that reads one, with every path in it inside the work folder, and the environment that names it: the trial reads no config,
-    session list, secret or page of the machine it runs on. `extra`: tables added at the end. `member`: the name the board's items give its person."""
+    session list, secret or page of the machine it runs on. `extra`: tables added at the end. `member`: the name the board's items give its person. `off`: (section, key, value) lines set besides."""
     for name in ("home", "secrets", "fleet/a", "touch", "state", "brain"):
         (folder / name).mkdir(parents=True, exist_ok=True)
     (folder / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "trial-box"}), encoding="utf-8")
@@ -254,6 +254,8 @@ def scratch_instance(folder: Path, repo: Path, store: Path, state: Path, brain: 
     text = _set_key(text, "server", "port", str(port))
     text = _set_key(text, "instance", "font_css", '""')      # a page asks nothing of another host
     text = _set_key(text, "auth", "ui_open", "true" if open_ui else "false")
+    for section, key_name, literal in off:
+        text = _set_key(text, section, key_name, literal)
     text = text.replace("\n[fleet]", '\n[fleet]\npublisher_letter = "a"', 1)
     text = "\n".join('session_links = ""' if ln.startswith("session_links") else ln for ln in text.split("\n"))
     (folder / "stackshot.toml").write_text(text + "\n" + extra, encoding="utf-8")

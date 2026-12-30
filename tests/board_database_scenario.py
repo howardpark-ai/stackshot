@@ -3,7 +3,8 @@ work folder, no TCP, stopped and removed when the suite ends. No other cluster i
 
 Covers: the importer and compare of every kind that moves with items, with no difference on a sound copy and a difference found for a changed row of each kind; a record names its item by
 uid; the report holds no item text; the copy is left byte for byte as it was; a live path, a folder outside the work folder, a link that leads out and a borrowed git repository are
-refused; the shape holds numbers only; a small load run prints every page from the files and from the database; `clean` removes everything.
+refused; the shape holds numbers only; a small load run prints every page from the files and from the database, makes each kind of write on both, alone and beside readers, and finds no write lost
+or half done; `clean` removes everything.
 
     tests/run-suite board_database      -> exit 0 / 1
 
@@ -153,12 +154,24 @@ try:
                     raise psycopg.Rollback()
 
     # ---------------------------------------------------------------- the load run
-    code, out, err = tool("speed", "--work", str(W), "--board", str(W / "synth-1x"), "--runs", "2", "--items", "2")
+    code, out, err = tool("speed", "--work", str(W), "--board", str(W / "synth-1x"), "--runs", "2", "--items", "2", "--writes", "1", "--clients", "1,2", "--seconds", "3")
+    refused = (W / "refusals.txt").read_text(encoding="utf-8") if (W / "refusals.txt").is_file() else ""      # an invented board's words
     rows = [ln for ln in out.splitlines() if ln.startswith("| synth-1x |")]
     check("the load run prints each page from the files and from the database", code == 0 and all(any(f"| {path} | {page} |" in r for r in rows)
           for path in ("today", "database") for page in ("board page", "item page", "front page")), (code, out, err))
     check("... with the database reads alone, the import time and the size", "one item with its versions" in out and "database size:" in out, out)
     check("... and no run folder or server left", not (W / "run").exists(), list(W.iterdir()) if W.exists() else None)
+    results = W / "results-synth-1x.json"
+    measured = json.loads(results.read_text(encoding="utf-8")) if results.is_file() else {}
+    alone = [(w["path"], r["op"], r["ok"]) for w in measured.get("writes alone", []) for r in w["writes"]]
+    check("each operation is made once on the files and once on the database", sorted(alone) == sorted((path, op, True) for path in ("today", "database")
+          for op in ("update", "create", "complete", "answer")), (alone, refused, out))
+    check("no write is lost or half done, on either path", sorted((c["path"], c["lost"], c["half done"]) for c in measured.get("checks", [])) == [("database", 0, 0), ("today", 0, 0)],
+          (measured.get("checks"), refused, out))
+    under = measured.get("under load", [])
+    check("readers and writers ran at once at each level, and pages were answered", len(under) == 6 and all(any(r["answered"] for r in level["reads"]) and level["writes"] for level in under),
+          (refused, out))
+    check("... and the summary sets the two paths side by side", "| board | load | page or operation | today | database |" in out, out)
 
     code, out, err = tool("clean", "--work", str(W))
     check("clean removes the work folder", code == 0 and not W.exists(), (code, err))
