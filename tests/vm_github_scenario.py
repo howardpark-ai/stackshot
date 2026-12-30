@@ -2,13 +2,13 @@
 RSA key made with the openssl CLI; no network, no real login, no real key.
 
 Covers: only the delivery key of a VM [vm_github] token_machines names is served (the VM's own machine token, another machine's, the key of a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
-header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured, `delivery` included; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write and metadata:read on the
+header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured, `delivery` included; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write, pull_requests:write and metadata:read on the
 group's `write` repositories and nothing else, and a wider or misspelt group is refused; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
 permissions, one per owner, and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
 
     tests/run-suite vm_github       -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import contextlib, http.client, io, json, os, pathlib, re, subprocess, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -75,6 +75,7 @@ KEY_LINES = [ln for ln in (APP / "app.private-key.pem").read_text().splitlines()
 
 toml = _instance.apply(_instance.base_toml(), owner=True)
 toml, n = re.subn(r'(?m)^api_url = "[^"]*"', f'api_url = "http://127.0.0.1:{gh.server_address[1]}"', toml); assert n == 1
+toml += '\n[web]\npath_prefix = "bd"\n'      # the board's own name, for the calls under it
 _env.write(tmp, toml, rulebook=False, rules=False, timezone=None)
 HOME = T / "home"; HOME.mkdir()
 PORTAL = "portal-token-" + "p" * 40
@@ -225,6 +226,26 @@ st, text = reach(KEY, "POST", "/client/runner-hook-facts")
 check("the delivery key is refused on the facts route", st == 403 and CLOSED in text, (st, text[:200]))
 lines()
 
+
+def reach_twice(first, second, path):
+    conn = http.client.HTTPConnection(URL.removeprefix("http://"), timeout=60)
+    with contextlib.redirect_stderr(LOG):
+        try:
+            conn.putrequest("POST", path)
+            for token in (first, second): conn.putheader("Authorization", "Bearer " + token)
+            conn.putheader("Content-Length", "2"); conn.endheaders(b"{}")
+            r = conn.getresponse()
+            return r.status, r.read().decode()
+        finally:
+            conn.close()
+
+
+for name, first, second, path, words in (("the machine token before a delivery key", VM, KEY, "/client/vm-scan", CLOSED), ("a delivery key before the machine token", KEY, VM, "/client/vm-scan", CLOSED),
+                                         ("the machine token before a facts key", VM, FACTS, "/client/runner-hook-facts", FACTS_SHUT), ("a facts key before the machine token", FACTS, VM, "/client/runner-hook-facts", FACTS_SHUT)):
+    st, text = reach_twice(first, second, path)
+    check(f"two Authorization headers are refused: {name}", st == 403 and words in text, (st, text[:200]))
+lines()
+
 # ---- the mint, with a caller that tries to widen it
 wide = json.dumps({"repositories": ["acme/secret"], "permissions": {"administration": "write"}, "write": ["acme/notes"], "machine": "other-box", "owner": "evil"}).encode()
 st, text, hdr = call(KEY, path="/client/vm-github-tokens?repositories=secret&permissions=administration&owner=evil", body=wide)
@@ -317,6 +338,9 @@ _cfg.CFG["web"] = {**(web_was or {}), "client_api_under_name": True}
 _cfg.CFG["vm_github"] = {**CONF, "machine": two}
 st, text, _h = call(KEY); said = lines()
 check("held: the delivery key is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
+st, text, _h = call(FACTS, path="/bd/client/runner-hook-facts")
+refusal = LOG.getvalue(); lines()
+check("held: the facts key is not refused under the board's name", st != 403 and "member refused" not in refusal, (st, text[:200], refusal))
 before = len(ASKED)
 st, text, _h = call(VM)
 refusal = LOG.getvalue(); lines()

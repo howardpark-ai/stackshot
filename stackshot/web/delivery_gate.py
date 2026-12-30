@@ -43,7 +43,8 @@ class DeliveryGate:
         kind = scope.get("type")
         if kind in ("http", "websocket") and (who := _delivery_caller(scope)):
             facts = _vm_github.facts_key(who)
-            if not (kind == "http" and scope.get("method") == "POST" and scope.get("path") in (self.facts if facts else self.delivery)):
+            several = sum(name.lower() == b"authorization" for name, _ in scope.get("headers") or ()) > 1      # the handler reads one of them, maybe not the key the gate judged
+            if several or not (kind == "http" and scope.get("method") == "POST" and scope.get("path") in (self.facts if facts else self.delivery)):
                 print(f"vm-github: machine={who} refused: a {'facts' if facts else 'delivery'} key calls its own routes alone", file=sys.stderr, flush=True)      # never the path: it is the caller's words
                 if kind == "websocket":
                     await send({"type": "websocket.close", "code": 1008})

@@ -289,7 +289,7 @@ def _vm_token_refusal(request, route: str):
     if not route.startswith("/client/"):
         return None
     machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
-    if not machine or _vm_github.delivery_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
+    if not machine or _vm_github.delivery_key(machine) or _vm_github.facts_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery or facts key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method
