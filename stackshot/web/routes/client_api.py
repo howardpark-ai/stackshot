@@ -256,6 +256,7 @@ def _stale_wake_after_release(body: dict[str, Any]) -> None:
     _stale_wake.check_later("release")
 
 
+@_passmemo.drawing()      # reads only: the roster is built once for every key named
 def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
     """(403, why) when the token is held to its own sessions (service/member_scope.py) and `keys` names one that is not theirs; None otherwise. The answer is the same whether or not a hold is there."""
     keys = body.get("keys")
@@ -290,6 +291,7 @@ def _holds_machine(machine: str) -> bool:
     return _scope.restricted(_scope.MACHINE + machine)
 
 
+@_passmemo.drawing()      # reads only
 def _held_refusal(who: str, machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
     """(status, why) when `who` is held to what is its own (service/member_scope.py) and this write reaches past it; None when it may go on. `message` is judged where the
     tool's messages are (service/messaging.py)."""
@@ -546,7 +548,8 @@ def _ack(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     who = _scope.MACHINE + machine
     d, f = ([str(x) for x in ids] for ids in (d, f))
     if _holds_machine(machine):
-        d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
+        with _passmemo.drawing():      # reads only: one roster for both lists
+            d, f = [_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f)]
     acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
     removed = _inbox.ack(d, f)
     if acked:
@@ -584,13 +587,17 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 400, {"error": "uuid = the session's transcript id"}
     rec = _clients.sessions_on(machine).get(uuid)
     claimed = str((rec or {}).get("name") or body.get("name") or "").strip()
-    if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
-        return 200, {"deliveries": []}
-    if rec is None:
-        if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
+    new: dict[str, Any] = {}
+    with _passmemo.drawing():      # the checks only read: closed before the writes below
+        if not _scope.may_take(_scope.MACHINE + machine, uuid, claimed):    # before the record below: a claimed name that is another's is not written down either
             return 200, {"deliveries": []}
+        if rec is None:
+            if not _scope.may_report(_scope.MACHINE + machine, uuid, claimed):
+                return 200, {"deliveries": []}
+            new = _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")})
+    if rec is None:
         try:
-            rec = _clients.register(machine, _scope.as_reported(_scope.MACHINE + machine, {"uuid": uuid, "name": str(body.get("name") or "")}))
+            rec = _clients.register(machine, new)
         except ValueError as e:
             return 400, {"error": str(e)}
     else:
@@ -687,6 +694,7 @@ _PASS_VERBS = tuple(name for name, v in _VERBS.items() if v.pass_ok)
 _PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
+@_passmemo.drawing()      # reads only: the roster is looked at once for all the sessions
 def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The sessions of a poll as the server records them (`member_scope.as_reported`): all of them, or for a token held to its own, those `member_scope.may_report` lets through."""
     who = _scope.MACHINE + machine
@@ -697,6 +705,7 @@ def _may_report(machine: str, sessions: list[dict[str, Any]]) -> list[dict[str, 
     return [_scope.as_reported(who, x, held) for x in sessions]
 
 
+@_passmemo.drawing()      # reads only
 def _may_sleep(machine: str, sleeping: Any) -> Any:
     """A poll's `sleeping` as the server takes it: all of it, or for a token held to its own, the marks on rows whose lines it may take (`member_scope.may_take`)."""
     who = _scope.MACHINE + machine
@@ -833,7 +842,7 @@ async def client_write(request: Request):
         # a relaunched pane reports ("pane-x": its lines then matched nobody); the newest registration settles namesakes
         live = {u: str(mine[u].get("name") or n) for u, n in live.items() if u in mine}
         who = _scope.MACHINE + machine
-        live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
+        live = await run_in_threadpool(_passmemo.drawing()(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)}))
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
         deadline = time.time() + wait
         seen, full_at = None, 0.0      # the stamp the last take stood on, and when the next one is due whatever the stamp says
@@ -971,10 +980,8 @@ async def client_api(request: Request):
 
 
 def _client_read(what: str, params: dict[str, str]):
-    """`_client_get` in a worker thread. `item-facts` looks at the same files again for every item it is asked about (about 1800 stats for 20 items), and in a thread each stat hands the interpreter to
-    another read and waits for it back: it runs as a page draw does, looking at each of them once (core/passmemo.py `drawing`; it writes nothing)."""
-    if what != "item-facts":
-        return _client_get(what, params)
+    """`_client_get` in a worker thread. A read asks the same of the same files for every item, session or name it goes over (`item-facts`: about 1800 stats for 20 items; a held token's: whether the roster's files changed, once per name), and in a thread each
+    stat hands the interpreter to another read and waits for it back: it runs as a page draw does, looking at each of them once (core/passmemo.py `drawing`; a read writes nothing)."""
     with _passmemo.drawing():
         return _client_get(what, params)
 
@@ -1031,7 +1038,7 @@ async def _client_api_read(request: Request, machine: str, what: str):
     # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
     status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
     if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
-        status, ctype, body = _vm_reads.answer(what, str(request.query_params.get("key") or ""), status, ctype, body)
+        status, ctype, body = await run_in_threadpool(_vm_reads.answer, what, str(request.query_params.get("key") or ""), status, ctype, body)      # it builds the roster: off the loop too
     return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
 
 

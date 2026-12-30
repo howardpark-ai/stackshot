@@ -7,20 +7,22 @@ back to them (`front_with_fallback`): a use writes one line to stderr, `roster f
 key). Each such line is written at most once an hour. Every call of `front_with_fallback`, answered by the roster or not, is also one line of `<paths.state>/roster-reads.jsonl` ({"t", "reader", "project", "fell", "why"?}), so a
 reader with no fallback can be told from a reader that did not run.
 
-    load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_build)
+    load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_held)
     front_of(project_key, dry_pages, reader)          front_of_project(key), else []; `dry_pages()` only for another board's agents
     front_with_fallback(project_key, fallback, reader) front_of_project(key) when it is not empty, else fallback()'s answer and one stderr line; never raises for a roster fault
     role_of(project_key, role, reader, usable=)       the stored lead or builder, else []
                                                       (all take `then=<hub key>`: a page that reads through a hub is asked for, then its hub)
     fell_back(reader, project_key, why)               the line alone, for a caller that does not ask the roster (a page that reads through a hub)
 
-`emit` is the one function that writes a line; a test replaces it (or passes `emit=` to the call) to count the lines. Stdlib only apart from the lazy imports of the registry (the loader) and the config (the count's path)."""
+`emit` is the one function that writes a line; a test replaces it (or passes `emit=` to the call) to count the lines. Stdlib and core/passmemo.py apart from the lazy imports of the registry (the loader) and the config (the count's path)."""
 from __future__ import annotations
 
 import json
 import sys
 import time
 from typing import Any, Callable
+
+from stackshot.core import passmemo as _passmemo
 
 READS_FILE = "roster-reads.jsonl"
 EVERY_S = 3600.0      # a line is printed at most this often: a project the roster does not cover is looked up for every item on every tick
@@ -38,9 +40,11 @@ def emit(line: str) -> None:
 
 
 def load_roster() -> Any:
-    """The roster (core/roster.py Roster) of the board this process serves, built from the record, the pages and the other boards' roles. Raises what the builder raises."""
+    """The roster (core/roster.py Roster) of the board this process serves, built from the record, the pages and the other boards' roles. Raises what the builder raises.
+    It is built again only when something it reads changed (project_registry.roster_held), and each call gets maps of its own. Inside `passmemo.drawing()` (a request that only reads) what it reads is looked at once, so a write
+    made meanwhile is seen at the next request, and the value of the block is shared: never changed."""
     from stackshot.projects import project_registry
-    return project_registry.roster_build()
+    return _passmemo.drawn("roster", project_registry.roster_held)
 
 
 def front_of(project_key: str, dry_pages: Callable[[], list[str]], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str | list[str] = "", other_board: bool = False) -> list[str]:
