@@ -15,9 +15,7 @@ for value in "$user" "$checkout" "$config"; do
     case "$value" in *['|&"\']*) die "a value holds a character the settings file cannot take: $value" ;; esac
 done
 python3 -I -c 'import tomllib' 2>/dev/null || die "python3 3.11 or later is needed"
-for tool in git gh; do
-    command -v "$tool" >/dev/null || die "$tool is needed, installed for the whole machine"
-done
+command -v git >/dev/null || die "git is needed, installed for the whole machine"
 
 src="$(cd "$(dirname "$0")/.." && pwd -P)"
 for file in "$src" "$src/tools" "$src/units" "$src/tools/deploy_timer.py" "$src/tools/deploy_unit.py" "$src/tools/review_gate.py"; do
@@ -50,4 +48,4 @@ systemctl daemon-reload
 loginctl enable-linger "$user"
 stackshot-deploy check --modes || die "the install is in place but is refused as above: put that right before enabling the timer"
 
-echo "installed. Next: put a read-only GitHub token in $etc/token, fill in $etc/settings.toml, then: systemctl enable --now stackshot-deploy-timer.timer"
+echo "installed. Next: fill in $etc/settings.toml, then: systemctl enable --now stackshot-deploy-timer.timer ($etc/token may stay empty: GitHub is then read without one)"

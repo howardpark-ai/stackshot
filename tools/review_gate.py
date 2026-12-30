@@ -118,12 +118,20 @@ def who(node: dict | None) -> tuple[str, int | None]:
     return node.get("__typename"), node.get("databaseId")
 
 
-def newest_verdict(pr: int, repo: str) -> tuple[str, str]:
-    """(patch id, head) of the newest `verify:` comment that counts, when it is a PASS; Refused with why otherwise."""
+def read_pull(pr: int, repo: str) -> dict:
+    """The pull request's author and its comments, shaped as QUERY answers. tools/deploy_timer.py puts its own reader here: it runs where no token is."""
     owner, _, name = repo.partition("/")
     raw = run(["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={pr}"])
     try:
-        node = json.loads(raw)["data"]["repository"]["pullRequest"]
+        return json.loads(raw)["data"]["repository"]["pullRequest"]
+    except (ValueError, KeyError, TypeError):
+        raise Refused("the pull request's comments could not be read") from None
+
+
+def newest_verdict(pr: int, repo: str) -> tuple[str, str]:
+    """(patch id, head) of the newest `verify:` comment that counts, when it is a PASS; Refused with why otherwise."""
+    node = read_pull(pr, repo)
+    try:
         author, comments = who(node["author"]), node["comments"]["nodes"]
         said = []
         for c in comments:
@@ -131,7 +139,7 @@ def newest_verdict(pr: int, repo: str) -> tuple[str, str]:
             first = (c.get("body") or "").split("\n", 1)[0].rstrip("\r")
             if by in ALLOWED and (by != author or by == BOT) and first.startswith("verify: "):
                 said.append((c["createdAt"], c.get("databaseId") or 0, first))
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (KeyError, TypeError, AttributeError):
         raise Refused("the pull request's comments could not be read") from None
     if not said:
         raise Refused("no verify comment by an allowed verifier is on the pull request")

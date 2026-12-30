@@ -19,16 +19,17 @@ Each tick and each `allow` refuses when a file the timer relies on is owned by a
 
 As root on the server host. The server account keeps its checkout and its user units as they are.
 
-    apt install git gh python3                    # python3 3.11 or later
+    apt install git python3                       # python3 3.11 or later
     git clone https://github.com/howardpark-ai/stackshot.git /usr/local/src/stackshot-deploy
     git -C /usr/local/src/stackshot-deploy checkout <a reviewed commit>
     /usr/local/src/stackshot-deploy/tools/deploy_timer_install.sh <server user> <server checkout> <server config>
-    install -m 0600 /dev/stdin /etc/stackshot-deploy/token      # paste a GitHub token that only reads this repository, then Ctrl-D
     editor /etc/stackshot-deploy/settings.toml    # enabled = true, board_url, two names in alarm_to
     stackshot-deploy check
     systemctl enable --now stackshot-deploy-timer.timer
 
 A merged change to the timer does nothing until root pulls in that clone and runs the install script again. Stop releasing with `release.sh` from another machine: that machine's pauses and holds are not seen here.
+
+No GitHub token is needed: with `/etc/stackshot-deploy/token` empty the runs, jobs and PR comments of the public repository are read anonymously. A token that only reads this repository (mode 0600) raises GitHub's limit from 60 reads an hour per address.
 
 The people who allow commits need their own login on the server with `sudo`, never the server account.
 
@@ -49,15 +50,15 @@ Both print, for each merged PR since the live commit, who opened it and every `v
 
 The command does not judge who the reader is: the comments are written by shared accounts. Whoever allows checks that the reader is not the author, that a path on `.github/second-review-paths` had two readers, and the database changes.
 
-An allow is for one commit and is spent when its deploy starts, whatever the outcome; a newer allow or deploy removes the unused allows of older commits. The tick deploys the newest allowed commit on main's own line ahead of the live one, so a merge after the allow does not undo it. With none allowed it asks once, by alarm, for main's head.
+An allow is for one commit and is spent when its deploy starts, whatever the outcome; a newer allow or deploy removes the unused allows of older commits. The tick deploys the newest allowed commit on main's own line ahead of the live one, so a merge after the allow does not undo it. With none allowed it asks once, by alarm, for main's head, without saying that its runs passed: `facts` reads that.
 
 ## What a tick does
 
-It runs `tools/deploy_timer.py` and deploys only when all of these hold:
+It runs `tools/deploy_timer.py`. It reads GitHub only when `main` is ahead of the server and a commit of it is allowed (without an allow it asks for one, from its own git, whatever that commit's runs say). It deploys only when all of these hold:
 
 - the stop switch is off, and `release.sh` has no hold or deploy pause on this box;
 - GitHub's merge queue built that very commit (a `merge_group` run on a `gh-readonly-queue/main/` branch) and its required job `suites` passed;
-- main's own push run passed on it (a run not done yet: the next tick looks again);
+- main's own push run passed on it (a run not done yet: it is looked at again, see *Reading GitHub*);
 - the commit has not failed here before, and was not rolled back by hand (a `last-good` that names no commit of main refuses the deploy);
 - every merge since the live commit has a standing `verify: PASS` (judged as `tools/review_gate.py` does);
 - the commit is allowed.
@@ -65,6 +66,19 @@ It runs `tools/deploy_timer.py` and deploys only when all of these hold:
 The deploy itself is the deploy unit's: `deploy.sh`, the boards asked before and after, a rollback when it fails and `last-good`. The record is `/var/lib/stackshot-deploy/deploy-record.jsonl`. No request ref is read.
 
 The live commit is kept in `/var/lib/stackshot-deploy/live`, so what an allow covers does not depend on what the checkout reports. After a release by hand, remove that file; the next tick takes the checkout's commit.
+
+## Reading GitHub
+
+| When | Reads |
+| --- | --- |
+| nothing to deploy, or no allow | none |
+| an allowed commit that is not ready | 5, and 2 per merged PR once the runs passed; then none for 10 minutes, or 90 seconds per read if longer (under 40 an hour). A new `allow` looks at once |
+| the tick that deploys | 7, and 2 per merged PR |
+| `facts` or `allow` | 5, and 2 per merged PR |
+
+A PR with over 100 comments costs one more read per 100. A rate limit or an outage passes nothing: the tick waits, and one alarm says so for each live commit. An allowed step of more than about 25 merged PRs does not fit in 60 reads: allow an earlier commit first, or add a token.
+
+A PR's comments are public, so anyone can write one. A verdict counts by the account GitHub records for it (type and numeric id), never by its text or login, as `tools/review_gate.py` judges; every page is read, and a PR with more than 500 comments is refused. GitHub may serve an anonymous reader an answer up to about a minute old.
 
 ## After a deploy
 
@@ -80,7 +94,7 @@ The tick runs `tools/live_check.py` against the public site.
 | a board cannot be vouched for | the timer stops and sends an alarm |
 | a lesser fault, or the check cannot run | the deploy stays, and an alarm |
 
-A deploy that stays and changed what sessions are told (the tool text snapshot, a write rule, the audit rubric) sends `release.sh`'s notice through the server's `[fleet] notice_cmd`.
+A deploy that stays and changed what sessions are told (the tool text snapshot, a write rule, the audit rubric) sends `release.sh`'s notice through the server's `[fleet] notice_cmd`. Where the server account does not have that command, no notice is sent and one alarm says so.
 
 A tick that was killed before the checkout moved gives nothing up: it spends the allow and sends an alarm. One killed later, before it saved the check's verdict, counts the deploy as failed at the next tick: it goes back and checks the boards and the public site. When that is not done it stops, sends an alarm and tries again after `resume`; a database change is not rolled back. A state file (`record.json`) that is empty, cut short or unreadable stops every tick with an alarm.
 
@@ -90,7 +104,7 @@ A failed fetch, a busy deploy lock or `deploy.sh` refusing without moving the ch
 
 ## Alarms
 
-An alarm is a board message to every name in `alarm_to` (at least two, or a tick and `check` refuse), and `alarm_cmd` when set. It stays queued, and is sent again at each tick, until every receiver has it. The board's messages go through the server that a bad deploy may have taken down, so set `alarm_cmd` to a way that does not.
+An alarm is a board message to every name in `alarm_to` (at least two, or a tick and `check` refuse), and `alarm_cmd` when set. It stays queued, and is sent again at each tick, until every receiver has it. The board's messages go through the server that a bad deploy may have taken down, so set `alarm_cmd` to a way that does not, where the box has one. Where it has none, leave it unset: the queued messages go out at the first tick after the server answers again, and while it stays down nothing leaves the box.
 
 A checkout that cannot be looked at sends an alarm and nothing moves. The server's state folder is found before a deploy and kept, so a commit that breaks `config.py` is still rolled back.
 
