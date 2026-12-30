@@ -489,6 +489,7 @@ Items: one with a Korean stored for every field the two reads carry (an open req
 
     from stackshot.web import server  # noqa: E402,F401  (installs the hooks the reads go through, as the real server does at its import)
     from stackshot.service import client_reads as cr  # noqa: E402
+    cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import request_item as ri  # noqa: E402
     from stackshot.service import translate as tr  # noqa: E402
     from stackshot.web import client_item as ci  # noqa: E402
@@ -667,6 +668,7 @@ translations written straight into the cache folder, no network, no model.
     from stackshot.web import server  # noqa: E402,F401  (installs the hooks the reads go through, as the real server does at its import)
     from stackshot.github import ghsync as gh  # noqa: E402
     from stackshot.service import client_reads as cr  # noqa: E402
+    cr.VIEW_WAIT_S = cr.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import foryou as fy  # noqa: E402
     from stackshot.service import translate as tr  # noqa: E402
     from stackshot.web import client_search as cs  # noqa: E402

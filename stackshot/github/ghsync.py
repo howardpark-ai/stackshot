@@ -1711,7 +1711,7 @@ def _write_item(q: Path, it: dict[str, Any]) -> None:
     q.parent.mkdir(parents=True, exist_ok=True)
     tmp = q.with_name(f".{q.name}.tmp")
     _atomic.write_text(q, json.dumps(it, ensure_ascii=False, indent=1), tmp=tmp)
-    _cstore.wrote()
+    _cstore.wrote(q)
 
 
 _REKEY_SCANS = 5        # how many times _move reads the whole store for the lists that name an id it moved (a scan is repeated only while an item file came or went during it)
@@ -1744,6 +1744,7 @@ def _move(store: Path, old: str, new: str, n: int, p: Path, it: dict[str, Any]) 
             if late is not None and _updated(late) > _updated(_statefile.read_object(q)):
                 take(late)
             p.unlink(missing_ok=True)
+            _cstore.wrote(p)
             if not p.exists():
                 break
     def names_old(x: dict[str, Any] | None) -> bool:

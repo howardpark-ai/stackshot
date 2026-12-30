@@ -326,6 +326,7 @@ is proved with a normal item beside it (the normal item is present, and unchange
     from stackshot.core import members as _own_members
     from stackshot.github import ghsync as _gh
     from stackshot.service import client_reads as client_reads_svc, foryou as fy, foryou_events as fyev, landed as ld, question as _question_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.web import publish as _web_publish, render as rmod
     from stackshot.web.ui import render as uirender
     from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route, create as _wt_create, update as _wt_update, complete as _wt_complete, brief as _wt_brief, get as _wt_get
