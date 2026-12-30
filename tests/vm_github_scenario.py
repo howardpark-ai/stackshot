@@ -4,7 +4,8 @@ RSA key made with the openssl CLI; no network, no real login, no real key.
 Covers: only the delivery key of a VM [vm_github] token_machines names is served (the VM's own machine token, another machine's, the key of a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
 header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured; with no `delivery` a caller gets 401 or 403; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write, pull_requests:write and metadata:read on the
 group's `write` repositories and nothing else, and a wider or misspelt group is refused; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
-permissions, one per owner, and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
+permissions, one per owner; `workflows` is added only for the group a pin file of the server names (its one machine and two repositories; a missing, writable, linked, wrongly owned or malformed file
+refuses it alone); a group that cannot be used refuses its own machines alone and is reported as a job alert; and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
 
     tests/run-suite vm_github       -> exit 0 / 1"""
@@ -354,7 +355,8 @@ own = _cfg.load(T / "board.toml")["vm_github"]
 check("the board's own table counts, with nothing of the base's", own == {"machine": "own-vm", "app_dir": str(APP), "read": ["acme/notes"]}, own)
 
 # ---- a config or a key that cannot be used
-for label, conf in (("a repository in read", grouped(read=["third/x"])), *((f"a wider permission ({p})", grouped(permissions={"contents": "write", p: "write"})) for p in ("administration", "workflows", "organization_administration")),
+for label, conf in (("a repository in read", grouped(read=["third/x"])), *((f"a wider permission ({p})", grouped(permissions={"contents": "write", p: "write"})) for p in ("administration", "organization_administration")),
+                    ("a workflows level other than write", grouped(permissions={"contents": "write", "workflows": "read"})),
                     ("pull requests without contents", grouped(permissions={"pull_requests": "write"})),
                     ("a wider metadata", grouped(permissions={"contents": "write", "metadata": "write"})), ("a misspelt level", grouped(permissions={"contents": "wrote"})),
                     ("a misspelt permission", grouped(permissions={"content": "write"})), ("no permissions", grouped(permissions=None)), ("a misspelt group key", grouped(permisions={})),
@@ -377,6 +379,136 @@ check("a key openssl cannot use: an error that holds none of it", st == 502 and 
 held = [p for p in T.rglob("*") if p.is_file() and APP not in p.parents and any(s in p.read_bytes().decode("utf-8", "replace") for s in [*MINTED, *KEY_LINES])]
 check("no file of the server holds a token or the key", held == [], held)
 
+# ---- `workflows: write`, for the group the pin file names and no other
+check("the pin's place is fixed", (str(_svc.PIN), _svc.PIN_OWNER, str(_svc.PIN_TOP)) == ("/etc/stackshot-vm-github/workflows-pin.toml", 0, "/"), (_svc.PIN, _svc.PIN_OWNER))
+real_pin = (_svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP)
+PINDIR = T / "etc"; PINDIR.mkdir(); PINDIR.chmod(0o755)
+_svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP = PINDIR / "pin.toml", os.getuid(), T
+TWO = ["acme-org/site", "acme/notes"]
+PINNED = 'machine = "builder-vm"\ndelivery = "sample-deliver"\nwrite = ["Acme-Org/site", "acme/notes"]\n'
+WF = {"contents": "write", "workflows": "write"}
+WITH = {**W, "workflows": "write"}
+
+
+def pin(text=PINNED, mode=0o644):
+    _svc.PIN.unlink(missing_ok=True)
+    if text is not None:
+        _svc.PIN.write_text(text); _svc.PIN.chmod(mode)
+
+
+def asked_with(conf, token=KEY):
+    """(status, the permissions of each token asked of GitHub, the server's lines)."""
+    _cfg.CFG["vm_github"] = conf; before = len(ASKED); lines()
+    st, _text, _h = call(token)
+    return st, [b["permissions"] for m, _p, b in ASKED[before:] if m == "POST"], lines()
+
+
+def refused_workflows(label, conf=None, token=KEY, n=2):
+    st, perms, said = asked_with(conf or grouped(permissions=WF, write=TWO), token)
+    check(f"workflows refused: {label}", st == 200 and perms == [W] * n and any("workflows refused" in ln for ln in said), (st, perms, said))
+
+
+pin()
+st, perms, said = asked_with(grouped(permissions=WF, write=TWO))
+check("the pinned machine with its two repositories gets workflows", st == 200 and perms == [WITH, WITH] and len(said) == 1, (st, perms, said))
+st, perms, _said = asked_with(grouped(write=TWO))
+check("without the workflows line, the three permissions exactly", st == 200 and perms == [W, W], (st, perms))
+MODE["wider"] = "permissions"
+st, perms, _said = asked_with(grouped(write=TWO))
+check("an answer wider than asked is still not served", st == 502, st)
+MODE["wider"] = ""
+other = {**CONF, "machine": "other-box", "token_machines": ["other-box"], "delivery": keys_of("other-box"), "group": {"build": {**GROUP, "machines": ["other-box"], "permissions": WF, "write": TWO}}}
+refused_workflows("another machine", other, KEY2)
+refused_workflows("a second machine in the group", {**given("builder-vm", "other-box"), "group": {"build": {**GROUP, "machines": two, "permissions": WF, "write": TWO}}})
+refused_workflows("a third repository", grouped(permissions=WF, write=[*TWO, "acme/tools"]))
+refused_workflows("another repository in place of one", grouped(permissions=WF, write=["acme-org/site", "acme/tools"]))
+refused_workflows("one of the two alone", grouped(permissions=WF, write=TWO[:1]), n=1)
+# the config points the pinned machine's delivery at another client: that client is served, without workflows
+retarget = {**grouped(permissions=WF, write=TWO), "delivery": {"builder-vm": "other-box-deliver"}}
+refused_workflows("delivery retargeted to another client", retarget, KEY2)
+pin(PINNED.replace('delivery = "sample-deliver"\n', ""))
+refused_workflows("a pin that names no client")
+pin(PINNED.replace("sample-deliver", "Sample-Deliver"))
+refused_workflows("a client name of another case")
+pin()
+st, perms, _said = asked_with(grouped(permissions=WF, write=TWO), VM)
+check("the pinned machine's own token is given nothing", st == 403 and perms == [], (st, perms))
+for label, text, mode in (("no file", None, 0), ("writable by group", PINNED, 0o664), ("writable by others", PINNED, 0o646), ("mode 600", PINNED, 0o600), ("not TOML", "machine =", 0o644),
+                          ("another key", PINNED + 'also = "x"\n', 0o644), ("write is no list", 'machine = "builder-vm"\ndelivery = "sample-deliver"\nwrite = "acme/notes"\n', 0o644)):
+    pin(text, mode)
+    refused_workflows(label)
+pin()
+_svc.PIN_OWNER = 0      # as in production: the file is the server account's own, so it could write it
+refused_workflows("a file the server account can write (it is not root's)")
+_svc.PIN_OWNER = os.getuid()
+for mode in (0o775, 0o757):
+    PINDIR.chmod(mode); refused_workflows(f"a folder of mode {mode:o}")
+PINDIR.chmod(0o755)
+_svc.PIN.rename(PINDIR / "real.toml"); _svc.PIN.symlink_to(PINDIR / "real.toml")
+refused_workflows("a link to the file")
+_svc.PIN.unlink(); (PINDIR / "real.toml").rename(_svc.PIN)
+(T / "linked").symlink_to(PINDIR); _svc.PIN = T / "linked/pin.toml"
+refused_workflows("a link to a folder")
+_svc.PIN = PINDIR / "pin.toml"; _svc.PIN.unlink(); os.mkfifo(_svc.PIN, 0o644)
+refused_workflows("a pipe")
+_svc.PIN.unlink()
+_svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP = real_pin
+
+# ---- a group that cannot be used refuses its own machines, and no other
+spoiled = {**GROUP, "machines": ["other-box"], "permissions": {"contents": "write", "administration": "write"}}
+both = {**given("builder-vm", "other-box"), "group": {"build": GROUP, "spare": spoiled}}
+for label, conf, key, want in (("the other machine", both, KEY, 200), ("its own machine", both, KEY2, 503),
+                               ("a machine of a good and a bad group", {**both, "group": {"build": GROUP, "spare": {**spoiled, "machines": two}}}, KEY, 503),
+                               ("machines written as one name", {**both, "group": {"build": GROUP, "spare": {**GROUP, "machines": "other-box"}}}, KEY2, 503),
+                               ("beside an entry that is no table", {**both, "group": {"build": GROUP, "spare": "x"}}, KEY, 200),
+                               ("in two groups of one account", {**both, "group": {"build": {**GROUP, "machines": two}, "spare": GROUP}}, KEY, 503),
+                               ("beside one in two groups", {**both, "group": {"build": {**GROUP, "machines": two}, "spare": GROUP}}, KEY2, 200),
+                               ("a group table that is no table", {**both, "group": "x"}, KEY, 503)):
+    st, _perms, said = asked_with(conf, key)
+    check(f"a bad group: {label}: {want}", st == want and len(said) == 1, (st, said))
+
+# ---- and is reported as the service's job alert, closed once it can be used
+from stackshot.service import job_alert as _jobalert
+
+
+def looked():
+    with contextlib.redirect_stderr(LOG):
+        _svc.alert_tick()
+    return lines()
+
+
+_cfg.CFG["vm_github"] = both
+said = looked()
+check("the alert call itself: with nowhere to file, it says so", any("vm-github-group.spare: no alert: " in ln for ln in said) and not any("tick not run" in ln for ln in said), said)
+posted = []
+
+
+def post(what):
+    def take(machine, body):
+        keys = ("unit", "host", "time", "project") if what == "failed" else ("unit", "host", "time")
+        _got, bad = _jobalert._jobalert_check(body, keys)
+        posted.append((what, body["unit"], bad))
+        return bad or (200, {})
+    return take
+
+
+kept = (_jobalert._jobalert_failed_post, _jobalert._jobalert_ok_post)
+_jobalert._jobalert_failed_post, _jobalert._jobalert_ok_post = post("failed"), post("ok")
+_svc._TOLD.clear()
+try:
+    looked()
+    check("the bad group alone is reported", sorted(posted) == [("failed", "vm-github-group.spare", None), ("ok", "vm-github-config", None), ("ok", "vm-github-group.build", None)], posted)
+    posted.clear(); looked()
+    check("said once, not at every look", posted == [], posted)
+    _cfg.CFG["vm_github"] = {**both, "group": {"build": GROUP, "spare": {**GROUP, "machines": ["other-box"]}}}
+    looked()
+    check("a group put right closes its alert", posted == [("ok", "vm-github-group.spare", None)], posted)
+    posted.clear(); _cfg.CFG["vm_github"] = {**both, "group": "x"}
+    looked()
+    check("a table that cannot be read is reported", posted == [("failed", "vm-github-config", None)], posted)
+finally:
+    _jobalert._jobalert_failed_post, _jobalert._jobalert_ok_post = kept
+_cfg.CFG["vm_github"] = dict(CONF); lines()
 
 # ---- the delivery key's one read: is `release` auto
 PROFILE = T / "autonomy.toml"

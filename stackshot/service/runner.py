@@ -7,7 +7,7 @@ starts the three threads the server keeps for them (the runner's, the publish lo
 
 The order of the table is the order of the work: (1) the events that end a wait, then the phase sweep (the stored phase brought up to the clock), (2) the balancer (an item not started or queued for ten
 minutes moves before the hand-off tick would remind its mover) and the hand-off tick, (3) the answers, (4) the fleet's clocks, the wait-loop walk (a ring of items that wait on each other, once a minute) and the held job failures past their grace period (service/job_alert.py); then the ten-minute set: (5) the filing pass, the dates pass, the wake
-catch-up, the silence tick, the archive tick and the anchor sweep (anchors/anchor_sweep.py: the anchors that have ended are removed). `board=True` marks a tick that reads items: it is skipped while the migration's pass holds the board.
+catch-up, the silence tick, the archive tick and the anchor sweep (anchors/anchor_sweep.py: the anchors that have ended are removed), the review verdicts' notice and the look at the [vm_github] groups (service/vm_github.py). `board=True` marks a tick that reads items: it is skipped while the migration's pass holds the board.
 
 Every tick is a function of a module beside this one or below it, imported and called directly: the wake passes and event waits (service/wakes.py, service/event_waits.py), the hand-off tick (service/handoff.py), the clients' tick and the inbox flag
 (service/fleet_events.py), the stall pass (service/stall_tick.py), the phase sweep (service/stamp.py), the answers (service/answer.py), the page-debt fallback (service/page_debt.py), the balancer and the filing, dates, silence and archive passes
@@ -53,6 +53,7 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import proofs as _proofs
 from stackshot.service import green_tick as _greentick
 from stackshot.service import review_verdicts as _reviews
+from stackshot.service import vm_github as _vm_github
 from stackshot.service import job_alert as _jobalert
 from stackshot.service import page_debt as _page_debt
 from stackshot.service import stall_tick as _stalltick
@@ -152,6 +153,7 @@ def ticks() -> "list[_minute.Tick]":
         T("archive_tick", lambda: _audit_ticks._archive_tick(), "tenmin", "tenmin", board=True),
         T("anchor_sweep", lambda: _anchor_sweep.sweep_tick() and _hooks().publish(), "tenmin", "tenmin", board=True),
         T("review_verdicts_tick", lambda: _reviews.tick(), "tenmin", "tenmin", board=True),
+        T("vm_github_tick", lambda: _vm_github.alert_tick(), "tenmin", "tenmin", board=True),
     ]
 
 
