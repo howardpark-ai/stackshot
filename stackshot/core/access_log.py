@@ -127,8 +127,8 @@ def _tighten(path: str, mode: int) -> None:
 
 
 def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "", board: str = "", reason: str = "", changes: list[dict[str, Any]] | None = None,
-          detail: dict[str, Any] | None = None, tool: str = "", count: int = 0) -> None:
-    """Write one line. Never raises. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it.
+          detail: dict[str, Any] | None = None, tool: str = "", count: int = 0) -> bool:
+    """Write one line. Never raises; True when the line is in the file, for a caller that must not act unlogged. `detail` (names and numbers, never item text) is written as a `detail` object only when given: the item-move run and the unverified `said` use it.
     `tool` (a tool or route name, never its arguments) and `count` (the calls a `call` line stands for) are in the line only when given."""
     try:
         ts = _now()
@@ -145,7 +145,7 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
         line = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
     except Exception as e:  # noqa: BLE001
         _journal(f"access log: {name} not formed: {e.__class__.__name__}")
-        return
+        return False
     _journal("access " + line)
     try:
         p = _file(ts)
@@ -158,11 +158,13 @@ def event(name: str, outcome: str = "ok", *, actor: str = "", account: str = "",
                     os.fchmod(fd, 0o600)
             except Exception:  # noqa: BLE001
                 pass
-            os.write(fd, (line + "\n").encode("utf-8"))
+            data = (line + "\n").encode("utf-8")
+            return os.write(fd, data) == len(data)      # a short write (a full disk) is no line
         finally:
             os.close(fd)
     except Exception as e:  # noqa: BLE001  — the journal line above is what is left
         _journal(f"access log: file not written ({e.__class__.__name__}); the journal line above is the record")
+        return False
 
 
 def refusal(name: str, outcome: str = "refused", *, reason: str, account: str = "", **kw: Any) -> None:

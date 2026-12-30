@@ -957,7 +957,9 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
         dead = dead or (lambda who: _builder_dead(who, idx))
     busy_on = lambda who: status(who) == "busy"      # noqa: E731  — mid-turn by the agent-state snapshot's word; no word is not busy
     rows = _hi.due_all(items, now, front, same, anchored, _sleep_since, busy_on)      # a started item of a mover that sleeps on after its tell (`hand_idle.SLEEPER_BOUND`) is due too
+    stays = {gid: (why, f"audit: {_gh.shown(gid)} idle, not handed on: {why}") for gid, why in _hi.held_back(items, now, {g for g, _r in rows}, front, same, anchored)}
     if not rows:
+        _handoff.log_skips("audit: hand-idle", stays)
         return []
     busy = _hi.busy_movers(items, now)
     moved_busy = 0      # items taken from a busy mover this pass (`hand_idle.BUSY_MAX_PER_TICK`)
@@ -968,9 +970,8 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     mains: dict[str, str] = {}
     receivers: dict[str, list[str]] = {}      # per project, read once a pass
     for gid, row in rows:
-        if len(handed) >= _hi.MAX_PER_TICK:
-            break
-        if row.get("busy") and moved_busy >= _hi.BUSY_MAX_PER_TICK:
+        if len(handed) >= _hi.MAX_PER_TICK or (row.get("busy") and moved_busy >= _hi.BUSY_MAX_PER_TICK):
+            stays[gid] = ("cap", f"audit: {_gh.shown(gid)} idle, not handed on: this pass has moved its limit")
             continue
         try:
             if row["project"] not in builders:
@@ -1010,6 +1011,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}" + (", its mover being asleep after the tell" if row.get("sleeper") else ", its mover being busy on other work" if row.get("busy") else "")))
                 print(f"audit: {gid} idle, handed from {row['mover']} to {to}", file=sys.stderr, flush=True)
             elif row.get("busy"):
+                stays[gid] = ("busy", f"audit: {_gh.shown(gid)} idle, not handed on: its mover is busy and no builder is free")
                 continue      # no free builder for a started item of a busy mover: nothing is written or said here; the mover tell (`_mover_tell_tick`) goes on every hour
             elif not row["told_none"] or row["mover_due"]:
                 with _writes.ITEM_LOCK:
@@ -1042,8 +1044,11 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     hours = _hi.idle_hours(cur["since"], now)
                     told_mover.setdefault(row["mover"], []).append((gid, f"{lead}: no activity on it for about {hours} hour{'s' if hours != 1 else ''} and nothing the audit could verify, and no builder was free to take it. If you are at work on it, write a line on it; if you are not, say what blocks it or hand it on. The audit tells you again every hour while it stays idle"))
                 print(f"audit: {gid} idle, no builder free" + (", mover told" if tell_mover else ""), file=sys.stderr, flush=True)
+            else:
+                stays[gid] = ("no builder", f"audit: {_gh.shown(gid)} idle, not handed on: no builder is free, and that was said already")
         except Exception as e:  # noqa: BLE001  — one item never stops the others
             print(f"audit: {gid} idle item not handed on: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    _handoff.log_skips("audit: hand-idle", stays)
     for main, pairs in told.items():
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
@@ -1078,9 +1083,8 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     front = env.is_front if hasattr(env, "is_front") else None
     queue = _silence.queued(items, now, env)      # read once for the pass
     same, anchored = _same_session(), _anchored_check()
-    try:
-        for gid, gate in _hi.skips(items, now, front, queue, same, _hi.tell_enabled()):      # which gate left an item with an idle line alone: one journal line per item and gate an hour, no message (a front agent's item the tell covers is no skip)
-            _balance_log_once(gid, "idle:" + gate, now, f"audit: {_gh.shown(gid)} idle line, left alone: {gate}")
+    try:      # which gate left an item with an idle line alone: one journal line per item and gate, no message (a front agent's item the tell covers is no skip)
+        _handoff.log_skips("audit: idle", {gid: (gate, f"audit: {_gh.shown(gid)} idle line, left alone: {gate}") for gid, gate in _hi.skips(items, now, front, queue, same, _hi.tell_enabled())})
     except Exception as e:  # noqa: BLE001  — the log is no reason to lose the tell
         print(f"audit: skipped idle lines not named: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if not _hi.tell_enabled():
@@ -1237,12 +1241,12 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
     return done
 
 
-_BALANCE_LOGGED: dict[tuple[str, str], float] = {}   # (item, reason) -> when the balancer last logged it: a stay that lasts is one stderr line an hour, not one a minute
+_BALANCE_LOGGED: dict[tuple[str, str], float] = {}   # (item, reason) -> when the balancer last logged it: a lasting line of the pass is one stderr line an hour, not one a minute (an item left alone is `_handoff.log_skips`)
 BALANCE_LOG_EVERY = 3600.0
 
 
 def _balance_log_once(gid: str, key: str, now: float, line: str, every: float | None = None, force: bool = False) -> None:
-    """One stderr line for an item the balancer leaves where it is, at most once per `BALANCE_LOG_EVERY` (or `every`) per item and reason (the pass looks at the item every minute for as long as it waits); `force` writes the line
+    """One throttled stderr line of an audit pass (the pass line, a notice nobody can be sent), at most once per `BALANCE_LOG_EVERY` (or `every`) per item and reason (the pass looks at the item every minute for as long as it waits); `force` writes the line
     whatever the last one was and starts the interval afresh."""
     every = BALANCE_LOG_EVERY if every is None else every
     last = _BALANCE_LOGGED.get((gid, key))
@@ -1344,14 +1348,15 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     state_of = status or (lambda who: _state_word(who, now, snap_of()))      # "busy" / "idle" / "" (unknown, never idle): what the congested rule reads of a mover, and a builder's freedom
     rows = _hi.balance_all(items, now, minutes, front, behind, same, anchored, is_builder, state_of)
     due_ids = {g for g, _r in rows}
-    for gid in sorted(items, key=_hi._ac._num):      # why a candidate that is not due stays, once an hour per reason
+    stays: dict[str, tuple[str, str]] = {}      # gid -> (reason, line) of a candidate left where it is: logged once until the reason changes
+    for gid in sorted(items, key=_hi._ac._num):      # why a candidate that is not due stays
         if gid in due_ids:
             continue
         try:
             row, why = _hi.balance_look(items, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
             if row is None and why:
                 mover = _hi._ac._item_view(items, gid)[3]
-                _balance_log_once(gid, "why:" + why, now, f"balance: {gid} stays with {mover}: {why}")
+                stays[gid] = (why, f"balance: {gid} stays with {mover}: {why}")
         except Exception:  # noqa: BLE001  — a line of the journal never stops the pass
             continue
     def pass_line(moved_n: int) -> None:      # one line per pass: at most one per balance_minutes, at once when something moved or the builders read changed
@@ -1362,6 +1367,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
         except Exception:  # noqa: BLE001
             pass
     if not rows:
+        _handoff.log_skips("balance", stays)
         pass_line(0)
         return []
     pane_dead = dead      # the former mover's notice is skipped only for a pane that is gone, never for a sleeper (a line to it wakes it)
@@ -1378,7 +1384,8 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     mains: dict[str, str] = {}
     for gid, row in rows:
         if len(moved) >= _hi.BALANCE_MAX_PER_TICK:
-            break
+            stays[gid] = ("cap", f"balance: {gid} stays with {row['mover']}: this pass has moved its limit")
+            continue
         try:
             project = row["project"]
             if project not in builders:
@@ -1405,12 +1412,12 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             if row["kind"] == "congested":      # a free builder only (no open item, a pane, idle by the snapshot): none free, the item stays and the pass looks again next minute
                 to, skipped = _hi.pick_free_why(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
                 if not to:
-                    _balance_log_once(gid, "congested", now, f"balance: {gid} stays with {row['mover']}: it holds {len(row['held'])} started items, but no builder is free" + (f" ({', '.join(skipped)})" if skipped else ""))
+                    stays[gid] = ("congested", f"balance: {gid} stays with {row['mover']}: it holds {len(row['held'])} started items, but no builder is free" + (f" ({', '.join(skipped)})" if skipped else ""))
                     continue
             else:
                 to = _hi.pick_least(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
             if to and row["kind"] != "congested" and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, same), _hi.load_of(load, row["mover"], same)):
-                _balance_log_once(gid, "load", now, f"balance: {gid} stays with {row['mover']}: no builder has few enough open items")      # silent otherwise: a spread that is as good as it can be is no news
+                stays[gid] = ("load", f"balance: {gid} stays with {row['mover']}: no builder has few enough open items")      # silent otherwise: a spread that is as good as it can be is no news
             elif to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due and still with the mover it was found with; the record goes on the metadata the move saves
                     cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
@@ -1432,7 +1439,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                 gone.append((row["mover"], gid, to))
                 print(f"balance: {gid} {row['kind']}, moved from {row['mover']} to {to}", file=sys.stderr, flush=True)
             elif not _hi.balance_others(builders[project], row["mover"], row["tried"], same, front, project):
-                _balance_log_once(gid, "alone", now, f"balance: {gid} stays with {row['mover']}: no other builder to move it to")      # a mover that is the only builder has nobody to lose: no note, no message
+                stays[gid] = ("alone", f"balance: {gid} stays with {row['mover']}: no other builder to move it to")      # a mover that is the only builder has nobody to lose: no note, no message
             else:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
@@ -1469,5 +1476,6 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                         + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall_summary")
         except Exception as e:  # noqa: BLE001
             print(f"balance: {main} not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    _handoff.log_skips("balance", stays)
     pass_line(len(moved))
     return moved

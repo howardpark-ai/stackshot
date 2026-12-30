@@ -434,6 +434,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     _stamp_svc._phase_stamp(gid, item)      # last, once the fields are final: the phase the board shows the item as (alive or waiting) is stored beside the fields it is read from
     _stamp_last_activity(item, before, writer, author, activity)      # the last-activity record takes the same signals, with the words for them
     _measures.stamp(gid, before, item, time.time(), lambda: settled(gid, before, before))      # when something was put to a member and when it left their move (asked_at, decided_at)
+    _vm.mark(gid, before, item)      # for a VM-held key's write: whose key wrote the ask, and a question written again is put to the member anew
     _ip.stamp(item.get("metadata"))      # and the project's permanent id beside the page it is filed on (a key that names a project sets it)
     _cstore._write_item(p, item)
     _recheck.on_save(gid, before, item)      # a close or a new subject is queued for the line recheck; never raises

@@ -239,6 +239,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         keys = [k.strip() for k in str(params.get("key") or "").split(",") if k.strip()]
         if not keys or len(keys) > 20:
             return 400, "text/plain", "key = the session's name, or its name and transcript id separated by a comma"
+        if _scope.board_held() and not _scope.takes_every(_scope.CALLER.get(), keys):      # the whole call, so a key of another's is never half answered
+            return 403, "text/plain", "key = sessions this machine takes lines for"
         asked = [k for k in keys if _scope.own(k)] if _held() else keys
         return 200, "application/json", json.dumps({**_inbox_holds.waiting(asked), "keys": keys}, ensure_ascii=False)
     if what == "requests":              # the items filed from a handoff message, open and lately closed (service/request_item.py)
@@ -392,7 +394,7 @@ _ROLE_MOVER, _ROLE_THEN, _ROLE_NEEDS = "mover", "then", "needs"     # the values
 _VIEW_TTL = 30.0        # s: the longest a board view is served whatever else holds. A backstop only: the files are in the stamp, the dates the rows read in `valid_until` (`_next_edge`, `_clock_edge`) and the queue map is compared at each read; no input is left to this bound
 _VIEW_FRESH_NS = 200_000_000   # a file written within this long before its stamp is read could be written again with the same stamp: such a view is never kept
 _VIEW_KEYS_MAX = 512    # the answers kept per view, one per asking session; a view that has this many serves the others without keeping them
-_VIEW_BUILD = threading.Lock()      # one rebuild at a time: a reader that finds the view stale waits here, then looks again (a hit never takes it)
+_VIEW_BUILD = threading.Lock()      # one look at the store at a time (`_items_view`)
 _VIEW: dict[str, "_ItemsView | None"] = {"v": None}
 _EDGE_FIELDS = ("until", "wake", "ask_by")      # the metadata fields that hold a date the model, the dated-wait rule or a relay's ask-by day reads against the clock
 
@@ -571,22 +573,57 @@ def _items_pass(stamp: frozenset) -> _ItemsView:
     return _ItemsView(stamp, now, nm, ctx, entries, queue, queue_on, edge)
 
 
+class _Look:
+    """One look at the store on behalf of every ask that joined it before it began: the view it found or built (None until it has one, and for good when it failed)."""
+    __slots__ = ("done", "view")
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.view: _ItemsView | None = None
+
+
+_LOOK_JOIN = threading.Lock()                       # guards `_NEXT_LOOK`
+_NEXT_LOOK: dict[str, _Look | None] = {"v": None}   # the look that has not begun yet, which an ask arriving now joins
+
+
 def _items_view() -> _ItemsView:
-    """The view of the board as it stands: the kept one while it holds (`_ItemsView.holds`), else one new scan (one at a time: the readers that arrive meanwhile wait for it and take it). The stamp is read before the scan,
-    so a write during the scan reads as a change at the next call. A view built from a file written within `_VIEW_FRESH_NS` of that read is served but not kept."""
-    stamp, _newest = _board_stamp()
+    """The view of the board as it stood at some moment after this ask arrived. Asks share a look (the store's stat and, when the kept view no longer holds, one new scan), one look at a time: an ask joins the one
+    that has not begun, its first ask makes it once the look before it has ended, and it then takes no more. So a burst costs at most the look under way and one after it, also while the board is being written and no
+    view is kept, and no ask is answered from a stat taken before it arrived. A look that fails leaves its asks to look again."""
+    while True:
+        with _LOOK_JOIN:
+            look = _NEXT_LOOK["v"]
+            first = look is None
+            if first:
+                look = _NEXT_LOOK["v"] = _Look()
+        if first:
+            try:
+                with _VIEW_BUILD:
+                    with _LOOK_JOIN:
+                        _NEXT_LOOK["v"] = None
+                    look.view = _current_view()
+            finally:
+                with _LOOK_JOIN:
+                    if _NEXT_LOOK["v"] is look:
+                        _NEXT_LOOK["v"] = None
+                look.done.set()
+        else:
+            look.done.wait()
+        if look.view is not None:
+            return look.view
+
+
+def _current_view() -> _ItemsView:
+    """The kept view while it holds (`_ItemsView.holds`), else one new scan; under `_VIEW_BUILD`. A write by any process shows in the stamp (each file's name, mtime, size and inode). The stamp is read before the scan,
+    so a write during the scan reads as a change at the next look. A view built from a file written within `_VIEW_FRESH_NS` of that read is served to the asks of this look but not kept."""
+    stamp, newest = _board_stamp()
     v = _VIEW["v"]
     if v is not None and v.holds(stamp, time.time()):
         return v
-    with _VIEW_BUILD:
-        stamp, newest = _board_stamp()
-        v = _VIEW["v"]
-        if v is not None and v.holds(stamp, time.time()):
-            return v
-        t_ns = time.time_ns()
-        v = _items_pass(stamp)
-        _VIEW["v"] = v if t_ns - newest >= _VIEW_FRESH_NS else None
-        return v
+    t_ns = time.time_ns()
+    v = _items_pass(stamp)
+    _VIEW["v"] = v if t_ns - newest >= _VIEW_FRESH_NS else None
+    return v
 
 
 def _scope_ctx() -> tuple[dict, dict, dict]:

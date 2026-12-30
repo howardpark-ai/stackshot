@@ -94,8 +94,8 @@ from stackshot.web import publish as _web_publish
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.service import telling
-from stackshot.service import handoff as handoff_svc
-handoff_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
+from stackshot.service import handoff_read as hread_svc
+hread_svc.CLI_SESSIONS = T / "cli"; (T / "cli").mkdir()
 def pane(who):
     """The CLI's own registry row of a pane on this box, which the presence test reads the session id from."""
     (T / f"cli/{os.getpid()}-{who}.json").write_text(json.dumps({"pid": os.getpid(), "kind": "interactive", "sessionId": ID[who], "name": who, "status": "idle", "startedAt": int((time.time() - 7200) * 1000),

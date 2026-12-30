@@ -411,7 +411,7 @@ def part_sala_absent():
             # ---- 4. a page render names no session and links to no fleet tool
             st, page = get(f"/items/{item}")
             check(f"[{label}] the item page renders and names no session (a member reads none)", st == 200 and OWNER not in re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.S) and UUID not in page, (st, [m.group(0) for m in re.finditer(r".{60}(?:%s|%s).{40}" % (OWNER, UUID), page)][:4]))
-            check(f"[{label}] the item page: no link to a fleet tool, no sala, no decoy link", "fleet-tool.invalid" not in page and "sala" not in page.lower(), [m.group(0) for m in re.finditer(r".{30}sala.{30}", page, re.I)][:3])
+            check(f"[{label}] the item page: no link to a fleet tool, no sala, no decoy link", "fleet-tool.invalid" not in page and "sala" not in page.replace(socket.gethostname(), "").lower(), [m.group(0) for m in re.finditer(r".{30}sala.{30}", page, re.I)][:3])   # the item names the host it was filed on, whose own name is not a fleet tool's
             st, page = get("/projects/alpha")
             page = page.replace("SalaAttach", "")        # the attach module the project page inlines names its own script object SalaAttach; that is not a fleet tool
             check(f"[{label}] the project page renders; its session names carry no link", st == 200 and OWNER in page and not re.search(rf'<a [^>]*>\s*{re.escape(OWNER)}', page)

@@ -102,7 +102,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
 )
-BOARD_FILE_ONLY = ("vm_github",)                          # read from the board's own file alone, never from an included base (service/vm_github.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post")             # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -1233,6 +1233,9 @@ TERMINAL_FALLBACK_PROJECT = Setting("terminal", "fallback_project", "", _text)
 CANVAS_IMPORT = Setting("canvas", "import", False, _true)
 CANVAS_WRITE = Setting("canvas", "write", False, _true)
 FOR_YOU_SLACK_COMMAND = Setting("for_you", "slack_command", "", _text)
+SLACK_POST_AGENT = Setting("slack_post", "agent", "", _text)
+SLACK_POST_CHANNELS: Setting[Any] = Setting("slack_post", "channels", {}, _as_is)      # judged by service/slack_post.py
+SLACK_POST_TOKEN_FILE = Setting("slack_post", "token_file", "", _text)
 STEP_PROOF_LIVE: Setting[bool | None] = Setting("step_proof", "live", None, lambda v, _: None if v is None else bool(v))   # None: the first pass is dry, the next ones act
 CHECK_GITHUB_MINUTES = Setting("check", "github_minutes", 5.0, _from_zero)
 STALE_WAITS_MODE = Setting("stale_waits", "mode", "report", lambda v, default: _text(v, default).lower())
@@ -1273,7 +1276,11 @@ AGENT_STATE_SHARED_PATH = Setting("agent_state", "shared_path", "", lambda v, de
 UI_LOCALE_DIR: Setting[Any] = Setting("ui", "locale_dir", None, _as_is)
 UI_DRIVE_SCHEME: Setting[Any] = Setting("ui", "drive_scheme", "", _as_is)      # judged by core/drive_open.py
 JOB_GAP_REPOS: Setting[dict[str, Any]] = Setting("job_gap", "repos", {}, _as_table)
-VM_GITHUB_MACHINE = Setting("vm_github", "machine", "", lambda v, _: str(v or "").strip())      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
+def _vm_machines(v: Any, _: Any) -> tuple[str, ...]:      # one machine token's name, or a list of them
+    return tuple(dict.fromkeys(n for x in (v if isinstance(v, list) else [v]) if (n := str(x or "").strip())))
+
+
+VM_GITHUB_MACHINE: Setting[Any] = Setting("vm_github", "machine", (), _vm_machines)      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
 VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
 VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
 VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
@@ -1387,7 +1394,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       AUTOSPAWN_ENABLED, AUTOSPAWN_IDLE_MINUTES, AUTOSPAWN_BUSY_OVER, AUTOSPAWN_PER_PROJECT, AUTOSPAWN_TOTAL, AUTOSPAWN_PER_PASS, AUTOSPAWN_SALA,
                                       AUTOSPAWN_ESCALATE_PROJECT, AUTOSPAWN_SALA_TIMEOUT, JOB_ALERT_PROJECTS, JOB_ALERT_INTERVALS, JOB_ALERT_FALLBACK_PROJECT, JOB_ALERT_GRACE_MINUTES,
                                       SAID_TRANSCRIPTS, SAID_INJECTED_MARKER, SAID_INJECTED_PREFIXES, SAID_INJECTED_PHRASES, TERMINAL_FALLBACK_PROJECT, CANVAS_IMPORT, CANVAS_WRITE,
-                                      FOR_YOU_SLACK_COMMAND, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
+                                      FOR_YOU_SLACK_COMMAND, SLACK_POST_AGENT, SLACK_POST_CHANNELS, SLACK_POST_TOKEN_FILE, STEP_PROOF_LIVE, CHECK_GITHUB_MINUTES,
                                       STALE_WAITS_MODE, STALE_WAITS_KEEPER, STALE_WAITS_NEVER_CLOSE, STALE_WAITS_MAX_CALLS, STALE_WAITS_MODEL, ANCHORS_OFFERS,
                                       CALLER_KEYS_ITEM_PROJECT, GLOSSARY_TERMS, IDLE_PARK_DAYS, REGISTRY_SNAPSHOT_MAX_AGE, MACHINES_PANEL_LATEST_LOOKUPS, MACHINES_PANEL_PACKAGES,
                                       PORTAL_ACCOUNT_ID, PORTAL_SERVER_ID, PORTAL_TOKEN_FILE, PORTAL_CATALOG_FILE, PORTAL_CATALOG_COMMIT, CLOSE_REASON_MAX,
@@ -1640,6 +1647,13 @@ def web_client_api_under_name() -> bool:
     """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
     BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
     return WEB_CLIENT_API_UNDER_NAME.value()
+
+
+def vm_token_held(machine: str, cfg: dict[str, Any] | None = None) -> bool:
+    """Whether the server holds `machine`'s token as a VM's board token on every call: [vm_github] names it and the board serves its client API at its own name. A call that came in by that name holds every
+    token, whatever this says (service/member_scope.py `_board_only`)."""
+    return (machine in VM_GITHUB_MACHINE.read(VM_GITHUB_MACHINE.raw(cfg), ())
+            and WEB_CLIENT_API_UNDER_NAME.read(WEB_CLIENT_API_UNDER_NAME.raw(cfg), False))
 
 
 def path_prefix_notes(cfg: dict[str, Any] | None = None) -> list[str]:

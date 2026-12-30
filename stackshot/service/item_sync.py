@@ -23,6 +23,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import members as _members
 from stackshot.core import front_pick as _fp
+from stackshot.core.text import one_line
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
@@ -74,7 +75,7 @@ def _itemsync_text(body: dict[str, Any], key: str) -> tuple[str, str]:
         return "", f"{key} is text"
     if any(ord(c) < 32 or ord(c) == 127 for c in raw):
         return "", f"{key} is one line, with no control character"
-    return " ".join(raw.split()), ""
+    return one_line(raw), ""
 
 
 def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

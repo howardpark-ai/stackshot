@@ -37,9 +37,8 @@ for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "b
 from stackshot.core import config as _cfg
 from stackshot.web import server
 from stackshot.web import app as _webapp
-from stackshot.web.auth import signin as _signin
 
-_signin._ui_client_id = lambda: "test-client"
+_env.client_id()
 _env.sign_in("google")
 app = server.mcp.http_app()
 

@@ -90,7 +90,7 @@ fresh(); v = H.refresh(); h = html_of(v); s, p = block(h, "stackshot"), block(h,
 check("the running hosted jobs: the PR linked, the job's own name with its shard, the minutes running",
       'href="https://github.com/example-owner/stackshot/pull/1455"' in s and "stackshot · PR 1455" in s and all(w in text(s) for w in ("web-shard 7 of 8 Running stackshot · PR 1455 · 4m", "web-shard 8 of 8 Running stackshot · PR 1455 · 1m")), s)
 check("…the longest-running first; a completed job and a self-hosted job are left out", s.index("web-shard 7 of 8") < s.index("web-shard 8 of 8") and "local-only" not in s and "lint" not in s and "heavy-local" not in s, s)
-check("a queued hosted job: the merge queue's PR and how long it has waited", "unit Queued stackshot · PR 1460 merge queue · waiting 2m" in text(s), text(s))
+check("queued hosted jobs are a count with the longest wait, not rows", "1 waiting · longest 2m" in text(h) and "1460" not in h and "Queued" not in h, text(h))
 check("N of limit: the free plan's 20, over the running jobs of the owner's listed repos (2 of 20)", h.count("2 of 20 hosted jobs running") == 1 and h.count('<tr class="rhrow">') == 1, text(h))
 check("a repo with no hosted job says so in one quiet line", "No hosted job is running or queued." in p, p)
 check("public repo: the month's minutes, free", "98,813 minutes this month, free (public repository)" in text(s), text(s))
@@ -189,7 +189,7 @@ for ro in (False, True):
             check("…every GitHub call it made was a read (the reader has no other verb) of the paths above", paths_ok(), CALLS)
     finally:
         _ro._reload_for_test(False)
-check("the row's CSS is in the page", ".rn.queued .rdot" in live_page and ".rhj a" in live_page, None)
+check("the row's CSS is in the page", ".rhj a" in live_page, None)
 
 # ---- a restarting runner's time offline, in the request's language (the snapshot's stored reason stays English)
 real_t = _i18n.t
@@ -202,7 +202,7 @@ check("a restarting runner says its time offline from the catalog, not the store
 
 # ---- 6. the catalog
 keys = [k for k in json.load(open(os.path.join(STACK, "stackshot/web/i18n_catalog.json"), encoding="utf-8")) if k.startswith("runners.hosted.")]
-check("the new words are in the catalog (17 keys)", len(keys) == 17, keys)
+check("the new words are in the catalog (16 keys)", len(keys) == 16, keys)
 
 print(("ok" if not fails else "FAILED") + f": runners_hosted scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
 sys.exit(1 if fails else 0)

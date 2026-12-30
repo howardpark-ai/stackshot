@@ -40,6 +40,10 @@ carries `repo`, the canonical address of the stackshot repository; a clean, idle
 address (fetching from it first), and a clean, idle box whose history is not the server's (a rewrite) saves a rollback branch
 `legacy-<short sha>` at its HEAD and moves to the server's commit with `git reset --keep`. A dirty or busy box is still refused.
 
+Puller 17: a box whose sessions never stop is never idle. The server names such boxes in `[client] self_update_live`, and its
+`current` to one of them carries `live: true`: the fast-forward then does not wait for the box to be idle. A repo move and the
+`reset --keep` recovery still do.
+
 Puller 12: a box whose server runs on another machine can keep the server's published state files current for the readers on this
 box (hooks, the session manager, its web page), which read them straight from the state folder. With `[client] mirror_server_state = true` (default
 false: one box is unchanged) every successful poll, at most every MIRROR_MIN_GAP seconds, also reads the server's `roles` and `state-files` answers
@@ -101,7 +105,7 @@ _agentbox.LOCAL_ONLY = True
 # Provision on the Windows boxes restarts the puller task when this differs from the log's last `puller <v>: polling` line: bump it whenever running pullers must pick a change up.
 # From 8 on a running puller notices the change itself and reloads (see "Reloading"); a puller older than 8 still needs that one restart.
 # A change to _entry, _fresh, RELOAD or _RELOAD_FILES itself takes effect only after a real restart (the running loop is the old one).
-VERSION = "15"
+VERSION = "17"
 WINDOWS = os.name == "nt"
 RELOAD = "reload"          # main()'s answer when the checkout's VERSION is not the one loaded: _entry runs the file afresh
 RELOAD_MIN_GAP = 600.0     # a reload at most this often (s): a file that keeps differing cannot make a loop
@@ -389,6 +393,25 @@ def sessions(reg: str, only: list[str] | None = None) -> list[dict]:
     return list(best.values())
 
 
+def sleepers(only: list[str] | None = None) -> dict[str, str]:
+    """transcript uuid → the time it went to sleep, for the sessions this machine's fleet tool has put to sleep (puller 16): one marker file each,
+    <its state dir>/sleeping/<uuid>, holding `<ISO-Z time> <name>`; SALA_SLEEP_DIR names another folder. A sleeper has no process, so sessions() does not list it. {} with no such folder."""
+    folder = os.environ.get("SALA_SLEEP_DIR") or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "salamander", "sleeping")
+    out = {}
+    for f in glob.glob(os.path.join(folder, "*")):      # no dot files: a mark half written is one
+        sid = os.path.basename(f).lower()
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                words = fh.readline().split(maxsplit=1)
+            at = words[0] if words else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(f)))
+        except OSError:      # the session woke while this read
+            continue
+        if only and sid not in only and (len(words) < 2 or words[1].strip() not in only):
+            continue
+        out[sid] = at
+    return out
+
+
 _STOPPED: dict[str, tuple[tuple, str]] = {}   # transcript uuid → (the file's signature, why it looks stopped): a transcript is read again only when it changed
 
 
@@ -504,6 +527,9 @@ def gbrain_version() -> str:
 #            On Windows only the CLI's own claude.exe counts (the executable the helper resolves for `claude --version`), not
 #            Claude Desktop's; the router's own call is skipped. A tool that fails or times out means busy, with the reason logged.
 #            Asked again right before the merge: a box that became busy in the meantime is left alone, and no failure is recorded.
+#   live     `current.live` ([client] self_update_live names this box, for one whose sessions never stop): the plain fast-forward
+#            does not ask for idle. Everything else still does: the repo move, and any HEAD that no fast-forward reaches (the
+#            `reset --keep` recovery). A dirty checkout is still refused, and either `self_update = false` still wins.
 #   once     a target commit is tried once, then again after 1 h, 4 h, and once a day (_BACKOFF): a failure is reported, never
 #            looped; a new target starts afresh.
 #   how      `git fetch origin`, then `git merge --ff-only <the server's commit>` (a dirty checkout is refused). The
@@ -780,7 +806,8 @@ def _settle(current: dict) -> None:
 
 
 class _Busy(Exception):
-    """The box became busy between the idle check and the merge: nothing was done, and it is not a failure."""
+    """The box is busy where the move needs it idle (it became so between the idle check and the merge, or it is a live box and the
+    move is no plain fast-forward): nothing was done, and it is not a failure."""
 
 
 def _target_compiles(to: str) -> str:
@@ -852,6 +879,11 @@ def _origin_url() -> str:
     return out if rc == 0 else ""
 
 
+def _moved(want: str, have: str) -> bool:
+    """Whether the server's address `want` names another repository than origin's `have`: a repo move the box has yet to take."""
+    return bool(want) and _address_ok(want) and not (have and _repo_id(have) == _repo_id(want))
+
+
 def _clean() -> str:
     """Why the checkout is not clean, "" when it is: a tracked file edited, or a merge, rebase, cherry-pick, revert or bisect in progress
     (read-only: never the index lock from under a session's git). Untracked files are git's to refuse at the move."""
@@ -918,10 +950,8 @@ def _take_repo(want: str, to: str = "") -> tuple[bool, str]:
     (_BACKOFF, keyed on this address: once, then 1 h, 4 h, daily), also when the failure is an authentication error: until then the
     last reason is the answer, with no network call. The caller has checked that the box is clean and idle."""
     want = str(want or "").strip()
-    if not want or not _address_ok(want):
-        return False, ""
     have = _origin_url()
-    if have and _repo_id(have) == _repo_id(want):
+    if not _moved(want, have):
         return False, ""
     tried = _state()["tried"]
     if not _due(_REPO_WHAT, want):
@@ -1050,17 +1080,21 @@ def _stranded(to: str) -> tuple[str, str]:
     return "no", ""
 
 
-def _update_checkout(to: str, still_idle=None, repo: str = "") -> tuple[bool | None, str, bool]:
+def _update_checkout(to: str, still_idle=None, repo: str = "", live: bool = False) -> tuple[bool | None, str, bool]:
     """Move the whole of CHECKOUT to the server's commit → (ok, reason, restart needed: True after every update); ok
     None when there is nothing to do (the checkout is ahead already, on main). A dirty checkout is refused: a box someone
     works on is not moved under them. `repo`: the address the server publishes; a box whose origin is another repository takes it
     first (_take_repo). A checkout whose history is not the server's (not in origin/main) is saved as a rollback branch and moved
     with `reset --keep` (_stranded, _save_legacy); one that diverged inside origin/main is refused. The target is compiled from git before the tree is touched (a commit whose puller code does
     not compile is refused, HEAD untouched); `still_idle()` (→ why not, "" when idle) is asked right before the merge, and a box
-    that became busy raises _Busy; a merge that fails, or whose result does not compile, is rolled back to the old HEAD (reset --keep: local edits stay)."""
-    why = _clean()                             # never the index lock from under a session's git
+    that became busy raises _Busy; a merge that fails, or whose result does not compile, is rolled back to the old HEAD (reset --keep: local edits stay).
+    `live` (the server lists this box): a plain fast-forward does not ask `still_idle()`; a repo move and every HEAD that is not behind `to` still do."""
+    idle = still_idle or (lambda: "")
+    why = _clean()                             # a box someone has edited is not moved, busy or not
     if why:
         return False, why, False
+    if live and _moved(str(repo or "").strip(), _origin_url()) and (why := idle()):
+        raise _Busy(f"a repo move waits for an idle box: {why}")
     _, why = _take_repo(repo, to)              # the repo moved: the new address, fetched from before it is kept
     if why:
         return False, why, False
@@ -1074,6 +1108,8 @@ def _update_checkout(to: str, still_idle=None, repo: str = "") -> tuple[bool | N
     lagging = not ahead and _git(["merge-base", "--is-ancestor", "HEAD", to], 20)[0] == 0
     recover = False
     if not lagging:                            # ahead of the server's commit, or diverged from it: left alone on main, moved onto the server's line when off main
+        if live and (why := idle()):           # asked before _stranded, which fetches: a busy live box must not fetch at every poll
+            raise _Busy(f"no plain fast-forward, waiting for an idle box: {why}")
         state, why = _stranded(to)
         if state == "unknown":                 # nothing is remembered as ahead: the backoff tries again
             return False, why, False
@@ -1089,7 +1125,7 @@ def _update_checkout(to: str, still_idle=None, repo: str = "") -> tuple[bool | N
     rc, old, err = _git(["rev-parse", "HEAD"], 20)
     if rc != 0 or not re.fullmatch(r"[0-9a-f]{40}", old):
         return False, err or "git rev-parse HEAD failed", False
-    why = still_idle() if still_idle else ""
+    why = idle() if recover or not live else ""
     if why:                                    # the status, the fetch and the checks above took time: a session may have started since
         raise _Busy(why)
     why = _ignored_in_the_way(to)              # before the rollback branch and the move: nothing is changed for a file the move would silently replace
@@ -1143,24 +1179,26 @@ def keep_current(current, recs: list[dict], dry: bool = False, recheck=None) -> 
         if not todo:
             return None
         rc = None
+        live = current.get("live") is True         # the server lists this box ([client] self_update_live): a fast-forward does not wait for idle
         for what, frm, to in todo:
             if dry:
-                why = busy(recs)
-                print(f"would update {what} {_short(frm)} → {_short(to)}" + (f", but not now: {why}" if why else " now (the box is idle)")
+                why = "" if live else busy(recs)
+                now = " now (a fast-forward here does not wait for idle)" if live else " now (the box is idle)"
+                print(f"would update {what} {_short(frm)} → {_short(to)}" + (f", but not now: {why}" if why else now)
                       + ("" if _due(what, to) else " (waiting out the backoff after an earlier try)"), flush=True)
                 continue
             if not _due(what, to):                 # in its backoff: the process check is not run on every poll
                 continue
-            why = busy(recs)
+            why = "" if live else busy(recs)
             if why:
                 if _SAID.get((what, to)) != why:
                     _SAID[(what, to)] = why; print(f"update {what} {_short(frm)} → {_short(to)}: waiting, {why}", flush=True)
                 continue
             try:
-                ok, reason, restart = _update_checkout(to, lambda: busy(recheck() if recheck else recs), str(current.get("repo") or ""))
+                ok, reason, restart = _update_checkout(to, lambda: busy(recheck() if recheck else recs), str(current.get("repo") or ""), live)
             except _Busy as b:                 # not a failure: nothing was done, no attempt is recorded, the next poll asks again
                 if _SAID.get((what, to)) != str(b):
-                    _SAID[(what, to)] = str(b); print(f"update {what} {_short(frm)} → {_short(to)}: waiting, {b} (became busy before the merge)", flush=True)
+                    _SAID[(what, to)] = str(b); print(f"update {what} {_short(frm)} → {_short(to)}: waiting, {b}" + ("" if live else " (became busy before the merge)"), flush=True)
                 continue
             if ok is None:
                 if _SAID.get((what, to)) != reason:
@@ -1231,7 +1269,7 @@ def once(reg: str, only: list[str] | None, wait: float, dry: bool = False) -> in
     by = {str(r.get("sessionId")).lower(): r for r in recs}
     body = {"sessions": report(recs), "facts": {"claude": cli_version(recs), "gbrain": gbrain_version(), "platform": sys.platform, "puller_version": VERSION,
                                                "stackshot": head(), "stackshot_version": _version.read(CHECKOUT) or "", "updates": attempts(), **slot_facts()},
-            "wait": 0 if dry else wait, "partial": bool(only)}
+            "wait": 0 if dry else wait, "partial": bool(only), "sleeping": sleepers(only)}
     global _IN_POLL
     _IN_POLL = True
     try:

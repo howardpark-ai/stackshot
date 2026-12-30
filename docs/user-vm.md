@@ -44,6 +44,12 @@ A VM of 4 CPUs, 8 GB and 100 GB is `--cpus 4 --memory 8192 --os-disk 30 --data-d
   `--no-keys` cannot be combined with `--restore-from`: a copy can hold credential files, and `create` refuses the pair.
   A VM made with `--no-keys` takes no sign-ins either: `create` and `rebuild` refuse `--signins` for it.
 - A fixed address on a private network of its own. The host runs no DHCP or DNS for it; the guest asks public resolvers.
+- The programs the agents run on, installed by the first boot of each system disk, so a `rebuild` installs them again: `tmux`, `python3`,
+  `git`, `caddy` and `ttyd` from Ubuntu's archive; `claude` from Anthropic's apt repository at a pinned version, its signing key checked
+  by SHA-256; `uv` from its release archive, checked by SHA-256. No install script of another party runs. The same first boot turns
+  off the services the `caddy` and `ttyd` packages start and, after the installs, turns lingering on for the account, so that no unit of the
+  account starts at boot without `claude` and `uv`. A failed download leaves cloud-init in
+  error (`/var/log/cloud-init-output.log`), and `vm/start.py` names what is missing.
 
 ## The VM's sign-ins
 
@@ -54,8 +60,12 @@ have no way into each other: whoever runs them carries one folder across.
    guest and the VM's host both reach it.
 
    ```
-   python3 vm/keys.py issue --machine VM --member NAME --agent A --agent B --url URL --bundle DIR
+   python3 vm/keys.py issue --machine VM --member NAME --front A --back B --url URL --bundle DIR
    ```
+
+   `--front` and `--back` are the member's two agents. The board's config needs `[agent_keys] mode` set to `"observe"` or
+   `"enforce"` ([Agent keys](configuration-integrations.md#agent-keys-agent_keys-mode)). A new board has it `"off"`, and
+   `issue` refuses with `[agent_keys] mode is off here`.
 
 2. Carry DIR to the VM's host as the secret it is, its modes kept (folders 700, files 600), and delete the copy on the board's host.
 3. `sudo vm/create.py create VM ... --signins DIR --apply` (or `rebuild`). Before anything is changed it asks the board whether the
@@ -71,10 +81,14 @@ The VM's host keeps the token and the address beside `vm.json` (root, mode 600).
 token and the keys, mode 600: `user-data` is root's, and so is the seed while the guest is off, but while it runs libvirt gives the
 seed to the hypervisor's account (below). To end the sign-ins, on the board's host: `python3 vm/keys.py revoke --machine VM`.
 The two keys work only while the VM's token is on the board's record, so `client.py revoke` or a `mint --rotate` of it stops them too.
+A key issued again by hand (`agent_keys.py issue`) stays tied to that token, and once the token is ended none is issued until
+`agent_keys.py revoke AGENT`.
 
 - `remove` and `rebuild` go on only once the board refuses the VM's token, so end the sign-ins first. A board that does not answer,
-  or answers anything else, is no refusal, and neither is a board that cannot read its token record. If that board is gone for good,
-  delete `client.token` and `client.url` in the VM's folder.
+  or answers anything else, is no refusal, and neither is a board that cannot read its token record. The board calls a token ended only
+  when it got a `Bearer` value of the exact shape `client.py mint` makes and its record holds no such token. So a proxy that drops the
+  header, cuts the token, adds to it or sends another scheme ends nothing; one that puts another token of that shape in its place is
+  not told from an ended token. If that board is gone for good, delete `client.token` and `client.url` in the VM's folder.
 - A rebuild keeps the data disk, and with it whatever copies of the old sign-ins the account holds: they are dead once ended. For new
   ones, run `issue` again after `revoke` and give the folder to `rebuild --signins`.
 - A VM that moved to another host keeps its sign-ins: remove the copy left behind with `remove --moved`, which asks nothing.
@@ -83,23 +97,25 @@ The two keys work only while the VM's token is on the board's record, so `client
 ## The member's two agents
 
 A member's board has two agents, `NAME-cos` (front) and `NAME-cos-back`, which run in the member's VM on the member's own Claude
-sign-in. The two keys are issued for those names (`--agent NAME-cos --agent NAME-cos-back` above). `vm/keys.py issue` refuses a
+sign-in. The two keys are issued for those names (`--front NAME-cos --back NAME-cos-back` above). `vm/keys.py issue` refuses a
 name that this board does not hold as the member's: a board whose record only names its front and back agents holds the front and
 not the back, unless the members file lists both under the member's `agents`.
 
-In the guest, as the account that runs everything, with the agent software (salamander) and `claude` installed and a checkout of
-this repository:
+In the guest, as the account that runs everything:
 
 ```
+git clone https://github.com/howardpark-ai/stackshot ~/stackshot
 claude auth login --claudeai
-python3 vm/agents.py --board NAME
+python3 ~/stackshot/vm/agents.py --board NAME
+python3 ~/stackshot/vm/start.py --board NAME --email ADDRESS --origin https://HOST
 ```
+
+The account has no SSH key: `maint` reaches it with `sudo -u ACCOUNT -i`.
 
 `vm/agents.py` makes `~/cos/front` and `~/cos/back` and puts the two keys in `<XDG state>/salamander/agent-keys/`, mode 600, where
 salamander reads placed keys. It refuses, with nothing written, until `claude auth status` reports a claude.ai login, and when the
 sign-ins hold other keys than these two. Run it again after a `rebuild` with new sign-ins. It prints the signed-in account's address
-when `claude` gives one (check that it is yours), then salamander's member install to run (`contrib/member/install.sh`), which needs
-the member's address.
+when `claude` gives one (check that it is yours), then the `vm/start.py` command to run next. It starts no agent.
 
 It also refuses while one of these variables is set, in its own environment or in the `env` block of a settings file it checks:
 any `ANTHROPIC_*` or `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_REFRESH_TOKEN`, `CLAUDE_CONFIG_DIR`,
@@ -113,8 +129,75 @@ either is in (for a worktree, in its main checkout too), and `managed-settings.j
 `managed-settings.d/*.json` in `/etc/claude-code`. It checks only at the time it runs: not a variable that a later shell or a
 service file sets, a later change to those files, or console settings that are not yet in that copy.
 
-It starts no agent. salamander's `spawn` takes a name that a project's agents map lists, and these two are on none, so starting
-them waits on a change there.
+### Starting them
+
+`vm/start.py` takes the two values the VM cannot know: `--email`, the member's address, the only one the VM's web page lets in, and
+`--origin`, the address the member's browser opens. It refuses, with nothing changed, without either, without a claude.ai sign-in,
+before `vm/agents.py` has run, or while a program, the `~/stackshot` checkout or one of the VM's files is missing. Then:
+
+1. `stackshot client install` with the board's address and the VM's token, read from its file. A puller that cannot be installed
+   stops the step here, with the installer's lines in the log.
+2. salamander, cloned to `~/salamander` at the commit `vm/start.py` names when it is not there, and its `contrib/member/install.sh`.
+   From then on salamander's daily timer moves that checkout forward.
+3. salamander's `tmux.service` and `sala-restore.service`, turned on so that the sessions come back after a restart.
+4. `sala spawn NAME-cos` and `sala spawn NAME-cos-back`, each after marking Claude Code's onboarding done and its folder trusted.
+
+It may be run again: an agent whose tmux session is there is not started again. One whose session holds no `claude` of its name (it ended,
+or waits at a question) is reported as not up, left as it is, and the exit is not 0: look with `tmux attach -t =NAME-cos`, then answer it,
+or end the session and run again. What it ran is in `<XDG state>/stackshot-vm/start.log` (mode 600); no key or token is written there or put
+on a command line. The board's record has to name the two as its front and back agents, or `spawn` refuses.
+
+### Paid through Amazon Bedrock
+
+The default is the member's own claude.ai sign-in, and Bedrock is refused. To pay through Amazon Bedrock with the member's own
+model-only AWS user instead, whoever sets the VM up first puts that user's key in the account's `~/.aws/credentials` (mode 600),
+under a profile whose name does not hold `admin`. Nothing here places, copies or prints it: `vm/create.py --signins` does not carry it.
+Then there is no `claude auth login`:
+
+```
+python3 ~/stackshot/vm/agents.py --board NAME --bedrock-profile PROFILE --bedrock-region REGION
+python3 ~/stackshot/vm/start.py --board NAME --email ADDRESS --origin https://HOST --bedrock-profile PROFILE \
+    --bedrock-region REGION --daily-model-usd USD --model-day-start HH:MM+HH:MM
+```
+
+Both refuse, with nothing written, while the profile is not in that file, the file is open to other accounts, or one of the
+variables above or any `AWS_*` variable is set, and when a checked settings file sets one, names `awsAuthRefresh` or
+`awsCredentialExport`, or turns off the daily stop, which is a hook: `disableAllHooks`, `allowManagedHooksOnly`,
+`strictPluginOnlyCustomization` when it is `true` or lists `hooks`, and the variables `CLAUDE_CODE_SIMPLE`,
+`CLAUDE_CODE_SAFE_MODE` and `CLAUDE_CODE_RESTRICTED`. `vm/start.py` also looks for those three variables in the user service manager's environment and a
+running tmux server's, which the agents' panes take theirs from. It does not read shell startup files, and checks only at the
+time it runs. The four Bedrock options of `vm/start.py` go together and none has a default. It gives salamander's install
+the daily spend stop, writes the profile and region to `~/.config/salamander/config` with `SALA_LANE_FALLBACK_AUTO=off` (so
+salamander never moves the agents to a claude.ai lane by itself), and runs `sala lane default bedrock` before
+it starts an agent. Run `vm/start.py` from your own shell: salamander refuses the lane command to a Claude session. The salamander checkout must be one whose member install takes the stop without `--node`. An agent that is
+already up keeps what it was started on. Give the same options when you run it again.
+
+The daily stop is a guard against a session that runs away, and is no limit on the member. The member holds this account, so they
+can edit `~/.claude/settings.json`, take the stop out, or use the AWS key with another program. Only the AWS side bounds that: what
+the user may call (model calls only, on the models and regions you allow), an AWS budget with its alerts and actions, service
+quotas, and ending the key. salamander's [member install](https://github.com/howardpark-ai/salamander/blob/main/contrib/member/README.md)
+says what the stop counts.
+
+#### Going back to the claude.ai sign-in
+
+Running `vm/start.py` again without the Bedrock options does not switch a VM back: the default lane and the daily stop stay. In
+your own shell, sign in (`claude auth login --claudeai`), then take the lines `vm/start.py` wrote out of salamander's config and
+move the agents and the default lane:
+
+```
+sed -i '/^# >>> vm\/start.py bedrock >>>$/,/^# <<< vm\/start.py bedrock <<<$/d' ~/.config/salamander/config
+sala lane subscription-1 --all
+```
+
+Then run `vm/start.py` without the Bedrock options, and take the stop out by running salamander's install again with the
+arguments it has just saved:
+
+```
+mapfile -t args < ~/.config/sala-member/install-args
+~/salamander/contrib/member/install.sh "${args[@]}" --daily-model-usd off
+```
+
+Last, remove the key from `~/.aws/credentials` and end it in AWS.
 
 ## A stopped VM's disks
 
@@ -158,6 +241,18 @@ filter the host's own outbound traffic: any account on the host can reach every 
 
 The list of the host's own networks is read at create time. If the host later joins a network with public addresses, remove and
 create the VM again, or add the range to the set in `firewall.nft` and restart the unit.
+
+### Changing the server address, or letting one VM call another
+
+```
+sudo vm/create.py firewall NAME [--server IP:PORT] [--calls VM]... [--called-by VM]... [--no-peers] [--apply]
+```
+
+It makes the VM's rules again and loads them; the guest is not restarted. `--server` replaces the one server address. No VM reaches
+another until both ends say so: `--calls B` on A lets A's guest call B's port 22 (ssh, nothing else), and `--called-by A` on B lets it in. Each
+option replaces its list, one that is not given leaves it as recorded, and `--no-peers` empties both. The way back is the same command
+with the old address and `--no-peers`. `remove` refuses a VM that another one still names, and `adopt` refuses a record with peers.
+A `--server-name` entry in the guest's `/etc/hosts` is not rewritten.
 
 ## Setting a host up
 

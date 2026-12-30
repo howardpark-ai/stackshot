@@ -10,6 +10,7 @@ from typing import Any
 
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import silence as _silence
+from stackshot.core.text import one_line
 from stackshot.github import ghsync as _gh
 from stackshot.model import last_activity as _act
 from stackshot.model import model_guards as _mg
@@ -75,7 +76,7 @@ def _folded_in(line: str, gid: str, items: dict[str, dict[str, Any]]) -> "tuple[
         tail = re.compile(r"\s*" + _FILLER, re.I).match(text, m.end())
         for s, _e, other in _refs(text[tail.end():tail.end() + 40] if tail else ""):
             if s == 0 and other != gid and other in items:
-                return " ".join(m.group(0).lower().split()), other
+                return one_line(m.group(0).lower()), other
             break
     for m in _PHRASE_KO.finditer(text):
         if _negated(text, m.end(), True):

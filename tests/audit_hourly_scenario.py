@@ -693,7 +693,8 @@ try:
     check("21 a pane's registry row is found by its session id when the mover is named by it (the row's own name is another), and not by a name that is none of its names", by_tid is not None and by_tid[1]["sessionId"] == SID and by_name_miss is None, (by_tid, by_name_miss))
     registry("busy", sid="sess-a1", name="home-other")
     by_fixture_id = handoff_svc.handoff_pane_row("sess-a1", OTHER_ROW); other_id = handoff_svc.handoff_pane_row("sess-a2", OTHER_ROW)
-    check("21 …a neutral id (sess-a1) matches the row that carries it as its session id, another id (sess-a2) matches nothing", by_fixture_id is not None and by_fixture_id[1]["sessionId"] == "sess-a1" and other_id is None and handoff_svc.handoff_registered("sess-a1", OTHER_ROW) and not handoff_svc.handoff_registered("sess-a2", OTHER_ROW), (by_fixture_id, other_id))
+    from stackshot.service import handoff_read as hread_svc
+    check("21 …a neutral id (sess-a1) matches the row that carries it as its session id, another id (sess-a2) matches nothing", by_fixture_id is not None and by_fixture_id[1]["sessionId"] == "sess-a1" and other_id is None and hread_svc.handoff_registered("sess-a1", OTHER_ROW) and not hread_svc.handoff_registered("sess-a2", OTHER_ROW), (by_fixture_id, other_id))
 finally:
     row_path.unlink(missing_ok=True)
 

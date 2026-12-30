@@ -69,7 +69,10 @@ def anchor_scope(store: Any, gid: str, project: str = "", *, wide: bool = False)
     if not gid:
         return []
     for page in _pages(store, project):
-        for e in clean_entries(store.get(page)):
+        es = store.get(page)
+        if not (wide and page == project):      # only an entry whose `items` name this item can count: the others are not cleaned (a pass asks for every item)
+            es = [e for e in (es if isinstance(es, list) else []) if isinstance(e, dict) and isinstance(e.get("items"), list) and gid in map(str, e["items"])]
+        for e in clean_entries(es):
             if gid in (e["items"] or []):
                 _add(found, page, e, True)
             elif wide and e["items"] is None and page == project:

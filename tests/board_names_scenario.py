@@ -38,7 +38,7 @@ for ok in ("main", "brain", "barn", "team-high", "lab-dev", "ab", "a1", "a" + "b
 # ---- 2. every reserved word is refused in three cases, with the reserved reason
 MUST = ("items canvas mockup login api client files search closed projects runners audits boards static fonts favicon.svg manifest.webmanifest apple-touch-icon.png "
         "for-you landed prefs routing audit frontdoor admin new infra verify hook well-known authorize token register consent auth join mcp healthz ui "
-        "overview machines usage lane jobs find side harness board chat s").split()
+        "overview machines agents usage lane jobs find side harness board chat s").split()
 check("the reserved set holds every word the plan names", [w for w in MUST if w not in bn.RESERVED] == [], [w for w in MUST if w not in bn.RESERVED])
 check("every reserved word is lower case", [w for w in bn.RESERVED if w != w.lower()] == [])
 for w in sorted(bn.RESERVED):
