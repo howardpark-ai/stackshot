@@ -2464,6 +2464,20 @@ review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released
     [ -z "$OTHER" ] || return 0
     python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
 }
+head_check() {   # $1 = the head commit about to be queued. 0 when it may be: [release] head_check_cmd of the engine's own config (the instance's file, never the released repository's) is not set, or `<command> OWNER/REPO <head>` exits 0.
+                 # A set command that cannot be run, takes more than 15 min or exits non-zero refuses the head, and so does a config that cannot be read. The reason comes out on stdout. It is run from /, so nothing of a checkout is found by a relative name
+    local words cmd out rc
+    words="$( (cd "$ENGINE" && python3 -c 'from stackshot.core import config; print(*getattr(config, "release_head_check", lambda: [])(), sep="\n")') 2>/dev/null 9>&-)" ||
+        { echo "[release] head_check_cmd cannot be read from the engine's config"; return 1; }
+    [ -n "$words" ] || return 0
+    trace "call head_check"
+    mapfile -t cmd <<<"$words"
+    out="$(cd / && timeout 900 "${cmd[@]}" "$REPO" "$1" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-)"; rc=$?
+    [ $rc != 0 ] || { echo "head check passed for ${1:0:7} (${cmd[0]})"; return 0; }
+    out="$(printf '%s' "$out" | grep -v '^[[:space:]]*$' | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+    echo "the head check ${cmd[0]} refused ${1:0:7} (status $rc)${out:+: $out}"
+    return 1
+}
 gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
     gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
 }
@@ -2789,13 +2803,14 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     done
     [ -z "$premerged" ] || pre_note="; $premerged had been merged by an earlier run of this group and went out with it"
     [ ${#merged_prs[@]} -eq 0 ] || q_fail=pause
-    if [ -z "$OTHER" ] && [ ${#addprs[@]} -gt 0 ]; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
-        local mhead rg_out i kept=() checked=()
+    if [ ${#addprs[@]} -gt 0 ]; then   # the second review and the head check, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
+        local mhead rg_out hc_out i kept=() checked=()
         for m in "${addprs[@]}"; do
             mhead="$(gh_head "$m")"
             if [ -z "$mhead" ]; then member_fail "$m" "second review" "the PR's head cannot be read from GitHub"
-            elif rg_out="$(review_gate "$m" "$mhead")"; then kept+=("$m"); checked+=("$mhead"); [ -z "$rg_out" ] || gsay "$rg_out"
-            else member_fail "$m" "second review" "$rg_out"; fi
+            elif ! rg_out="$(review_gate "$m" "$mhead")"; then member_fail "$m" "second review" "$rg_out"
+            elif ! hc_out="$(head_check "$mhead")"; then member_fail "$m" "head check" "$hc_out"
+            else kept+=("$m"); checked+=("$mhead"); [ -z "$rg_out" ] || gsay "$rg_out"; [ -z "$hc_out" ] || gsay "$hc_out"; fi
         done
         addprs=()
         for i in "${!kept[@]}"; do   # `mq add` takes no head: each is read again right before it, and one that moved since its check is not handed over
@@ -3276,6 +3291,8 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         [ $lg_rc = 0 ] || fail "language files" "a language file lacks a key of the catalog PR #$pr brings; the language file must get the key, then queue the PR again (nothing was merged)"
         rg_out="$(review_gate "$pr" "$headsha")" || fail "second review" "$rg_out (nothing was merged)"   # on the head about to be enqueued, a regenerated one too
         [ -z "$rg_out" ] || say "$rg_out"
+        hc_out="$(head_check "$headsha")" || fail "head check" "$hc_out (nothing was merged)"   # [release] head_check_cmd, on that same head
+        [ -z "$hc_out" ] || say "$hc_out"
         queued_head="$headsha"
         enqueue_pr
         wait_merged && break

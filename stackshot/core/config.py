@@ -886,6 +886,19 @@ def release_report_to() -> str:
     return _report_slug("release", "report_to")
 
 
+def release_head_check() -> list[str]:
+    """[release] head_check_cmd: the command, as words, that release.sh runs as `<command> OWNER/REPO <head>` right before it queues a PR's head; exit 0 queues it, anything else refuses it. [] (the default, "") = no check.
+    Raises ValueError for a value that is set and names no command (not a string, unbalanced quotes, blank words): release.sh then refuses to queue, so a typo never turns the check off. Read by release.sh at each release."""
+    import shlex
+    v = get("release", "head_check_cmd")
+    if v is None or v == "":
+        return []
+    words = shlex.split(v) if isinstance(v, str) else []
+    if not words or any("\n" in w for w in words):
+        raise ValueError("[release] head_check_cmd is set and names no command")
+    return words
+
+
 def release_codex_review() -> bool:
     """[release] codex_review (default true): whether release.sh starts `salamander codex-review <repo> <pr>`, a read-only review of the PR by another model that is posted on the PR as a comment, for each single-PR release
     (started in a user unit of its own, never waited for, never able to fail or delay a release). false, "false", "no", "off" or "0" = not started. SALA_CODEX_REVIEW (the same words, any case, surrounding whitespace ignored) in the environment of a direct

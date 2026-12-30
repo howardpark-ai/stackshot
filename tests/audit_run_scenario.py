@@ -1802,6 +1802,19 @@ try:
     check("…and one that cannot be split, or is not a string, reads as no command and raises nothing (a release never fails on it)", _cfg.release_suitemap_warm() == [], _cfg.release_suitemap_warm())
     _cfg.CFG["release"]["suitemap_warm_cmd"] = 7
     check("…a number reads as words too, never as a crash", isinstance(_cfg.release_suitemap_warm(), list), _cfg.release_suitemap_warm())
+    # the instance's own check of a head release.sh is about to queue (release_scenario.py holds the shell half): words, none by default; a set value that names no command raises, so release.sh refuses
+    _cfg.CFG.pop("release", None)
+    check("head_check_cmd: the default is no command, and so is the example config's value, which the docs table names",
+          _cfg.release_head_check() == [] and _ex.get("head_check_cmd") == "" and "`release.head_check_cmd`" in pathlib.Path(STACK, "docs", "configuration.md").read_text(encoding="utf-8"), _cfg.release_head_check())
+    _cfg.CFG["release"] = {"head_check_cmd": "/opt/check --strict"}
+    check("…a configured value is read as words", _cfg.release_head_check() == ["/opt/check", "--strict"], _cfg.release_head_check())
+    for bad in ("check 'unclosed", "   ", 7, False, "'a\nb'"):
+        _cfg.CFG["release"] = {"head_check_cmd": bad}
+        try:
+            got = _cfg.release_head_check()
+        except ValueError:
+            got = None
+        check(f"…{bad!r} names no command and raises, so a typo never turns the check off", got is None, got)
     _cfg.CFG.pop("release", None)
     if _rl is not None: _cfg.CFG["release"] = _rl
 finally:
