@@ -8,6 +8,7 @@ import json
 import re
 from typing import Any
 
+from stackshot.core import passmemo as _passmemo
 from stackshot.projects import projects as _prj
 from stackshot.service import member_scope as _scope
 
@@ -89,6 +90,7 @@ def _shape(what: str, doc: dict) -> dict:
     return doc
 
 
+@_passmemo.drawing()      # reads only: one build of the roster for all the rows
 def answer(what: str, key: str, status: int, ctype: str, body: str) -> tuple[int, str, str]:
     """The answer of the read `what` as a board-held token gets it. `page-ts` says a time only for a page of this board's registry."""
     if status != 200:

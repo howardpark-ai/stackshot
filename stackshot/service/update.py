@@ -30,6 +30,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
@@ -1347,6 +1348,7 @@ def said_preread(call: UpdateArgs) -> None:
 
 
 @_rlive.reading()      # one write: a [released.repos] checkout its waits name is read once, before the lock, and the gate under it uses that read
+@_passmemo.scope()     # one write: the roster and the roles are built once; each is stamped with the files it reads, so a write made inside the update is read at the next ask
 def update_item(*args: Any, **kwargs: Any) -> str:
     """update_unlocked under the item lock (a failed delivery's record writes items from another thread; an
     update reads, changes and saves, so they take turns). The one entry of the update write: the update and complete tools, and every write of an item that the server makes (a wake, a cold call, a script's row)

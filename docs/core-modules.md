@@ -446,6 +446,9 @@ with passmemo.scope():                  # the runner opens one around each tick;
 * `stamp` (a function) is asked at every lookup, before the value is built or reused: a value is reused only while the stamp is the one it was built under. A value that reads files gives the
   files' stamps (`filecache.stamp`), so a file written in the middle of the pass is seen by the next call. A value that reads no file leaves it out and holds for the pass.
 * A scope inside a scope is the outer one. A thread started by a pass has no scope and works as it did.
+* One update write (service/update.py `update_item`) and the reply of one `get` (web/tools/get.py) open a scope too: the contact and role lookups of the call share one build of the board roster.
+* The client API's requests that go over sessions or names and only read (and the checks of `ack`, `drain` and `poll`) open `drawing`, inside which the roster's inputs are looked at once. The roster itself is kept for the process until one of them
+  changes (projects/project_registry.py `roster_held`).
 
 Standard library only: every layer may import it.
 
