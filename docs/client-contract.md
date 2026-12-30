@@ -622,21 +622,22 @@ write = ["owner/name"]
 
 ### `workflows: write` for one pinned group
 
-`permissions = { contents = "write", pull_requests = "write", workflows = "write" }` asks for `workflows: write` only when a pin file on the server names that group. The config alone never gives it. The path is fixed, `/etc/stackshot-vm-github/workflows-pin.toml`, and no config or environment setting moves it:
+`permissions = { contents = "write", pull_requests = "write", workflows = "write" }` asks for `workflows: write` only when a pin file on the server names that group and the delivery key that calls. The group and `delivery` alone never give it: a `delivery` entry pointed at another client name gets the other three. The path is fixed, `/etc/stackshot-vm-github/workflows-pin.toml`, and no config or environment setting moves it:
 
 ```toml
 machine = "vm-b"                          # the group's one machine
+delivery = "vm-b-deliver"                 # the client name that fetches its tokens, exactly
 write = ["owner/one", "owner/two"]        # exactly its two write repositories
 ```
 
-The group's `machines` is that one machine alone, and its `write` is those two repositories (case aside). Install it as root, from a file `pin.toml` with the two keys, and give the App the `workflows: write` permission:
+The group's `machines` is that one machine alone, and its `write` is those two repositories (case aside). Install it as root, from a file `pin.toml` with the three keys, and give the App the `workflows: write` permission:
 
 ```sh
 sudo install -d -o root -g root -m 755 /etc/stackshot-vm-github
 sudo install -o root -g root -m 644 pin.toml /etc/stackshot-vm-github/workflows-pin.toml
 ```
 
-The server reads it at every mint and refuses it unless the file is a regular file of mode 644, the file and every folder above it are owned by root and writable by neither group nor others, no part of the path is a symbolic link, and the server itself does not run as root. A file that is missing, refused, not those two keys or not matching leaves the group its other three permissions, with a line in the server's log. The pin does not protect against an account that can become root.
+The server reads it at every mint and refuses it unless the file is a regular file of mode 644, the file and every folder above it are owned by root and writable by neither group nor others, no part of the path is a symbolic link, and the server itself does not run as root. A file that is missing, refused, not those three keys or not matching leaves the group its other three permissions, with a line in the server's log. The pin does not protect against an account that can become root, and it does not limit the server account itself, which reads the App private key. Add the `workflows` line to the group only after the code that reads the pin is live, and take it out before a rollback: older code refuses the line, and with it every machine.
 
 ### Whether a VM's release may go without asking
 

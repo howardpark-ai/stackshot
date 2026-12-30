@@ -12,7 +12,7 @@ A delivery key is a client token under a name of its own that ends `-deliver`, w
 
 [vm_github] machine, token_machines, delivery, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token; `delivery`, `{ <VM> = "<its delivery key's name>" }`: none is given while either is not written. Tokens come from the
 [vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` holds `contents = "write"`, and may hold `pull_requests = "write"`, `metadata = "read"` and `workflows = "write"`, nothing else; a token is asked with the first three whatever is written. `read` is left out or empty. A wider or
-misspelt value refuses the machines of that group alone, every other one is served as written, and `alert_tick` raises the service's job alert for the group; nothing is widened or passed over. `workflows` is asked only while the pin file `PIN` names the group's one machine and exactly its two `write` repositories (`_pinned`): a file of root's that the server cannot write, which no config or environment setting moves. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
+misspelt value refuses the machines of that group alone, every other one is served as written, and `alert_tick` raises the service's job alert for the group; nothing is widened or passed over. `workflows` is asked only for a call of the delivery key the pin file `PIN` names, while it also names the group's one machine and exactly its two `write` repositories (`_pinned`): a file of root's that the server cannot write, which no config or environment setting moves. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
 `key` names it). One token per owner, since an installation belongs to one account.
 
 Each token is asked of GitHub with the repositories and the permissions said here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
@@ -40,7 +40,7 @@ from stackshot.core import autonomy as _autonomy, config as _cfg
 
 PERMISSIONS = {"contents": "write", "pull_requests": "write", "metadata": "read"}     # what every token is asked for, whatever a group says
 WORKFLOWS = {"workflows": "write"}     # added to them for the one group the pin file names
-PIN = Path("/etc/stackshot-vm-github/workflows-pin.toml")     # `machine = "<VM>"` and `write = ["owner/name", "owner/name"]`; these three are set by tests alone
+PIN = Path("/etc/stackshot-vm-github/workflows-pin.toml")     # `machine = "<VM>"`, `delivery = "<its delivery key's client name>"` and `write = ["owner/name", "owner/name"]`; these three are set by tests alone
 PIN_OWNER = 0          # who must own the file and every folder above it
 PIN_TOP = Path("/")    # where the walk down to the file starts
 _TOLD: dict[str, bool] = {}     # {alert unit: whether its last report was a failure}, so `alert_tick` reports a change once
@@ -123,22 +123,24 @@ def _pin_bytes() -> bytes:
             os.close(fd)
 
 
-def _pinned(mine: list[str], repos: list[str]) -> None:
-    """Failed unless the pin file names exactly the one machine of `mine` and exactly the two repositories of `repos` (their case aside)."""
+def _pinned(mine: list[str], repos: list[str], client: str) -> None:
+    """Failed unless the pin file names exactly the one machine of `mine`, exactly the calling client `client` and exactly the two repositories of `repos` (the repositories' case aside)."""
     try:
         pin = tomllib.loads(_pin_bytes().decode("utf-8"))
     except ValueError:
         raise Failed("the pin file is no TOML text") from None
     named = pin.get("write")
-    if set(pin) != {"machine", "write"} or not isinstance(named, list) or not all(isinstance(r, str) for r in named):
-        raise Failed("the pin file holds machine and write, nothing else")
+    if set(pin) != {"machine", "delivery", "write"} or not isinstance(named, list) or not all(isinstance(r, str) for r in named):
+        raise Failed("the pin file holds machine, delivery and write, nothing else")
     both = sorted(r.lower() for r in repos)
     if mine != [pin["machine"]] or len(set(both)) != 2 or len(both) != 2 or sorted(r.lower() for r in named) != both:
         raise Failed("the pin file does not name this group's one machine and its two write repositories")
+    if pin["delivery"] != client:
+        raise Failed("the pin file does not name the calling client")
 
 
-def _group(what: str, g: Any, listed: tuple[str, ...]) -> tuple[list[str], dict[str, Grant]]:
-    """(the machines, {owner: the grant}) of one group table. Failed when it cannot be used."""
+def _group(what: str, g: Any, listed: tuple[str, ...], vm: str, client: str) -> tuple[list[str], dict[str, Grant]]:
+    """(the machines, {owner: the grant}) of one group table, as the client `client` of the machine `vm` is given it; the pin is read for that machine's own groups alone. Failed when it cannot be used."""
     if not isinstance(g, dict) or set(g) - _GROUP_KEYS:
         raise Failed(f"{what} holds machines, app_dir, permissions, write and read, nothing else")
     mine, folder, repos = g.get("machines"), g.get("app_dir"), g.get("write")
@@ -154,9 +156,9 @@ def _group(what: str, g: Any, listed: tuple[str, ...]) -> tuple[list[str], dict[
     if not isinstance(repos, list) or not repos or not all(isinstance(r, str) and REPO.fullmatch(r) for r in repos):
         raise Failed(f"{what} write is a list of owner/name")
     asked = PERMISSIONS
-    if "workflows" in perms:
+    if "workflows" in perms and vm in mine:
         try:
-            _pinned(mine, repos)
+            _pinned(mine, repos, client)
             asked = {**PERMISSIONS, **WORKFLOWS}
         except Failed as e:
             print(f"vm-github: {what}: workflows refused: {e}", file=sys.stderr, flush=True)
@@ -167,7 +169,7 @@ def _group(what: str, g: Any, listed: tuple[str, ...]) -> tuple[list[str], dict[
     return mine, grants
 
 
-def _groups(groups: Any, listed: tuple[str, ...]) -> tuple[dict[str, dict[str, Grant]], dict[str, str], dict[str, str]]:
+def _groups(groups: Any, listed: tuple[str, ...], vm: str = "", client: str = "") -> tuple[dict[str, dict[str, Grant]], dict[str, str], dict[str, str]]:
     """({machine: {owner: the grant}}, {machine: why it is refused}, {group: what is wrong with it}) of the [vm_github.group.<name>] tables. A group that cannot be used refuses the machines it names and no other."""
     if not isinstance(groups, dict):
         raise Failed("[vm_github] group holds one table a group: [vm_github.group.<name>]")
@@ -177,7 +179,7 @@ def _groups(groups: Any, listed: tuple[str, ...]) -> tuple[dict[str, dict[str, G
     for name, g in groups.items():
         what = f"[vm_github] group {name[:40]!r}"
         try:
-            mine, grants = _group(what, g, listed)
+            mine, grants = _group(what, g, listed, vm, client)
         except Failed as e:
             faults[name] = str(e)
             named = g.get("machines") if isinstance(g, dict) else None
@@ -193,14 +195,14 @@ def _groups(groups: Any, listed: tuple[str, ...]) -> tuple[dict[str, dict[str, G
     return out, refused, faults
 
 
-def source(who: str) -> dict[str, Grant]:
-    """{owner: the grant} of the token machine `who`, {} when it is given nothing. Failed when a group that names it cannot be used."""
+def source(who: str, client: str) -> dict[str, Grant]:
+    """{owner: the grant} of the token machine `who` for its calling client `client`, {} when it is given nothing. Failed when a group that names it cannot be used."""
     t = table()
     listed = token_machines(t)
     groups = t.get(_cfg.VM_GITHUB_GROUP.key)
     if not groups:
         raise Failed("[vm_github] needs a [vm_github.group.<name>] table: app_dir, write and read outside one give nobody a token")
-    out, refused, _faults = _groups(groups, listed)
+    out, refused, _faults = _groups(groups, listed, who, client)
     if who in refused:
         raise Failed(refused[who])
     return out.get(who, {})
@@ -353,7 +355,7 @@ def answer(who: str) -> tuple[int, dict[str, Any]]:
         elif vm not in allowed:
             status, out, said = 403, {"error": "this VM is given no token"}, "refused: not a token machine"
         else:
-            grants = source(vm)
+            grants = source(vm, who)
             if not grants:
                 status, out, said = 403, {"error": "this machine is given no repository"}, "refused: given no repository"
             else:

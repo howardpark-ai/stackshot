@@ -385,7 +385,7 @@ real_pin = (_svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP)
 PINDIR = T / "etc"; PINDIR.mkdir(); PINDIR.chmod(0o755)
 _svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP = PINDIR / "pin.toml", os.getuid(), T
 TWO = ["acme-org/site", "acme/notes"]
-PINNED = 'machine = "builder-vm"\nwrite = ["Acme-Org/site", "acme/notes"]\n'
+PINNED = 'machine = "builder-vm"\ndelivery = "sample-deliver"\nwrite = ["Acme-Org/site", "acme/notes"]\n'
 WF = {"contents": "write", "workflows": "write"}
 WITH = {**W, "workflows": "write"}
 
@@ -423,8 +423,18 @@ refused_workflows("a second machine in the group", {**given("builder-vm", "other
 refused_workflows("a third repository", grouped(permissions=WF, write=[*TWO, "acme/tools"]))
 refused_workflows("another repository in place of one", grouped(permissions=WF, write=["acme-org/site", "acme/tools"]))
 refused_workflows("one of the two alone", grouped(permissions=WF, write=TWO[:1]), n=1)
+# the config points the pinned machine's delivery at another client: that client is served, without workflows
+retarget = {**grouped(permissions=WF, write=TWO), "delivery": {"builder-vm": "other-box-deliver"}}
+refused_workflows("delivery retargeted to another client", retarget, KEY2)
+pin(PINNED.replace('delivery = "sample-deliver"\n', ""))
+refused_workflows("a pin that names no client")
+pin(PINNED.replace("sample-deliver", "Sample-Deliver"))
+refused_workflows("a client name of another case")
+pin()
+st, perms, _said = asked_with(grouped(permissions=WF, write=TWO), VM)
+check("the pinned machine's own token is given nothing", st == 403 and perms == [], (st, perms))
 for label, text, mode in (("no file", None, 0), ("writable by group", PINNED, 0o664), ("writable by others", PINNED, 0o646), ("mode 600", PINNED, 0o600), ("not TOML", "machine =", 0o644),
-                          ("another key", PINNED + 'also = "x"\n', 0o644), ("write is no list", 'machine = "builder-vm"\nwrite = "acme/notes"\n', 0o644)):
+                          ("another key", PINNED + 'also = "x"\n', 0o644), ("write is no list", 'machine = "builder-vm"\ndelivery = "sample-deliver"\nwrite = "acme/notes"\n', 0o644)):
     pin(text, mode)
     refused_workflows(label)
 pin()
