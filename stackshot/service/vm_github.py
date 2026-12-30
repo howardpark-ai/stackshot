@@ -4,6 +4,10 @@
   → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
   404 while the route is off; 401 for no client token (a pass, a session's key, a sign-in and no header alike); 403 for a token that is no VM's delivery key (the VM's own machine token included), for the key of a VM token_machines does not name and for one that is given no repository; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
 
+  `POST /client/vm-release-autonomy`  the same key, and nothing else is read
+  → 200 {"release_auto": true | false}: whether the `release` level of the person the VM works for is `auto`. That person is the member the key or the VM's machine token records, else the instance's owner.
+  false for every other level and for a profile that says nothing readable (core/autonomy.py); refused as above for any other caller, and 503 when the person cannot be told. Read only: nothing is written.
+
 A delivery key is a client token under a name of its own that ends `-deliver`, which `delivery` gives to one VM. Every session of a VM can use the VM's machine token, so that one is given nothing; the delivery key is held where no session reads it. web/delivery_gate.py refuses it everywhere but its own route.
 
 [vm_github] machine, token_machines, delivery, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token; `delivery`, `{ <VM> = "<its delivery key's name>" }`: none is given while either is not written. Tokens come from the
@@ -30,7 +34,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from stackshot.core import config as _cfg
+from stackshot.core import autonomy as _autonomy, config as _cfg
 
 PERMISSIONS = {"contents": "write", "pull_requests": "write", "metadata": "read"}     # what every token is asked for, whatever a group says
 _GROUP_KEYS = frozenset({"machines", "app_dir", "permissions", "write", "read"})
@@ -252,4 +256,42 @@ def answer(who: str) -> tuple[int, dict[str, Any]]:
     except Exception as e:  # noqa: BLE001  — its text could quote an input, so only its type is said
         said = f"failed: {type(e).__name__}"
     print(f"vm-github: machine={who or 'none'} {said}", file=sys.stderr, flush=True)
+    return status, out
+
+
+def _works_for(who: str, vm: str) -> str:
+    """The person whose autonomy profile speaks for the VM `vm` and its delivery key `who`. Failed when that cannot be told."""
+    from stackshot.service import member_scope as _scope     # it imports this module
+    named = [_scope._token_member(who), _scope._token_member(vm)]
+    if None in named:
+        raise Failed("the clients file cannot be read")
+    people = [_scope._recorded(m) for m in named if m]
+    if any(p is None for p in people) or len({p.name for p in people}) > 1:
+        raise Failed("the key and the VM do not name one member of this board")
+    return people[0].name if people else _cfg.owner()
+
+
+def release_autonomy(who: str) -> tuple[int, dict[str, Any]]:
+    """(status, JSON) of `vm-release-autonomy` for the client name `who` ("" = none), and the call's one log line. A caller takes anything but 200 with true as no."""
+    allowed = machines()
+    if not allowed:
+        if who:
+            print(f"vm-autonomy: machine={who} refused: the route is off", file=sys.stderr, flush=True)
+        return 404, {"error": "no such write"}
+    status, out, said = 500, {"error": "the autonomy level could not be read"}, "failed"
+    try:
+        if not who:
+            status, out, said = 401, {"error": "unauthorized: a machine token is required"}, "refused: not a machine token"
+        elif not (vm := delivery(table()).get(who, "")):
+            status, out, said = 403, {"error": "only a VM's delivery key may read this"}, "refused: not a delivery key"
+        elif vm not in allowed:
+            status, out, said = 403, {"error": "this VM is given no token"}, "refused: not a token machine"
+        else:
+            auto = _autonomy.level(_works_for(who, vm), "release") == "auto"
+            status, out, said = 200, {"release_auto": auto}, f"read: release_auto={str(auto).lower()}"
+    except Failed as e:
+        status, out, said = 503, {"error": str(e)}, f"failed: {e}"
+    except Exception as e:  # noqa: BLE001  — its text could quote an input, so only its type is said
+        said = f"failed: {type(e).__name__}"
+    print(f"vm-autonomy: machine={who or 'none'} {said}", file=sys.stderr, flush=True)
     return status, out

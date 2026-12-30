@@ -378,6 +378,52 @@ held = [p for p in T.rglob("*") if p.is_file() and APP not in p.parents and any(
 check("no file of the server holds a token or the key", held == [], held)
 
 
+# ---- the delivery key's one read: is `release` auto
+PROFILE = T / "autonomy.toml"
+_cfg.CFG.setdefault("paths", {})["autonomy"] = str(PROFILE)
+ME = "/client/vm-release-autonomy"
+
+
+def profile(level, person=None):
+    PROFILE.write_text(f'[person."{person or _cfg.owner()}"]\nrelease = "{level}"\n')
+
+
+def auto(token=KEY, **kw):
+    lines()
+    st, text, hdr = call(token, path=ME, **kw)
+    said = [ln for ln in LOG.getvalue().splitlines() if ln.startswith("vm-autonomy: ")]
+    LOG.seek(0); LOG.truncate()
+    return st, json.loads(text), said, hdr
+
+
+_cfg.CFG["vm_github"] = dict(CONF)
+profile("auto")
+st, doc, said, hdr = auto()
+check("release auto: the delivery key reads true, unkept, in one line", (st, doc) == (200, {"release_auto": True}) and hdr.get("cache-control") == "no-store" and said == ["vm-autonomy: machine=sample-deliver read: release_auto=true"], (st, doc, said))
+for level in ("when-told", "ask-first", "hand-on", "AUTO", "yes"):
+    profile(level)
+    check(f"release {level}: false", auto()[:2] == (200, {"release_auto": False}), auto()[:2])
+for label, write in (("a file that does not parse", lambda: PROFILE.write_text("[person")), ("no file", lambda: PROFILE.unlink()), ("no table for the person", lambda: profile("auto", "Nobody Known"))):
+    write()
+    check(f"{label}: false", auto()[:2] == (200, {"release_auto": False}), auto()[:2])
+profile("auto")
+for name, tok, want in (("no token", None, 401), ("the VM's own machine token", VM, 403), ("another machine's token", OTHER, 403), ("another VM's key", KEY2, 403), ("a live pass", PASS, 401), ("the connector token", PORTAL, 401)):
+    st, doc, _s, _h = auto(tok)
+    check(f"the read refuses {name}", st == want and "release_auto" not in doc, (st, doc))
+reg = json.loads((T / "secrets/clients.json").read_text())
+reg["builder-vm"]["member"] = "Someone Else"
+(T / "secrets/clients.json").write_text(json.dumps(reg))
+st, doc, _s, _h = auto()
+check("a VM that records someone who is no member of this board: refused", st == 503 and "release_auto" not in doc, (st, doc))
+del reg["builder-vm"]["member"]
+(T / "secrets/clients.json").write_text(json.dumps(reg))
+_cfg.CFG["vm_github"] = {}
+check("the read is off where the token route is off", auto()[0] == 404)
+_cfg.CFG["vm_github"] = dict(CONF); lines()
+check("another method on it is refused to the delivery key", reach(KEY, "GET", ME)[0] == 403)
+lines()
+
+
 # ---- the client
 def fetch(token, *argv):
     pathlib.Path(client.TOKEN).write_text(token + "\n")
