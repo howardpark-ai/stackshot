@@ -2060,6 +2060,8 @@ def refused(cfg: dict[str, Any] | None = None) -> list[str]:
             continue
         out.append(f'[{sec}] {key} = "{v}" in {PATH}: removed; "{keep}" is the one value left ({what}) '
                    f'— set {key} = "{keep}" or drop the line')
+    if str(get("client", "session_claims", cfg=cfg) or "").strip().lower() == "enforce":
+        out.append(f'[client] session_claims = "enforce" in {PATH}: not available in this version; set "log" or "off", or drop the line')
     return out + _members().problems(cfg)
 
 

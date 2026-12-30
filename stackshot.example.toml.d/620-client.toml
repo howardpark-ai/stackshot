@@ -51,6 +51,9 @@ mirror_server_state = false                         # a client box's puller (pul
                                                     # rewritten by a temporary file and a rename after each successful poll (at most every 30 s); a read that fails, or an answer that is
                                                     # empty or misshapen, leaves the old file in place (logged once). A box that is the server itself (a loopback server address, or the
                                                     # server's own hostname in the answer, or the server's secrets file clients.json on the box) never writes. Client box's config. Live
+session_claims = "log"                              # a session stays with the machine that first reported it: "log" writes an access-log line for a claim on another machine's session and changes
+                                                    # nothing else, "off" writes none ("enforce" is not available yet). docs/client-contract.md
+session_claims_tell = ""                            # the session told of each refused claim once the server enforces; "" tells none
 session_links = ""                                  # the fleet tool's live store of session links, <letter>/sessions.json: a session's link is the url the
                                                     # tool writes for its transcript id there (stackshot builds none; no row or an empty url = no link, a
                                                     # missing store is logged once). e.g. "~/.local/state/salamander/fleet" (sala's heartbeat store).

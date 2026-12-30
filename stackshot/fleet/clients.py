@@ -68,6 +68,7 @@ from stackshot.core import behind_door_log as _door
 from stackshot.core.nowindow import quiet as _quiet
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
+from stackshot.fleet import claims as _claims
 from stackshot.fleet import fleet as _flt
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import owners as _owners
@@ -139,8 +140,25 @@ class _locked:
         return False
 
 
-def load() -> dict[str, Any]:
-    d = _read(STATE)
+class Unreadable(ValueError):
+    """The state file is there and cannot be read as state: nothing is served from it and it is not written over."""
+
+
+def load(strict: bool = False) -> dict[str, Any]:
+    """The state. A file that is there but cannot be parsed reads as empty, or raises Unreadable for `strict` (every caller that goes on to write it)."""
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            d = json.load(f)
+        if not (isinstance(d, dict) and all(isinstance(d.get(k, {}), dict) for k in ("machines", "sessions"))):
+            raise ValueError("not the state's form")
+    except FileNotFoundError:
+        d = {}
+    except (OSError, ValueError, RecursionError) as e:
+        if _access.once("clients-state-unreadable"):
+            log.error("%s cannot be read (%s): nothing is served from it and it is not written over", STATE, type(e).__name__)
+        if strict:
+            raise Unreadable("the server's client state cannot be read, so nothing was changed") from None
+        d = {}
     d.setdefault("machines", {}); d.setdefault("sessions", {})
     return d
 
@@ -355,7 +373,11 @@ def _machine(st: dict[str, Any], machine: str) -> dict[str, Any]:
             letter = pub
         else:
             used = taken | {"c", str(_cfg.get("ids", "letter") or "s"), pub}
-            letter = next((ch for ch in "abdefghijklmnopqrtuvwxyz" if ch not in used), "z")
+            rows = [*st["sessions"].values(), *(r for pin in st.get("released", {}).values() for r in pin["rows"].values())]
+            carried = {r.get("machine") for r in rows}
+            free = [ch for ch in "abdefghijklmnopqrtuvwxyz" if ch not in used]
+            # a letter that stored rows still carry is not handed out again; with no other left, one no machine has
+            letter = next((ch for ch in free if ch not in carried), free[0] if free else "z")
     m = st["machines"][machine] = {"letter": letter, "fleet": fleet, "first": _iso()}
     return m
 
@@ -365,7 +387,10 @@ def forget(machine: str) -> bool:
     write; the sessions stay as last known. Run when a machine is revoked, so a retired box leaves no stale record. → True when a record
     was removed, False when there was none (not an error: running it again is harmless). The view follows at the next `tick`."""
     with _locked():
-        st = load()
+        try:
+            st = load(strict=True)
+        except Unreadable:
+            return False      # a revoke goes on to remove the token
         if st["machines"].pop(machine, None) is None:
             return False
         _write(STATE, st)
@@ -386,7 +411,7 @@ def placeholder(name: str, user: str = "", src: str = "") -> bool:
     return src != "user" and PLACEHOLDER_ANY.fullmatch(name) is not None
 
 
-_BRIDGE = re.compile(r"(?:session|cse)_([0-9A-Za-z]{20,60})")   # one cloud session in two spellings: the CLI's session file (what a report carries) writes `session_X`, its transcript and the session itself `cse_X`
+_BRIDGE = _claims.BRIDGE      # the CLI's session file (what a report carries) writes `session_X`, its transcript and the session itself `cse_X`
 
 
 def bridged(cloud_id: str) -> list[str]:
@@ -426,7 +451,7 @@ def release(name: str, to: str, ids: list[str] | None = None, now: float | None 
     now = time.time() if now is None else now
     key = name.strip().casefold()
     with _locked():
-        st = load()
+        st = load(strict=True)
         letter = st["machines"].get(to, {}).get("letter")
         if not letter:
             raise ValueError(f"the machine {to} has never checked in here")
@@ -453,7 +478,7 @@ def restore(name: str, now: float | None = None) -> dict[str, Any]:
     """Undo `release`: the saved rows come back as they were and the name and ids are no longer held to one machine. → the release record that was removed."""
     now = time.time() if now is None else now
     with _locked():
-        st = load()
+        st = load(strict=True)
         pin = st.get("released", {}).pop(name.strip().casefold(), None)
         if pin is None:
             raise ValueError(f"{name} is not released")
@@ -465,7 +490,7 @@ def restore(name: str, now: float | None = None) -> dict[str, Any]:
 def note_owner(name: str, was: str) -> None:
     """Keep with the release of `name` the machine its ownership record (owners.py) named before, so a restore can name it again."""
     with _locked():
-        st = load()
+        st = load(strict=True)
         st["released"][name.casefold()]["owner"] = was
         _write(STATE, st)
 
@@ -484,11 +509,78 @@ def _yield_to(st: dict[str, Any], uuid: str, letter: str, rec: dict[str, Any]) -
                 del s["bridge"]
 
 
-def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None, unfollowed: list[str] | None = None) -> dict[str, Any] | None:
+def _homes(st: dict[str, Any]) -> dict[str, str]:
+    return sleeper_homes(st, sleeping_sessions(st)) if _flt.not_drawn() else {}
+
+
+def _judge_claim(st: dict[str, Any], machine: str, uuid: str, rec: dict[str, Any], name: str, route: str) -> None:
+    """Note a report that another machine's hold covers (claims.py); changes nothing."""
+    if _claims.mode() == "off":
+        return
+    try:
+        kw: dict[str, Any] = {"member": bool(rec.get("member")), "home": _homes(st)}
+        if other := _claims.holder(st, machine, sid=uuid, **kw):
+            _claims.note("held_id", route, machine, other, sid=uuid, name=name)
+            return
+        if name and (other := _claims.holder(st, machine, name=name, **kw)):
+            _claims.note("held_name", route, machine, other, sid=uuid, name=name)
+        if rec.get("bridge") and (other := _claims.holder(st, machine, bridge=str(rec["bridge"]), **kw)):
+            _claims.note("held_bridge", route, machine, other, sid=uuid, name=name)
+    except Exception as e:  # noqa: BLE001  — log only: the report is recorded as ever
+        log.warning("session claim of %s not judged (%s: %s)", uuid, type(e).__name__, e)
+
+
+def judge_serve(machine: str, live: dict[str, str], route: str, member: bool = False) -> None:
+    """claims.judge_serve over the stored state; never raises."""
+    if not live or _claims.mode() == "off":
+        return
+    try:
+        st = load()
+        _claims.judge_serve(st, machine, live, route, member=member, home=_homes(st))
+    except Exception as e:  # noqa: BLE001
+        log.warning("session claims of %s not judged (%s: %s)", machine, type(e).__name__, e)
+
+
+def claim_holder(machine: str, key: str, member: bool = False) -> str:
+    """The other machine that holds the session `key` (a name, a transcript id or a permanent id), "" for none; never raises."""
+    if _claims.mode() == "off":
+        return ""
+    try:
+        st = load()
+        return _claims.holder(st, machine, **{"sid" if UUID.match(key.lower()) else "name": key}, member=member, home=_homes(st))
+    except Exception as e:  # noqa: BLE001
+        log.warning("session claim of %s not judged (%s: %s)", machine, type(e).__name__, e)
+        return ""
+
+
+def takeover_block(name: str, holder: str, claimant: str, now: float | None = None) -> str:
+    """Why `claimant` may not take the owner record of `name` from `holder` now, "" when it may: `holder` is not reporting, i.e. neither its last check-in nor this server's start is within
+    [client] online_minutes (session_ttl_hours for a machine with no puller, which reports only when a session does something)."""
+    now = time.time() if now is None else now
+    try:
+        st = load(strict=True)
+    except Unreadable as e:
+        return str(e)
+    pin = st.get("released", {}).get(name.casefold())
+    if pin and pin["to"] != claimant:
+        return f"the server's operator released it to {pin['to']}"
+    m = st["machines"].get(holder) or {}
+    window = _lv.online_window() if m.get("puller") or not m else _lv.session_ttl()
+    if now - max(_ts(m.get("puller")), _ts(m.get("seen")), _claims.STARTED) <= window:
+        return f"{holder} has not been silent for {int(window // 60)} minutes"
+    return ""
+
+
+def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None, unfollowed: list[str] | None = None,
+            machine: str = "") -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
         return None
+    route = "register" if via == "hook" else "poll"
     if _released_elsewhere(st, letter, uuid, str(rec.get("name") or "").strip()):      # before _yield_to, which would drop a member's row
+        reported = str(rec.get("name") or "").strip()
+        pins = [p for key, p in st.get("released", {}).items() if uuid in p["ids"] or key == reported.casefold()]
+        _claims.note("held_id", route, machine, pins[0]["to"] if pins else "?", sid=uuid, name=reported, refused=True)
         return None
     _yield_to(st, uuid, letter, rec)
     held = st["sessions"].get(uuid)
@@ -497,8 +589,11 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
         # machine's claim is not taken: its token must not be able to draw that session's lines to itself.
         other = max((m for m in st["machines"].values() if m.get("letter") == held["machine"]), key=_checked_in, default=None)
         # A sleep mark keeps `seen` fresh though nothing runs, so a sleeper the ownership record has given to the claimant goes to it.
-        owner = st["machines"].get(_owners.owner(str(held.get("name") or "")), {}).get("letter")
-        if other and _lv.puller_online(other, now) and _lv.reported_lately(held.get("seen"), now) and not (owner == letter and uuid in sleeping_sessions(st)):
+        # A record its owner has moved since it was claimed gives the session to the claimant at once, awake or not.
+        held_name = str(held.get("name") or "")
+        given = st["machines"].get(_owners.owner(held_name), {}).get("letter") == letter and (_owners.moved(held_name) or uuid in sleeping_sessions(st))
+        if other and _lv.puller_online(other, now) and _lv.reported_lately(held.get("seen"), now) and not given:
+            _claims.note("held_id", route, machine, _claims.machine_name(st, held["machine"]), sid=uuid, name=held_name, refused=True)
             return None
     s = st["sessions"].get(uuid) or {"registered": _iso(now)}
     session_links()
@@ -544,6 +639,7 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
             s["stopped"] = why
         else:
             s.pop("stopped", None)
+    _judge_claim(st, machine, uuid, rec, str(s.get("name") or ""), route)      # before the row is this machine's
     s["machine"] = letter; s["seen"] = _iso(now); s["via"] = via
     s.pop("sleeping", None)                                                  # it reports, so it is awake
     if rec.get("member"):
@@ -590,8 +686,8 @@ def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dic
     now = time.time() if now is None else now
     renamed: list[tuple[str, str]] = []; unfollowed: list[str] = []
     with _locked():
-        st = load(); m = _machine(st, machine)
-        s = _upsert(st, m["letter"], rec, "hook", now, renamed, unfollowed)
+        st = load(strict=True); m = _machine(st, machine)
+        s = _upsert(st, m["letter"], rec, "hook", now, renamed, unfollowed, machine=machine)
         if s is None:
             raise ValueError("uuid = the session's transcript id (a UUID), and not one that is live on another machine")
         _vouch(s, machine, rec)
@@ -604,11 +700,22 @@ def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dic
 
 
 def seen(machine: str, uuid: str, now: float | None = None) -> bool:
-    """A sign of life from a registered session (its Stop hook). False when the server does not know the session."""
+    """A sign of life from a registered session (its Stop hook). False when the server does not know the session as one of this machine's."""
     now = time.time() if now is None else now
+    uuid = str(uuid).lower()
     with _locked():
-        st = load(); s = st["sessions"].get(str(uuid).lower())
-        if not s or _released_elsewhere(st, _machine(st, machine)["letter"], str(uuid).lower(), ""):
+        try:
+            st = load(strict=True)
+        except Unreadable:
+            return False
+        s = st["sessions"].get(uuid)
+        if not s:
+            return False
+        letter = _machine(st, machine)["letter"]
+        if _released_elsewhere(st, letter, uuid, ""):
+            return False
+        if _homes(st).get(uuid, s.get("machine")) != letter:
+            _claims.note("held_id", "seen", machine, _claims.machine_name(st, s.get("machine")), sid=uuid, name=str(s.get("name") or ""), refused=True)
             return False
         s["seen"] = _iso(now); s.pop("gone", None); _machine(st, machine)["seen"] = _iso(now)
         if (by := s.get("by")) and by["token"] != machine:      # another box touched the record without sending its name (_vouch)
@@ -628,7 +735,11 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
     now = time.time() if now is None else now
     slept = {str(u).strip().lower(): str(t)[:40] for u, t in sleeping.items() if _ts(t)} if isinstance(sleeping, dict) else {}
     with _locked():
-        st = load(); m = _machine(st, machine)
+        try:
+            st = load(strict=True)
+        except Unreadable:
+            return {}
+        m = _machine(st, machine)
         if not _lv.puller_online(m, now):
             m["online_since"] = _iso(now)
         m["seen"] = m["puller"] = _iso(now)
@@ -641,7 +752,7 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
             m["updates"] = clean_updates(facts["updates"])
         keep = set(); renamed: list[tuple[str, str]] = []; unfollowed: list[str] = []
         for rec in sessions or []:
-            s = _upsert(st, m["letter"], rec, "puller", now, renamed, unfollowed)
+            s = _upsert(st, m["letter"], rec, "puller", now, renamed, unfollowed, machine=machine)
             if s is not None:
                 _vouch(s, machine, rec)
                 keep.add(str(rec.get("uuid") or rec.get("sessionId")).lower())
@@ -685,7 +796,7 @@ def setup_result(machine: str, ok: bool, step: str = "", reason: str = "", now: 
         raise ValueError("a failed run names the step that failed (step)")
     rec = {"at": _iso(now), "ok": bool(ok), "step": step, "reason": reason}
     with _locked():
-        st = load(); m = _machine(st, machine)
+        st = load(strict=True); m = _machine(st, machine)
         m["setup"] = rec
         _write(STATE, st); _materialize(st, now)
     return dict(rec)
@@ -1004,6 +1115,10 @@ def tick(now: float | None = None) -> bool:
     the server on its timer. → True when a fact changed."""
     now = time.time() if now is None else now
     with _locked():
-        st = load(); _expire(st, now)
+        try:
+            st = load(strict=True)
+        except Unreadable:
+            return False
+        _expire(st, now)
         _write(STATE, st)
         return _materialize(st, now)

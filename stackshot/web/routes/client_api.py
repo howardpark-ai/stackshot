@@ -32,7 +32,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import lines as _lines
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
-from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
+from stackshot.fleet import claims as _claims, clients as _clients, inbox as _inbox, inbox_holds as _inbox_holds, owners as _owners
 from stackshot.fleet.client import TOKEN_SHAPE as _TOKEN_SHAPE
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
@@ -69,6 +69,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import outside_reads as _outside
 from stackshot.service import member_sources as _member_sources
 from stackshot.service import messaging as _messaging
+from stackshot.service import claim_notice as _claim_notice  # noqa: F401  — registers claims.ON_REFUSED at import
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
 from stackshot.service import bare_id_write as _bare_id_write
@@ -264,6 +265,20 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
     if all(_scope.may_hold(who, k.strip()) for k in keys if isinstance(k, str) and k.strip()):
         return None
     return 403, {"error": "keys = sessions of your own"}
+
+
+def _inbox_hold(machine: str, body: dict[str, Any], call: Callable[[dict[str, Any]], tuple[int, dict[str, Any]]]) -> tuple[int, dict[str, Any]]:
+    """A hold or a release, and a note of each key another machine holds (fleet/claims.py). A sala machine's is not noted: it is exempt, since it moves owner records already."""
+    if refused := _not_their_keys(machine, body):
+        return refused
+    status, out = call(body)
+    keys = body.get("keys")
+    keys = [keys] if isinstance(keys, str) else keys if isinstance(keys, list) else []
+    if status == 200 and machine not in _token_machines():
+        for key in (k.strip() for k in keys if isinstance(k, str) and k.strip()):
+            if other := _clients.claim_holder(machine, key, member=_holds_machine(machine)):
+                _claims.note("hold", "hold", machine, other, **{"sid" if _clients.UUID.match(key.lower()) else "name": key})
+    return status, out
 
 
 @dataclass(frozen=True)
@@ -544,9 +559,13 @@ def _ack(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     if not (isinstance(d, list) and isinstance(f, list)):
         return 400, {"error": "delivered and failed are lists of line ids"}
     who = _scope.MACHINE + machine
+    asked = [str(x) for x in (*d, *f)]
     d, f = (_inbox.taken_by(machine, [str(x) for x in ids]) for ids in (d, f))
     if _holds_machine(machine):
         d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
+    for line in _inbox.peek([i for i in dict.fromkeys(asked) if i not in {*d, *f}]):      # a waiting line this caller may not confirm
+        to = str(line.get("to") or "")
+        _claims.note("unmatched_ack", "ack", machine, ",".join(_inbox.handed_to(str(line.get("id")))) or "?", refused=True, **{"sid" if _clients.UUID.match(to.lower()) else "name": to})
     acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
     removed = _inbox.ack(d, f)
     if acked:
@@ -570,8 +589,10 @@ def _held_lines(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]
         if not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
             return 400, {"error": "ack = the list of line ids the hook printed"}
         return 200, {"removed": _held.ack(uuid, name, ids=ids, shown=True)}
-    if not _owners.deliverable(machine, {uuid: name}):     # another machine owns this session, or it is moving: its lines wait
+    served = _owners.deliverable(machine, {uuid: name})
+    if not served:     # another machine owns this session, or it is moving: its lines wait
         return 200, {"text": "", "ids": []}
+    _clients.judge_serve(machine, served, "serve-held", member=_holds_machine(machine))
     _held.mark_client(uuid, name)       # this session's hook fetches held lines: from now on a notice that asks nothing of it is held (the rollout gate)
     text, ids = _held.lease(uuid, name)
     return 200, {"text": text, "ids": ids}
@@ -595,7 +616,9 @@ def _drain(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             return 400, {"error": str(e)}
     else:
         _clients.seen(machine, uuid)
-    return 200, {"deliveries": _inbox.take(_owners.deliverable(machine, {uuid: str(rec.get("name") or "")}), digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked, taker=machine)}
+    served = _owners.deliverable(machine, {uuid: str(rec.get("name") or "")})
+    _clients.judge_serve(machine, served, "serve-drain", member=_holds_machine(machine))
+    return 200, {"deliveries": _inbox.take(served, digest=_messaging.digest_fyi, on_filed=_handoff.handoff_acked, taker=machine)}
 
 
 def _token_machines() -> set[str]:
@@ -610,8 +633,28 @@ def _token_machines() -> set[str]:
 
 
 def _owner(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """Which machine may run a session (fleet/owners.py): claim, set, rename or release one record; the machine is the token's."""
-    return _owners.change(machine, body, _token_machines())
+    """Which machine may run a session (fleet/owners.py): claim, set, rename, release or take over one record; the machine is the token's."""
+    name = body.get("new" if body.get("op") == "rename" else "name")
+    held = _clients.claim_holder(machine, name) if body.get("op") in ("claim", "rename") and isinstance(name, str) and name else ""      # asked before the record changes
+    status, out = _owners.change(machine, body, _token_machines(), lambda session, holder: _clients.takeover_block(session, holder, machine))
+    if body.get("op") == "takeover" and status in (200, 400, 403, 409) and (status != 200 or "from" in out):      # a repeat by the new machine changes nothing
+        rec = out.get("record") or {}
+        _access.event("session_takeover", "ok" if status == 200 else "refused", actor=machine,
+                      detail={"name": str(body.get("name") or "")[:_owners.NAME_MAX], "holder": out.get("from") or rec.get("machine") or "", "epoch": rec.get("epoch"), "why": _owners.why_of(body)})
+    if body.get("op") in ("claim", "set", "rename") and status in (403, 409):
+        _note_refused(machine, body, out, held)
+    if held and status == 200:
+        _claims.note("owner_claim", "owner", machine, held, name=name)
+    return status, out
+
+
+def _note_refused(machine: str, body: dict[str, Any], out: dict[str, Any], held: str) -> None:
+    """Log a claim, set or rename the owner record refused: the session, who holds it where the server knows, and the caller (fleet/claims.py)."""
+    session, new = str(body.get("name") or ""), body.get("new")
+    holder = (out.get("record") or {}).get("machine") or _owners.owner(session)
+    if body.get("op") == "rename" and isinstance(new, str) and holder in ("", None, machine) and (other := _owners.owner(new)):
+        session, holder = new, other
+    _claims.note("owner_claim", f"owner-{body.get('op')}", machine, holder or held or "?", name=session, refused=True)
 
 
 def _say(key: str, **fields: Any) -> str:
@@ -628,8 +671,8 @@ _VERBS: dict[str, _Verb] = {
     "message": _Verb(_message, own_sender=True),
     "handover": _Verb(_handover),
     "held": _Verb(_held_lines),
-    "inbox-hold": _Verb(lambda m, b: _not_their_keys(m, b) or _inbox_holds.api_hold(b)),      # a fleet tool on another box holds a pane's inbox across its relaunch (kept in the API's own held-api-<source>.txt, which the server's readers count with held-<source>.txt, with a time that expires)
-    "inbox-release": _Verb(lambda m, b: _not_their_keys(m, b) or _inbox_holds.api_release(b)),     # ... and lifts it
+    "inbox-hold": _Verb(lambda m, b: _inbox_hold(m, b, _inbox_holds.api_hold)),      # a fleet tool on another box holds a pane's inbox across its relaunch (kept in the API's own held-api-<source>.txt, which the server's readers count with held-<source>.txt, with a time that expires)
+    "inbox-release": _Verb(lambda m, b: _inbox_hold(m, b, _inbox_holds.api_release)),     # ... and lifts it
     "project-agent": _Verb(_record(lambda m, b: _project_agent(m, b), "the project record cannot be read or written right now, nothing was recorded"), pass_ok=True),     # phase A: a front agent or the keeper lists a new agent of the project (client.py post project-agent)
     "project-agent-mandate": _Verb(_record(lambda m, b: _project_agent_mandate(m, b), _UNCHANGED)),     # the keeper or a front agent changes the mandate line of a listed agent (client.py post project-agent-mandate)
     "project-agent-rename": _Verb(_record(lambda m, b: _project_agent_rename(m, b), _UNCHANGED), pass_ok=True),      # the form renames an agent's entry on the project's page, in place (client.py post project-agent-rename)
@@ -834,6 +877,7 @@ async def client_write(request: Request):
         live = {u: str(mine[u].get("name") or n) for u, n in live.items() if u in mine}
         who = _scope.MACHINE + machine
         live = await run_in_threadpool(lambda: {u: n for u, n in live.items() if _scope.may_take(who, u, n)})
+        await run_in_threadpool(lambda: _clients.judge_serve(machine, _owners.deliverable(machine, live), "serve-poll", member=_holds_machine(machine)) if live else None)
         rank = {u: _clients._ts(mine[u].get("registered")) for u in live}
         deadline = time.time() + wait
         seen, full_at = None, 0.0      # the stamp the last take stood on, and when the next one is due whatever the stamp says
