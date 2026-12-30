@@ -25,7 +25,6 @@ from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
-from stackshot.core import timing as _timing
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
@@ -426,8 +425,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     local, local_held = "", False          # phase 2 prep: why the item got a local id (GitHub down, or the write budget spent), "" when it got its issue number
     if _gh.issue_ids():                    # the id is the issue's number, so the issue comes first (the one write that waits for GitHub)
         try:
-            with _timing.part("github"):
-                n = _gh.allocate(item, {owner: _session_label(owner)}, max_wait=_gh.CREATE_WAIT)     # a create never waits out the hour's write budget: over a few seconds it takes a temporary id
+            n = _gh.allocate(item, {owner: _session_label(owner)}, max_wait=_gh.CREATE_WAIT)     # a create never waits out the hour's write budget: over a few seconds it takes a temporary id
             gid = f"{_gh.letter()}{n}"
         except _gh.GitHubDown as e:
             if not _gh.enabled():          # no queue to carry the create later: the refusal of phase 1

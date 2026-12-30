@@ -29,7 +29,7 @@ now = time.time()
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from starlette.testclient import TestClient
-from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route
+from stackshot.web import server
 from stackshot.web.auth import signin as _signin
 from stackshot.core import timing as _timing
 _env.no_publish()
