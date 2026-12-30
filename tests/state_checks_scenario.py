@@ -59,6 +59,7 @@ from stackshot.web import server; from stackshot.web.tools import anchors as _wt
 from stackshot.service import answer as answer_svc
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import client_reads as client_reads_svc
+client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
 from stackshot.service import agents as _agents
 from stackshot.service import update as _update_svc
 from stackshot.github import ghsync as _gh

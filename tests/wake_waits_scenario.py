@@ -68,6 +68,7 @@ get and the wire `list` all read it, and derive (the guards, the router) is unch
     from stackshot.web.tools import notes as _notes_tool
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc, recycle as recycle_svc, merge_progress as mprog_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import asks as asks_svc, wait_gates as wait_gates_svc, answer_handover as handover_svc
     from stackshot.github import ghsync as _gh
     from stackshot.web import publish as _web_publish
