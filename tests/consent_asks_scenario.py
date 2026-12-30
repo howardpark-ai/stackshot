@@ -1072,6 +1072,21 @@ A shared board of two members; member-a has a personal board, member-b has none.
         st3, _ = read("member-a", hdr={}); check("consents: no token: 401", st3 == 401, st3)
         r4 = c.get("/client/consents", params={"key": "member-a"}, headers=H)
         check("consents: key= is read as the member (what the client script sends)", r4.status_code == 200 and r4.json() == d, r4.text[:200])
+        # a member's token reads its own member's rows; an instance admin's token and one that records no member read for any member
+        def token_of(box, member): return {"Authorization": "Bearer " + open(client.mint(box, member=member)).read().strip()}
+        HA, HB = token_of("box-ma", "member-a"), token_of("box-mb", "member-b")      # member-a, the first listed, runs the instance here
+        got_b = read("member-a", hdr=HB)
+        check("consents: a member's token is refused another member's rows", got_b[0] == 403, got_b)
+        got_key = c.get("/client/consents", params={"key": "member-a"}, headers=HB)
+        check("consents: the same with key=", got_key.status_code == 403, (got_key.status_code, got_key.text[:200]))
+        check("consents: a member's token is refused a name that is no member", read("nobody", hdr=HB)[0] == 403, read("nobody", hdr=HB))
+        check("consents: a member's token reads its own member, by name and alias", read("member-b", hdr=HB) == (200, {"consents": []}) == read("MB", hdr=HB), (read("member-b", hdr=HB), read("MB", hdr=HB)))
+        check("consents: an instance admin's token reads another member", read("MB", hdr=HA) == (200, {"consents": []}), read("MB", hdr=HA))
+        both = _cfg.CFG["members"]; _cfg.CFG["members"] = [both[0], {**both[1], "admin": True}]      # now member-b runs the instance and member-a does not
+        check("consents: a member's token gets its own rows", read("member-a", hdr=HA) == (200, d), read("member-a", hdr=HA))
+        check("consents: and is refused the other member's", read("MB", hdr=HA)[0] == 403, read("MB", hdr=HA))
+        check("consents: the admin's token gets them", read("member-a", hdr=HB) == (200, d), read("member-a", hdr=HB))
+        _cfg.CFG["members"] = both
         before = {i: rd(i) for i in (8, 13)}
         read("member-a"); check("consents: a read changes nothing", all(rd(i) == before[i] for i in before))
         _cfg.CFG["consent"] = {}
