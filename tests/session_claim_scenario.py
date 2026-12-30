@@ -107,8 +107,12 @@ with TestClient(app) as c:
     check("log mode: an owner claim of a held name is answered as before and noted", r.status_code == 200 and got("owner_claim", "box-two"), (r.text, lines()))
     owners._save({})
     fresh()
+    r = c.post("/client/inbox-hold", json={"keys": ["work-a"], "minutes": 5}, headers=auth("box-other"))
+    check("log mode: a hold on a held session is answered as before and noted", r.status_code == 200 and got("hold", "box-other"), (r.status_code, r.text, lines()))
+    c.post("/client/inbox-release", json={"keys": ["work-a"]}, headers=auth("box-other"))
+    fresh()
     r = c.post("/client/inbox-hold", json={"keys": ["work-a"], "minutes": 5}, headers=TWO)
-    check("log mode: a hold on a held session is answered as before and noted", r.status_code == 200 and got("hold", "box-two"), (r.status_code, r.text, lines()))
+    check("a sala machine's hold is exempt and not counted", r.status_code == 200 and not got("hold", "box-two"), lines())
     c.post("/client/inbox-release", json={"keys": ["work-a"]}, headers=TWO)
 
     fresh(); setting(session_claims="off")
@@ -157,7 +161,7 @@ with TestClient(app) as c:
     clear()
 
     # ============================================================ a takeover
-    take = lambda who, name, epoch: c.post("/client/owner", json={"op": "takeover", "name": name, "epoch": epoch}, headers=who)
+    take = lambda who, name, epoch, why="its machine is off": c.post("/client/owner", json={"op": "takeover", "name": name, "epoch": epoch, "reason": why}, headers=who)
     fresh(); poll(ONE, (23, "taken"))
     c.post("/client/owner", json={"op": "claim", "name": "taken"}, headers=ONE)
     r = take(TWO, "taken", 1)
@@ -169,8 +173,10 @@ with TestClient(app) as c:
     claims.STARTED = 0.0
     check("takeover: only a sala machine", take(auth("box-other"), "taken", 1).status_code == 403)
     check("takeover: at the epoch seen", take(TWO, "taken", 7).status_code == 409)
+    check("takeover: a reason is required", take(TWO, "taken", 1, " ").status_code == 400 and lines("session_takeover")[-1]["outcome"] == "refused")
     line("taken")
     r = take(TWO, "taken", 1)
+    check("takeover: the reason is on the log line", lines("session_takeover")[-1]["detail"]["why"] == "its machine is off", lines("session_takeover")[-1])
     check("takeover: a silent machine's record goes to the caller as a transfer", r.status_code == 200 and r.json()["record"]["machine"] == "box-two" and r.json()["record"]["epoch"] == 2
           and r.json()["record"]["by"] == "takeover" and r.json()["record"]["from"] == "box-one", r.text)
     check("takeover: the lines come at the first poll", poll(TWO, (23, "taken")) == ["taken"])
@@ -180,6 +186,26 @@ with TestClient(app) as c:
     k = len(lines("session_takeover"))
     check("takeover: a repeat changes nothing and writes no line", take(TWO, "taken", 2).status_code == 200 and len(lines("session_takeover")) == k)
     check("takeover: done and refused are counted", {"takeover", "takeover refused"} <= {key[0] for key in report.counts()}, report.counts())
+    r = c.post("/client/owner", json={"op": "set", "name": "taken", "epoch": 2, "to": "box-two"}, headers=TWO)
+    check("takeover: a later set keeps who it was taken from", r.json()["record"]["by"] == "takeover" and r.json()["record"]["from"] == "box-one", r.text)
+    r = c.post("/client/owner", json={"op": "rename", "name": "taken", "epoch": 3, "new": "taken-renamed"}, headers=TWO)
+    check("takeover: so does a rename, with the earlier name", r.json()["record"]["from"] == "box-one" and r.json()["record"]["was"] == "taken", r.text)
+    r = c.post("/client/owner", json={"op": "set", "name": "taken-renamed", "epoch": 4, "to": "box-one"}, headers=TWO)
+    check("takeover: set back, the marks go", "by" not in r.json()["record"] and "was" not in r.json()["record"], r.text)
+
+    # ============================================================ a refusal is never silent
+    for op, body in (("claim", {}), ("set", {"epoch": 5, "to": "box-two"}), ("rename", {"epoch": 5, "new": "taken-again"})):
+        fresh()
+        r = c.post("/client/owner", json={"op": op, "name": "taken-renamed", **body}, headers=TWO)
+        hit = got("owner_claim", "box-two", "session_claim_refused")
+        check(f"a refused owner {op} is logged with the session and its holder", r.status_code == 409 and hit and hit[0]["detail"]["holder"] == "box-one"
+              and hit[0]["detail"]["name"] == "taken-renamed", (r.text, hit))
+    clear(); fresh(); line("work-a")
+    d = c.post("/client/poll", json={"sessions": [{"uuid": U(1), "name": "work-a"}], "wait": 0}, headers=ONE).json()["deliveries"]
+    ids = [i for x in d for i in x["ids"]]
+    r = c.post("/client/ack", json={"delivered": ids}, headers=TWO)
+    hit = got("unmatched_ack", "box-two", "session_claim_refused")
+    check("an ack of another machine's line removes nothing and is logged", r.json() == {"removed": 0} and hit and hit[0]["detail"]["holder"] == "box-one", (r.text, hit))
     clear()
 
     # ============================================================ who holds, over time

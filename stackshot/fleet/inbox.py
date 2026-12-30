@@ -84,6 +84,11 @@ def _taken() -> dict[str, list[str]]:
         return {}
 
 
+def handed_to(iid: str) -> list[str]:
+    """The machines the line `iid` was handed to, none for a line handed to nobody or to a machine the record does not name."""
+    return [m for m in _taken().get(iid, []) if m != "*"]
+
+
 def _note_taken(machine: str, ids: list[str]) -> None:
     """Records that `machine` was handed the lines `ids`; a line that no longer waits leaves the record. The caller holds the lock."""
     d = {k: v for k, v in _taken().items() if exists(k)}

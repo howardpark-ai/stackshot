@@ -2315,7 +2315,7 @@ def machines(argv: list[str], timeout: float = 60.0) -> int:
     return _post_file("machines", "machine list", ["--file", "-"] if argv == ["-"] else argv, MACHINES_USAGE, MACHINES_BODY_MAX, timeout, stdin_ok=True)
 
 
-OWNER_USAGE = "usage: client.py post owner claim <session> | set <session> <epoch> <machine> [owned|moving] | rename <session> <epoch> <new name> | release <session> <epoch> | takeover <session> <epoch>"
+OWNER_USAGE = "usage: client.py post owner claim <session> | set <session> <epoch> <machine> [owned|moving] | rename <session> <epoch> <new name> | release <session> <epoch> | takeover <session> <epoch> <reason>"
 
 
 def owner(argv: list[str], timeout: float = 20.0) -> int:
@@ -2327,8 +2327,10 @@ def owner(argv: list[str], timeout: float = 20.0) -> int:
         body = {"op": op, "name": rest[0], "epoch": int(rest[1]), "to": rest[2], "state": rest[3] if len(rest) == 4 else "owned"}
     elif op == "rename" and len(rest) == 3 and rest[1].isdigit():
         body = {"op": op, "name": rest[0], "epoch": int(rest[1]), "new": rest[2]}
-    elif op in ("release", "takeover") and len(rest) == 2 and rest[1].isdigit():
+    elif op == "release" and len(rest) == 2 and rest[1].isdigit():
         body = {"op": op, "name": rest[0], "epoch": int(rest[1])}
+    elif op == "takeover" and len(rest) == 3 and rest[1].isdigit() and rest[2].strip():
+        body = {"op": op, "name": rest[0], "epoch": int(rest[1]), "reason": rest[2]}
     else:
         print(OWNER_USAGE, file=sys.stderr); return 2
     status, ans = post("owner", body, timeout)

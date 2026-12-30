@@ -2,7 +2,7 @@
 
 One record per session NAME (a name is unique across the fleet's machines): {"machine", "epoch", "state", "at"}. `machine` is the name of a machine token, taken from the token of the call, never from a body. `epoch` starts at 1
 and only rises: every change adds 1. `claim` makes a record for a name that has none; it and `rename`, which moves a record to such a name, are for a sala machine only ([fleet] sala_machines). A record that exists is changed only by compare-and-set from the machine that owns it (`set`, `rename`: the caller names the epoch it saw), or by `takeover`.
-`takeover` gives a record to the calling sala machine, at the epoch it saw, while the recorded machine is not reporting (the route judges that: clients.takeover_block). The record then holds `by` "takeover" and `from`.
+`takeover` gives a record to the calling sala machine, at the epoch it saw, while the recorded machine is not reporting (the route judges that: clients.takeover_block). The record then holds `by` "takeover" and `from`; a later `set` or `rename` keeps them (a rename adds `was`, the name at the takeover) until the record is set back to `from`.
 `release` drops a record that is still at epoch 1 (claimed, never moved or renamed), by its owner: a claim whose session was never made. A record that has moved is never dropped, so its epoch never starts again.
 There is no lease and no expiry. `state` "owned": the owner may start the session and its waiting lines are handed to it alone. "moving": neither is true of any machine, and the lines wait.
 A session with no record is not affected: a fleet that claims none is served as before.
@@ -25,6 +25,8 @@ READ = "owners"         # GET /client/owners
 FILE = "owners.json"    # in <paths.state>
 STATES = ("owned", "moving")
 NAME_MAX = 128
+REASON_MAX = 300
+MARKS = ("by", "from", "was")      # what a takeover leaves on a record
 
 log = logging.getLogger("stackshot.owners")
 
@@ -78,6 +80,17 @@ def _name(value: Any) -> str:
     return value if isinstance(value, str) and 0 < len(value) <= NAME_MAX and value == value.strip() and value.isprintable() else ""
 
 
+def _marks(rec: dict[str, Any], to: str) -> dict[str, Any]:
+    """The takeover's marks a record set to `to` keeps: none once it is back with the machine it was taken from."""
+    return {} if to == rec.get("from") else {k: rec[k] for k in MARKS if k in rec}
+
+
+def why_of(body: dict[str, Any]) -> str:
+    """The reason of a takeover as it is logged: one line, "" for none."""
+    value = body.get("reason")
+    return " ".join(value.split())[:REASON_MAX] if isinstance(value, str) else ""
+
+
 def owner(name: str) -> str:
     """The machine that owns the session `name` (a record in state "owned"), "" for none or records that cannot be read."""
     try:
@@ -126,7 +139,7 @@ def listing(machine: str) -> tuple[int, dict[str, Any]]:
 def change(machine: str, body: dict[str, Any], machines: Collection[str], takeover_block: Callable[[str, str], str] | None = None) -> tuple[int, dict[str, Any]]:
     """(status, body) of `POST /client/owner` from `machine` (the token's). `machines`: the sala machines, the only names that may claim or rename a record or have one set to them (each holds a token and is not a member's).
     `takeover_block(name, holder)`: why `holder`'s record of `name` may not be taken now, "" when it may; with none given no record is taken.
-    {"op": "takeover", "name", "epoch"} | {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
+    {"op": "takeover", "name", "epoch", "reason"} | {"op": "claim", "name"} | {"op": "set", "name", "epoch", "to", "state"} | {"op": "rename", "name", "epoch", "new"} | {"op": "release", "name", "epoch"}. 409 carries the record as it stands."""
     op, name = body.get("op"), _name(body.get("name"))
     if op not in ("claim", "set", "rename", "release", "takeover") or not name:
         return 400, {"error": "op = claim | set | rename | release | takeover, name = the session's name"}
@@ -135,6 +148,8 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str], takeov
         return 400, {"error": "to = a machine listed in [fleet] sala_machines that holds a token and is not a member's, state = " + " | ".join(STATES)}
     if op == "rename" and (not new or new == name):
         return 400, {"error": "new = the session's new name"}
+    if op == "takeover" and not why_of(body):
+        return 400, {"error": "reason = why the session is taken over"}
     if op in ("claim", "rename", "takeover") and machine not in machines:     # the ops that take a name the caller does not own
         return 403, {"error": "the ownership record accepts claims, renames and takeovers from sala machines only ([fleet] sala_machines)"}
     with _locked():
@@ -176,11 +191,13 @@ def change(machine: str, body: dict[str, Any], machines: Collection[str], takeov
                 _save(owners)
                 return 200, {"ok": True, "name": name, "record": None}
             if op == "set":
-                new, rec = name, {"machine": to, "epoch": rec["epoch"] + 1, "state": state}
+                new, rec = name, {**_marks(rec, to), "machine": to, "epoch": rec["epoch"] + 1, "state": state}
             else:
                 if new in owners:
                     return refused(f"'{new}' already has an ownership record")
                 rec = {**owners.pop(name), "epoch": rec["epoch"] + 1}
+                if rec.get("by") == "takeover":
+                    rec.setdefault("was", name)      # the name the earlier machine knows the session by
         owners[new] = {**rec, "at": int(time.time())}
         _save(owners)
         return 200, {"ok": True, "name": new, "record": owners[new]}
@@ -200,6 +217,6 @@ def reassign(name: str, to: str) -> str:
         if rec is None or rec["machine"] == to:
             return ""
         was = rec["machine"]
-        owners[name] = {"machine": to, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time())}
+        owners[name] = {**_marks(rec, to), "machine": to, "epoch": rec["epoch"] + 1, "state": "owned", "at": int(time.time())}
         _save(owners)
     return was

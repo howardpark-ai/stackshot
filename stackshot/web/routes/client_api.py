@@ -268,17 +268,16 @@ def _not_their_keys(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, 
 
 
 def _inbox_hold(machine: str, body: dict[str, Any], call: Callable[[dict[str, Any]], tuple[int, dict[str, Any]]]) -> tuple[int, dict[str, Any]]:
-    """A hold or a release, and a note of each key another machine holds (fleet/claims.py). A sala machine's is noted as exempt: they move owner records already."""
+    """A hold or a release, and a note of each key another machine holds (fleet/claims.py). A sala machine's is not noted: it is exempt, since it moves owner records already."""
     if refused := _not_their_keys(machine, body):
         return refused
     status, out = call(body)
     keys = body.get("keys")
     keys = [keys] if isinstance(keys, str) else keys if isinstance(keys, list) else []
-    if status == 200:
-        route = "hold-sala" if machine in _token_machines() else "hold"
+    if status == 200 and machine not in _token_machines():
         for key in (k.strip() for k in keys if isinstance(k, str) and k.strip()):
             if other := _clients.claim_holder(machine, key, member=_holds_machine(machine)):
-                _claims.note("hold", route, machine, other, **{"sid" if _clients.UUID.match(key.lower()) else "name": key})
+                _claims.note("hold", "hold", machine, other, **{"sid" if _clients.UUID.match(key.lower()) else "name": key})
     return status, out
 
 
@@ -560,9 +559,13 @@ def _ack(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     if not (isinstance(d, list) and isinstance(f, list)):
         return 400, {"error": "delivered and failed are lists of line ids"}
     who = _scope.MACHINE + machine
+    asked = [str(x) for x in (*d, *f)]
     d, f = (_inbox.taken_by(machine, [str(x) for x in ids]) for ids in (d, f))
     if _holds_machine(machine):
         d, f = (_scope.own_lines(who, _inbox.peek(ids)) for ids in (d, f))
+    for line in _inbox.peek([i for i in dict.fromkeys(asked) if i not in {*d, *f}]):      # a waiting line this caller may not confirm
+        to = str(line.get("to") or "")
+        _claims.note("unmatched_ack", "ack", machine, ",".join(_inbox.handed_to(str(line.get("id")))) or "?", refused=True, **{"sid" if _clients.UUID.match(to.lower()) else "name": to})
     acked = _inbox.peek(d)           # step 2: the lines are gone once acked; a hand-off notice among them is the delivery of its hand-off
     removed = _inbox.ack(d, f)
     if acked:
@@ -634,13 +637,24 @@ def _owner(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     name = body.get("new" if body.get("op") == "rename" else "name")
     held = _clients.claim_holder(machine, name) if body.get("op") in ("claim", "rename") and isinstance(name, str) and name else ""      # asked before the record changes
     status, out = _owners.change(machine, body, _token_machines(), lambda session, holder: _clients.takeover_block(session, holder, machine))
-    if body.get("op") == "takeover" and status in (200, 403, 409) and (status != 200 or "from" in out):      # a repeat by the new machine changes nothing
+    if body.get("op") == "takeover" and status in (200, 400, 403, 409) and (status != 200 or "from" in out):      # a repeat by the new machine changes nothing
         rec = out.get("record") or {}
         _access.event("session_takeover", "ok" if status == 200 else "refused", actor=machine,
-                      detail={"name": str(body.get("name") or "")[:_owners.NAME_MAX], "holder": out.get("from") or rec.get("machine") or "", "epoch": rec.get("epoch")})
+                      detail={"name": str(body.get("name") or "")[:_owners.NAME_MAX], "holder": out.get("from") or rec.get("machine") or "", "epoch": rec.get("epoch"), "why": _owners.why_of(body)})
+    if body.get("op") in ("claim", "set", "rename") and status in (403, 409):
+        _note_refused(machine, body, out, held)
     if held and status == 200:
         _claims.note("owner_claim", "owner", machine, held, name=name)
     return status, out
+
+
+def _note_refused(machine: str, body: dict[str, Any], out: dict[str, Any], held: str) -> None:
+    """Log a claim, set or rename the owner record refused: the session, who holds it where the server knows, and the caller (fleet/claims.py)."""
+    session, new = str(body.get("name") or ""), body.get("new")
+    holder = (out.get("record") or {}).get("machine") or _owners.owner(session)
+    if body.get("op") == "rename" and isinstance(new, str) and holder in ("", None, machine) and (other := _owners.owner(new)):
+        session, holder = new, other
+    _claims.note("owner_claim", f"owner-{body.get('op')}", machine, holder or held or "?", name=session, refused=True)
 
 
 def _say(key: str, **fields: Any) -> str:

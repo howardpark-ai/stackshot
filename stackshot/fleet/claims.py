@@ -11,7 +11,7 @@ A session stays with the machine that first reported it, and moves on the server
 [client] session_claims: "log" (the default) writes one access-log line for a claim on a key another machine holds and changes no answer and no row; "off" writes none. "enforce" is not
 available yet (core/config.py `refused` stops the load). Nothing switches the mode by itself. tools/session_claims_report.py counts the lines.
 
-A line: event `session_claim_would_refuse` (`session_claim_refused` for one the server does refuse), actor the claiming machine, reason held_id | held_name | held_bridge | hold | owner_claim,
+A line: event `session_claim_would_refuse` (`session_claim_refused` for one the server does refuse), actor the claiming machine, reason held_id | held_name | held_bridge | hold | owner_claim | unmatched_ack,
 detail {id, name, holder, route}. The same claim is written once in WINDOW seconds, and its `count` is the times it was made since the previous line. This module reads the clients state it
 is handed and never writes it (clients.py imports this module, so it does not import clients)."""
 from __future__ import annotations
