@@ -471,7 +471,7 @@ def live_problems(cfg: dict[str, Any], name: str, route: Callable[[str, str], st
         tokens = []
     try:
         records = json.loads(_read(secrets / "clients.json")) if tokens else {}
-        tokens = [t for t in tokens if not (records.get(t.stem) or {}).get("jobs_only")]   # a jobs-only token is refused on whoami (401)
+        tokens = [t for t in tokens if not (records.get(t.stem) or {}).get("jobs_only") and not t.stem.endswith("-deliver")]   # a jobs-only token is refused on whoami (401), a delivery key too (403)
     except (OSError, ValueError, AttributeError):
         pass                        # no readable record: probe with the first file, as for any token
     minted = bool(tokens)           # a machine token is there, so leaving it out below is no reason to ask for one

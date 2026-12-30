@@ -140,11 +140,9 @@ reads("ui", "locale_dir", I18N._folder, [(UNSET, None), ("", None), ("/x/locale"
 reads("job_gap", "repos", JG._jobgap_repos, [(UNSET, {}), ("x", {}), ({"Acme/Alpha": " projects/alpha ", "acme/odd": 7, "acme/none": " "}, {"acme/alpha": "projects/alpha"})])
 for written, want in (("box-vm", ("box-vm",)), (" box-vm ", ("box-vm",)), ("host:primary", ("host:primary",)), (0, ()), ("", ()), ([], ()),
                       (["box-vm", " two-vm ", "", "box-vm"], ("box-vm", "two-vm"))):
-    C.CFG["vm_github"] = {"machine": written, "app_dir": "/x", "write": ["acme/site"]}
-    check(f"[vm_github] machine = {written!r} reads {want!r} beside an app folder and a repository", VM.machines() == want, VM.machines())
+    C.CFG["vm_github"] = {"machine": written, "token_machines": written, "app_dir": "/x"}
+    check(f"[vm_github] token_machines = {written!r} reads {want!r} beside an app folder", VM.machines() == want, VM.machines())
 C.CFG.pop("vm_github")
-reads("vm_github", "write", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/site"], ["site"]), ([], [])])
-reads("vm_github", "read", lambda: VM._grants().get("acme", (None, []))[1], [(UNSET, []), (["acme/docs"], ["docs"])])
 # The tables below also hold keys this scenario's own setup reads, so each is put back afterwards.
 kept = {table: C.CFG.get(table) for table in ("released", "front", "web", "pages")}
 reads("web", "legacy_redirects", C.web_legacy_redirects, [(UNSET, True), (False, False), ("no", False), ("", True), (1, True)])
@@ -301,7 +299,8 @@ COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios 
              *(("catch_report", k) for k in ("to", "top", "sender")),   # commented there
              *(("registry_database", k) for k in ("host", "password_file", "port", "dbname", "user", "connect_timeout_seconds", "cache_seconds")),   # the whole table is commented: a table there is the registry
              ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"),   # optional, commented there
-             ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch")}
+             ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch"),
+             ("vm_github", "token_machines"), ("vm_github", "group"), ("vm_github", "delivery")}   # optional: with any of them left out, no VM is given a token
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
         check(f"notes: the example config documents [{s.table}] {s.key} at its declared default", s.key in example.get(s.table, {}) and s.read(example[s.table][s.key], s.default) == s.default, example.get(s.table))

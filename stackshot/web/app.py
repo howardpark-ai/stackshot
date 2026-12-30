@@ -18,7 +18,7 @@ from stackshot.core import behind_door as _door, frontdoor_identity as _ident, t
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, vm_github as _vm_github
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -44,7 +44,7 @@ from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
 from stackshot.web.tools import slack_post as _tool_slack_post
-from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
+from stackshot.web import canvas_guard as _canvas_guard, delivery_gate as _delivery_gate, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
@@ -289,7 +289,7 @@ def _vm_token_refusal(request, route: str):
     if not route.startswith("/client/"):
         return None
     machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
-    if not machine or not _scope._board_only(_scope.MACHINE + machine):
+    if not machine or _vm_github.delivery_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method
@@ -680,6 +680,7 @@ def build(
     _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
+    _delivery_gate.install(mcp)      # a VM's delivery key reaches its own routes alone (web/delivery_gate.py). Around every layer and route above, so what is added there is refused it too
     _stopping.install(mcp)      # a held client poll ends at once when the server is told to stop (web/stopping.py); touches nothing else
     _refusal_drain.install(mcp)      # a status of 400 or more leaves only after the request's body is read, so the client is not reset (web/refusal_drain.py). Around every layer that refuses; inside the request log
     _timing.install(mcp)      # `Server-Timing` on page GETs and a line for a slow one (core/timing.py): around every layer above, inside the request log
