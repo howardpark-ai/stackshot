@@ -566,7 +566,7 @@ check("github: not logged in is a Transient too (retried until a login is made)"
 class FakeSock:
     made = []
     def __init__(self, app_token=None, web_client=None):
-        self.socket_mode_request_listeners = []; self.closed = 0; self.n = len(FakeSock.made); FakeSock.made.append(self)
+        self.socket_mode_request_listeners = []; self.message_listeners = []; self.closed = 0; self.n = len(FakeSock.made); FakeSock.made.append(self)
     def connect(self):
         if self.n == 0: raise DNS
     def close(self): self.closed += 1
