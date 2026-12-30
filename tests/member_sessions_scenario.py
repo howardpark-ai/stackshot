@@ -2109,11 +2109,12 @@ try:
     clients_file = T / "secrets/clients.json"
     kept_clients = clients_file.read_text()
     doc = json.loads(kept_clients)
-    doc["gonebox"] = {"sha256": hashlib.sha256(b"gone-token").hexdigest()}
+    gone = "gone-token-" * 4      # long enough to count as a presented token (`_presented`)
+    doc["gonebox"] = {"sha256": hashlib.sha256(gone.encode()).hexdigest()}
     clients_file.write_text(json.dumps(doc))
-    check("a token on record is its machine's", _client_api._client_machine("Bearer gone-token") == "gonebox")
+    check("a token on record is its machine's", _client_api._client_machine(f"Bearer {gone}") == "gonebox")
     clients_file.write_text(kept_clients)
-    check("a revoked token is refused at the very next request", _client_api._client_machine("Bearer gone-token") == "")
+    check("a revoked token is refused at the very next request", _client_api._client_machine(f"Bearer {gone}") == "")
 finally:
     _registry.roster_build = _built
     _cfg.CFG["members"] = kept_members
