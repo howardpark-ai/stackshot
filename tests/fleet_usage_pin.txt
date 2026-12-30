@@ -544,6 +544,7 @@ runs on every box.
                                 run's time to it and counts it; prints the item's id, exit 0. job-ok closes the open item of (unit, host) with the run's time as the reason (with any other step open, only the server's own step is marked done and the item stays open), and turns every item that waits on `job_ok <unit>` (the unit with or without .service);
                                 with none open (or the success older than the item's latest failed run) it prints nothing and exits 0, and sending it twice closes once. With none open on this machine's own board
                                 it asks each other board kept here; when none closes anything and one was not reached or answered an error, it exits 1.
+                                A unit `sala-question.<session>.<epoch>` or `sala-promise.…` asks to answer that session: its item opens at once.
                                 Exit 1 and the reason on stderr when refused, not reached or misused (usage): a caller that must not fail on it ignores the status,
                                 and re-sends a job-ok that did not arrive.
   client.py sweep-step-proof [--dry-run]
