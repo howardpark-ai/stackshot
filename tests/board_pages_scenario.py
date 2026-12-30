@@ -689,9 +689,9 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
             _rt_board._KEEPING.update(on=True, inputs=None); _rel2.keep_units()
             _web_board_home._BOARD_HOME.update(failed=0.0); _wapp._board_home_drop(); get("/"); joined(); n7 = _Count.calls
             check("two readings with nothing changed are the same value", _inputs_mod.signature() == _inputs_mod.signature())
-            _web_board_home._BOARD_HOME.update(at=time.time() - 3600, drawn=int(time.time()) - 3600)
+            _web_board_home._BOARD_HOME.update(at=time.time() - 250, drawn=int(time.time()) - 250, made=time.time() - 250)
             r = get("/")
-            check("an hour after its draw, nothing changed: the copy, unmarked, with no draw", " data-behind class=" not in r.text and _Count.calls == n7, (_Count.calls, n7))
+            check("a quiet spell, nothing changed: the copy, unmarked, with no draw", " data-behind class=" not in r.text and _Count.calls == n7, (_Count.calls, n7))
             item = next((T / "store/a").glob("*.json"))
             os.utime(item, ns=(time.time_ns(), time.time_ns() + 1))
             gate.clear(); r2.Board = _Slow
@@ -701,6 +701,26 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
             gate.set(); joined(); r2.Board = _Count
             r = get("/")
             check("...and after that draw it is current again", " data-behind class=" not in r.text and _Count.calls == n7 + 1, (_Count.calls, n7))
+            # not every input is watched: a copy drawn longer ago than the limit is drawn again with no change seen
+            _web_board_home._BOARD_HOME["made"] = time.time() - _rt_board._REDRAW_S - 1
+            r = get("/"); joined()
+            check("a copy drawn longer ago than the limit: handed over marked, and drawn again behind", " data-behind class=" in r.text and " data-behind class=" not in get("/").text and _Count.calls == n7 + 2, (_Count.calls, n7))
+            # what one look costs: the CPU time of the reading on a store of 2,500 items and a page registry of the live size, printed for the CI log
+            from stackshot.core import store as _st
+            big = T / "look-cost"; (big / "a").mkdir(parents=True)
+            for i in range(2500):
+                (big / "a" / f"{i + 1}.json").write_text(json.dumps({"id": str(i + 1), "subject": "a made-up goal", "status": "open", "metadata": {"project": "projects/alpha"}}))
+            (big / "projects.json").write_text(json.dumps({"pages": {f"projects/made-up-{i}": {"name": f"made-up-{i}", "description": "x" * 450} for i in range(1000)}}))
+            was_store, _st.STORE = _st.STORE, big
+            try:
+                _inputs_mod.signature()
+                t0 = time.thread_time()
+                for _ in range(5):
+                    _inputs_mod.signature()
+                tick_ms = (time.thread_time() - t0) * 1000 / 5
+            finally:
+                _st.STORE = was_store
+            print(f"home look: {tick_ms:.1f} ms CPU a tick at 2500 items, {tick_ms / (_rt_board._LOOK_S * 10):.2f}% of a core at one tick each {_rt_board._LOOK_S:.0f} s", flush=True)
         finally:
             gate.set(); r2.Board = _Count
             _rt_board._KEEPING.update(on=False, inputs=None); _rel2._KEEP.update(on=False, at=0.0, got=None)

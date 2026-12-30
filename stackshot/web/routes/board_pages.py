@@ -259,11 +259,12 @@ _BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tri
 _BOARD_BEHIND_MAX_S = 300.0                # the oldest copy handed over while its new draw runs (from the start of its draw); an older one is drawn first
 _BEHIND_MARK = '<span id="rendered" data-behind class="old" '      # the "rendered ... ago" line of a copy that is not current: warn-coloured until the page takes a newer draw
 _KEEPING = {"on": False, "inputs": None}   # on: the server keeps the homes ready (keep_ready), and a copy is current while nothing it is drawn from changed. `inputs`: home_inputs.signature() as last read
-_LOOK_S = 2.0                              # how often what the home is drawn from is read; a write this server makes does not wait for it
+_LOOK_S = 5.0                              # how often what the home is drawn from is read; a write this server makes does not wait for it
 _KEEP_S = 12 * 3600.0                      # a home asked for this recently is drawn again at a change
 _KEEP_SLOTS = 8                            # and at most this many, the ones asked for last
 _RESTAMP_S = 60.0                          # a current copy older than this takes the time of this look as its "rendered" time
-_FIRST_DRAW_MAX_S = 20.0                   # the longest a start waits for the first copies before it serves
+_REDRAW_S = 300.0                          # the longest a copy counts as current on a server that keeps them: not every input is watched (home_inputs.py), so it is drawn again by then
+_REDRAW_AHEAD_S = 30.0                     # a kept copy is drawn again this long before that
 
 
 def _home_sig() -> tuple:
@@ -271,7 +272,7 @@ def _home_sig() -> tuple:
     return (_i18n.signature(), _bdm.site_title(), _translate.stamp(_i18n.current()), _links_open())
 
 
-def _board_home_draw_locked() -> dict[str, Any]:
+def _board_home_draw_locked(ahead: float = 0.0) -> dict[str, Any]:
     """Draw the root home if none is held or the held one is older than _BOARD_HOME_TTL_S, and no draw failed within _BOARD_FAIL_BACKOFF_S. The caller holds _BOARD_HOME_LOCK. Each language and viewer
     has its own kept draw (the request's: i18n.current() and board_home.viewer(); English with no viewer is _BOARD_HOME). → that draw's slot: the caller reads the page from it, never by a second look-up,
     since a viewer's slot can be dropped for room while the page is drawn."""
@@ -279,7 +280,7 @@ def _board_home_draw_locked() -> dict[str, Any]:
     who = _viewer()
     slot = _board_home_slot(_i18n.current(), who)
     sig = _home_sig()
-    if slot["html"] is not None and now - slot["at"] <= _BOARD_HOME_TTL_S and slot.get("sig") == sig:
+    if _board_home_current(slot, sig, ahead):
         return slot
     if now - slot["failed"] < _BOARD_FAIL_BACKOFF_S:
         return slot
@@ -299,6 +300,7 @@ def _board_home_draw_locked() -> dict[str, Any]:
         slot["drawn"] = int(now)
         slot["sig"] = sig
         slot["inputs"] = inputs
+        slot["made"] = now      # when it was drawn; `drawn` moves with a restamp
         with _BOARD_GEN_LOCK:      # a restamp never writes the copy before over this one
             slot["html"] = page
         slot["failed"] = 0.0
@@ -350,13 +352,13 @@ def _board_home() -> str | None:
     return page if page is None or _board_home_current(drawn, _home_sig()) else _behind(page)
 
 
-def _board_home_current(slot: dict[str, Any], sig: tuple) -> bool:
-    """Whether the slot's copy may be served as it is: drawn, not dropped by a write (`at` 0), under the same `sig`, and nothing it is drawn from changed since, however old it is (a server that keeps
-    the homes ready) or else no older than _BOARD_HOME_TTL_S."""
+def _board_home_current(slot: dict[str, Any], sig: tuple, ahead: float = 0.0) -> bool:
+    """Whether the slot's copy may be served as it is: drawn, not dropped by a write (`at` 0), under the same `sig`, and on a server that keeps the homes ready nothing it is
+    drawn from seen to change and drawn no longer ago than _REDRAW_S less `ahead`, or else no older than _BOARD_HOME_TTL_S."""
     if slot["html"] is None or slot.get("sig") != sig or slot["at"] == 0.0:
         return False
     if _KEEPING["on"]:
-        return slot.get("inputs") == _KEEPING["inputs"]
+        return slot.get("inputs") == _KEEPING["inputs"] and time.time() - slot.get("made", 0.0) <= _REDRAW_S - ahead
     return time.time() - slot["at"] <= _BOARD_HOME_TTL_S
 
 
@@ -392,14 +394,14 @@ def _behind(page: str) -> str:
     return page.replace('<span id="rendered" ', _BEHIND_MARK, 1)
 
 
-def _board_home_kick() -> None:
+def _board_home_kick(ahead: float = 0.0) -> None:
     """Start one background draw of the root home when none is held or the held one is not current (and no draw failed within _BOARD_FAIL_BACKOFF_S). It never waits: one draw is queued for a slot at most,
     and the queued draws run one at a time (_BOARD_HOME_LOCK), so a burst of polls makes at most one thread for each home."""
     lang, who, links = _i18n.current(), _viewer(), _links_open()
     slot = _board_home_slot(lang, who)
     slot["ctx"], slot["used"] = (lang, who, links), time.time()
     now = time.time()
-    if _board_home_current(slot, _home_sig()):
+    if _board_home_current(slot, _home_sig(), ahead):
         _board_home_restamped(slot)
         return
     if now - slot["failed"] < _BOARD_FAIL_BACKOFF_S:
@@ -415,7 +417,7 @@ def _board_home_kick() -> None:
             _BOARD_HOME_LOCK.acquire()
         try:
             with _i18n.use(lang), _use_viewer(who), _use_links_open(links):       # a new thread has no request language or viewer: the draw is the one asked for
-                _board_home_draw_locked()
+                _board_home_draw_locked(ahead)
         finally:
             slot["queued"] = False
             _BOARD_HOME_LOCK.release()
@@ -439,14 +441,16 @@ def _board_home_look() -> None:
     for slot in held:      # every held copy notes its first change; the ones asked for lately are drawn
         lang, who, links = slot["ctx"]
         with _i18n.use(lang), _use_viewer(who), _use_links_open(links):
-            if _board_home_current(slot, _home_sig()):
+            sig = _home_sig()
+            if _board_home_current(slot, sig, _REDRAW_AHEAD_S):
                 continue
-            slot["changed"] = slot.get("changed") or now
+            if not _board_home_current(slot, sig):
+                slot["changed"] = slot.get("changed") or now
             used = slot["used"]
             if now - used > _KEEP_S or kept >= _KEEP_SLOTS:
                 continue
             kept += 1
-            _board_home_kick()
+            _board_home_kick(_REDRAW_AHEAD_S)
             slot["used"] = used      # the server's own look is no reader's
 
 
@@ -473,8 +477,8 @@ def _first_copies() -> None:
 
 
 def keep_ready() -> None:
-    """Called by the server before it serves: from here a copy is current while nothing it is drawn from changed, and a change is drawn behind the readers. The first copies are drawn now, the start waiting
-    for them at most _FIRST_DRAW_MAX_S (until then nothing is served, /healthz included); a draw still running then finishes while the server serves."""
+    """Called by the server before it serves, and returns at once: from here a copy is current while nothing it is drawn from is seen to change (at most _REDRAW_S), and a change is drawn behind the
+    readers. The first copies are drawn in a thread of their own; until a copy is there its request draws it (_board_home), and /healthz answers from the start."""
     _KEEPING["on"] = True
     _releasing.keep_units()
 
@@ -484,11 +488,7 @@ def keep_ready() -> None:
         except Exception as e:  # noqa: BLE001
             print(f"first copies: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
-    drawing = threading.Thread(target=first, name="first-copies", daemon=True)
-    drawing.start()
-    drawing.join(_FIRST_DRAW_MAX_S)
-    if drawing.is_alive():
-        print(f"first copies not drawn in {_FIRST_DRAW_MAX_S:.0f} s: serving while they are", file=sys.stderr, flush=True)
+    threading.Thread(target=first, name="first-copies", daemon=True).start()
     threading.Thread(target=_keep_looking, name="home-look", daemon=True).start()
 
 
