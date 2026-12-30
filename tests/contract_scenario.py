@@ -465,6 +465,42 @@ with TestClient(app) as c:
     c.post("/client/ack", json={"delivered": d[0]["ids"]}, headers=HB)
     t0 = time.time(); r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "wait": 2}, headers=HB)
     check("http: …and comes back empty when nothing arrives", 1.8 < time.time() - t0 < 5 and r.json()["deliveries"] == [], r.text)
+    # a held poll takes only when what it reads has moved (or on FULL_TAKE): the route's clock and its pause are stood in for, so none of this sleeps
+    from stackshot.web.routes import client_api as _capi
+    from stackshot.fleet import owners as _own
+    def held_poll(wait=50, after_take=lambda n: None, at=lambda t: None):
+        now, takes, real_take, real_time, real_pause = [1000.0], [], inbox.take, _capi.time, _capi._stopping.pause
+        def take(*a, **k):
+            out = real_take(*a, **k); takes.append(now[0] - 1000.0); after_take(len(takes)); return out
+        async def pause(s):
+            now[0] += s; at(now[0] - 1000.0)
+        inbox.take, _capi.time, _capi._stopping.pause = take, type("Clock", (), {"time": staticmethod(lambda: now[0])}), pause
+        try:
+            r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "wait": wait}, headers=HB)
+        finally:
+            inbox.take, _capi.time, _capi._stopping.pause = real_take, real_time, real_pause
+        got = r.json()["deliveries"]
+        if got: c.post("/client/ack", json={"delivered": [i for x in got for i in x["ids"]]}, headers=HB)
+        return takes, [x["text"] for x in got], now[0] - 1000.0
+    takes, got, took = held_poll()
+    check("held poll: nothing changes → it takes at once, then on the interval and at its end, not every second", takes == [0, 10, 20, 30, 40, 50] and got == [] and took == 50, (takes, got, took))
+    takes, got, took = held_poll(after_take=lambda n: n == 1 and inbox.put(U(10), "between two reads", "hub"))
+    check("held poll: a line put right after a take, before the next look, is taken at the next turn", takes == [0, 1] and got == ["between two reads"], (takes, got))
+    takes, got, took = held_poll(at=lambda t: t == 3 and inbox.put(U(10), "during a pause", "hub"))
+    check("held poll: a line put during a pause is taken when the pause ends", takes == [0, 3] and got == ["during a pause"], (takes, got))
+    inbox.FLAGS.mkdir(parents=True, exist_ok=True); hold = inbox.FLAGS / "held-msg.txt"; hold.write_text(U(10) + "\n"); inbox.put(U(10), "held back", "msg")
+    takes, got, took = held_poll(at=lambda t: t == 4 and hold.unlink())
+    check("held poll: a lifted hold is noticed at the next turn", takes == [0, 4] and got == ["held back"], (takes, got))
+    stamps = [(inbox.stamp(), _own.stamp())]
+    for f in ("paused-hub.json", "release-hub.txt", "held-api-hub.txt", "held-resume-hub.txt"):
+        (inbox.FLAGS / f).write_text("x\n"); stamps.append((inbox.stamp(), _own.stamp())); (inbox.FLAGS / f).unlink()
+    from stackshot.core import config as _c
+    ofile = _c.state(_own.FILE); before = ofile.read_bytes() if ofile.exists() else None
+    ofile.write_text('{"owners": {}}'); stamps.append((inbox.stamp(), _own.stamp()))
+    if before is None: ofile.unlink()
+    else: ofile.write_bytes(before)
+    check("held poll: each hold, pause and release file and the owner records move the stamp", all(s != stamps[0] for s in stamps[1:]), stamps)
+
     HM = {"Authorization": "Bearer " + tok_me}
     inbox.put(U(10), "for the session on box-far only", "msg")
     r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "wait": 0}, headers=HM)
