@@ -369,6 +369,10 @@ runs on every box.
                                 (never parsed or re-encoded here). A file that is missing, unreadable, not a regular file (a folder, a pipe, a device; a link to a regular file is read) or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent; an empty --file value is a usage error. Prints the server's answer,
                                 {"ok": true, "agents": N}, and exits 0; on a machine that keeps more than one board (core/boards.py) and with no `--board`, or with `--board all`, the same file goes to every board with that board's token and the answer is {"ok": bool, "boards": {name: {status, result | error}}} (exit 1 when any board did not take it); `--board <name>` posts to that board only; any other answer prints the server's one-line reason on stderr and exits 1, as does a server that is not reached ([0]), no token, or a misuse
                                 (usage on stderr).
+  client.py post session-state --file <path>
+                                for a board's agents VM: report the state of its own sessions, one JSON file that REPLACES this VM's last report (`POST /client/session-state`; docs/client-contract.md has the body).
+                                Set STACKSHOT_CLIENT_PASS to the VM's agent key: the route takes no machine token. A file that is missing, unreadable, not a regular file or over 64,000 bytes is refused here with one
+                                line and exit 1, and nothing is sent. Prints the server's answer, {"ok": true, "sessions": N}, and exits 0; any other answer prints the reason on stderr and exits 1.
   client.py post machines --file <path>
                                 for the fleet manager: post its machine list, which the server keeps as the last good list (`POST /client/machines`, machine token; the body is {"schema": 1, "written": <epoch s>,
                                 "machines": [{"name", "hostname", "letter", "ssh", "addresses", "roles", "retired", "sources"}], "not_read": [<file name>]}; docs/client-contract.md has every limit). Post it when the list
@@ -2303,6 +2307,16 @@ def agent_state(argv: list[str], timeout: float = 60.0) -> int:
     return _post_file("agent-state", "agent state", argv, AGENT_STATE_USAGE, AGENT_STATE_MAX, timeout)
 
 
+SESSION_STATE_USAGE = "usage: client.py post session-state --file <path>     (the file is the report's JSON body, at most 64,000 bytes; STACKSHOT_CLIENT_PASS holds the VM's agent key)"
+SESSION_STATE_MAX = 64_000     # the server's limit for the body (stackshot/service/session_state.py MAX_BYTES): a larger file is refused here, before anything is sent
+
+
+def session_state(argv: list[str], timeout: float = 60.0) -> int:
+    """`post session-state --file <path>`: a board's agents VM reports the state of its own sessions (`POST /client/session-state`), with its agent key as the pass ($STACKSHOT_CLIENT_PASS), never printed. The file's
+    bytes go to the server as they are. Prints the server's answer and exits 0; 1 and one line on stderr otherwise (see `_post_file`)."""
+    return _post_file("session-state", "session state", argv, SESSION_STATE_USAGE, SESSION_STATE_MAX, timeout)
+
+
 MACHINES_USAGE = ("usage: client.py post machines --file <path>     (the file is the machine list's JSON body, at most 1,000,000 bytes; `--file -` or a bare `-` reads standard input)\n"
                   '       {"schema": 1, "written": <epoch s>, "machines": [{"name", "hostname", "letter", "ssh", "addresses": [...], "roles": ["sala-host" | "stackshot-host"], "retired": false, "sources": [...], optional: "online": true|false|null, "last_seen": <epoch s>|null, "versions": {...}|null, "checked": <epoch s>|null}], "not_read": [...]}\n'
                   '       the answer, with a "dropped" list naming a reading the server left out of a machine, is printed on stdout only; nothing is said on stderr for it')
@@ -2969,6 +2983,9 @@ def main(argv: list[str]) -> int:
     if cmd == "post" and len(argv) > 2 and argv[2] == "agent-state":
         try: return agent_state(argv[3:])
         except Exception as e: print(f"stackshot: agent state not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "session-state":
+        try: return session_state(argv[3:])
+        except Exception as e: print(f"stackshot: session state not sent ({type(e).__name__})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "owner":
         return owner(argv[3:])
     if cmd == "post" and len(argv) > 2 and argv[2] == "machines":

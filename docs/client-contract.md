@@ -1,6 +1,6 @@
 # The client contract
 
-What this page covers: what a machine needs from stackshot, which board a `client.py` call goes to, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the owner's whole Your move group, a pane waiting in its terminal, the agent state the fleet's session manager pushes (the route and what it keeps), the machine list the fleet manager posts (the route, the `post machines` verb, its limits and the file it keeps), which machine may run a session (the owner record, its route and what it holds back), a gap in a scheduled job, a hook's catch of a turn that signed off with no question, a failed run of a scheduled job, an item a script opens for a background agent, an item a script keeps in step with a condition, the anchors a hook adds for a pull request or an issue, the import that moves a canvas in, a caller's own key, and pushing the agent state with the script client (the `post agent-state` verb). Back to the [README](../README.md).
+What this page covers: what a machine needs from stackshot, which board a `client.py` call goes to, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the owner's whole Your move group, a pane waiting in its terminal, the agent state the fleet's session manager pushes (the route and what it keeps), the session state a board's agents VM reports, the machine list the fleet manager posts (the route, the `post machines` verb, its limits and the file it keeps), which machine may run a session (the owner record, its route and what it holds back), a gap in a scheduled job, a hook's catch of a turn that signed off with no question, a failed run of a scheduled job, an item a script opens for a background agent, an item a script keeps in step with a condition, the anchors a hook adds for a pull request or an issue, the import that moves a canvas in, a caller's own key, and pushing the agent state with the script client (the `post agent-state` verb). Back to the [README](../README.md).
 
 A machine where Claude Code runs needs three things from stackshot, and no copy of the config:
 
@@ -423,6 +423,25 @@ subagents are the detail a line says and the audit ties to an item by name. 200 
 - **How the audit reads it** (`stackshot/audit/agent_state.py`): `busy` or `idle` only when the snapshot of the agent's machine is no older than 15 minutes (`MAX_AGE_S`) and not dated more than five minutes ahead of the clock, names the agent, and its entry has `read` true and a state of busy or idle.
   Anything else (no snapshot, a torn file, a stale one, an agent it does not list, `read` false, an unknown state) is unknown, never idle: the audit writes its unknown line, flags nothing and hands nothing on. A busy agent's subagents are
   the ones the entry lists; an idle agent has none. The reader trusts `state` and does not count the subagents again. When this board has no snapshot of its own that reads, the reader falls back to the file `[agent_state] shared_path` names (another board's, on the same box; off by default) and judges it by the same rules.
+
+## The session state a board's agents VM reports
+
+A board's agents VM tells the server the state of its own sessions, and the board's owner reads it at the end of each session's row in the `sessions` tool. Off unless the board's own `[agents_box.boards.<name>]` entry says `session_state = true`.
+
+- **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: a VM-held key that `vm/keys.py issue` made. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is the one the key's record names.
+- **The script client.** `stackshot/fleet/client.py post session-state --file <path>` sends the file byte for byte, with the VM's agent key in `STACKSHOT_CLIENT_PASS`. A file over 64,000 bytes is refused there.
+- **The body**, these fields and no other (the names and lists are in `stackshot/service/session_state.py`):
+
+```
+{"schema": 1, "written": <epoch s>,
+ "sessions": {"<session name>": {"mode": "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions" | "dontAsk" | "unknown",
+                                 "activity": "working" | "idle" | "asleep" | "unknown",
+                                 "since": <epoch s> | null,
+                                 "window": "none" | "permission" | "question" | "other" | "unknown"}}}
+```
+
+- **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
+- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". A report older than ten minutes reads "no report since <time>". It starts no turn, sends no notice and moves no item.
 
 ## The machine list the fleet manager posts
 

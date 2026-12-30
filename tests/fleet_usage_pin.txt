@@ -369,6 +369,10 @@ runs on every box.
                                 (never parsed or re-encoded here). A file that is missing, unreadable, not a regular file (a folder, a pipe, a device; a link to a regular file is read) or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent; an empty --file value is a usage error. Prints the server's answer,
                                 {"ok": true, "agents": N}, and exits 0; on a machine that keeps more than one board (core/boards.py) and with no `--board`, or with `--board all`, the same file goes to every board with that board's token and the answer is {"ok": bool, "boards": {name: {status, result | error}}} (exit 1 when any board did not take it); `--board <name>` posts to that board only; any other answer prints the server's one-line reason on stderr and exits 1, as does a server that is not reached ([0]), no token, or a misuse
                                 (usage on stderr).
+  client.py post session-state --file <path>
+                                for a board's agents VM: report the state of its own sessions, one JSON file that REPLACES this VM's last report (`POST /client/session-state`; docs/client-contract.md has the body).
+                                Set STACKSHOT_CLIENT_PASS to the VM's agent key: the route takes no machine token. A file that is missing, unreadable, not a regular file or over 64,000 bytes is refused here with one
+                                line and exit 1, and nothing is sent. Prints the server's answer, {"ok": true, "sessions": N}, and exits 0; any other answer prints the reason on stderr and exits 1.
   client.py post machines --file <path>
                                 for the fleet manager: post its machine list, which the server keeps as the last good list (`POST /client/machines`, machine token; the body is {"schema": 1, "written": <epoch s>,
                                 "machines": [{"name", "hostname", "letter", "ssh", "addresses", "roles", "retired", "sources"}], "not_read": [<file name>]}; docs/client-contract.md has every limit). Post it when the list

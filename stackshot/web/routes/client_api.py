@@ -44,6 +44,7 @@ from stackshot.service import agent_state as _agent_state_svc
 from stackshot.service import background_want as _background_want
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import said_vouch as _said_vouch
+from stackshot.service import session_state as _session_state
 from stackshot.service import sign_in_check as _sign_in_check
 from stackshot.service import stale_wait_close as _stale_wait_close
 from stackshot.service import canvas as _canvas_svc
@@ -762,6 +763,44 @@ def _parse_body(raw: bytes) -> tuple[Any, str]:
     return body, ""
 
 
+async def _capped_body(request: Request, svc: Any) -> tuple[bytes | None, str]:
+    """(the body as far as it was read, "" or the refusal of `svc.too_large`); (None, "") when the sender went away mid-body: nothing was parsed or written, and nobody is left to read an answer."""
+    over = svc.too_large(request.headers.get("content-length"))       # a declared length over the cap is refused before a byte is read
+    chunks: list[bytes] = []      # joined once: a running `raw += chunk` copies the whole body at every chunk
+    size = 0
+    if not over:
+        try:
+            async for chunk in request.stream():      # whatever the header says, the body is read no further than one chunk past the cap
+                chunks.append(chunk)
+                size += len(chunk)
+                over = svc.too_large(size)
+                if over:
+                    break
+        except ClientDisconnect:
+            return None, ""
+    return b"".join(chunks), over
+
+
+async def _session_state_write(request: Request, key: str) -> Response:
+    """`POST /client/session-state` with an agent key: the VM is the one the key's record names (service/session_state.py `vm_of`)."""
+    from starlette.concurrency import run_in_threadpool
+    nocache = {"Cache-Control": "no-store"}
+    machine = await run_in_threadpool(_session_state.vm_of, key)
+    if not machine:
+        return PlainTextResponse("unauthorized: a VM's agent key is required", status_code=401)
+    _requestlog.note(request, caller=machine, route="/client/" + _session_state.VERB)
+    raw, over = await _capped_body(request, _session_state)
+    if raw is None:
+        return JSONResponse({"error": _BODY_CUT}, status_code=400, headers=nocache)
+    if over:
+        return JSONResponse({"error": over}, status_code=413, headers=nocache)
+    body, why = _parse_body(raw)
+    if why:
+        return JSONResponse({"error": why}, status_code=400, headers=nocache)
+    status, out = await run_in_threadpool(_session_state.post, machine, body)
+    return JSONResponse(out, status_code=status, headers=nocache)
+
+
 async def client_write(request: Request):
     """The client API's writes: what a machine's hooks and its puller send, each proved by the machine's token.
     `poll` is the puller's long poll: it reports the sessions live on the machine (the machine's sign of life), and is held
@@ -769,6 +808,8 @@ async def client_write(request: Request):
     import asyncio
     from starlette.concurrency import run_in_threadpool
     what = str(request.path_params.get("what", ""))
+    if what == _session_state.VERB and _session_state.offered(key := _presented(request.headers.get("authorization", ""))):      # the one /client call a VM's agent key opens
+        return await _session_state_write(request, key)
     machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
     if refused:
         if what in _outside.ACCESS:
@@ -784,20 +825,9 @@ async def client_write(request: Request):
     capped = _VERBS[what].capped if what in _VERBS else None     # a whole fleet's report or a whole page in one body
     if capped:
         svc, over_status = capped
-        over = svc.too_large(request.headers.get("content-length"))       # a declared length over the cap is refused before a byte is read
-        chunks: list[bytes] = []      # joined once: a running `raw += chunk` copies the whole body at every chunk
-        size = 0
-        if not over:
-            try:
-                async for chunk in request.stream():      # whatever the header says, the body is read no further than one chunk past the cap
-                    chunks.append(chunk)
-                    size += len(chunk)
-                    over = svc.too_large(size)
-                    if over:
-                        break
-            except ClientDisconnect:      # the sender went away mid-body: nothing was parsed or written, and nobody is left to read an answer
-                return JSONResponse({"error": _BODY_CUT}, status_code=400, headers={"Cache-Control": "no-store"})
-        raw = b"".join(chunks)
+        raw, over = await _capped_body(request, svc)
+        if raw is None:
+            return JSONResponse({"error": _BODY_CUT}, status_code=400, headers={"Cache-Control": "no-store"})
         if over:
             if what == _client_answer.VERB:
                 _client_answer.line(machine, "", over_status, "toolong")
