@@ -561,12 +561,13 @@ stackshot/fleet/client.py get job-drift [--json] [--board <name>]    # exit 0 no
 
 ## GitHub tokens for a VM
 
-`POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]`, from the board's own config file (a table in an included base is not read). With no `token_machines`, or neither a group nor an `app_dir`, the route is 404; a call with no machine token then writes no line of its own (the request log still has the request).
+`POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]`, from the board's own config file (a table in an included base is not read). With no `token_machines`, no `delivery`, or neither a group nor an `app_dir`, the route is 404; a call with no client token then writes no line of its own (the request log still has the request).
 
 ```toml
 [vm_github]
 machine = ["vm-a", "vm-b"]          # the VMs
 token_machines = ["vm-b"]           # the ones among them that are given a token: none while not written
+delivery = { "vm-b" = "vm-b-deliver" }   # the client name that fetches it: none while not written
 
 [vm_github.group.build]
 machines = ["vm-b"]                 # each one a token machine
@@ -575,12 +576,13 @@ permissions = { contents = "write" }
 write = ["owner/name"]
 ```
 
-- **Auth.** A machine token `[vm_github] token_machines` names, and no other. `token_machines` is a subset of `machine`: a VM it leaves out keeps everything else `machine` means and gets no token, and a name `machine` lacks is 503 for every token machine. Another machine's token is 403, and so is a token machine that no group names; no token, a pass, a session's key or a sign-in is 401. A token that names a member who is no admin of the instance is 403 even when it is named. The route stays open to a token machine while `[web] client_api_under_name` is on. The body and the query are never read. The verb sends this machine's token, as every verb does, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
+- **Auth.** The delivery key of a VM `[vm_github] token_machines` names, and no other. `delivery = { "vm-b" = "vm-b-deliver" }` gives each VM one client name of its own, ending `-deliver`. The VM's machine token is refused (403): every session of the VM can use it. With no `delivery` written the route is 404 and no token is served to anyone. `token_machines` is a subset of `machine`: a VM it leaves out keeps everything else `machine` means and gets no token. A name `machine` lacks, or a `delivery` entry that is not as above, is 503. Another machine's token is 403, and so is the key of a VM that no group names; no token, a pass, a session's key or a sign-in is 401. A key that names a member who is no admin of the instance is 403. The body and the query are never read. The verb sends the token of the user that runs it, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
+- **The delivery key.** It may `POST /client/vm-github-tokens`, `POST /client/vm-runner-check` and `POST /client/vm-scan` (the public scan's answer), at the root address or under the board's name, and nothing else: every other request that presents it (the board, its pages, messages, posts, every other `/client` route, `/mcp`) is 403, a route added later included, with one line in the server's log. This goes by the name ending `-deliver`, whatever the config says, so no other client should be given such a name. Mint it on the server (`stackshot client mint vm-b-deliver`), and in the VM keep it as the client token of a system user that no session can read.
 - **What a token may do.** `contents: write` and `metadata: read`, on the group's `write` repositories alone. `permissions` is `{ contents = "write" }` (`metadata = "read"` may be written beside it) and nothing else, and `read` is left out or empty. A wider or misspelt value, an unknown key or an entry that cannot be read is 503 for every token machine: nothing is widened or passed over. The top-level `app_dir`, `write` and `read` give nobody a token.
 - **Answer.** `{"tokens": {"<owner, lower case>": {"token", "expires_at", "repositories": ["owner/name"], "permissions": {...}}}}`: one token per owner, one hour each (`expires_at` in epoch seconds). The client writes exactly this object, mode 0600, replaced whole.
 - **Picking.** A caller takes the entry of the repository's owner.
 - **Refused.** 503 for a config that cannot be used (the groups, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
-- **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the machine token stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also take the name out of `[vm_github] token_machines` (and `machine`).
+- **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the delivery key stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also take the name out of `[vm_github] token_machines` (and `machine`).
 
 ## A hook's catch of a turn that signed off with no question
 

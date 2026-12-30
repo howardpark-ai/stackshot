@@ -1,10 +1,12 @@
 """vm_github.py: one VM's GitHub installation tokens, minted by the server so the GitHub App's private key never leaves this machine.
 
-  `POST /client/vm-github-tokens`  `Authorization: Bearer <a machine token [vm_github] token_machines names>`; the body and the query are never read
+  `POST /client/vm-github-tokens`  `Authorization: Bearer <the delivery key of a VM [vm_github] token_machines names>`; the body and the query are never read
   → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
-  404 while the route is off; 401 for no machine token (a pass, a session's key, a sign-in and no header alike); 403 for a machine token_machines does not name and for one that is given no repository; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
+  404 while the route is off; 401 for no client token (a pass, a session's key, a sign-in and no header alike); 403 for a token that is no VM's delivery key (the VM's own machine token included), for the key of a VM token_machines does not name and for one that is given no repository; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
 
-[vm_github] machine, token_machines, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token: none while that key is not written. Tokens come from the
+A delivery key is a client token under a name of its own that ends `-deliver`, which `delivery` gives to one VM. Every session of a VM can use the VM's machine token, so that one is given nothing; the delivery key is held where no session reads it. web/delivery_gate.py refuses it everywhere but its own routes.
+
+[vm_github] machine, token_machines, delivery, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token; `delivery`, `{ <VM> = "<its delivery key's name>" }`: none is given while either is not written. Tokens come from the
 [vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` is `{ contents = "write" }` and nothing else (`metadata = "read"` may be written beside it), and `read` is left out or empty. A wider or
 misspelt value refuses every machine; nothing is widened or passed over. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
 `key` names it). One token per owner, since an installation belongs to one account.
@@ -60,8 +62,25 @@ def token_machines(t: dict[str, Any]) -> tuple[str, ...]:
     return listed
 
 
+def delivery_key(name: str) -> bool:
+    """Whether the client name `name` is a delivery key's: by the name alone, so it is held to its routes whatever the config says, or once said."""
+    return name.endswith(_cfg.VM_DELIVERY_SUFFIX)
+
+
+def delivery(t: dict[str, Any]) -> dict[str, str]:
+    """{delivery key's name: its VM} of the table `t`. Failed for a VM `machine` does not name, a name that is no delivery key's or is itself a VM, and one key given to two VMs."""
+    v = _cfg.VM_GITHUB_DELIVERY.of(t)
+    vms = set(_cfg.VM_GITHUB_MACHINE.of(t))
+    out: dict[str, str] = {}
+    for vm, key in v.items() if isinstance(v, dict) else [("", None)]:
+        if vm not in vms or not isinstance(key, str) or not delivery_key(key) or key in vms or key in out:
+            raise Failed(f'[vm_github] delivery is {{ <a VM of machine> = "<a client name of its own ending {_cfg.VM_DELIVERY_SUFFIX}>" }}, one key a VM')
+        out[key] = vm
+    return out
+
+
 def machines() -> tuple[str, ...]:
-    """The machines whose tokens are served, none while the route is off: no token_machines, or nothing that says an App."""
+    """The VMs that are given a token, none while the route is off: no token_machines, or nothing that says an App."""
     t = table()
     if not (t.get(_cfg.VM_GITHUB_GROUP.key) or t.get(_cfg.VM_GITHUB_APP_DIR.key)):
         return ()
@@ -206,9 +225,9 @@ def mint(grants: dict[str, Grant]) -> dict[str, dict[str, Any]]:
 
 
 def answer(who: str) -> tuple[int, dict[str, Any]]:
-    """(status, JSON) for the machine `who` whose token the request proved ("" = none), and the call's one log line. While the route is off a call with no machine token writes no line here, so a stranger cannot fill the log; the request log still has the request."""
+    """(status, JSON) for the client name `who` whose token the request proved ("" = none), and the call's one log line. While the route is off a call with no client token writes no line here, so a stranger cannot fill the log; the request log still has the request."""
     allowed = machines()
-    if not allowed:
+    if not allowed or not table().get(_cfg.VM_GITHUB_DELIVERY.key):
         if who:
             print(f"vm-github: machine={who} refused: the route is off", file=sys.stderr, flush=True)
         return 404, {"error": "no such write"}
@@ -216,10 +235,12 @@ def answer(who: str) -> tuple[int, dict[str, Any]]:
     try:
         if not who:
             status, out, said = 401, {"error": "unauthorized: a machine token is required"}, "refused: not a machine token"
-        elif who not in allowed:
-            status, out, said = 403, {"error": "this machine's token may not fetch these"}, "refused: not a token machine"
+        elif not (vm := delivery(table()).get(who, "")):
+            status, out, said = 403, {"error": "only a VM's delivery key may fetch these"}, "refused: not a delivery key"
+        elif vm not in allowed:
+            status, out, said = 403, {"error": "this VM is given no token"}, "refused: not a token machine"
         else:
-            grants = source(who)
+            grants = source(vm)
             if not grants:
                 status, out, said = 403, {"error": "this machine is given no repository"}, "refused: given no repository"
             else:

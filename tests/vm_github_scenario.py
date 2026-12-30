@@ -1,8 +1,8 @@
 """Scenario test for the GitHub tokens of one VM (service/vm_github.py, `POST /client/vm-github-tokens`, `client.py vm-github-tokens`) — a real server on a loopback port, a fake GitHub on another, a throwaway
 RSA key made with the openssl CLI; no network, no real login, no real key.
 
-Covers: only a machine token [vm_github] token_machines names is served (another machine's, a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
-header at all are refused, with no call to GitHub); the route is off (404) until it is configured; `[web] client_api_under_name` leaves it open to a token machine alone; a token asks contents:write and metadata:read on the
+Covers: only the delivery key of a VM [vm_github] token_machines names is served (the VM's own machine token, another machine's, the key of a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
+header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured, `delivery` included; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write and metadata:read on the
 group's `write` repositories and nothing else, and a wider or misspelt group is refused; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
 permissions, one per owner, and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
@@ -106,6 +106,8 @@ def read_token(name):
 
 client.mint("builder-vm"); client.mint("other-box"); client.mint("member-vm", member="Someone Else")
 VM, OTHER, MEMBER = read_token("builder-vm"), read_token("other-box"), read_token("member-vm")
+client.mint("sample-deliver"); client.mint("other-box-deliver")
+KEY, KEY2 = read_token("sample-deliver"), read_token("other-box-deliver")
 JOBS = "jobs-only-" + "j" * 40
 reg = json.loads((T / "secrets/clients.json").read_text())
 reg["builder-vm-jobs"] = {"sha256": __import__("hashlib").sha256(JOBS.encode()).hexdigest(), "jobs_only": True}
@@ -138,7 +140,12 @@ for name, tok, want in (("the VM", VM, ["vm-github: machine=builder-vm refused: 
 check("unconfigured: GitHub is not asked", ASKED == [], ASKED)
 
 GROUP = {"machines": ["builder-vm"], "app_dir": str(APP), "permissions": {"contents": "write"}, "write": ["acme-org/site", "acme-org/app", "acme/notes", "acme/tools"]}
-CONF = {"machine": "builder-vm", "token_machines": ["builder-vm"], "group": {"build": GROUP}}
+CONF = {"machine": "builder-vm", "token_machines": ["builder-vm"], "delivery": {"builder-vm": "sample-deliver"}, "group": {"build": GROUP}}
+
+
+def keys_of(*names):
+    """The `delivery` table that gives each of the VMs `names` its key."""
+    return {n: f"{n}-deliver" for n in names}
 
 
 def grouped(**keys):
@@ -148,34 +155,64 @@ def grouped(**keys):
 
 def given(*names):
     """CONF where each of `names` is a VM that is given the group."""
-    return {**grouped(machines=list(names)), "machine": list(names), "token_machines": list(names)}
+    return {**grouped(machines=list(names)), "machine": list(names), "token_machines": list(names), "delivery": keys_of(*names)}
 
 
-for label, off in (("no token_machines", {"machine": "builder-vm", "group": CONF["group"]}), ("an empty token_machines", {**CONF, "token_machines": []}),
-                   ("no group and no app", {"machine": "builder-vm", "token_machines": ["builder-vm"]})):
+for label, off in (("no token_machines", {k: v for k, v in CONF.items() if k != "token_machines"}), ("an empty token_machines", {**CONF, "token_machines": []}),
+                   ("no delivery key", {k: v for k, v in CONF.items() if k != "delivery"}), ("an empty delivery", {**CONF, "delivery": {}}),
+                   ("no group and no app", {k: v for k, v in CONF.items() if k != "group"})):
     _cfg.CFG["vm_github"] = off
-    st, _b, _h = call(VM)
-    check(f"off with {label}", st == 404 and ASKED == [], (st, ASKED))
+    for who, tok in (("the machine token", VM), ("the delivery key", KEY)):
+        st, text, _h = call(tok)
+        check(f"off with {label}: {who} gets none", st == 404 and ASKED == [], (st, text, ASKED))
 _cfg.CFG["vm_github"] = dict(CONF); lines()
 
 # ---- who is refused
-for name, tok, want, who, hdr in (("no header", None, 401, "none", None), ("another machine's token", OTHER, 403, "other-box", None), ("another member's VM", MEMBER, None, None, None),
+for name, tok, want, who, hdr in (("no header", None, 401, "none", None), ("the VM's own machine token", VM, 403, "builder-vm", None), ("another machine's token", OTHER, 403, "other-box", None), ("another member's VM", MEMBER, None, None, None),
                                   ("the VM's jobs-only token", JOBS, 401, "none", None), ("a live pass", PASS, 401, "none", None), ("a session's key", "ssk_" + "k" * 43, 401, "none", None),
                                   ("the connector token", PORTAL, 401, "none", None), ("a web sign-in bearer", "ya29." + "g" * 60, 401, "none", None),
                                   ("a web sign-in cookie", None, 401, "none", {"Cookie": "stackshot_session=" + "c" * 43}), ("the token in the query", None, 401, "none", None)):
-    path = "/client/vm-github-tokens" + (f"?token={VM}" if name == "the token in the query" else "")
+    path = "/client/vm-github-tokens" + (f"?token={KEY}" if name == "the token in the query" else "")
     st, text, _h = call(tok, path=path, headers=hdr)
     said = lines()
     if name == "another member's VM":      # refused either as nobody (the member has no such board) or as another machine
         check(f"refused: {name}", st in (401, 403) and len(said) == 1 and "refused" in said[0], (st, said))
     else:
-        check(f"refused: {name}", st == want and said == [f"vm-github: machine={who} " + ("refused: not a token machine" if want == 403 else "refused: not a machine token")], (st, said))
+        check(f"refused: {name}", st == want and said == [f"vm-github: machine={who} " + ("refused: not a delivery key" if want == 403 else "refused: not a machine token")], (st, said))
     check(f"refused: {name} gets no token", "ghs_" not in text, text)
 check("no refusal asked GitHub", ASKED == [], ASKED)
 
+
+# ---- the delivery key is refused on everything but its own routes
+def reach(token, method, path):
+    req = urllib.request.Request(URL + path, data=b"{}" if method == "POST" else None, method=method, headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with contextlib.redirect_stderr(LOG):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r: return r.status, r.read().decode()
+        except urllib.error.HTTPError as e: return e.code, e.read().decode()
+
+
+CLOSED = "not open to a VM's delivery key"
+ELSEWHERE = (("the board", "GET", "/"), ("the board's list", "GET", "/board"), ("a page", "GET", "/agents"), ("a message", "POST", "/client/message"), ("another client write", "POST", "/client/poll"),
+             ("another client read", "GET", "/client/whoami"), ("an item read", "GET", "/client/items/1"), ("a declared client write", "POST", "/client/for-you/seen"), ("MCP", "POST", "/mcp"),
+             ("the key sign-in", "POST", "/keys/pass"), ("a route nobody wrote yet", "POST", "/client/added-later"), ("another method on the token route", "GET", "/client/vm-github-tokens"))
+for label, conf in (("", CONF), (" with no [vm_github]", None)):
+    _cfg.CFG["vm_github"] = dict(conf) if conf else {}
+    for name, method, path in ELSEWHERE:
+        lines()
+        st, text = reach(KEY, method, path); said = lines()
+        check(f"the delivery key is refused on {name}{label}", st == 403 and CLOSED in text and said == ["vm-github: machine=sample-deliver refused: a delivery key calls its own routes alone"], (st, text[:200], said))
+_cfg.CFG["vm_github"] = dict(CONF)
+for path in ("/client/vm-runner-check", "/client/vm-scan"):
+    st, text = reach(KEY, "POST", path)
+    check(f"the delivery key passes the gate on {path}", CLOSED not in text, (st, text[:200]))
+st, text = reach(VM, "GET", "/client/whoami")
+check("control: the machine token is not held to the delivery key's routes", CLOSED not in text, (st, text[:200]))
+lines()
+
 # ---- the mint, with a caller that tries to widen it
 wide = json.dumps({"repositories": ["acme/secret"], "permissions": {"administration": "write"}, "write": ["acme/notes"], "machine": "other-box", "owner": "evil"}).encode()
-st, text, hdr = call(VM, path="/client/vm-github-tokens?repositories=secret&permissions=administration&owner=evil", body=wide)
+st, text, hdr = call(KEY, path="/client/vm-github-tokens?repositories=secret&permissions=administration&owner=evil", body=wide)
 doc = json.loads(text)
 check("the VM is served", st == 200 and sorted(doc["tokens"]) == ["acme", "acme-org"], (st, text))
 check("no-store", hdr.get("cache-control") == "no-store", hdr)
@@ -186,25 +223,25 @@ check("asked of GitHub: exactly the other's", posts.get("/app/installations/22/a
 entry = doc["tokens"]["acme-org"]
 check("the entry", entry == {"token": MINTED[0 if MINTED[0].endswith("_acme-org") else 1], "expires_at": 4070908800, "repositories": ["acme-org/app", "acme-org/site"], "permissions": W}, entry)
 said = lines()
-check("a mint is one line naming the machine and the repositories", len(said) == 1 and said[0].startswith("vm-github: machine=builder-vm minted for ") and "acme/tools" in said[0], said)
+check("a mint is one line naming the machine and the repositories", len(said) == 1 and said[0].startswith("vm-github: machine=sample-deliver minted for ") and "acme/tools" in said[0], said)
 check("the line holds no token", "ghs_" not in said[0], said)
-st2, text2, _h = call(VM)
+st2, text2, _h = call(KEY)
 check("nothing is cached: a second fetch mints anew", st2 == 200 and len(MINTED) == 4 and json.loads(text2)["tokens"]["acme-org"]["token"] != entry["token"], MINTED)
 lines()
 
 # ---- GitHub gives something else, or less
 for label, key, value, want in (("wider permissions", "wider", "permissions", 502), ("another repository", "wider", "repositories", 502), ("another account", "account", "stranger", 502), ("the second owner fails", "fail", "acme-org", 502)):
     MODE[key] = value; before, gone = len(MINTED), len(REVOKED)
-    st, text, _h = call(VM)
+    st, text, _h = call(KEY)
     said = lines()
     check(f"{label}: nothing served", st == want and "ghs_" not in text and "must not travel" not in text, (st, text))
     check(f"{label}: what was minted is revoked", REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
-    check(f"{label}: one line, no token", len(said) == 1 and "machine=builder-vm failed: " in said[0] and "ghs_" not in said[0] and "must not travel" not in said[0], said)
+    check(f"{label}: one line, no token", len(said) == 1 and "machine=sample-deliver failed: " in said[0] and "ghs_" not in said[0] and "must not travel" not in said[0], said)
     MODE[key] = ""
 
 # the second owner's answer is wider, and GitHub's answer to every revocation is cut off: each token is still revoked
 MODE["wider"], MODE["cut"] = "acme-org", "yes"; before, gone = len(MINTED), len(REVOKED)
-st, text, _h = call(VM); said = lines()
+st, text, _h = call(KEY); said = lines()
 check("a cut revocation: 502, nothing served", st == 502 and "ghs_" not in text, (st, text))
 check("a cut revocation does not stop the others", len(MINTED) - before == 2 and REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
 check("a cut revocation: each said, no token", sum("could not be revoked" in ln for ln in said) == 2 and "ghs_" not in "".join(said), said)
@@ -223,19 +260,19 @@ def broken(owner, perms, names, got):
 before, gone = len(MINTED), len(REVOKED)
 _svc._checked = broken
 try:
-    st, text, _h = call(VM)
+    st, text, _h = call(KEY)
 finally:
     _svc._checked = real
 said = lines()
 check("an unexpected error: 500, nothing served", st == 500 and "ghs_" not in text and "leaky-text-marker" not in text, (st, text))
 check("an unexpected error: the earlier tokens are revoked", len(MINTED) - before == 2 and REVOKED[gone:] == MINTED[before:], (MINTED[before:], REVOKED[gone:]))
-check("an unexpected error: the line holds its type, never its text", said == ["vm-github: machine=builder-vm failed: RuntimeError"], said)
+check("an unexpected error: the line holds its type, never its text", said == ["vm-github: machine=sample-deliver failed: RuntimeError"], said)
 
 # ---- a read-only standby copy mints nothing
 before = len(ASKED)
 _ro._reload_for_test(True)
 try:
-    st, text, _h = call(VM)
+    st, text, _h = call(KEY)
 finally:
     _ro._reload_for_test(False)
 check("standby: 503, GitHub not asked", st == 503 and text == _ro.REFUSAL and len(ASKED) == before, (st, text, ASKED[before:]))
@@ -243,40 +280,40 @@ lines()
 
 # ---- a list of machines: each listed one is served, and no other, a part of a name included
 _cfg.CFG["vm_github"] = given("builder-vm", "other-box")
-for name, tok in (("first", VM), ("second", OTHER)):
+for name, tok in (("first", KEY), ("second", KEY2)):
     st, text, _h = call(tok); said = lines()
     check(f"a list: the {name} machine is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
 for label, listed in (("a list without it", ["builder-vm", "second-vm"]), ("a longer name", ["builder-vm", "other-box-2"])):
     _cfg.CFG["vm_github"] = given(*listed); before = len(ASKED)
-    st, text, _h = call(OTHER)
+    st, text, _h = call(KEY2)
     check(f"{label}: 403, GitHub not asked", st == 403 and len(ASKED) == before, (st, text))
 lines()
 
 # ---- a VM of `machine` that token_machines leaves out gets none; a listed one in no group gets none
 two = ["builder-vm", "other-box"]
 for label, conf, why in (("a VM of machine alone", {**CONF, "machine": two}, "refused: not a token machine"), ("a token machine in no group", {**CONF, "machine": two, "token_machines": two}, "refused: given no repository")):
-    _cfg.CFG["vm_github"] = conf; before = len(ASKED)
-    st, text, _h = call(OTHER); said = lines()
-    check(f"{label}: 403, GitHub not asked, one line", st == 403 and "ghs_" not in text and len(ASKED) == before and said == [f"vm-github: machine=other-box {why}"], (st, text, said))
+    _cfg.CFG["vm_github"] = {**conf, "delivery": keys_of("builder-vm", "other-box")}; before = len(ASKED)
+    st, text, _h = call(KEY2); said = lines()
+    check(f"{label}: 403, GitHub not asked, one line", st == 403 and "ghs_" not in text and len(ASKED) == before and said == [f"vm-github: machine=other-box-deliver {why}"], (st, text, said))
 
-# ---- under [web] client_api_under_name the VM's token is held to its routes: this one is open to a token machine alone
+# ---- under [web] client_api_under_name the VM's token is held to its routes, this one not among them; the delivery key is served as before
 web_was = _cfg.CFG.get("web")
 _cfg.CFG["web"] = {**(web_was or {}), "client_api_under_name": True}
 _cfg.CFG["vm_github"] = {**CONF, "machine": two}
-st, text, _h = call(VM); said = lines()
-check("held: a token machine is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
+st, text, _h = call(KEY); said = lines()
+check("held: the delivery key is served", st == 200 and "ghs_" in text and len(said) == 1, (st, said))
 before = len(ASKED)
-st, text, _h = call(OTHER)
+st, text, _h = call(VM)
 refusal = LOG.getvalue(); lines()
-check("held: a VM of machine alone is refused at the gate, with a line", st == 403 and "board token" in text and len(ASKED) == before and "member refused: post /client/" in refusal, (st, text, refusal))
+check("held: the VM's machine token is refused at the gate, with a line", st == 403 and "board token" in text and len(ASKED) == before and "member refused: post /client/" in refusal, (st, text, refusal))
 _cfg.CFG["web"] = web_was if web_was is not None else {}
 _cfg.CFG["vm_github"] = dict(CONF)
 
 # ---- a token that names a member who is no admin is refused, though [vm_github] names it
 before, held = len(ASKED), _scope.restricted
-_scope.restricted = lambda who: who == _scope.MACHINE + "builder-vm"
+_scope.restricted = lambda who: who == _scope.MACHINE + "sample-deliver"
 try:
-    st, text, _h = call(VM)
+    st, text, _h = call(KEY)
 finally:
     _scope.restricted = held
 check("a held member's token: 403, GitHub not asked", st == 403 and "ghs_" not in text and len(ASKED) == before, (st, text, ASKED[before:]))
@@ -302,14 +339,17 @@ for label, conf in (("a repository in read", grouped(read=["third/x"])), ("a wid
                     ("a misspelt permission", grouped(permissions={"content": "write"})), ("no permissions", grouped(permissions=None)), ("a misspelt group key", grouped(permisions={})),
                     ("a repo that is no owner/name", grouped(write=["stackshot"])), ("no app.json", grouped(app_dir=str(T / "nowhere"))), ("an owner with no installation", grouped(write=["third/x"])),
                     ("a token machine that machine does not name", {**CONF, "machine": "other-box"}),
+                    ("the machine token as the delivery key", {**CONF, "delivery": {"builder-vm": "builder-vm"}}),
+                    ("a delivery key of another ending", {**CONF, "delivery": {"builder-vm": "builder-vm-key"}}),
+                    ("one delivery key for two VMs", {**given("builder-vm", "other-box"), "delivery": {"builder-vm": "sample-deliver", "other-box": "sample-deliver"}}),
                     ("the lists outside a group", {"machine": "builder-vm", "token_machines": ["builder-vm"], "app_dir": str(APP), "write": ["acme-org/app"]})):
     _cfg.CFG["vm_github"] = conf; before = len(MINTED)
-    st, text, _h = call(VM); said = lines()
+    st, text, _h = call(KEY); said = lines()
     check(f"{label}: 503, nothing minted", st == 503 and len(MINTED) == before and len(said) == 1, (st, text, said))
 _cfg.CFG["vm_github"] = dict(CONF)
 good = (APP / "app.private-key.pem").read_text()
 (APP / "app.private-key.pem").write_text("-----BEGIN PRIVATE KEY-----\nnot-a-key-marker\n-----END PRIVATE KEY-----\n")
-st, text, _h = call(VM); said = lines()
+st, text, _h = call(KEY); said = lines()
 check("a key openssl cannot use: an error that holds none of it", st == 502 and "not-a-key-marker" not in text + said[0], (st, text, said))
 (APP / "app.private-key.pem").write_text(good)
 
@@ -328,18 +368,19 @@ def fetch(token, *argv):
 
 
 dest = T / "vm/github-tokens.json"
-rc, said = fetch(VM, "--out", str(dest))
+rc, said = fetch(KEY, "--out", str(dest))
 data = json.loads(dest.read_text())
 check("the client writes the file", rc == 0 and sorted(data) == ["tokens"] and data["tokens"]["acme-org"]["token"] == MINTED[-1 if MINTED[-1].endswith("_acme-org") else -2], (rc, said))
 check("0600, folder 0700", dest.stat().st_mode & 0o777 == 0o600 and dest.parent.stat().st_mode & 0o777 == 0o700, oct(dest.stat().st_mode))
 check("the client prints no token", "ghs_" not in said, said)
 dest.chmod(0o644); first = dest.stat().st_ino
-rc, said = fetch(VM, "--out", str(dest))
+rc, said = fetch(KEY, "--out", str(dest))
 check("replaced whole, 0600 again, no temporary left", rc == 0 and dest.stat().st_ino != first and dest.stat().st_mode & 0o777 == 0o600 and [p.name for p in dest.parent.iterdir()] == [dest.name], said)
 kept = dest.read_bytes()
-rc, said = fetch(OTHER, "--out", str(dest))
-check("a refusal leaves the file and says why", rc == 1 and dest.read_bytes() == kept and "[403]" in said, (rc, said))
-rc, said = fetch(VM)
+for name, tok in (("the VM's machine token", VM), ("another machine's token", OTHER)):
+    rc, said = fetch(tok, "--out", str(dest))
+    check(f"a refusal of {name} leaves the file and says why", rc == 1 and dest.read_bytes() == kept and "[403]" in said, (rc, said))
+rc, said = fetch(KEY)
 check("the default place is the secrets folder", rc == 0 and (T / "secrets/github-tokens.json").stat().st_mode & 0o777 == 0o600, said)
 
 sock_server.should_exit = True; thread.join(10); gh.shutdown()

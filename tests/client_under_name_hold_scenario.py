@@ -34,7 +34,8 @@ for d in ("store/a", "secrets", "brain/projects", "state/site", "state/clients",
     (T / d).mkdir(parents=True, exist_ok=True)
 for d in ("store", "state"):
     (SIDE / d).mkdir(parents=True)
-TOKENS = {name: hashlib.sha256(name.encode()).hexdigest() for name in (VM, OTHER)}
+DELIVER = f"{VM}-deliver"      # the VM's delivery key
+TOKENS = {name: hashlib.sha256(name.encode()).hexdigest() for name in (VM, OTHER, DELIVER)}
 (T / "secrets/clients.json").write_text(json.dumps({n: {"sha256": hashlib.sha256(t.encode()).hexdigest()} for n, t in TOKENS.items()}))
 for name in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):
     os.environ.pop(name, None)
@@ -192,6 +193,7 @@ with TestClient(app, raise_server_exceptions=False) as web:
     check("allow-list: message, anchor-add, held, register, the inbox holds, terminal-prompt, item-open, every consent route and the GitHub tokens are among the refused",
           {("POST", w) for w in ("message", "anchor-add", "held", "register", "drain", "inbox-hold", "inbox-release", "terminal-prompt", "item-open", "consent-verdict", "consent-twin",
                                  "consent-stop", "consent-twin-end", "/client/vm-github-tokens")} | {("GET", w) for w in ("brief", "open-records", "whoami", "config", "state-files")} <= refused, sorted(refused))
+    check("allow-list: no VM token reaches the delivery key's routes", not {w.rsplit("/", 1)[-1] for _, w in NAMED} & set(_reach.DELIVERY_ROUTES), sorted(NAMED))
     for method, what, url_path in calls:
         got, answer = closed(OTHER, method, url_path, "")
         check(f"control: an unheld token at the root is not held to the allow-list: {method} {what}", not got, answer)
@@ -200,21 +202,25 @@ with TestClient(app, raise_server_exceptions=False) as web:
         setting(True)
         check(f"control, setting off: the VM's token is not held to the allow-list: {method} {what}", not got, answer)
 
-    # ---------------------------------------------------------------- the one route more: the GitHub tokens, for a machine [vm_github] token_machines names
+    # ---------------------------------------------------------------- the GitHub tokens: for a VM's delivery key, and for no machine token
     held_table = _cfg.CFG["vm_github"]
-    _cfg.CFG["vm_github"] = {**held_table, "machine": [VM, OTHER], "token_machines": [VM]}
+    _cfg.CFG["vm_github"] = {**held_table, "machine": [VM, OTHER], "token_machines": [VM], "delivery": {VM: DELIVER}}
 
     def github(machine, prefix, method="POST"):
         r = web.request(method, prefix + "/client/vm-github-tokens", headers={"Authorization": "Bearer " + TOKENS[machine]}, follow_redirects=False)
         return r.status_code, r.text
 
     for door, prefix in DOORS:
-        status, text = github(VM, prefix)
-        check(f"GitHub tokens {door}: a token machine reaches the route", status == 503 and "vm_github.group" in text, (status, text))      # no group table here, so nothing is minted
-        status, text = github(OTHER, prefix)
-        check(f"GitHub tokens {door}: a VM that token_machines leaves out is refused", status == 403 and _reach.VM_TOKEN_CLOSED in text, (status, text))
-        status, text = github(VM, prefix, "GET")
-        check(f"GitHub tokens {door}: no other method", status in (403, 405), (status, text))
+        status, text = github(DELIVER, prefix)
+        check(f"GitHub tokens {door}: the delivery key reaches the route", status == 503 and "vm_github.group" in text, (status, text))      # no group table here, so nothing is minted
+        for machine in (VM, OTHER):
+            status, text = github(machine, prefix)
+            check(f"GitHub tokens {door}: a machine token is refused ({machine})", status == 403 and _reach.VM_TOKEN_CLOSED in text, (status, text))
+        status, text = github(DELIVER, prefix, "GET")
+        check(f"GitHub tokens {door}: no other method", status == 403 and _reach.DELIVERY_CLOSED in text, (status, text))
+        for read in ("whoami", "roster"):
+            status, text = get(DELIVER, read, prefix)
+            check(f"the delivery key {door}: {read} is refused", status == 403 and _reach.DELIVERY_CLOSED in text, (status, text))
     _cfg.CFG["vm_github"] = held_table
 
     # ---------------------------------------------------------------- another machine's own session and the line that waits for it

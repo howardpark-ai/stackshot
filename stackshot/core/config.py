@@ -1326,6 +1326,8 @@ VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
 VM_GITHUB_SESSIONS: Setting[Any] = Setting("vm_github", "sessions", [], _as_is)      # judged by service/member_scope.py
 VM_GITHUB_TOKEN_MACHINES: Setting[Any] = Setting("vm_github", "token_machines", (), _vm_machines)      # of `machine`, those given a token; these two judged by service/vm_github.py
 VM_GITHUB_GROUP: Setting[Any] = Setting("vm_github", "group", {}, _as_is)
+VM_GITHUB_DELIVERY: Setting[Any] = Setting("vm_github", "delivery", {}, _as_is)      # { <VM> = "<its delivery key's client name>" }, the one token given GitHub tokens
+VM_DELIVERY_SUFFIX = "-deliver"      # a client name that ends so is a delivery key, held to its own routes (web/delivery_gate.py)
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below

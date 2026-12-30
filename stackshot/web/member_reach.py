@@ -46,9 +46,13 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
 })
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
-# /client/vm-github-tokens is not among these: web/app.py lets it through for a machine [vm_github] token_machines names, and for no other.
-# Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App to those machines (service/vm_github.py),
-# and never to a member who is no admin, so a token that names such a member is refused here even when it is the named one.
+# All a VM's delivery key may call, each a POST of /client/<name> (web/delivery_gate.py refuses it everything else, and no other token is held by this list). The last two are built elsewhere.
+DELIVERY_ROUTES: tuple[str, ...] = ("vm-github-tokens", "vm-runner-check", "vm-scan")
+DELIVERY_CLOSED = "Refused: this call is not open to a VM's delivery key."
+
+# /client/vm-github-tokens is not in VM_TOKEN_ROUTES: it is for a delivery key alone (service/vm_github.py).
+# Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App, and never to a member who is no admin,
+# so a key that names such a member is refused here even when it is the named one.
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
     "/", "/.well-known/assetlinks.json", "/agents", "/answer-tokens", "/api", "/api/{rest:path}", "/app-signin", "/app-signin/start", "/app-signin/{rest:path}", "/app-update",
