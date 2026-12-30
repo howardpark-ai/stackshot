@@ -302,7 +302,8 @@ check("release.sh's check: when main cannot be fetched the head's own tree is ju
 write_ko(test_locale(**{"zz.new_key": MARK("New thing")})); r_nomain_ok, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
 check("release.sh's check: a head with no gap of its own is judged without main, quietly", r_nomain_ok.strip() == "exit=0", r_nomain_ok[-400:])
 rel_text = open(os.path.join(STACK, "release.sh"), encoding="utf-8").read()
-loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=after   # from here a failure is one of a merged release")]
+start = rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"')
+loop = rel_text[start:rel_text.index("\n    done\n", start)]   # up to the enqueue loop's own done: what follows it runs after the merge
 check("release: the check runs inside the enqueue loop, before enqueue_pr and before q_fail turns to pause, and a gap fails the release (a skip)",
       loop.index("locale_gap_check") < loop.index("enqueue_pr") and "q_fail=pause" not in loop and 'fail "language files"' in loop and loop.index('fail "language files"') < loop.index("enqueue_pr"), loop[:300])
 write_ko(test_locale()); reset_warned()
