@@ -1134,7 +1134,7 @@ try:
           and a[i + 5] == sys.executable and "-u" in a[:i] and a.index("--model") > i, a[:12])
     check("build_argv with no lane (every other caller) has no salamander in it", "salamander" not in RT.build_argv("sys") and "salamander" not in RT.build_argv("sys", "haiku"), RT.build_argv("sys")[:8])
     _cfg.CFG["router"]["login_shell"] = True; al = RT.build_argv("sys", None, "testlane"); _cfg.CFG["router"]["login_shell"] = False
-    check("…the login-shell form wraps the same way, after its unset loop", al[:3] == ["bash", "-l", "-c"] and al[al.index("stackshot-router") + 1:al.index("stackshot-router") + 6] == ["salamander", "lane", "exec", "testlane", "--"], al[:8])
+    check("…the login-shell form wraps the same way, after its unset loop", al[:3] == ["bash", "-l", "-c"] and al[al.index("stackshot-router") + 1:al.index("stackshot-router") + 7] == ["CLAUDE_CODE_DISABLE_ATTACHMENTS=1", "salamander", "lane", "exec", "testlane", "--"], al[:8])
     rec_clear(); fake(); LANELOG.exists() and LANELOG.unlink()
     rec = go(f2)
     check("the audit's calls (all 6) ran through the lane: one `lane exec testlane --` line each, and the fake claude still answered", len(lane_log()) == 6 and all(l.startswith("lane exec testlane -- ") for l in lane_log())
