@@ -31,7 +31,7 @@ from stackshot.core import statefile as _statefile
 from stackshot.core import store as _cstore
 from stackshot.model import last_activity as _la
 from stackshot.model import last_activity_pass as _lap
-from stackshot.model.item import Item
+from stackshot.model.schema import Item
 
 
 class Times(NamedTuple):
