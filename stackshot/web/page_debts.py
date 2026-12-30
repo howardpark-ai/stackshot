@@ -269,6 +269,8 @@ def _owed_settle() -> dict[str, dict[str, dict[str, Any]]]:
     keeper the page's compiled truth must have changed too — a timeline line alone does not settle it.
     The ledger is read under its lock, the pages' git is read with none held (a page's time and its compiled truth are subprocesses that can take seconds, and every writer of the ledger waits on the lock),
     and the verdicts are applied under the lock again to the ledger as it stands then: an entry a writer replaced since (a different `ts`) is left for the next pass."""
+    began = time.time()
+    skipped: list[str] = []                              # pages of a brain that cannot be read now, kept for the reads (_owed_kept)
     with _OWED_LOCK:
         snap = json.loads(json.dumps(_owed_load()))      # the ledger as read; the verdicts below are worked out on this copy
     gone_keys: set[str] = set()                           # a brain now marked shared: its debts owe nothing
@@ -279,6 +281,7 @@ def _owed_settle() -> dict[str, dict[str, dict[str, Any]]]:
             gone_keys.add(key)
             continue
         if _owed_brain_skip(key):       # a second brain whose copy cannot be read: its debts are kept as they are, not settled or charged this run
+            skipped.append(key)
             continue
         pt: float | None = None         # the page's time (a git log), read once per key
         ahead: int | None = None        # the time of an edit the copy has not pulled (another git log), read once per key, and only for a debt the copy leaves open
@@ -322,7 +325,40 @@ def _owed_settle() -> dict[str, dict[str, dict[str, Any]]]:
             del d[key]; changed = True
         if changed:
             _owed_save(d)
+        try:
+            to = _settled_path()
+            to.parent.mkdir(parents=True, exist_ok=True)
+            _atomic.write_fresh(to, json.dumps({"at": began, "skipped": skipped}), prefix=f".{to.name}.", suffix=".tmp")
+        except OSError as e:      # the reads then say an older time
+            print(f"page debts: the time of the pass is not kept: {type(e).__name__}", file=sys.stderr, flush=True)
         return d
+
+
+def _settled_path() -> Path:
+    return _owed_path().with_name(_owed_path().name + ".settled")
+
+
+def _owed_kept() -> tuple[dict[str, dict[str, dict[str, Any]]], float]:
+    """What a read of the board shows, with no git: (the ledger as it stands, without the pages the last settle pass could not read, when that pass began). ({}, 0.0) before any pass."""
+    try:
+        last = json.loads(_settled_path().read_text(encoding="utf-8"))
+        at, skipped = float(last["at"]), set(last["skipped"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}, 0.0
+    return {k: v for k, v in _owed_load().items() if k not in skipped and not _brains.shared_refusal(k)}, at
+
+
+SETTLE_EVERY_S = 60.0
+
+
+def _keep_settled() -> None:
+    """The server's thread: a settle pass at once, then every SETTLE_EVERY_S, so that a read never has to make one."""
+    while True:
+        try:
+            _owed_settle()
+        except Exception as e:  # noqa: BLE001  — the debts stay in the ledger for the next pass
+            print(f"page debts: settle pass failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        time.sleep(SETTLE_EVERY_S)
 
 
 def _owed_brain_skip(key: str) -> bool:
@@ -360,9 +396,9 @@ def _debt_mover(project: str = "", keeper: str = "") -> str:
     return "the router, which passes the page update to the agent that keeps the page"
 
 
-def _nag(owner: str = "") -> str:
+def _nag(owner: str = "", kept: bool = False) -> str:
     """Appended to replies: the caller's own debts in full (when the call names its owner), everyone else's as one line of page keys."""
-    d = _owed_readable(_owed_settle())
+    d, at = _owed_kept() if kept else (_owed_readable(_owed_settle()), 0.0)      # kept: a read, which runs no git and says when the ledger was last settled
     if not d:
         return ""
     owner = _session_id(owner)
@@ -383,7 +419,7 @@ def _nag(owner: str = "") -> str:
                      "Such a box needs `[release] deploy_ssh` in its config, naming the server host, so that the clear runs there, or `[server] box = false`, so that it prints the command to run there; "
                      "with neither it counts as the server host and the server's entry stays.")
     if others:
-        out.append(("pages owed by others: " if owner else "pages owed: ") + ", ".join(dict.fromkeys(k for k, _o, _e in others)))      # the page keys only, once each, in ledger order: no session, age or keeper text; the label says "by others" only when the call names its owner (with none, every debt is listed under `pages owed:`)
+        out.append(("pages owed by others: " if owner else "pages owed: ") + ", ".join(dict.fromkeys(k for k, _o, _e in others)) + (f"; settled {_age(at)} ago" if at else ""))      # the page keys only, once each, in ledger order: no session, age or keeper text; the label says "by others" only when the call names its owner (with none, every debt is listed under `pages owed:`)
     return ("\n\n" + "\n".join(out)) if out else ""
 
 

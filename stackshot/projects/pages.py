@@ -1045,7 +1045,7 @@ def early_question(payload):
     st["early"] = start or int(time.time()); st["early_open"] = time.time() + HOOK_SECONDS; save_state(sid, st); _EARLY_OPEN.append(sid)
     items = owned_items(sid) if left >= 6.0 else owned_items(sid, left)
     if items is None:
-        if left < 6.0: early_undone(sid)                  # cut short by this run's own time: the next write asks
+        if left < 6.0 or "items" in BUSY: early_undone(sid)      # cut short by this run's own time, or refused by the server: the next write asks
         return ""
     room = hook_left(); asked = named_asks(sid, prompt or start, min(3.0, room)); named = {a["gid"] for a in asked}      # listed on their own, touched or not
     due = [it for it in items if it["gid"] not in named and not it.get("held") and max(_num(it.get("state_updated")), _num(it.get("confirmed")), _num(it.get("updated"))) < start]
@@ -1721,7 +1721,7 @@ def cmd_check():
     if not due and not asked and not foreign and not unread: return 0
     line, notes, told = [], [], {}
     if unread:                                          # a note in both modes, never a block
-        notes.append("[board] About your last turn: the server could not read your open items, so it was not checked for one left untouched. If that turn changed an item of yours, update it.")
+        notes.append("[board] About your last turn: the server could not read your open items, so it was not checked for one left untouched, and a standing question of yours named in that turn may not be listed. If that turn changed an item of yours, update it; withdraw a question it named that can no longer be answered as written.")
     if due or asked:
         q = board_ask(bact.get("why") or [], due, asked) + rejected_text(bact.get("rejects") or [])
         listed = list(dict.fromkeys(it["gid"] for it in due + asked))
@@ -1944,6 +1944,8 @@ def listed_before(sid, act):
     prompt (act["said"], take_said_asks) and of its early question (early_listed)."""
     return {**(act.get("said") or {}), **early_listed(sid, int(act.get("prompt") or 0))}
 
+BUSY_AGAIN_S = 3      # s before the end-of-turn check asks once more for an item list the server refused
+
 def board_due(sid, name, payload, activity):
     """→ (the open items this session owns that the turn now ending neither touched nor covered with a verdict, the turn's
     activity, to which `named` is added, the ids named_asks listed, and `asked`, those of its rows no verdict covers). Nothing to ask (and no server call) when the
@@ -1951,10 +1953,13 @@ def board_due(sid, name, payload, activity):
     act = activity()
     if not act.get("writes"): return [], act
     items = owned_items(sid)
+    if items is None and "items" in BUSY:      # the server cannot read them now: once more after a few seconds
+        BUSY.remove("items"); time.sleep(BUSY_AGAIN_S); items = owned_items(sid)
     if items is None:
-        if "items" in BUSY: act["unread"] = True       # cannot be told is not nothing open: cmd_stop says so
-        return [], act
-    act["aliases"] = item_aliases(items)      # board_foreign reads the listed items' board names
+        if "items" not in BUSY: return [], act
+        act["unread"] = True; items = []       # cannot be told is not nothing open: cmd_stop says so, and the standing asks are still looked for
+    else:
+        act["aliases"] = item_aliases(items)      # board_foreign reads the listed items' board names
     start = act.get("start") or 0
     # touched = any write to it in the turn: a state change, a confirm, or a filing edit such as a priority change, which moves
     # neither clock (a rule keeps it off the confirm clock) but is the session working on the item (the hook asked about another item after
