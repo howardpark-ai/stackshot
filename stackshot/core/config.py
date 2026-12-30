@@ -895,6 +895,13 @@ def release_codex_review() -> bool:
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
 
 
+def release_review_verdicts() -> bool:
+    """[release] review_verdicts (default false), in the config of the box that runs release.sh: whether a release asks the server for its review verdicts too (tools/review_gate.py --server). Any value but
+    false, "false", "no", "off" or "0" turns it on. Read by release.sh at each release."""
+    v = get("release", "review_verdicts")
+    return v is not None and v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0")
+
+
 def release_deploy_request() -> bool:
     """[release] deploy_request (default false): release.sh asks the stackshot-deploy.service on the deploy_ssh box for each deploy and rollback, through the deploy request ref, instead of running deploy.sh over
     ssh itself (docs/deploy-unit.md). Only true or "true" turns it on, and it does nothing without deploy_ssh. Read by release.sh at each release."""

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """tools/review_gate.py: a change to the code that decides who reads a member's data is released only with a recorded second review.
 
-    python3 tools/review_gate.py PR HEAD OWNER/REPO [--merged COMMIT] [--other]        in the checkout that is released
-    python3 tools/review_gate.py --listed OWNER/REPO                                   exit 0: the server's verdicts are not asked for this repository
+    python3 tools/review_gate.py PR HEAD OWNER/REPO [--server] [--merged COMMIT] [--other]        in the checkout that is released
+
+--server: ask the server's verdicts too; release.sh passes it where [release] review_verdicts is on. Without it the server is never asked.
 
 Full notes: docs/tool-notes.md, "tools/review_gate.py".
 
@@ -104,14 +105,14 @@ def patch_id_of(spec: str) -> str:
     return ids[0] if len(ids) == 1 else ""
 
 
-def merged_main_into(head: str) -> str:
-    """The first parent of `head` when `head` is a clean merge of main into it, "" otherwise."""
+def merged_main_into(head: str, main: str = MAIN) -> str:
+    """The first parent of `head` when `head` is a clean merge of `main` (a commit of it) into it, "" otherwise."""
     try:
         parents = git("rev-list", "--parents", "--max-count=1", head, "--").decode().split()[1:]
         if len(parents) != 2:
             return ""
         ours, theirs = parents
-        git("merge-base", "--is-ancestor", theirs, MAIN)
+        git("merge-base", "--is-ancestor", theirs, main)
         clean = git("merge-tree", "--write-tree", ours, theirs).split()[0] == git("rev-parse", "--verify", head + "^{tree}").strip()
         return ours if clean else ""
     except Refused:
@@ -126,11 +127,11 @@ def only_clean_merges_of_main(old: str, head: str) -> bool:
     return False
 
 
-def heads(head: str) -> Iterator[str]:
+def heads(head: str, main: str = MAIN) -> Iterator[str]:
     """`head`, then each commit it reaches by first parents through clean merges of main alone: where a verdict for it may sit."""
     for _ in range(MERGES_MAX):
         yield head
-        head = merged_main_into(head)
+        head = merged_main_into(head, main)
         if not head:
             return
 
@@ -163,7 +164,7 @@ def verdicts(*args: str) -> dict:
             raise failed
         if args[0] != "on" and got["on"]:
             word, rows = got["verdict"], got["verdicts"]
-            formed = isinstance(rows, list) and all(isinstance(v["base"], str) and re.fullmatch(r"[0-9a-f]{40}", v["base"]) and v["result"] in ("PASS", "FAIL", "UNCLEAR") and v["run"] in (1, 2) for v in rows)
+            formed = isinstance(rows, list) and all(type(v["pr"]) is int and all(isinstance(v[k], str) and re.fullmatch(r"[0-9a-f]{40}", v[k]) for k in ("head", "base")) and v["result"] in ("PASS", "FAIL", "UNCLEAR") and v["run"] in (1, 2) for v in rows)
             if word not in ("", "PASS", "FAIL", "UNCLEAR") or not formed:
                 raise failed
     except (ValueError, KeyError, TypeError):
@@ -235,16 +236,18 @@ def server_pass(pr: int, head: str, repo: str, main: str, spec: str, needed: set
     current = recorded(repo, "patch", now)
     runs: set[int] = set()
     moved = False
-    for at in heads(head):
+    for at in heads(head, main):
         bound = recorded(repo, "head", str(pr), at)
         if bound["verdict"] != "PASS":
             continue
-        pid = now if at == head else patch_id(at)
+        pid = now if at == head else patch_id(at, main)   # against main as it was before a merge: main now contains a merged head
         if not pid:
             continue
         same = current if pid == now else recorded(repo, "patch", pid)
+        if main != MAIN and pid != now:
+            continue   # merged: what was reviewed must be what was merged
         for row in bound["verdicts"]:
-            if row["result"] == "PASS" and row in same["verdicts"]:
+            if (row["pr"], row["head"], row["result"]) == (pr, at, "PASS") and row in same["verdicts"]:
                 if unmoved(row["base"], main, names):
                     runs.add(row["run"])
                 else:
@@ -295,9 +298,9 @@ def stands(pr: int, head: str, repo: str, base: str = "refs/remotes/origin/main"
         raise Refused(f"the newest PASS is for another diff (patch-id {passed[:12]}, this head's is {now[:12]})")
 
 
-def judge(pr: int, head: str, repo: str, other: bool = False) -> str:
+def judge(pr: int, head: str, repo: str, other: bool = False, server: bool = False) -> str:
     """The line that says why the pull request may be released; Refused when it may not. `other`: a repository released through --repo, which is asked for the server's verdicts alone."""
-    on = switched_on(repo)
+    on = server and switched_on(repo)
     if other and not on:
         return ""
     fetch(pr)
@@ -306,19 +309,19 @@ def judge(pr: int, head: str, repo: str, other: bool = False) -> str:
     touched = sensitive(paths(spec), required=not other)
     if on:
         server_pass(pr, head, repo, MAIN, spec, {1, 2} if touched else set())
-    server = "the server's PASS stands for this head" if on else ""
+    said = "the server's PASS stands for this head" if on else ""
     if other or not touched:
-        return "; ".join(filter(None, ("" if touched else "no sensitive path is changed", server)))
+        return "; ".join(filter(None, ("" if touched else "no sensitive path is changed", said)))
     what = f"it changes {len(touched)} sensitive path(s) ({', '.join(touched[:3])}{', ...' if len(touched) > 3 else ''})"
     try:
         stands(pr, head, repo)
     except Refused as e:
         raise Refused(f"{what} and {e}: a verifier other than the builder records `verify: PASS patch-id=<40 hex> head=<40 hex>` for this head") from None
-    return "; ".join(filter(None, (f"{what}; a verifier's PASS stands for this head", server)))
+    return "; ".join(filter(None, (f"{what}; a verifier's PASS stands for this head", said)))
 
 
 def judge_merged(pr: int, head: str, repo: str, commit: str) -> str:
-    """For a pull request merged already, before it is deployed: nothing with the switch off; with it on, the server's PASS, judged on the merge commit against its first parent."""
+    """For a pull request merged already, before it is deployed: nothing for a repository the server does not list; for one it lists, the server's PASS, judged on the merge commit against its first parent."""
     if not switched_on(repo):
         return ""
     if not (re.fullmatch(r"[0-9a-f]{40}", head) and re.fullmatch(r"[0-9a-f]{40}", commit)):
@@ -333,19 +336,16 @@ def judge_merged(pr: int, head: str, repo: str, commit: str) -> str:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--answer"]:
         return answer(argv[1:])
-    other, merged = "--other" in argv, None
-    argv = [a for a in argv if a != "--other"]
+    other, server, merged = "--other" in argv, "--server" in argv, None
+    argv = [a for a in argv if a not in ("--other", "--server")]
     if len(argv) == 5 and argv[3] == "--merged":
         argv, merged = argv[:3], argv[4]
-    asks_listed = len(argv) == 2 and argv[0] == "--listed"
-    if not asks_listed and (len(argv) != 3 or not argv[0].isdigit() or merged is None and not re.fullmatch(r"[0-9a-f]{40}", argv[1]) or "/" not in argv[2]):
-        print("usage: review_gate.py PR HEAD OWNER/REPO [--merged COMMIT] [--other] | --listed OWNER/REPO")
+    if len(argv) != 3 or not argv[0].isdigit() or merged is None and not re.fullmatch(r"[0-9a-f]{40}", argv[1]) or "/" not in argv[2]:
+        print("usage: review_gate.py PR HEAD OWNER/REPO [--server] [--merged COMMIT] [--other]")
         return 2
     try:
-        if asks_listed:
-            return 1 if switched_on(argv[1]) else 0
         pr = int(argv[0])
-        said = judge(pr, argv[1], argv[2], other) if merged is None else judge_merged(pr, argv[1], argv[2], merged)
+        said = judge(pr, argv[1], argv[2], other, server) if merged is None else judge_merged(pr, argv[1], argv[2], merged)
         if said:
             print(f"second review: PR #{pr}: {said}")
     except Refused as e:

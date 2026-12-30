@@ -78,4 +78,6 @@ tests/_release_harness.py
 
 # the gate itself
 tools/review_gate.py
+stackshot/core/review_verdicts.py
+stackshot/service/review_verdicts.py
 .github/second-review-paths

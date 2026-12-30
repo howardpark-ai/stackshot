@@ -50,7 +50,7 @@ def lookup(repo, *, pr=None, head="", patch_id="", required=False):
     found = [r for r in rows if r["patch_id"] in ids]
     per = [{r["result"] for r in found if r["patch_id"] == i} for i in ids]
     word = next((w for w in ("FAIL", "UNCLEAR") if any(w in p for p in per)), "PASS" if per and all(p == {"PASS"} for p in per) else "")
-    return {"on": repo.lower() in config.get("review_verdicts", "repos", default=[]), "verdict": word, "verdicts": [{k: r[k] for k in ("base", "result", "run", "at")} for r in found]}
+    return {"on": repo.lower() in config.get("review_verdicts", "repos", default=[]), "verdict": word, "verdicts": [{k: r[k] for k in ("pr", "head", "base", "result", "run", "at") if k in r} for r in found]}
 '''
 for rel, text in (("stackshot/__init__.py", ""), ("stackshot/core/__init__.py", ""), ("stackshot/core/config.py", STAND_IN_CONFIG), ("stackshot/core/review_verdicts.py", STAND_IN_RECORD), ("tools/review_gate.py", pathlib.Path(GATE).read_text())):
     f = T / "engine" / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(text)
@@ -194,8 +194,8 @@ check("a PR whose head cannot be fetched is refused", rc == 1, (rc, said))
 git("checkout", "-q", "main", cwd=work)
 
 
-def gate_on(number, head, *a, **kw):
-    return gate(number, head, *a, script=STAND_IN, **kw)
+def gate_on(number, head, *a, more=(), **kw):
+    return gate(number, head, *a, script=STAND_IN, more=["--server", *more], **kw)
 
 
 def tip():
@@ -306,10 +306,6 @@ rc, said = gate_on(29, "", more=["--merged", merged_at])
 check("off: nor is one whose head is not known", rc == 0 and said == "", (rc, said))
 rc, said = gate_on(1, plain, more=["--other"])
 check("off: another repository is asked nothing", rc == 0 and said == "", (rc, said))
-for args, want in (([], 0), ([REPO], 1)):
-    config(args)
-    rc = subprocess.run([sys.executable, STAND_IN, "--listed", REPO], cwd=co, env=ENV, capture_output=True).returncode
-    check(f"--listed exits {want}", rc == want, rc)
 config([REPO])
 h = fresh("v30", 30, "docs/v30.md", "o\n")
 rc, said = gate_on(30, h, more=["--other"])
@@ -317,6 +313,47 @@ check("on: another repository that is listed needs the server's PASS", rc == 3, 
 record(30, h)
 rc, said = gate_on(30, h, more=["--other"])
 check("on: and is released on it, no comment asked", rc == 0, (rc, said))
+
+# without --server ([release] review_verdicts off) the server is never asked, listed or not
+rc, said = gate(30, h, script=STAND_IN)
+check("no --server: a listed repository is judged as before", rc == 0 and said.endswith("no sensitive path is changed"), (rc, said))
+
+# rows are bound to their pull request and head
+h = fresh("v31", 31, "docs/v31.md", "p\n")
+record(31, h)
+for key in ("pr", "head"):
+    kept = rows[-1].pop(key); store()
+    (T / "engine/stackshot/core/review_verdicts.py").write_text(STAND_IN_RECORD.replace('ids = {patch_id} if patch_id else {r["patch_id"] for r in rows if r["head"] == head and r["pr"] == pr}', 'ids = {patch_id} if patch_id else {rows[-1]["patch_id"]}'))
+    rc, said = gate_on(31, h)
+    check(f"on: a row with no {key} is refused", rc == 3 and "could not be read" in said, (rc, said))
+    rows[-1][key] = kept; store()
+for key, other in (("pr", 99), ("head", "1" * 40)):
+    kept = rows[-1][key]; rows[-1][key] = other; store()
+    rc, said = gate_on(31, h)
+    check(f"on: a row that names another {key} does not count", rc == 3 and "holds no PASS" in said, (rc, said))
+    rows[-1][key] = kept; store()
+(T / "engine/stackshot/core/review_verdicts.py").write_text(STAND_IN_RECORD)
+rc, said = gate_on(31, h)
+check("on: the same row, whole, releases", rc == 0, (rc, said))
+
+# merged already, the PASS carried over a clean merge of main
+h = fresh("v32", 32, "docs/v32.md", "q\n")
+record(32, h)
+advance("docs/e32.md", "x\n")
+at = merge_main("v32", 32)
+before = tip()
+git("checkout", "-q", "main", cwd=work); git("merge", "-q", "--no-ff", "--no-edit", at, cwd=work); git("push", "-q", "origin", "main", cwd=work)
+rc, said = gate_on(32, at, more=["--merged", tip()])
+check("on: a merged PR whose PASS was carried over a merge of main is still found", rc == 0 and "merged change" in said, (rc, said))
+# ...but a side branch merged into the head is no merge of main, even though main holds it once the PR is merged
+h = fresh("v33", 33, "docs/v33.md", "r\n")
+record(33, h)
+git("checkout", "-q", "-B", "side33", "main", cwd=work); side = commit(work, "docs/side33.md", "unreviewed\n", "side")
+git("checkout", "-q", "v33", cwd=work); git("merge", "-q", "--no-edit", side, cwd=work)
+at = git("rev-parse", "HEAD", cwd=work); push(33, at)
+git("checkout", "-q", "main", cwd=work); git("merge", "-q", "--no-ff", "--no-edit", at, cwd=work); git("push", "-q", "origin", "main", cwd=work)
+rc, said = gate_on(33, at, more=["--merged", tip()])
+check("on: a merged PR that pulled in a side branch after its PASS is refused", rc == 3, (rc, said))
 
 # outage, a malformed answer, a missing command: each refuses and alarms
 config([REPO], extra='[release]\ndeploy_ssh = "server.invalid"\n')
@@ -349,7 +386,7 @@ check("off: an engine with no verdict record releases as before", rc == 0, (rc, 
 rc, said = gate(1, plain)
 check("off: the checkout's own gate reads its own config and releases as before", rc == 0, (rc, said))
 config([REPO])
-rc, said = gate(1, plain)
+rc, said = gate(1, plain, more=["--server"])
 check("on: the checkout's own gate refuses a head with no verdict", rc == 3, (rc, said))
 (T / "stackshot.toml").write_text('[review_verdicts]\nrepos = "everything"\n')
 rc, said = gate_on(1, plain)
