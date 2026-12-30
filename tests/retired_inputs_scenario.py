@@ -92,6 +92,7 @@ def part_retired_inputs():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.core import retired_inputs as RI; from stackshot.model import states; from stackshot.waits import watchers; from stackshot.fleet import client as _client
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.core import instance as _core_instance
     from stackshot.core import members as _own_members
     from stackshot.web import publish as _web_publish
@@ -297,6 +298,7 @@ def part_retire_ranks():
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.waits import waiting as W; from stackshot.web import render; from stackshot.github import ghsync
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import client_reads as client_reads_svc
+    client_reads_svc.VIEW_WAIT_S = client_reads_svc.VIEW_COLD_WAIT_S = 60.0      # an items read here is of the board as the writes above left it: it waits for the look made after it
     from stackshot.service import migrations as migsvc
     from stackshot.model import holders as _holders
     from stackshot.service import item_read as _item_read

@@ -534,6 +534,62 @@ with TestClient(app) as c:
     # the message tool's own text is unchanged
     cfg.CFG.setdefault("client", {})["inbox_flag_minutes"] = 5
 
+# ================================================================= entry ids have one form
+heard = []
+catch = logging.Handler(); catch.emit = lambda record: heard.append(record.getMessage())
+inbox.log.addHandler(catch); logging.disable(logging.NOTSET)
+other = inbox.DIR / "msg" / "other.json"
+try:
+    line = inbox.put("ops-ids", "a line", "msg")
+    other.write_text("{}")
+    check("ids: an id the inbox made is accepted", inbox.exists(line) and [x["id"] for x in inbox.peek([line])] == [line])
+    bad = ["other", line + "\n", "", 7, None]
+    check("ids: another form is not an entry", inbox.peek(bad) == [] and not any(inbox.exists(i) for i in bad))
+    check("ids: …and is not acked", inbox.ack(bad, failed=bad) == 0 and other.exists() and inbox.exists(line))
+    inbox._drop({"id": "other", "to": "ops-ids"}, {}, "test")
+    check("ids: …and is not dropped", other.exists())
+    check("ids: …and is counted in the log", heard and not any("other" in m for m in heard), heard)
+    check("ids: a good id beside bad ones is confirmed", inbox.ack([*bad, line]) == 1 and not inbox.exists(line))
+finally:
+    other.unlink(missing_ok=True)
+    inbox.log.removeHandler(catch); logging.disable(logging.WARNING)
+
+# ================================================================= a machine confirms the lines it was handed
+from stackshot.web.routes import client_api as capi
+ack = lambda machine, **body: capi._client_post(machine, "ack", body)
+here = {U(61): "ops-mine"}
+mine = inbox.put("ops-mine", "for this machine", "msg")
+theirs = inbox.put("ops-theirs", "for another machine", "msg")
+inbox.take(here, known=set(here), taker="box-one")
+inbox.take({U(62): "ops-theirs"}, known={U(62)}, taker="box-two")
+check("own: another machine's line stays", ack("box-one", delivered=[theirs], failed=[theirs]) == (200, {"removed": 0}) and inbox.exists(theirs))
+check("own: an unknown id removes nothing", ack("box-one", delivered=["0000000000000-abcdef"]) == (200, {"removed": 0}) and inbox.exists(mine) and inbox.exists(theirs))
+check("own: a line handed out is confirmed after its lease ran out", inbox.take({}, known=set(), now=time.time() + inbox.LEASE + 1, taker="box-one") == [] and ack("box-one", delivered=[mine]) == (200, {"removed": 1}))
+check("own: the other machine confirms its own", ack("box-two", delivered=[theirs]) == (200, {"removed": 1}))
+again = inbox.put("ops-mine", "offered twice", "msg")
+inbox.take(here, known=set(here), taker="box-one")
+inbox.take({U(63): "ops-mine"}, known={U(63)}, now=time.time() + inbox.LEASE + 1, taker="box-two")
+check("own: a machine that was handed a line first still confirms it", ack("box-one", delivered=[again]) == (200, {"removed": 1}))
+
+# ================================================================= a line leased while there is no record of machines yet
+record = inbox.DIR / "taken.json"
+waiting_one = inbox.put("ops-mine", "leased before the record", "msg")
+inbox.take(here, known=set(here))                                     # leased, no machine noted
+record.unlink(missing_ok=True)
+unsent = inbox.put("ops-theirs", "never handed out", "msg")
+check("first record: a line never handed out stays", ack("box-one", delivered=[unsent]) == (200, {"removed": 0}) and inbox.exists(unsent))
+other_line = inbox.put("ops-mine", "handed out after", "msg")
+inbox.take(here, known=set(here), taker="box-two")                   # writes the record before the earlier line is confirmed
+check("first record: a line leased before it is confirmed", ack("box-one", delivered=[waiting_one]) == (200, {"removed": 1}))
+check("first record: …once, and not offered again", ack("box-one", delivered=[waiting_one]) == (200, {"removed": 0})
+      and waiting_one not in [i for d in inbox.take(here, known=set(here), now=time.time() + inbox.LEASE + 1, taker="box-two") for i in d["ids"]])
+check("first record: a line handed out after it is its machine's alone", ack("box-one", delivered=[other_line]) == (200, {"removed": 0}) and ack("box-two", delivered=[other_line]) == (200, {"removed": 1}))
+last = inbox.put("ops-mine", "record unreadable", "msg")
+inbox.take(here, known=set(here), taker="box-one")
+record.write_text("not json")
+check("first record: an unreadable record confirms nothing", ack("box-one", delivered=[last]) == (200, {"removed": 0}) and inbox.exists(last))
+inbox.ack([last, unsent])
+
 # the pull of everything above: nothing is left in the inbox
 check("nothing waits at the end", inbox.waiting() == {}, inbox.waiting())
 shutil.rmtree(tmp, ignore_errors=True)
