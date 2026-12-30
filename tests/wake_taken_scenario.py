@@ -195,4 +195,69 @@ fleet(asleep=("mover",)); snapshot(ops=("idle", "idle"), lead=("idle", "idle"));
 p, u, h = wake()
 check("7 a front agent named as the board's operator is skipped as well", sent_to(p) == ["lead"], p)
 FRONTS.clear()
+# ---- 8. the session manager's alert about a pane left at a question (`client.py message … --sender sala-watch`)
+from stackshot.service import messaging as _messaging
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/x": {"title": "X", "name": "X", "org": "home", "tags": [], "type": "project", "status": "active", "board": [], "board_open": 0,
+                                                                            "agents": {"mover": "the builder", "lead": "the second"}, "back_agents": {"mover": "the builder", "lead": "the second"}}}}))
+_telling.stand_in_keeper = lambda k, *a, **kw: "mover"
+_messaging._project_of_name = lambda to, roles, idx: "projects/x"
+def alert(to, stuck="zz-stuck", sender="sala-watch"):
+    PUSHES.clear()
+    try: _messaging._message(to, f"[sala watch] {stuck} has waited 5 min at a question in its terminal", sender, "machine:a", "a")
+    except Exception as e: return [f"refused: {e}"]
+    return sent_to(PUSHES)
+def prompt_row(name):
+    f = T / "store/a/77.json"
+    if name: f.write_text(json.dumps({"id": "77", "subject": "[x] answer", "description": "- a pane waits", "status": "open", "updated": 1, "metadata": {"terminal_prompt": name}}))
+    else: f.unlink(missing_ok=True)
+def all_idle(): snapshot(**{n: ("idle", "idle") for n in NAMES})
+operator(""); LEAD["projects/x"] = "lead"; KEEPER.clear()
+for to, what in (("mover", "a name"), ("projects/x", "a page key")):
+    fleet(); all_idle(); got = alert(to)
+    check(f"8 {what}: an awake recipient has the alert as before", got == ["mover"], got)
+    fleet(asleep=("mover",)); snapshot(lead=("idle", "idle")); got = alert(to)
+    check(f"8 {what}: the recipient asleep: the awake lead has it", got == ["lead"], got)
+    fleet(); snapshot(mover="no pane", lead=("idle", "idle")); got = alert(to)
+    check(f"8 {what}: claude is gone from the recipient's pane: the awake lead has it", got == ["lead"], got)
+    fleet(); all_idle(); prompt_row("mover"); got = alert(to); prompt_row("")
+    check(f"8 {what}: the recipient waits at a question itself: the lead has it", got == ["lead"], got)
+    fleet(); all_idle(); got = alert(to, stuck="mover")
+    check(f"8 {what}: the recipient is the session the alert is about: the lead has it", got == ["lead"], got)
+fleet(asleep=("mover", "lead")); snapshot(); got = alert("mover")
+check("8 nobody awake: sent to the configured recipient as before (a line wakes a sleeper)", got == ["mover"], got)
+fleet(); snapshot(lead=("idle", "idle"), mover=("idle", "sleeping")); got = alert("mover", sender="nightly-report")
+check("8 another script's message is not rerouted", got == ["mover"], got)
+def promise(to, about):
+    PUSHES.clear()
+    _messaging._message(to, f"[sala promise] session {about} promised the owner an answer in the chat, and after 30 min the chat has shown none: p-1.", "sala-watch", "machine:a", "a")
+    return sent_to(PUSHES)
+for to, what in (("mover", "a name"), ("projects/x", "a page key")):
+    fleet(asleep=("mover",)); snapshot(lead=("idle", "idle")); got = promise(to, "mover")
+    check(f"8 {what}: an overdue promise of the sleeping recipient goes to the awake lead", got == ["lead"], got)
+    fleet(); all_idle(); got = promise(to, "mover")
+    check(f"8 {what}: an overdue promise is not sent to the session it is about", got == ["lead"], got)
+FRONTS.add("front"); _telling.stand_in_keeper = lambda k, *a, **kw: "front"
+fleet(); all_idle(); got = alert("projects/x")
+check("8 a page key whose stand-in is a front agent: the lead has it, the front gate holds nothing", got == ["lead"], got)
+fleet(asleep=("lead",)); snapshot(front=("idle", "idle")); LEAD.clear()
+PUSHES.clear(); out = _messaging._message("projects/x", "[sala watch] zz-stuck has waited 5 min at a question in its terminal", "sala-watch", "machine:a", "a")
+check("8 only a front agent there: sent as ever (to the router or its keeper), not held for the front agent's turn", "next turn" not in out and "not passed on" not in out, out)
+FRONTS.clear(); LEAD["projects/x"] = "lead"; _telling.stand_in_keeper = lambda k, *a, **kw: "zz-nobody"
+fleet(); all_idle(); got = alert("projects/x")
+check("8 a page key whose stand-in nothing knows: the lead has it", got == ["lead"], got)
+chain(keeper="zz-nobody", lead="lead")
+fleet(asleep=("mover",)); snapshot(lead=("idle", "idle")); p, u, h = wake()
+check("7 a fallback rung nothing knows is not awake: the lead has the wake", sent_to(p) == ["lead"] and "knows it" in u[0][3], (p, u))
+def ghost():
+    """A live session in the registry that no heartbeat carries: it reads as awake, and the send path refuses it."""
+    f = T / "links/a/session-registry.json"; d = json.loads(f.read_text()); gid = "00000000-0000-4000-8000-000000000099"
+    d["sessions"][gid] = {"id": gid, "name": "ghost", "state": "live", "aliases": [], "transcripts": []}
+    f.write_text(json.dumps(d)); _sr.reset()
+chain(keeper="ghost", lead="lead")
+fleet(asleep=("mover", "lead")); ghost(); snapshot(); got = alert("mover")
+check("8 a name: the taker is one the send path refuses: sent to the configured recipient as before", got == ["mover"], got)
+_telling.stand_in_keeper = lambda k, *a, **kw: "ghost"
+fleet(asleep=("lead",)); ghost(); snapshot(); got = alert("projects/x")
+check("8 a page key: the taker is one the send path refuses: the alert goes by the page key as before, not refused", not any(g.startswith("refused") for g in got), got)
+_telling.stand_in_keeper = lambda k, *a, **kw: "mover"
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)
