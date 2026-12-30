@@ -231,7 +231,7 @@ pull request by an allowed author must be a PASS for that diff:
     verify: PASS patch-id=<40 hex> head=<40 hex>           (or PASS+NOTES)
 ```
 
-For the deploy timer's `allow` (docs/deploy-timer.md) a PASS comment also needs a `reader: <session>` line below the verdict line.
+The deploy timer's `allow` (docs/deploy-timer.md) takes each PR's reader from the person allowing, not from the comment.
 
 `patch-id` is `git diff --full-index origin/main...<head> | git patch-id --verbatim`. The verdict stands for HEAD when HEAD's patch id is the verdict's, or when HEAD reaches the
 verdict's head through clean merges of main alone. A comment by the pull request's own author does not count, unless that author is the shared bot account: builders and
