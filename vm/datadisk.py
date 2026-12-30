@@ -32,7 +32,9 @@ SETTINGS, CACHE = (".config", "stackshot"), (".cache", "stackshot")
 SETTINGS_KEPT = ("*.toml*", "client.url", "plugin.json", "test-launcher", "clean-text-deny", "frontdoor-members.json", "translate-names.json",
                  "locales", "boards")          # and jobs/stackshot.toml, the settings beside a jobs-only sign-in
 PATTERNS = tuple(pattern.split("/") for pattern in CREDENTIALS)
-ENTRY = re.compile(r"/([0-9]+)/([0-7]{6})/[0-9]+/[0-9]+/([^/]*)/[0-9]*/\n")      # one line of `debugfs ls -p`: inode, mode, name
+# one piece of what `debugfs -f` prints for `ls -p` commands: the echo of a command (the inode listed), an entry (inode, mode, name; a uid or gid
+# of 2^31 or more prints negative) or the blank line after a listing
+PIECE = re.compile(r"debugfs: ls -p <([0-9]+)>\n|/([0-9]+)/([0-7]{6})/-?[0-9]+/-?[0-9]+/([^/]*)/[0-9]*/\n|\n")
 
 
 def matches(parts, want):
@@ -126,21 +128,38 @@ def disk_id(raw):
     return str(uuid.UUID(bytes=block[104:120]))
 
 
+def listings(said):
+    """{inode: [(inode, mode, name)]} of what debugfs printed. A name is printed as it is, newlines and all, so it can hold what looks like the
+    echo of a command; it cannot hold a "/", which ext4 refuses and e2fsck repairs. So the text is read from the front, piece by piece, a name
+    whole inside its entry, and never searched. Anything that is no piece is refused: what follows it is not known"""
+    found, entries, at = {}, [], 0
+    while at < len(said):
+        piece = PIECE.match(said, at)
+        if not piece:
+            raise vm.Refused(f"cannot read what debugfs listed of the data disk, at {said[at:at + 80]!r}")
+        at = piece.end()
+        listed, child, mode, name = piece.groups()
+        if listed:
+            entries = found.setdefault(int(listed), [])
+        elif child:
+            entries.append((int(child), mode, name))
+    return found
+
+
 def credential_files(raw, script):
     """(inode, path) of each file that CREDENTIALS names on the filesystem in `raw`. e2fsprogs reads it: nothing of the guest's is mounted
     on the host, or unpacked there"""
     found, level, seen = [], {2: ()}, {2}      # 2: the root folder's inode
     while level:
         script.write_text("".join(f"ls -p <{inode}>\n" for inode in level))
-        parts = re.split(r"^debugfs: ls -p <([0-9]+)>\n", tool("debugfs", "-f", script, raw), flags=re.M)
-        listings = dict(zip(map(int, parts[1::2]), parts[2::2], strict=True))
+        listed = listings(tool("debugfs", "-f", script, raw))
         deeper = {}
         for inode, path in level.items():
-            entries = ENTRY.findall(listings.get(inode, ""))
+            entries = listed.get(inode, [])
             if "." not in (name for _, _, name in entries):
                 raise vm.Refused(f"cannot list /{'/'.join(path)} of the data disk, so what it holds is not known")
             for child, mode, name in entries:
-                child, here = int(child), (*path, name)
+                here = (*path, name)
                 if not child or name in (".", ".."):
                     continue
                 if mode.startswith("04"):
