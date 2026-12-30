@@ -538,15 +538,15 @@ with TestClient(app) as c:
 heard = []
 catch = logging.Handler(); catch.emit = lambda record: heard.append(record.getMessage())
 inbox.log.addHandler(catch); logging.disable(logging.NOTSET)
-other = inbox.DIR / "other.json"
+other = inbox.DIR / "msg" / "other.json"
 try:
     line = inbox.put("ops-ids", "a line", "msg")
     other.write_text("{}")
     check("ids: an id the inbox made is accepted", inbox.exists(line) and [x["id"] for x in inbox.peek([line])] == [line])
-    bad = ["../other", line + "\n", "", 7, None]
+    bad = ["other", line + "\n", "", 7, None]
     check("ids: another form is not an entry", inbox.peek(bad) == [] and not any(inbox.exists(i) for i in bad))
     check("ids: …and is not acked", inbox.ack(bad, failed=bad) == 0 and other.exists() and inbox.exists(line))
-    inbox._drop({"id": "../other", "to": "ops-ids"}, {}, "test")
+    inbox._drop({"id": "other", "to": "ops-ids"}, {}, "test")
     check("ids: …and is not dropped", other.exists())
     check("ids: …and is counted in the log", heard and not any("other" in m for m in heard), heard)
     check("ids: a good id beside bad ones is confirmed", inbox.ack([*bad, line]) == 1 and not inbox.exists(line))
