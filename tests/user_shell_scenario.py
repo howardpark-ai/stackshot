@@ -280,6 +280,19 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         return r.status_code, bool(got)
 
     # ------------------------------------------------------------ the hand-over on the board's address
+    _cfg.CFG["sala_app"] = {"origins": ["https://app.example.invalid"]}
+    app_ua = {"user-agent": "Mozilla/5.0 (Linux; Android 14; wv) Chrome/126.0.0.0 Mobile Safari/537.36 salaapp/0.5.9"}
+    query = "arg=s1&x=a%2Fb&y=%0d%0a"
+    r, got = req("GET", "/shell?" + query, headers=app_ua)
+    check("the sala app's Shell link on the browser host goes to the app host before any sign-in, the query kept",
+          r.status_code == 302 and r.headers["location"] == "https://app.example.invalid/shell?" + query and r.headers["cache-control"] == "no-store" and not got, (r.status_code, r.headers))
+    for label, url, headers in (("a bare /shell", "/shell", app_ua), ("another User-Agent", "/shell?arg=s1", {"user-agent": "Mozilla/5.0"}), ("the app host itself", "https://app.example.invalid/shell?arg=s1", app_ua)):
+        r, _ = req("GET", url, headers=headers)
+        check(f"{label} is not sent to the app host", not r.headers.get("location", "").startswith("https://app.example.invalid"), (r.status_code, r.headers))
+    del _cfg.CFG["sala_app"]
+    r, _ = req("GET", "/shell?arg=s1", headers=app_ua)
+    check("with no app host configured nothing is redirected", "app.example.invalid" not in r.headers.get("location", ""), (r.status_code, r.headers))
+
     r, got = req("GET", "/shell")
     check("signed out, a browser: to the sign-in and back to /shell", r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fshell" and not got, (r.status_code, r.headers))
     r, got = req("GET", "/shell", headers={"sec-fetch-mode": "cors"})
