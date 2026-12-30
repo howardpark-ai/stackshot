@@ -579,7 +579,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     try:
         good = get("/").text; _wapp._board_home_drop(); r2.Board = _Boom
         rs = [get("/") for _ in range(5)]
-        check("a failed draw: one attempt for five requests, each served the last good copy (200)", _Boom.calls == 1 and all(x.status_code == 200 and x.text == good for x in rs), (_Boom.calls, [x.status_code for x in rs]))
+        check("a failed draw: one attempt for five requests, each served the last good copy (200), marked as not current", _Boom.calls == 1 and all(x.status_code == 200 and x.text == _rt_board._behind(good) for x in rs), (_Boom.calls, [x.status_code for x in rs]))
         _wapp._board_home_drop(); get("/")
         check("a drop (a write) during the back-off does not draw again", _Boom.calls == 1, _Boom.calls)
         _web_board_home._BOARD_HOME["failed"] -= _rt_board._BOARD_FAIL_BACKOFF_S + 1; get("/")
@@ -666,6 +666,32 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
             check("render-stamp while a draw holds the lock: answered at once, no second draw", r.status_code == 200 and time.time() - t0 < 5 and _Count.calls == n3, (r.status_code, _Count.calls, n3))
         finally:
             _rt_board._BOARD_HOME_LOCK.release()
+        def joined():
+            for t in threading.enumerate():
+                if t.name == "home-draw":
+                    t.join(10)
+        joined()
+        # a write by someone else: the held copy at once, marked, one draw behind it, then the new one unmarked; a person's own write and an old copy are drawn first
+        r2.Board = _Count; _web_board_home._BOARD_HOME.update(failed=0.0); _wapp._board_home_drop(); get("/"); joined()
+        n6 = _Count.calls; _wapp._board_home_drop(serve_behind=True); r2.Board = _Slow; gate.clear()
+        t0 = time.time(); rs = [get("/") for _ in range(3)]
+        check("after another's write the held copy is answered at once, marked as not current, and one draw starts", all(x.status_code == 200 and " data-behind class=\"old\" " in x.text for x in rs) and time.time() - t0 < 5 and _Count.calls == n6 + 1, (_Count.calls, n6))
+        gate.set(); joined(); r2.Board = _Count
+        r = get("/")
+        check("...and the next read takes the new draw, unmarked, with no other draw", " data-behind class=" not in r.text and _Count.calls == n6 + 1, _Count.calls)
+        _wapp._board_home_drop(serve_behind=True, writer=""); r = get("/")
+        check("after the reader's own write no copy from before it: drawn first", " data-behind class=" not in r.text and _Count.calls == n6 + 2, _Count.calls)
+        _web_board_home._BOARD_HOME.update(at=0.0, drawn=int(time.time() - _rt_board._BOARD_BEHIND_MAX_S - 5)); r = get("/")
+        check("a copy older than the limit is drawn first", " data-behind class=" not in r.text and _Count.calls == n6 + 3, _Count.calls)
+        # the release units: a server that keeps them does not ask systemctl again inside a draw
+        asked, was = [], _rel2._run
+        _rel2._run = lambda argv: (asked.append(argv), "")[1]
+        try:
+            _rel2.keep_units(); _rel2._KEEP.update(at=0.0, got=None)
+            _rel2.release_starts(); _rel2.release_starts()
+            check("kept release units are asked for once, not by each draw", len(asked) == 1, asked)
+        finally:
+            _rel2._run = was; _rel2._KEEP.update(on=False, at=0.0, got=None)
         _web_board_home._BOARD_HOME["at"] = time.time()
         # a failing draw: polls within the back-off start no more than the one attempt
         _wapp._board_home_drop(); _web_board_home._BOARD_HOME["failed"] = 0.0; r2.Board = _Boom; _Boom.calls = 0

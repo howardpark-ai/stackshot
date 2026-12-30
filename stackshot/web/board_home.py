@@ -118,11 +118,17 @@ def _board_home_changed() -> None:
             _STREAMS.discard((loop, event))
 
 
-def _board_home_drop() -> None:
+def _board_home_drop(serve_behind: bool = False, writer: "str | None" = None) -> None:
     """The root home is drawn again on its next read (a write happened). A render that started before the drop is not kept. A recent failed draw still holds its back-off: a write
-    does not make every request draw again."""
+    does not make every request draw again.
+    `serve_behind`: a copy held may still be handed to a reader, marked as not current, while it is drawn again (routes/board_pages.py). Without it the next read waits for its draw. `writer`: the person whose
+    own write this is, as a viewer name ("" for one who reads the shared page): their copies are never handed over from before it."""
     with _BOARD_GEN_LOCK:
-        for slot in (_BOARD_HOME, *_BOARD_HOME_OTHER.values(), *_BOARD_HOME_VIEWERS.values()):
+        keyed = [("", _BOARD_HOME), *(("", s) for s in _BOARD_HOME_OTHER.values()), *((who, s) for (_lang, who), s in _BOARD_HOME_VIEWERS.items())]
+        for who, slot in keyed:
             slot["gen"] += 1
             slot["at"] = 0.0
+            own = writer is not None and (who == writer or (not writer and who == "\0admin"))
+            if own or not serve_behind:      # only a draw begun after this drop clears it
+                slot["hard"] = True
     _board_home_changed()                       # a held /render-stamp wakes, starts the draw the drop calls for and answers when it ends

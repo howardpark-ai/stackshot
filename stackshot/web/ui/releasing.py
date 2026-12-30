@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
+import threading
 import time
 
 from stackshot import paths as _paths
@@ -33,6 +35,7 @@ from stackshot.core import release_stage as _rs       # the stage a release is i
 from stackshot.model import step_proof as _sp   # a step's stored proof ("pr_released owner/repo#n") and the kinds of event it names
 from stackshot.model import steps as _steps     # the checklist behind an item's next: which steps are open
 from stackshot.core import timing as _timing
+from stackshot.web import board_home as _board_home
 from stackshot.core import proc as _proc
 
 _UNIT_RX = re.compile(r"\bstackshot-release-(\d+)\.service\b")
@@ -87,12 +90,67 @@ def _unit_starts(prs: set[int]) -> dict[int, float]:
     return got
 
 
+_UNITS_FRESH_S = 10.0       # a kept read of the units older than this is read again, behind the draw that uses it
+_UNITS_MAX_S = 60.0         # one older than this is not used: the draw reads the units itself
+_KEEP = {"on": False, "at": 0.0, "got": None, "run": None, "reading": False}      # `run`: the `_run` the kept read was made with; a test's stub is read at once
+_KEEP_LOCK = threading.Lock()
+
+
+def keep_units() -> None:
+    """From now on a draw takes the units' last read and does not wait for systemctl (the server calls this at its start; a script or a test reads them each time)."""
+    _KEEP["on"] = True
+
+
+def _read_units() -> tuple[set[int], dict[int, float]]:
+    units = _unit_prs() or set()
+    return units, _unit_starts(units)
+
+
+def _keep(got: tuple[set[int], dict[int, float]], at: float) -> bool:
+    """Hold the read begun at `at` unless a later one is held. → whether it differs from the one before."""
+    with _KEEP_LOCK:
+        if at < _KEEP["at"]:
+            return False
+        changed = _KEEP["got"] is not None and _KEEP["got"] != got
+        _KEEP.update(at=at, got=got, run=_run)
+    return changed
+
+
+def _read_behind() -> None:
+    try:
+        at = time.time()
+        if _keep(_read_units(), at):
+            _board_home._board_home_drop(serve_behind=True)      # a release started or ended since the home was drawn
+    except Exception as e:  # noqa: BLE001  (a draw reads them itself once the kept ones are too old)
+        print(f"release units not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    finally:
+        _KEEP["reading"] = False
+
+
+def _units_now() -> tuple[set[int], dict[int, float]]:
+    """The running release units and their start times: read now, or, on a server that keeps them (keep_units), the last read, with one read started behind when it is past _UNITS_FRESH_S."""
+    if not _KEEP["on"]:
+        return _read_units()
+    now = time.time()
+    got, age = _KEEP["got"], now - _KEEP["at"]
+    if got is None or _KEEP["run"] is not _run or age > _UNITS_MAX_S:
+        got = _read_units()
+        _keep(got, now)
+        return got
+    if age > _UNITS_FRESH_S:
+        with _KEEP_LOCK:
+            start = not _KEEP["reading"]
+            _KEEP["reading"] = True
+        if start:
+            threading.Thread(target=_read_behind, name="release-units", daemon=True).start()
+    return got
+
+
 @_timing.timed("releases")
 def release_starts() -> dict[int, float]:
     """{pull request number: when its release started (epoch seconds, 0 when unknown)} for every release running now: the unit's start on this box, and the time a release box first told this one of it; the earlier when both are known."""
     told = _told.started()
-    units = _unit_prs() or set()
-    here = _unit_starts(units)
+    units, here = _units_now()
     out: dict[int, float] = {n: 0.0 for n in set(_told.running()) | units}
     for n in out:
         out[n] = min((x for x in (here.get(n), told.get(n)) if x), default=0.0)
