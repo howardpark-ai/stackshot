@@ -1,4 +1,4 @@
-"""update_notes.py: the reply notes an update builds and the small step and hand-off helpers beside them: the retired-input note, the dropped-lines note, the goal-moved note, the answered-since note, the draft note, the hand-over line, the contact after a move,
+"""update_notes.py: the reply notes an update builds and the small step and hand-off helpers beside them: the retired-input note, the dropped-lines note, the goal-moved note, the answered-since note, the draft note, the missing-draft-box note (create's too), the hand-over line, the contact after a move,
 the stale-next mark, the server's reword of its own step, and the helpers that put lines into next or find what a write leaves out.
 
 Every function here reads only its arguments (and the hooks table `update_hooks._hooks()`), never a local of `update_unlocked`; service/update.py imports them back, so `update._retired_note` and the rest keep their names. This module never imports update."""
@@ -286,6 +286,27 @@ def _draft_note(was: dict[str, Any], item: dict[str, Any]) -> str:
     if _draft.his_open(item) - _draft.his_open(was):
         return "\n(note: the item's draft stays retired, its step closed earlier: pass draft= to show a text under this step)"
     return ""
+
+
+_NO_BOX = {"none": "the item holds no draft", "retired": "its draft is retired", "gmail": "the text is in the linked Gmail draft, so no box is drawn"}
+
+
+def _draft_box_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
+    """The reply line of a write that leaves a member's step naming a draft box his page does not draw (draft.missing_boxes), when this write made it so (`was`: the item before, none for a create).
+    A retired draft that `_draft_note` already speaks of in the same reply is not said twice. A note, never a refusal; a failed note is a stderr line."""
+    try:
+        before = _draft.missing_boxes(was) if was else []
+        new = [x for x in _draft.missing_boxes(item) if x not in before]
+        if was and _draft_note(was, item):
+            new = [x for x in new if x[3] != "retired"]
+        if not new:
+            return ""
+        _, who, hit, why = new[0]
+        fix = "Reword the step to name the Gmail link" if why == "gmail" else "Pass draft=<the text> to show one, or reword the step"
+        return f'\n(note: the step names a draft box ("{hit}"), but {who}\'s page shows none: {_NO_BOX[why]}. {fix})'
+    except Exception as e:  # noqa: BLE001  — the write is saved
+        print(f"{item.get('gid')}: draft box note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
 
 
 def _handover_by_hand(gid: str, done: list[str], unnamed: list[str] | None = None) -> str:

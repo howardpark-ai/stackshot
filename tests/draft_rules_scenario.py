@@ -332,6 +332,7 @@ get says it is retired, and the update that retired it says so in its reply.
   9  after his answer get keeps printing the text until a new draft, a clear or the close: a later comment, a stale pick, another line of his, a Done, a shared step, a late pick, older items
   10 the guards read the draft as the save will leave it: a tick with a paste step in one write; a decision that offers Send over a retired draft
   11 a decision card carries the item's current draft: a draft replaced beside the ask keeps the ask, a new question after an answer names its draft, a retired draft shows beside a new ask
+  12 a step that names a draft box his page does not draw: a note on the create or update reply, never a refusal
 
     tests/run-suite draft_rules        → exit 0 / 1"""
     import json, logging, os, pathlib, re, subprocess, sys, time
@@ -899,6 +900,54 @@ get says it is retired, and the update that retired it says so in its reply.
     answer_svc._answer("a194", "Hold off", "", "")
     plain(194, ASK2, clear_draft=True)
     check("11 clear_draft with the new question leaves no draft", "draft" not in mt(194) and standing(194, ASK2), mt(194))
+
+    # ================================================================ 12. a step that names a draft box his page does not draw: a note on the reply, never a refusal
+    NOTE, DOC = "the step names a draft box", "https://docs.google.com/document/d/3/edit"
+    MAIL = [{"label": "Gmail draft", "url": "https://mail.google.com/mail/u/0/#drafts/abc"}]
+    HIS = "Oliver: paste the text below into #general"
+
+    def created(subject, **kw):
+        """the create's reply and the metadata it stored"""
+        out = _wt_create._create(subject=subject, description=DESC, project="projects/alpha", owner="home-agent", needs=["home-agent"], **kw)
+        gid = re.match(r"created (\w)(\d+)", out)
+        return out, json.loads((T / f"store/{gid[1]}/{gid[2]}.json").read_text())["metadata"]
+
+
+    item(300)
+    out = upd(300, step=f"Paste the note from the draft box, {DOC}, into the tracker")
+    check("12 a document link and no draft: noted, naming the box words and the fix, and the step is saved", NOTE in out and '("draft box")' in out and "Oliver's page shows none: the item holds no draft" in out and "draft=" in out
+          and mt(300).get("state") == "your-step", (out, mt(300)))
+    out = upd(300, priority="p1")
+    check("12 …a later write that changes none of it says nothing", NOTE not in out, out)
+
+    item(301, draft=TEXT, links=MAIL, draft_head={"to": "kim@example.com", "in_gmail_draft": True})
+    out = upd(301, step="Send the note in the draft box")
+    check("12 the text is in the linked Gmail draft, so no box is drawn: noted, and the fix is the Gmail link", NOTE in out and "linked Gmail draft" in out and "name the Gmail link" in out
+          and mt(301).get("state") == "your-step" and 'class="draft dnobox"' in page(301), (out, mt(301)))
+
+    item(302, next=nx(AG, A), draft=TEXT)
+    upd(302, next=AG, dropped=[A])
+    out = upd(302, next=nx(AG, "Oliver: paste it from the draft box"))
+    check("12 a retired draft: the draft note says it, once, and the line is saved", STILL_REPLY in out and NOTE not in out and "paste it from the draft box" in mt(302)["next"], (out, mt(302)))
+    check("12 …and the rule reads it as retired", [(x[1], x[2], x[3]) for x in D.missing_boxes(rd(302))] == [("Oliver", "draft box", "retired")], D.missing_boxes(rd(302)))
+
+    item(303)
+    out = upd(303, next=nx(AG, HIS))
+    check("12 his next line with no draft: noted, and the line is saved", NOTE in out and '("the text below")' in out and HIS in mt(303)["next"], (out, mt(303)))
+
+    for i, name, meta, line in ((304, "a drawn draft", {"draft": TEXT}, HIS),
+                                (305, "a Gmail draft, which is no box", {}, "Oliver: open the Gmail draft and press Send"),
+                                (306, "a session's own line", {}, "home-agent: fill the draft box"),
+                                (307, "a boxed value beside copy box", {}, "Oliver: paste `kim@example.com` from the copy box into the form"),
+                                (308, "the text below a heading", {}, "Oliver: check the text below the heading")):
+        item(i, **meta)
+        out = upd(i, next=nx(AG, line))
+        check(f"12 silent for {name}, and the line is saved", NOTE not in out and line in mt(i)["next"], (out, mt(i)))
+
+    out, made = created("[home] a step with a box", next=nx(AG, HIS))
+    check("12 create: noted, and the item is stored", NOTE in out and "the item holds no draft" in out and HIS in made["next"], (out, made))
+    out, made = created("[home] another step with its text", next=nx(AG, HIS), draft=TEXT)
+    check("12 create: silent when the draft is drawn", NOTE not in out and made["draft"] == TEXT, (out, made))
 
     print(("ok" if not fails else "FAILED") + f": draft retire scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 

@@ -12,9 +12,11 @@ from typing import Any
 
 from stackshot.core import members as _members
 from stackshot.core import config as _cfg
+from stackshot.model import draft_head as _dhead
 from stackshot.model import line_forms as _forms
 from stackshot.model import model as _model
 from stackshot.model import owner_steps as _os
+from stackshot.model import ref_links as _reflinks
 from stackshot.model import steps as _steps
 from stackshot.core.text import one_line as clean
 from stackshot.model.schema import Item
@@ -58,6 +60,9 @@ _STOCK_LEAD = re.compile(r"\b(?:approve|sign|confirm|check|review|authori[sz]e|r
 _OBJECT = re.compile(r"\s+(?:it|this|these|that|those|them|the|a|an|your|his|her|our|their|my|with)\b", re.I)
 _CODE = re.compile(r"`[^`\n]*`|\]\([^)\s]*\)|https?://\S+")            # a command in backticks, a link's address and a bare URL are not prose
 _LINK = re.compile(r"https?://[^\s<>\"`)\]]+", re.I)
+# What a step says when it points him at the box his page draws the draft in. It names the BOX: "Gmail draft" or "post the draft in #channel" is none, and "the text below the heading" points elsewhere.
+_BOX = re.compile(r"(?<![\w-])(?:(?:draft|paste|copy)[ -]box(?:es)?|the (?:(?:draft|drafted) )?(?:draft|text|box) (?:below|above)(?!\s+(?:the|a|an)\b))(?![\w-])", re.I)
+_VALUE_BOX = re.compile(r"copy[ -]box(?:es)?|the box (?:below|above)", re.I)      # these may also mean the Copy box the board draws for a command or a value of the step
 # A link that cannot hold the text: a GitHub issue, pull request or commit (a discussion about work, not the document), and the board's own item pages (the configured public base URL).
 _NOT_DOC = re.compile(r"https?://(?:www\.)?github\.com/[^/\s]+/[^/\s]+/(?:issues|pull|pulls|commit|commits)(?:/|$|[?#])", re.I)
 
@@ -219,6 +224,39 @@ def settle(item: Item, before: Item | None) -> None:
     m[CLOSED] = sorted(_keys(m.get(CLOSED)) | (was - now))
     if was and not was & now and (not _waits(item) or _all_ticked(was, before, item)):
         m[RETIRED] = True
+
+
+def _box_named(text: str) -> str:
+    """The words of a step that name a box the step does not draw itself ("" when none do). A fenced block in the step is a box of its own, and so is a backticked value for "copy box" and "the box below"."""
+    from stackshot.model import step_commands as _sc      # it imports this module
+    if any(_forms.FENCE_RX.match(line) for line in text.split("\n")):
+        return ""
+    valued = bool(_sc.commands_of(text))
+    return next((m.group(0) for m in _BOX.finditer(_CODE.sub(" ", text)) if not (valued and _VALUE_BOX.fullmatch(m.group(0)))), "")
+
+
+def missing_boxes(item: Item) -> list[tuple[str, str, str, str]]:
+    """The open steps of a member (his `step` and his open `next` lines) that name a draft box his page does not draw, each as (the step's key, the member, the phrase, why: "none", "retired" or "gmail");
+    [] when there is none or the box is drawn."""
+    if is_completed(item):
+        return []
+    m = meta_of(item)
+    if retired(item):
+        why = "retired"
+    elif not of(item):
+        why = "none"
+    elif _dhead.box_hidden(m, _reflinks.of(m)):
+        why = "gmail"
+    else:
+        return []
+    texts = [_os.line_of(m.get("step"), m)] if owner_steps(item) and clean(m.get("step")) else []
+    texts += [s["text"] for s in _checklist(m) if s["status"] == _steps.OPEN]
+    found: dict[str, tuple[str, str, str, str]] = {}
+    for t in texts:
+        if hit := _box_named(t):
+            key = _steps.owner_key(t)
+            found.setdefault(key, (key, _model.norm_who(_steps.opener(t)), hit, why))
+    return list(found.values())
 
 
 def fenced(text: str) -> str:
