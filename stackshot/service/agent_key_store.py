@@ -31,7 +31,7 @@ A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
 
 A file that cannot be read or parsed is never overwritten: `issue` and `revoke` raise `StoreError` (its text holds no key) and `agent_for_key` answers None, so a damaged store refuses and never loses the other agents' keys.
-Stdlib plus the config and the sessions registry."""
+Stdlib plus the config and the sessions registry, and in `tie` alone service/member_scope.py."""
 from __future__ import annotations
 
 import contextlib
@@ -390,6 +390,12 @@ def tie(agent: str, machine: str, *, apply: bool = False) -> bool:
             raise StoreError(f"no token of the machine {machine} is on record")
         if not _cfg.vm_token_held(machine):
             raise StoreError(f"{machine} is not a VM's machine here ([vm_github] machine, with [web] client_api_under_name)")
+        record = json.loads(Path(_cfg.secrets("clients.json")).read_text(encoding="utf-8"))[machine]
+        if record.get("jobs_only"):      # both refused as web/routes/client_api.py `_client_machine` refuses them
+            raise StoreError(f"the token of the machine {machine} is jobs-only, which the server refuses")
+        from stackshot.service import member_scope as _scope      # here, as it imports this module's reader
+        if (member := str(record.get("member") or "")) and not _scope.has_board(member):
+            raise StoreError(f"the token of the machine {machine} names a member who does not have this board, which the server refuses")
         if "vm_token" in e or (had and e.get("tied_vm_token") == token):
             return False
         if apply:

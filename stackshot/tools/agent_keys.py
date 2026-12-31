@@ -83,27 +83,31 @@ def _member_fault(member: str) -> str:
     return ""
 
 
-def _tie(agent: str, vm: str | None, apply: bool) -> None:
-    """`tie AGENT --vm MACHINE`, or `--off` when `vm` is None. Raises StoreError."""
+def _tie(agent: str, vm: str | None, apply: bool) -> int:
+    """`tie AGENT --vm MACHINE`, or `--off` when `vm` is None -> the exit code. Raises StoreError."""
     if vm is None:
         vm = _store.untie(agent, apply=apply)
         event, would, did = "agent_key_untied", f"untie the key of {agent} from the VM {vm}", f"untied the key of {agent} from the VM {vm}"
     else:
         if not _store.tie(agent, vm, apply=apply):
             print(f"agent_keys: the key of {agent} names the VM {vm} already: nothing to change", file=sys.stderr)
-            return
+            return 0
         event, would, did = "agent_key_tied", f"tie the key of {agent} to the VM {vm}", f"tied the key of {agent} to the VM {vm}"
     if not apply:
         print(f"agent_keys: dry run, nothing written: would {would}; add --apply", file=sys.stderr)
-        return
+        return 0
     import pwd      # POSIX only, as the store's lock is
     try:
         user = pwd.getpwuid(_os.getuid()).pw_name
     except KeyError:
         user = f"uid {_os.getuid()}"
     sudo = _os.environ.get("SUDO_USER", "").strip()
-    _access.event(event, actor=user, board=_store.board_name(), detail={"agent": agent, "vm": vm, **({"sudo_user": sudo} if sudo else {})})
+    logged = _access.event(event, actor=user, board=_store.board_name(), detail={"agent": agent, "vm": vm, **({"sudo_user": sudo} if sudo else {})})
     print(f"agent_keys: {f'{sudo} (as {user})' if sudo else user} {did}", file=sys.stderr)
+    if not logged:
+        print("agent_keys: applied, but not written to the access log", file=sys.stderr)
+        return 1
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -160,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "revoke":
             print(f"agent_keys: {'revoked the key of' if _store.revoke(a.agent) else 'no key to revoke for'} {a.agent.strip()}", file=sys.stderr)
         elif a.cmd == "tie":
-            _tie(a.agent.strip(), a.vm, a.apply)
+            return _tie(a.agent.strip(), a.vm, a.apply)
         else:
             for e in _store.listing():
                 when = time.strftime("%Y-%m-%d %H:%MZ", time.gmtime(e["created"])) if isinstance(e.get("created"), (int, float)) else "?"

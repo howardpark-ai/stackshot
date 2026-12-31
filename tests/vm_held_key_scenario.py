@@ -399,7 +399,7 @@ no_page("update a page an ordinary key made", {"action": "update", "number": THE
 
 # a key that was in use before: its record names no VM until `agent_keys.py tie` records one, which its canvas writes alone read
 from stackshot.service import session_state as _state
-as_key(ks.issue(ME, mark=ks.VM_HELD))
+ks.revoke(ME); as_key(ks.issue(ME, mark=ks.VM_HELD))      # revoked first: an issue over a VM's key keeps its tie to the VM
 no_page("add by a key tied to no VM", {"action": "add", "page": page(60)}, "names no VM")
 had, record = {k: _cfg.CFG.get(k) for k in ("vm_github", "web")}, CLIENTS.read_text()
 _cfg.CFG["vm_github"], _cfg.CFG["web"] = {"machine": ["vm1"]}, {**(had["web"] or {}), "client_api_under_name": True}

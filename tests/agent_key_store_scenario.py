@@ -179,8 +179,9 @@ finally:
 from stackshot.core import config as _cfg
 CLIENTS = pathlib.Path(_cfg.secrets("clients.json")); CLIENTS.parent.mkdir(parents=True, exist_ok=True)
 VM_TOKEN = "1" * 64
-CLIENTS.write_text(json.dumps({"box-vm-a": {"sha256": VM_TOKEN}, "box-vm-b": {"sha256": "2" * 64}, "box-plain": {"sha256": "3" * 64}}), encoding="utf-8")
-conf = _instance._set((T / "stackshot.toml").read_text(encoding="utf-8"), "vm_github", "machine", '["box-vm-a", "box-vm-b", "box-vm-untold"]').rstrip("\n")
+CLIENTS.write_text(json.dumps({"box-vm-a": {"sha256": VM_TOKEN}, "box-vm-b": {"sha256": "2" * 64}, "box-plain": {"sha256": "3" * 64},
+                               "box-vm-jobs": {"sha256": "5" * 64, "jobs_only": True}, "box-vm-gone": {"sha256": "6" * 64, "member": "gone-person"}}), encoding="utf-8")
+conf = _instance._set((T / "stackshot.toml").read_text(encoding="utf-8"), "vm_github", "machine", '["box-vm-a", "box-vm-b", "box-vm-untold", "box-vm-jobs", "box-vm-gone"]').rstrip("\n")
 if any(x.split("#")[0].strip() == "[web]" for x in conf.split("\n")):
     conf = _instance._set(conf, "web", "client_api_under_name", "true")
 else:
@@ -209,6 +210,8 @@ no_tie("a stopped key", "is stopped", "halted-agent", "--vm", "box-vm-a")
 no_tie("a key of another board", "of another board", "far-agent", "--vm", "box-vm-a")
 no_tie("a machine with no token on record", "no token", "vm-agent", "--vm", "box-vm-untold")
 no_tie("a machine that is not a VM's", "not a VM's", "vm-agent", "--vm", "box-plain")
+no_tie("a jobs-only token", "jobs-only", "vm-agent", "--vm", "box-vm-jobs")
+no_tie("a token of a member who lost the board", "does not have this board", "vm-agent", "--vm", "box-vm-gone")
 no_tie("a key that names another VM", "not overwritten", "born-agent", "--vm", "box-vm-b")
 no_tie("--off on a key vm/keys.py tied", "was not tied by", "born-agent", "--off")
 no_tie("--off on a key with no tie", "was not tied by", "vm-agent", "--off")
