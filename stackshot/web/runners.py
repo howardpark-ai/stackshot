@@ -1076,7 +1076,7 @@ def _vars_if_due() -> None:
 
 def route_view(live: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Where each repo's heavy jobs run, out of `live` (vars_view()), so it says what the table says: {repo: {ok, var, value: [runs-on labels], local, changed, read}} of
-    [runners] route_var, or {ok: False, error} when its latest read failed (a value kept from an earlier read is not used here). `local` is true when the labels name self-hosted runners. {} with route_var empty; a repo not read yet is left out."""
+    [runners] route_var, or {ok: False, error} when its latest read failed (a value kept from an earlier read is not used here). `local` is true when the labels name self-hosted runners. {} with route_var empty; a repo not read yet, or whose variable is read and not set, is left out."""
     var = str(conf("route_var")).strip()
     out: dict[str, dict[str, Any]] = {}
     for repo, row in live.items():
@@ -1085,13 +1085,13 @@ def route_view(live: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             break
         if not _VAR_NAME.fullmatch(var):
             out[repo] = {"ok": False, "error": f"{repo}: [runners] route_var is not a variable name"}
-        elif a is None:
+        elif a is None or (a.get("ok") and not a.get("set") and not a.get("failed")):
             continue
-        elif a.get("ok") and a.get("set") and not a.get("failed"):
+        elif a.get("ok") and not a.get("failed"):
             labels = a["value"].split(", ")
             out[repo] = {"ok": True, "var": var, "value": labels, "local": any(x.lower() == "self-hosted" for x in labels), "changed": a.get("changed") or 0.0, "read": a.get("read")}
         else:
-            why = str(a.get("failed") or a.get("error") or "HTTP 404")
+            why = str(a.get("failed") or a["error"])
             code = int(why[5:]) if why.startswith("HTTP ") and why[5:].isdigit() else None
             out[repo] = {"ok": False, "error": _perm_error(repo, f"the variable {var}", "Variables: read", RunnersError(why, code))}
     return out
