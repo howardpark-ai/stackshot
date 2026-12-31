@@ -1893,19 +1893,19 @@ def _hold_project(target: str, gid: str = "") -> str:
         return ""
 
 
-def hold_notice(target: str, text: str, kind: str, *, gid: str = "", project: str = "", sender: str = "", asks: bool = False, owner_words: bool = False, whole: bool = False) -> bool:
+def hold_notice(target: str, text: str, kind: str, *, gid: str = "", project: str = "", sender: str = "", asks: bool = False, owner_words: bool = False, whole: bool = False, report: bool = False) -> bool:
     """THE decision point for a notice this server delivers itself. A notice to a BACKGROUND agent that asks nothing of it
     is not pushed as a new turn: it is held (held.py, server-side) and handed over with the agent's next turn, and the routing log says so with the reason
     "held: asks nothing (kind)". The sender names the kind (held.KINDS) and what it knows: `asks` (the agent is named in needs, moves the item, is handed it, its wait
     ends), `owner_words` (the notice carries his words); held.decide answers, and anything unsure is delivered. A front agent, a kind the code does not know, a
     notice marked for the owner and a failure here all deliver as before. `whole`: the text is a session's message (the message tool's fyi), held with all its words and line breaks
-    (held.add whole=True); False is a status notice, one line cut at held.LINE_MAX. → True when the notice was held (the caller sends nothing). Never raises."""
+    (held.add whole=True); False is a status notice, one line cut at held.LINE_MAX. `report`: a plain report, pushed by held_due_tick when no turn takes it in time. → True when the notice was held (the caller sends nothing). Never raises."""
     if gid and _owner_ok.held(gid):      # not kept for a later turn either
         return True
     try:
         if not kind or not target or not _held.decide(kind, is_background=bool(_agents._back_agent(target)), text=text, owner_words=owner_words, asks=asks, target=target):
             return False
-        if not _held.add(_held.key_of(target), kind, text, sender=sender or NAME, gid=gid, whole=whole):
+        if not _held.add(_held.key_of(target), kind, text, sender=sender or NAME, gid=gid, whole=whole, to=target if report else ""):
             return False
         try:
             proj = project or _hold_project(target, gid)
@@ -1918,6 +1918,26 @@ def hold_notice(target: str, text: str, kind: str, *, gid: str = "", project: st
     except Exception as e:  # noqa: BLE001
         print(f"held: {kind} notice for {target} not held, delivered as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return False
+
+
+def held_due_tick() -> "list[threading.Thread]":
+    """The minute set's step: the plain reports no turn has taken in time are pushed, each receiver's together, in their own words; one that is not taken stays held. → the sending threads (a test joins them)."""
+    def run(key: str, to: str, ids: list[str], texts: list[str]) -> None:
+        try:
+            r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, "\n\n".join(texts)], text=True, timeout=110,
+                          env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_DOOR": "open"})
+            out = (r.stdout.strip().splitlines() or [""])[-1]
+        except Exception as e:  # noqa: BLE001
+            out = f"{e.__class__.__name__}: {e}"
+        if out.startswith(("delivered", "queued", "inbox")):
+            _held.ack(key, ids=ids, shown=True)
+        else:
+            print(f"held: {len(ids)} report(s) for {to} not pushed, kept: {out or 'no result'}", file=sys.stderr, flush=True)
+            _held.defer(key, ids)
+    threads = [threading.Thread(target=run, args=due, daemon=True) for due in (_held.take_due() if _held.enabled() else [])]
+    for t in threads:
+        t.start()
+    return threads
 
 
 def _done_close(what: str) -> bool:

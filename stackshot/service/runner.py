@@ -146,6 +146,7 @@ def ticks() -> "list[_minute.Tick]":
         T("handback_tick", lambda: _telling.handback_tick(), "fleet", board=True),
         T("loop_tick", lambda: _audit_ticks._loop_tick(), "fleet", board=True),
         T("jobalert_tick", lambda: _jobalert.jobalert_tick(), "fleet", board=True),
+        T("held_due_tick", lambda: _telling.held_due_tick(), "fleet"),
         T("fleet_publish", lambda: fleet_publish(), "fleet"),
         T("filing_tick", lambda: _audit_ticks._filing_tick(), "tenmin", "tenmin", board=True),
         T("dates_tick", lambda: _audit_ticks._dates_tick(), "tenmin", "tenmin", board=True),

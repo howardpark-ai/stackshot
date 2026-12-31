@@ -26,6 +26,7 @@ Covers (held.py is the store and the decision; telling.hold_notice and router_li
      line arrives whole (6z5); a line separator that is no newline (every character splitlines() breaks at) is made a line break, so no forged entry stands at column 0 (1t); SHOWN_MAX still caps a turn (1l-1t, 6y4-6y9).
   7. The hand-over at a turn start: the client endpoint (POST /client/held) returns the text once, a waking notice does not take the held lines with it, the lines wait
      until a turn start, a front agent's session gets nothing, and client.held_for reads the endpoint.
+  9. A plain status report to a background agent is held with no fyi and pushed after its wait; a question, a refusal, urgent, the owner's words, a done somebody waits on and a message to an idle agent with work go through.
 
     tests/run-suite held        → exit 0 / 1"""
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
@@ -998,6 +999,57 @@ check("8e: the shortened notice header keeps each fact (count, held while busy, 
       all(f in _head(plain_) for f in ("1 notice held for you while you were busy", "asked nothing of you", "other sessions or stackshot", "not the person", "no approval", "once", "oldest first")) and len(_head(plain_)) < 250, (len(_head(plain_)), _head(plain_)))
 check("8e: the shortened person header keeps each fact (a person wrote it, held while busy, chat/mail/thread comment, read it now, answer or act, tell the mover or the person you work for, once, oldest first) in under 300 characters",
       all(f in _head(only_p) for f in ("from a person", "held for you while you were busy", "chat, mail or thread comment", "READ it now", "answer or act", "tell the mover of the item or the person you work for", "once", "oldest first")) and len(_head(only_p)) < 300, (len(_head(only_p)), _head(only_p)))
+
+# ---- 9. a plain report to a background agent, with no fyi, is held as if it had one; what somebody waits on goes through
+from stackshot.service import fleet_events as _fev
+from types import SimpleNamespace
+_real_state, state_ = _fev._agent_state, ["busy"]
+_fev._agent_state = lambda who, now: SimpleNamespace(state=state_[0])
+def says(text, to="work-osprey-x", **k):
+    """Send `text` from home-beta with nothing held or pushed before and no message logged → (the reply, pushed to the receiver, lines held for it)."""
+    fresh(); _messaging.MSG_LOG.unlink(missing_ok=True); n0 = len(pushes())
+    out = _messaging._message(to, text, "home-beta", **k); settle()
+    return out, len(reach(X if to == "work-osprey-x" else D, n0)), held.count(X if to == "work-osprey-x" else D)
+gate_open()
+REPORT = "the PR is merged"
+got = says(REPORT)
+check("9a: a plain report to a busy background agent is held, not pushed", got[0].startswith("held for work-osprey-x's next turn (a plain status report)") and got[1:] == (0, 1), got)
+for name, text, kw in (("a question", "is the PR merged?", {}), ("a marked question", REPORT, {"question": True}), ("a refusal", "Refused: the push is denied", {}),
+                       ("urgent", "urgent: the PR is merged", {}), ("the owner's mark", "[for Oliver] the PR is merged", {}), ("the owner's words", 'Oliver: "ship it". Merged.', {})):
+    got = says(text, **kw)
+    check(f"9b: {name} goes through at once", got[1:] == (1, 0), got)
+item(31, owner=A); item(30, owner=A, after=["a31"])
+got = says("a31 is done")
+check("9c: a done that an open item waits on goes through at once", got[1:] == (1, 0), got)
+for i in (30, 31): (T / f"store/a/{i}.json").unlink()
+item(32, mover="work-osprey-x")
+fresh(); _messaging.MSG_LOG.unlink(missing_ok=True)
+_messaging._message("home-beta", "build the export", "work-osprey-x"); settle(); n0 = len(pushes())
+_messaging._message("work-osprey-x", REPORT, "home-beta"); settle()
+check("9d: a report on work the receiver handed over goes through at once", len(reach(X, n0)) == 1 and held.count(X) == 0, pushes()[n0:])
+state_[0] = "idle"
+got = says(REPORT)
+check("9e: any message to an idle agent with an open item of its own to move goes through", got[1:] == (1, 0), got)
+got = says(REPORT, to="work-osprey-docs")
+check("9f: an idle agent with no such item has its report held", got[1:] == (0, 1), got)
+state_[0] = "unknown"
+got = says(REPORT)
+check("9g: an agent whose state is unknown has it delivered", got[1:] == (1, 0), got)
+state_[0] = "busy"
+fresh(); _messaging.MSG_LOG.unlink(missing_ok=True)
+for text in (REPORT, "the release is live"): _messaging._message("work-osprey-x", text, "home-beta"); settle()
+n0 = len(pushes())
+for t in telling.held_due_tick(): t.join()
+check("9h: before its time nothing is pushed", pushes()[n0:] == [] and held.count(X) == 2, pushes()[n0:])
+held = importlib.reload(held)          # a restart of the server
+later_ = time.time() + held.REPORT_WAIT + 1
+due_ = held.take_due(now=later_)
+check("9i: after a restart both reports are still held and come due together, oldest first", len(due_) == 1 and len(due_[0][2]) == 2 and REPORT in due_[0][3][0] and "release is live" in due_[0][3][1], due_)
+held.defer(due_[0][0], due_[0][2], now=time.time() - held.REPORT_WAIT)          # as after a failed push, and due again
+for t in telling.held_due_tick(): t.join()
+sent_ = reach(X, n0)
+check("9j: the tick pushes them as one turn, each in its own words, and holds them no longer", len(sent_) == 1 and sent_[0][1] == "\n\n".join(due_[0][3]) and held.count(X) == 0, (sent_, held.count(X)))
+_fev._agent_state = _real_state
 
 fresh()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))

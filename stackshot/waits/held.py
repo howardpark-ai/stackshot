@@ -7,7 +7,8 @@ held here and handed over with the agent's next turn, whatever caused that turn.
   queue       a wake that leaves an item still after an open item: its place in the queue, nothing to do yet (wake_tell in service/wakes.py; for a FRONT agent the same line goes through the front
               gate as an fyi, `_front_queue_row`, and is filed here under this kind)
   page-owed   the keeper's "the page update is owed" notice (pilot_relay, pilot_relay_many; also what the router passes of such a notice, to a front agent too: through the front gate)
-  fyi         a message its sender marked fyi (the message tool's `fyi`)
+  fyi         a message its sender marked fyi (the message tool's `fyi`), and a plain status report held as if it were (messaging._plain_report); only the latter is
+              pushed as a turn when none took it within REPORT_WAIT (take_due, telling.held_due_tick)
   person      a person's anchor notice the router's read-first gate could not place (router.py, rule `gate-person`): held whole for the project's background agent, never archived, and so never dropped here either:
               a `person` line is exempt from the age limit (KEEP_DAYS), the count limit (KEEP_MAX) and the sweep of an untouched session's file; only an ack of the agent's hook removes it
 Everything else wakes the agent as before: a notice that names it in needs, hands it an item (mover, hand-off), ends its wait, carries
@@ -77,6 +78,8 @@ LEASE = 60.0                # s a line handed to a hook stays reserved for it un
 REACHED_KEEP = 86400.0      # s the words of a line that reached a session are kept (note_reached)
 REACHED_MAX = 200           # lines kept per session in that record; past it the oldest go
 CLIENT_DAYS = 30            # a session counts as fetching held lines for this long after its hook last asked
+REPORT_WAIT = 540.0         # s a held plain report waits for a turn before it is pushed (under ten minutes with the minute runner's round)
+PUSH_LEASE = 180.0          # s a line being pushed stays reserved (longer than the push's own time limit)
 
 
 def enabled() -> bool:
@@ -325,9 +328,10 @@ def reached_since(floor: float, *refs: str) -> list[str]:
     return [str(r["text"]) for p in dict.fromkeys(_reached_file(k) for k in keys_for(*refs)) for r in _read(p) if float(r.get("ts", 0)) >= floor]
 
 
-def add(key: str, kind: str, text: str, sender: str = "", gid: str = "", nid: str = "", now: float | None = None, whole: bool = False, where: str = "") -> bool:
+def add(key: str, kind: str, text: str, sender: str = "", gid: str = "", nid: str = "", now: float | None = None, whole: bool = False, where: str = "", to: str = "") -> bool:
     """Hold one notice for the session `key` (key_of). Idempotent on `nid` (a router notice retried after a write failed is held once).
     `whole`: the text is a session's message, kept with its words and line breaks up to WHOLE_MAX (cut_whole, `where` naming where the rest is when it is cut); otherwise it is folded to one line of at most LINE_MAX.
+    `to`: a plain report's receiver, as push.py takes it: the line is pushed (take_due) when no turn has taken it within REPORT_WAIT.
     → True when stored. Never raises."""
     key = str(key or "").strip()
     line = cut_whole(keep_whole(text), WHOLE_MAX, where or REST_IN) if whole else one_line(text)
@@ -341,7 +345,8 @@ def add(key: str, kind: str, text: str, sender: str = "", gid: str = "", nid: st
             rows = _fresh(_read(p), now, key)
             if nid and any(r.get("nid") == nid for r in rows):
                 return True
-            rows.append({"id": secrets.token_hex(3), "ts": now, "kind": kind, "text": line, "from": one_line(sender, 60), "gid": str(gid or "")[:60], "nid": nid})
+            rows.append({"id": secrets.token_hex(3), "ts": now, "kind": kind, "text": line, "from": one_line(sender, 60), "gid": str(gid or "")[:60], "nid": nid,
+                         **({"to": to, "due": now + REPORT_WAIT} if to else {})})
             capped = _cap(rows)
             if len(capped) != len(rows):
                 _say(f"{len(rows) - len(capped)} notice{'s' if len(rows) - len(capped) != 1 else ''} for {key} dropped unread: more than {KEEP_MAX} waiting")
@@ -349,6 +354,41 @@ def add(key: str, kind: str, text: str, sender: str = "", gid: str = "", nid: st
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def take_due(now: float | None = None) -> list[tuple[str, str, list[str], list[str]]]:
+    """(file key, receiver, ids, texts) per session holding a plain report past its time: all its plain reports, oldest first, leased for PUSH_LEASE. The caller pushes them and then ack()s or defer()s. Never raises."""
+    now = time.time() if now is None else now
+    out: list[tuple[str, str, list[str], list[str]]] = []
+    try:
+        with _locked():
+            for p in dir_().glob("*.jsonl"):
+                rows = _read(p)
+                mine = [r for r in rows if r.get("to") and float(r.get("lease", 0)) <= now]
+                if not any(float(r.get("due", 0)) <= now for r in mine):
+                    continue
+                for r in mine:
+                    r["lease"] = now + PUSH_LEASE
+                _write(p, rows)
+                out.append((p.stem, str(mine[-1]["to"]), [str(r["id"]) for r in mine], [str(r["text"]) for r in mine]))
+    except Exception as e:  # noqa: BLE001
+        _say(f"due reports not read: {type(e).__name__}: {e}")
+    return out
+
+
+def defer(key: str, ids: list[str], now: float | None = None) -> None:
+    """A push of due lines failed: they stay held, are free for the next turn, and are pushed again after REPORT_WAIT. Never raises."""
+    now = time.time() if now is None else now
+    try:
+        with _locked():
+            p = _file(key)
+            rows = _read(p)
+            for r in rows:
+                if str(r.get("id")) in ids:
+                    r.update(lease=0, due=now + REPORT_WAIT)
+            _write(p, rows)
+    except Exception as e:  # noqa: BLE001
+        _say(f"{key}: due reports not deferred: {type(e).__name__}: {e}")
 
 
 def count(*refs: str) -> int:

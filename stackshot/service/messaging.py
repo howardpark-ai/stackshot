@@ -49,6 +49,7 @@ from stackshot.fleet import vm_sessions as _vm
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
 from stackshot.model import key_card as _key_card
+from stackshot.model import model as _model
 from stackshot.service import owner_ok as _owner_ok
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
@@ -65,6 +66,7 @@ from stackshot.service import fleet_events as _fleetev
 from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
+from stackshot.service.items import open_items as _open_items
 from stackshot.service import member_scope as _scope
 from stackshot.service import other_board as _other_board
 from stackshot.service import store as _svcstore
@@ -511,6 +513,32 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
     except Exception as e:  # noqa: BLE001  — the check is an extra: a failure in it delivers as before
         print(f"report: message to {target} not checked, delivered as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
+
+
+def _plain_report(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]) -> bool:
+    """Is this message to the background agent `to` one to hold as if sent with fyi? Only when the front agents' own report test (reports.report_doubt: no question, no word of trouble or waiting, nobody named) finds a plain report
+    that nobody waits on: `to` asked nothing of `sender` (asked_by) and handed it no work (handed_to), no open item waits after one it names, and `to` is not idle while an open item it moves is not waiting.
+    False on any doubt, an unknown agent state included."""
+    try:
+        front = tuple(n for n, r in _anc.session_roles().items() if r.get("role") == "front")
+        if _reports.report_doubt(raw, front) or asked_by(to, sender, idx) or handed_to(to, sender, idx, raw):
+            return False
+        states = _hooks().audit_mod("agent_state")
+        state = _fleetev._agent_state(to, time.time()).state
+        if state == states.UNKNOWN:
+            return False
+        named = set(_agent_names._item_refs(raw))
+        for gid, _p, it in _open_items():
+            mod = _item_read._model_of({**it, "gid": gid})
+            waiting = mod.state == _model.WAITING
+            if waiting and mod.wait is not None and named & set(mod.wait.after):
+                return False
+            if state == states.IDLE and not waiting and mod.mover and _anc.same_session(to, mod.mover):
+                return False
+        return True
+    except Exception as e:  # noqa: BLE001  — the check is an extra: a failure in it delivers as before
+        print(f"report: message to {to} not checked, delivered as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return False
 
 
 ALERT_SENDER = "sala-watch"      # the session manager's alerts: a pane left at a question, a promise past due
@@ -1702,7 +1730,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     the message it answers. `reply_to`, the id of that message, is optional: the header then ends ` · re m-xxxxxxxx`, the rows carry it as `reply_to`, and `asked_by` reads it before its sender-and-window match; a value of any other shape is refused (`bad-reply-to`).
     `origin` = the machine, when the sender is a script there and not a session (POST /client/message): the envelope
     says so, and that it cannot be answered. `fyi`: the sender marks a message that asks nothing. To a background agent it is held and
-    handed over with the agent's next turn (hold_notice, kind fyi) instead of starting one; to a project it is recorded with the mark, so the router holds it
+    handed over with the agent's next turn (hold_notice, kind fyi) instead of starting one, and so is a plain status report nobody waits on (_plain_report), which is pushed after ten minutes at the latest; to a project it is recorded with the mark, so the router holds it
     when it passes it to a background agent; to a front agent (no mark on its first line) it goes through the front gate (telling.front_fyi): held for the agent's next turn, or, when its
     hook cannot fetch held lines, not passed on; it starts no turn either way. A script's fyi (`origin` set) takes the same way: the held line names it as a script on that machine (a script's message cannot be
     answered), and where a session gets the reply "not passed on" a script gets a refusal (HTTP 400), since it reads the status and not the sentence. The sender being the person the instance works for, or the text carrying the mark or needs: decision, makes it an ordinary message (to a front agent: delivered or
@@ -1941,15 +1969,18 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             return (f"not passed on — {to} is a front agent, {'an fyi' if fyi else 'a message that is not for ' + fwho} starts no turn there, and the message could not be held for its next turn ({why_}). {to}'s pane was not given it; "
                     f"an open item it names has it on its History, and the message log has it. If {to} must have it, put it on an item (update, complete), or send it again without fyi, "
                     f"its first line carrying {fmark}, when it asks something of {fwho}.")
-    if fyi and not held and _agent_names._back_agent(to, idx):         # an fyi to a background agent starts no turn; it is handed over with the next one (it names the agent in no item's needs: it asked nothing)
-        if _telling.hold_notice(to, f"[stackshot message] from {held_who}: {text}", "fyi", sender=who, whole=True):
+    report = not (fyi or held or origin or question or reply_to or _REPLY_TO.get() or _CROSS.get() or _members.is_member(sender)) and _agent_names._back_agent(to, idx) and _plain_report(to, raw, sender, idx)
+    if (fyi or report) and not held and _agent_names._back_agent(to, idx):         # an fyi or a plain report to a background agent starts no turn; it is handed over with the next one (it names the agent in no item's needs: it asked nothing)
+        if _telling.hold_notice(to, f"[stackshot message] from {held_who}: {text}", "fyi", sender=who, whole=True, report=bool(report)):
             try:
                 MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
                 with open(MSG_LOG, "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"t": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": sender, "auth": auth, "to": to, "outcome": "held for its next turn (fyi)",
-                                        "error": "", "text": text, "fyi": True, **_id_fields()}, ensure_ascii=False) + "\n")
+                    f.write(json.dumps({"t": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": sender, "auth": auth, "to": to, "outcome": f"held for its next turn ({'report' if report else 'fyi'})",
+                                        "error": "", "text": text, **({} if report else {"fyi": True}), **_id_fields()}, ensure_ascii=False) + "\n")
             except Exception:  # noqa: BLE001
                 pass
+            if report:
+                return f"held for {to}'s next turn (a plain status report), at most 10 minutes. If it asks something, send it again saying what."
             return (f"held for {to}'s next turn (fyi: it asks nothing, so it starts no turn) — it is handed over with the first turn {to} takes, whatever causes it, once, "
                     "oldest first; it names no item in its needs. If it does ask something, send it again without fyi.")
     now = dt.datetime.now(_hooks().zone()).strftime("%Y-%m-%d %H:%M %Z")
