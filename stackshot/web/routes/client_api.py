@@ -50,6 +50,7 @@ from stackshot.service import sign_in_check as _sign_in_check
 from stackshot.service import stale_wait_close as _stale_wait_close
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import client_words as _client_words
+from stackshot.service import client_reads as _client_reads
 from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
 from stackshot.service import consent_end as _consent_end
@@ -1091,6 +1092,11 @@ async def _client_api_read(request: Request, machine: str, what: str):
         except _project_activity.Unreadable as e:   # a record it needs cannot be read: an error with the reason, never a smaller answer
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
     from starlette.concurrency import run_in_threadpool
+    if what == "item-facts" and _page_token(machine):      # one item, four fields, the first member's own or shared (service/client_reads.py)
+        status, out = await run_in_threadpool(_client_reads._page_item_facts, request.query_params.getlist("ids"), _page_viewer(machine))
+        if status != 200:
+            return PlainTextResponse(str(out), status_code=status, headers={"Cache-Control": "no-store"})
+        return JSONResponse(_vm_reads.clean(out), headers={"Cache-Control": "no-store"})
     # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
     status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
     if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)

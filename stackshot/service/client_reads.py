@@ -69,7 +69,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import outside_reads as _outside
 from stackshot.service.passes_hooks import hooks as _hooks
 from stackshot.service.projects import _agent_name, _projects_list
-from stackshot.service.store import _as_current, _legacy_needs, _path
+from stackshot.service.store import _as_current, _legacy_needs, _load, _path
 from stackshot.waits import dated_wait as _dw
 from stackshot.waits import waiting as _wt
 from stackshot.model.item import is_open, meta_of
@@ -977,6 +977,22 @@ def _client_item_facts(key: str, ids: str) -> tuple[int, str, str]:
                 row["outcome"] = str(m["outcome"])
         out[g] = row
     return 200, "application/json", json.dumps({"items": out}, ensure_ascii=False)
+
+
+PAGE_FACTS = ("shown", "status", "mover", "project")
+
+
+def _page_item_facts(ids: list[str], viewer: str) -> tuple[int, dict[str, Any] | str]:
+    """`item-facts?ids=g7` as the page token gets it at the board's own name: one id, the PAGE_FACTS fields of its row and no other. It takes no `key`, so none a caller sends changes the
+    answer. With a `viewer` (a member's name) an item that is another member's alone is left out, as an unknown id is (request_item.shown_to)."""
+    if len(ids) != 1 or "," in ids[0]:
+        return 400, "ids = one item id"
+    with _passmemo.scope():         # as for `items`
+        status, _, body = _client_item_facts("page", ids[0])
+    if status != 200:
+        return status, body
+    from stackshot.service import request_item as _request_item   # imported at use: request_item reads this module's mover label
+    return 200, {"items": {g: {f: row[f] for f in PAGE_FACTS} for g, row in json.loads(body)["items"].items() if not viewer or _request_item.shown_to(_load(g), viewer)}}
 
 
 _RECORDS_MAX = 300              # open-records: at most this many records in one answer

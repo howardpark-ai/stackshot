@@ -4,7 +4,7 @@ its signed-in member. A board of two members with made-up data, a temp folder, t
 One item or canvas that is only the other member's is answered as one that is not there.
 
 Covers: with the setting unset, naming another token, or with the client API not served by name, the token is refused as any other; with it, that token alone (found by its own hash) reads your-move,
-requests, one item and one canvas, the lists hold no row that is only the other member's, and every other client route stays closed; `POST /bd/keys/pass` is open to that token alone and takes the
+requests, one item, one canvas and four item-facts fields of one item, the lists hold no row that is only the other member's, and every other client route stays closed; `POST /bd/keys/pass` is open to that token alone and takes the
 address with the name as its only `aud`; the pass it gives opens `POST /bd/client/answer` alone, only with one X-Sala-Signed-In header of the member the tap is recorded as; a pass minted at the root
 does not answer by name and the reverse; the address is written nowhere; a board with two admins refuses every tap; the API mint refuses the name.
 
@@ -151,7 +151,7 @@ try:
         READS = ("your-move", "requests?done_hours=24", f"items/{_gh.shown('a1').replace('#', '%23')}", "canvases/1")
 
         # ---- who reads what
-        check("the named reads are these four", _reach.PAGE_TOKEN_ROUTES == {("GET", "your-move"), ("GET", "requests"), ("GET", "/client/items/{key}"), ("GET", "/client/canvases/{n}")}, _reach.PAGE_TOKEN_ROUTES)
+        check("the named reads are these five", _reach.PAGE_TOKEN_ROUTES == {("GET", "your-move"), ("GET", "requests"), ("GET", "/client/items/{key}"), ("GET", "/client/canvases/{n}"), ("GET", "item-facts")}, _reach.PAGE_TOKEN_ROUTES)
         for read in READS:
             r = get(f"/bd/client/{read}")
             check(f"the page token reads {read}", r.status_code == 200, (r.status_code, r.text[:200]))
@@ -167,13 +167,13 @@ try:
         check("the item read holds no address", "example.net" not in get(f"/bd/client/{READS[2]}").text)
 
         VERBS = {"GET": set(_reach.CLIENT_READS) | set(_outside.READS), "POST": set(_capi._VERBS) | set(_reach.CLIENT_WRITES)}
-        open_to_it = {("GET", "your-move"), ("GET", "requests")}
+        open_to_it = {("GET", "your-move"), ("GET", "requests"), ("GET", "item-facts")}
         for method, whats in VERBS.items():
             for what in sorted(whats - {w for m, w in open_to_it if m == method}):
                 r = c.request(method, f"/bd/client/{what}", headers=bearer(TOKEN), **({"json": {}} if method == "POST" else {}))
                 check(f"the page token is refused {method} {what}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200]))
         # what a VM's board token reads by the name would show another member's item: the page token has none of it
-        for path, what in (("item-record?key=a2", "item-record"), ("item-facts?key=member-b&ids=a2", "item-facts"), ("items?key=alpha-main", "items")):
+        for path, what in (("item-record?key=a2", "item-record"), ("items?key=alpha-main", "items")):
             seen = len(logged.getvalue())
             r = get(f"/bd/client/{path}")
             check(f"the page token is refused {path}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text and "GIRAFFEWORD" not in r.text, (r.status_code, r.text[:300]))
@@ -182,6 +182,32 @@ try:
             check(f"control: another token still reads {what} by the name", r.status_code == 200, (r.status_code, r.text[:300]))
             r = c.get(f"/client/{path}", headers=bearer(TOKEN))
             check(f"control: at the root the page token reads {what} as any token does", r.status_code == 200, (r.status_code, r.text[:300]))
+        def facts(query, token=TOKEN):
+            return get(f"/bd/client/item-facts?{query}", token)
+
+        def rows(query):
+            return facts(query).json()["items"]
+
+        row = rows("key=sala-web&ids=a1")
+        check("item-facts by the name holds four fields of one row", list(row) == ["a1"] and set(row["a1"]) == {"shown", "status", "mover", "project"} and row["a1"]["shown"] == _gh.shown("a1")
+              and row["a1"]["status"] == "open" and row["a1"]["mover"], row)
+        theirs, unknown = facts("key=sala-web&ids=a2"), facts("key=sala-web&ids=a999")
+        check("another member's item answers exactly as an unknown id", (theirs.status_code, theirs.content) == (unknown.status_code, unknown.content) and theirs.status_code == 200
+              and theirs.json() == {"items": {}}, (theirs.text, unknown.text))
+        for i in (2, 3, 6, 8, 9):
+            check(f"item {i} of the other member is left out", rows(f"ids=a{i}") == {}, rows(f"ids=a{i}"))
+        check("control: a closed item of nobody else is there", list(rows("ids=a10")) == ["a10"], rows("ids=a10"))
+        for query in ("key=member-b&ids=a1", "key=made-up&ids=a1", "key=&ids=a1", "ids=a1"):
+            check(f"the key changes nothing ({query})", facts(query).content == facts("key=sala-web&ids=a1").content, facts(query).text)
+        for query in ("key=member-b&ids=a2", "key=made-up&ids=a2"):
+            check(f"…and grants nothing ({query})", rows(query) == {}, facts(query).text)
+        for query in ("ids=a1,a2", "ids=a1,a4", "ids=a1&ids=a4", "ids=a1,", "ids=", "key=sala-web"):
+            r = facts(query)
+            check(f"item-facts takes one id ({query})", r.status_code == 400 and "shown" not in r.text, (r.status_code, r.text[:200]))
+        r = facts("key=sala-web&ids=a2", TOKEN_W)
+        check("control: another token reads item-facts by the name as before", r.status_code == 200 and "mover_me" in r.json()["items"].get("a2", {}), r.text[:300])
+        r = c.get("/client/item-facts?key=sala-web&ids=a1,a2", headers=bearer(TOKEN))
+        check("control: at the root the page token reads item-facts as any token does", r.status_code == 200 and set(r.json()["items"]) == {"a1", "a2"} and "mover_me" in r.json()["items"]["a1"], r.text[:300])
         for what in ("poll", "job-ok"):
             r = c.post(f"/bd/client/{what}", headers=bearer(TOKEN), json={"wait": 0})
             check(f"the page token is refused the write {what}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200]))
@@ -258,6 +284,8 @@ try:
             for read in READS:
                 r = get(f"/bd/client/{read}")
                 check(f"{label}: {read} is refused", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200]))
+            path = "/bd/client/item-facts?key=sala-web&ids=a2"
+            check(f"{label}: item-facts answers it as it answers any other token", get(path).content == get(path, TOKEN_W).content and "mover_me" in get(path).text, get(path).text[:300])
             r = mint()
             check(f"{label}: keys/pass by the name is not there", r.status_code == 404, (r.status_code, r.text[:200]))
         _cfg.CFG["web"]["page_token"] = ""

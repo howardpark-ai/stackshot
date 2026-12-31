@@ -51,6 +51,7 @@ PAGE_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "requests"),              # ... the same
     ("GET", "/client/items/{key}"),
     ("GET", "/client/canvases/{n}"),
+    ("GET", "item-facts"),            # one id and four fields of the first member's own or shared item; `key` is not read (service/client_reads.py)
 })
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
