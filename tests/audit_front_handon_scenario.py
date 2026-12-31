@@ -7,7 +7,7 @@ Part `handon` - Scenario: the hand-on of an idle front agent's own step to a fre
   2.  which agent: the builder-mandate one first, then the others; one in a turn or moving another open item is not free; two items go to two agents; the third is the pick-up's
   3.  no one free (in a turn, unknown, unread, absent, no pane, a stale or missing snapshot) or no background agent at all: nothing is handed, the pick-up starts the front agent's turn
   4.  what is never handed on: the owner's step, another session's step, no step, every wait, a closed item, a front agent that is not idle, a mover that is no front agent of the item's project, under 45 minutes of quiet
-  5.  the owner in that conversation (a fresh stamp, a future stamp, a partial or unreadable index, an unreadable stamp folder, a presence test that raises): nothing
+  5.  the owner in that conversation (a fresh stamp, a future stamp, a partial or unreadable index, an unreadable stamp folder, a presence test that raises): nothing (a folder nothing has made yet is no stamps)
   6.  one action per item per tick: a failed hand-on does not start the turn either; the audit tick's order; the real tick end to end
   7.  no loop, once a day: a handed item is not handed again; a hand-back inside 24 hours is not handed on again
   8.  a write that fails leaves the item as it was, no mark, nobody told
@@ -320,11 +320,24 @@ def part_handon():
         finally: _fleet_sessions_registry._sessions_index = real_index
     check("5 a partial fleet index (a machine's sessions.json not read) hands nothing on, one line says so: the owner may be typing on that machine", got5 == [] and untouched(1, before) and len(e5.handon_lines) == 1 and "partial" in e5.text, (got5, e5.text))
     import shutil
-    wipe(); put(1, act=120); shutil.rmtree(stamps_dir())
+    wipe(); put(1, act=120); shutil.rmtree(stamps_dir()); stamps_dir().write_text("")      # a file where the folder belongs: NotADirectoryError
     with _Err() as e5b:
-        got5b = th(0, present=None)
-    stamps_dir().mkdir()
+        try: got5b = th(0, present=None)
+        finally: stamps_dir().unlink(); stamps_dir().mkdir()
     check("5 a stamp folder that cannot be read hands nothing on, one line says so", got5b == [] and len(e5b.handon_lines) == 1, (got5b, e5b.text))
+    wipe(); put(1, act=120); shutil.rmtree(stamps_dir())
+    with _Err() as e5e:
+        try: got5e = th(0, present=None)
+        finally: stamps_dir().mkdir(exist_ok=True)
+    check("5 a stamp folder nothing has made yet is no stamps: the item is handed on", got5e == ["a1"] and "stands still" not in e5e.text, (got5e, e5e.text))
+    real_host, real_dir = audit_ticks_svc._ab.host, audit_ticks_svc._ab.prompts_dir
+    audit_ticks_svc._ab.host, audit_ticks_svc._ab.prompts_dir = lambda: "box", lambda: T / "no-such-copy"
+    try:
+        audit_ticks_svc._owner_present_reader(at(0)); got5f = None
+    except FileNotFoundError as e:
+        got5f = e
+    finally: audit_ticks_svc._ab.host, audit_ticks_svc._ab.prompts_dir = real_host, real_dir
+    check("5 with the agents' box set, a missing copy of its stamps still raises", got5f is not None)
     def boom_index(): raise OSError("the fleet index is unreadable")
     wipe(); put(1, act=120); _fleet_sessions_registry._sessions_index = boom_index
     with _Err() as e5c:
@@ -522,7 +535,7 @@ def part_handon():
         finally: audit_ticks_svc._hand_idle_builders = real_builders
     check("10 a background-agent lookup that fails hands nothing on and leaves the item alone for that tick (one line)", got10e == ([], []) and len(e10e.handon_lines) == 1 and mover_of(1) == "a-main", (got10e, e10e.text))
 
-    # ---- 10b. a board with no front agent has no prompts folder to read, and says nothing; a front agent with the folder missing is a fault that stays visible
+    # ---- 10b. a board with no front agent has no prompts folder to read, and says nothing; a front agent with a folder that cannot be read is a fault that stays visible
     import shutil
     wipe(); put(1, act=120); before = rd(1); shutil.rmtree(stamps_dir())
     real_roles = audit_ticks_svc._anc.session_roles
@@ -537,11 +550,13 @@ def part_handon():
     try:
         got10f, e10f = both_ticks_quiet({"a-back": {"role": "back", "project": "projects/alpha"}, "a-main": {"role": "front", "project": "projects/alpha", "retired": True}})
         check("10 a board with no front agent and no prompts folder: both front ticks skip with no line and no tell", got10f == ([], []) and e10f.text == "" and sent == [] and untouched(1, before) and not stamps_dir().exists(), (got10f, e10f.text))
+        stamps_dir().write_text("")
         got10g, e10g = both_ticks_quiet(real_roles())
-        check("10 a front agent and no prompts folder: each tick still logs its read failure (one line each), nothing is started and the folder is not made",
+        check("10 a front agent and a file where the prompts folder belongs: each tick still logs its read failure (one line each), nothing is started",
               got10g == ([], []) and len(e10g.handon_lines) == 1 and "stands still, a read failed" in e10g.handon_lines[0] and len(e10g.pickup_lines) == 1 and "stands still, a read failed" in e10g.pickup_lines[0]
-              and sent == [] and not stamps_dir().exists(), (got10g, e10g.text))
-    finally: stamps_dir().mkdir(exist_ok=True)
+              and sent == [], (got10g, e10g.text))
+    finally:
+        stamps_dir().unlink(missing_ok=True); stamps_dir().mkdir()
 
     # ================================================================ 11. the switches
     wipe(); put(1, act=120); _cfg.CFG["audit"]["hourly_line"] = False
@@ -719,11 +734,17 @@ def part_pickup():
     _fleet_sessions_registry._sessions_index = real_index
     wipe(); put(1, act=60)
     import shutil
-    shutil.rmtree(stamps_dir())
+    shutil.rmtree(stamps_dir()); stamps_dir().write_text("")      # a file where the folder belongs: NotADirectoryError
     with _Err() as e3:
-        got3 = tp(0, present=None)
-    stamps_dir().mkdir()
+        try: got3 = tp(0, present=None)
+        finally: stamps_dir().unlink(); stamps_dir().mkdir()
     check("3 a stamp folder that cannot be read starts nothing, with one line saying so", got3 == [] and sent == [] and len(e3.pickup_lines) == 1, (got3, e3.text))
+    wipe(); put(1, act=60); shutil.rmtree(stamps_dir())
+    with _Err() as e3a:
+        try: got3a = tp(0, present=None)
+        finally: stamps_dir().mkdir(exist_ok=True)
+    check("3 a stamp folder nothing has made yet is no stamps: the turn is started", got3a == ["a1"] and "stands still" not in e3a.text, (got3a, e3a.text))
+    wipe(); put(1, act=60)
     def boom_index(): raise OSError("the fleet index is unreadable")
     _fleet_sessions_registry._sessions_index = boom_index
     with _Err() as e3b:

@@ -756,12 +756,17 @@ class _PresenceUnreadable(Exception):
 
 def _owner_present_reader(now: float) -> "Callable[[str], bool]":
     """`present(who)` for the front pick-up and the front hand-on: is the owner in that conversation now? The fleet's index and the stamp folder (the prompt hook's files, or the copy of them from the agents' box) are read once for the pass and
-    raise when they cannot be read, and so does an index that is partial (`idx.unreadable`: a machine's sessions.json could not be read, so a pane on it has no row to find its stamp by): the pass then starts nothing, so nothing is started on a guess. The pane's stamp is found by its session id in the fleet's index (a pane on another box than the server's counts), and
+    raise when they cannot be read (a local stamp folder that does not exist is no stamps: nothing has written one; with the agents' box set, a missing copy raises too), and so does an index that is partial (`idx.unreadable`: a machine's sessions.json could not be read, so a pane on it has no row to find its stamp by): the pass then starts nothing, so nothing is started on a guess. The pane's stamp is found by its session id in the fleet's index (a pane on another box than the server's counts), and
     `front_turn.present` (the notices' own test, which needs the pane on this box) is asked too: either one saying present is present."""
     idx = _sr._sessions_index()
     if getattr(idx, "unreadable", None):      # a machine's sessions.json could not be read: a pane on it has no row, so "no stamp found" would read as absent while the owner may be typing there
         raise _PresenceUnreadable(f"the fleet's sessions index is partial (machine {', '.join(str(x) for x in idx.unreadable)} not read)")
-    stamps = {f.name for f in _ab.prompts_dir().iterdir() if f.is_file()}
+    try:
+        stamps = {f.name for f in _ab.prompts_dir().iterdir() if f.is_file()}
+    except FileNotFoundError:
+        if _ab.host():      # a copy of the box's folder that is not there is unknown, never "no stamps"
+            raise
+        stamps = set()      # the prompt hook makes the folder with its first stamp
     limit = _telling.presence_minutes() * 60.0
 
     def present(who: str) -> bool:
