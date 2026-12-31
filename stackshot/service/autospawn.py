@@ -6,7 +6,7 @@ cap nothing is asked and a project's lead (of [autospawn] escalate_project, else
 (`last_progress`, and the first sight of the item in scope for its mover).
 
 OFF unless `[autospawn] enabled = true`: then the pass does nothing, writes nothing and asks sala nothing. sala's door is off by default as well, so the request FAILS CLOSED: exit 10 leaves a log line and is asked
-again in an hour. State: <state>/autospawn.json {"seen": {item: {mover, since}}, "items": {item: {code, at, tries, active, told, project, lead, name, lane}}}. Log: <state>/autospawn.log, one JSON object a line
+again in an hour. With [vm_jobs] sala on there is no spawn: the board's back session gets one message naming the project, item and wanted lead, and no cap is read (`_by_hand`). State: <state>/autospawn.json {"seen": {item: {mover, since}}, "items": {item: {code, at, tries, active, told, project, lead, name, lane}}}. Log: <state>/autospawn.log, one JSON object a line
 {at, when, event, item, lead, project, name, lane, code, why}; event "spawn" is a spawn, the weekly report counts those (a later stage adds "retire"). The pass writes nothing on the item itself.
 
 Imports point down only: this module imports the domain, core and the services beside it, never web/ and never audit/."""
@@ -24,7 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import vm_jobs as _vmjobs
 from stackshot.core import agentbox as _ab
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import filecache as _filecache
@@ -42,6 +44,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import stall as _stallsvc
 from stackshot.service import stall_alarm as _alarm_svc
 from stackshot.service import audit_ticks as _ticks
+from stackshot.service import telling as _telling
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.stall_hooks import hooks as _hooks
 from stackshot.service.store import _load_open
@@ -279,6 +282,23 @@ def _said(gid: str, item: dict[str, Any], lead: str, project: str, why: str) -> 
             f"The item has had no real progress while its lead holds more open p1/p2 items than it can take; the server asked for no engineer.")
 
 
+def _by_hand(gid: str, item: dict[str, Any], lead: str, project: str) -> str:
+    """[vm_jobs] sala: ask the board's back session for the engineer → "" when the message was delivered or queued, else why not; it never raises."""
+    try:
+        name = _bf.get(_bf.BACK)
+        if not name:
+            return "the board names no back session"
+        text = (f"[stackshot] a scoped engineer is wanted for {_gh.shown(gid)} \"{_anc.notice_title(item)}\": project {project}, wanted lead {lead}. "
+                f"The server starts none on this board and does not send this again: start it by hand.")
+        said: dict[str, Any] = {}
+        sending = _telling.tell_woken(gid, _hooks().session_id(name) or name, text, tag="autospawn", result=said)
+        if sending is not None:
+            sending.join(SEND_WAIT)
+        return "" if said.get("ok") else f"not delivered: {said.get('why') or 'no delivery result'}"
+    except Exception as e:  # noqa: BLE001
+        return f"the send failed: {e.__class__.__name__}"
+
+
 def autospawn_tick(now: float | None = None) -> list[str]:
     """The pass (the runner calls it every 60 s): the items sala spawned an engineer for in this pass, by gid. Roles and session rows are worked out once per pass."""
     with _passmemo.scope():
@@ -320,7 +340,9 @@ def _pass(now: float) -> list[str]:
             since = float(rec.get("since") or 0) if rec.get("since") and _handoff.ho_same(rec.get("mover"), who) else now
             keep_seen[gid] = {"mover": who, "since": since}
             prog = _la.progress(it, now)
-            if _as.idle(prog["at"] if prog else 0.0, since, now, mins) and _as.due(recs.get(gid), now):
+            old = recs.get(gid)
+            moved = bool(old) and old.get("code") == _as.HANDED and not _handoff.ho_same(old.get("lead"), lead)      # another lead is wanted now
+            if _as.idle(prog["at"] if prog else 0.0, since, now, mins) and (moved or _as.due(old, now)):
                 cand.append((max(prog["at"] if prog else 0.0, since), gid, it, project, lead, who))
         except Exception as e:  # noqa: BLE001  — one item's failure never stops the rest
             print(f"autospawn: {gid} not looked at: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -335,6 +357,7 @@ def _pass(now: float) -> list[str]:
     loads: dict[str, int] = {}
     asked = 0
     board = _gh.id_prefix()
+    by_hand = _vmjobs.sala_enabled()
     for _since, gid, it, project, lead, _who in sorted(cand, key=lambda c: (c[0], c[1])):
         try:
             if lead not in loads:
@@ -342,6 +365,16 @@ def _pass(now: float) -> list[str]:
             if not _as.busy(loads[lead], over):
                 continue
             rec = {**(recs.get(gid) or {}), "project": project, "lead": lead}
+            if by_hand:
+                if asked >= per_pass:
+                    break
+                asked += 1
+                why = _by_hand(gid, it, lead, project)
+                rec.update(code=10 if why else _as.HANDED, at=now, active=False, capped=False)      # unsent: tried again as a closed door is, in an hour
+                recs[gid] = rec
+                log_line(now, "handover_unsent" if why else "handed_over", gid, rec, why)
+                save(st)
+                continue
             active = [r for g, r in recs.items() if g != gid and _as.live(r)]
             hit = _as.cap_hit(sum(1 for r in active if r.get("project") == project), len(active), per_project, total)
             if hit:

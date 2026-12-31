@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterator, NamedTuple
 from stackshot.core import agentbox as _ab
 from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
+from stackshot.core import vm_jobs as _vmjobs
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
 from stackshot.core import front_pick as _fp
@@ -1908,10 +1909,13 @@ def run_call(message: str, system: str | None = None, model_name: str | None = N
     system prompt than the router's rubric (the page-debt call, page_debt.py, passes its own); `model_name` = another model than [router] model
     (the re-bullet pass, tools/rebullet_descriptions.py, runs on a Haiku-class one); `lane` = a sala lane to run the call on (the daily board audit passes `[audit] lane`;
     see build_argv), None = the [router] command's own lane, which is what every other call uses; `timeout` = seconds before the call is killed, instead of [router] timeout_seconds
-    (the check on a wait a session sets, self_wait.py, waits for its answer inside a write and takes a short one); `env` as in build_argv."""
+    (the check on a wait a session sets, self_wait.py, waits for its answer inside a write and takes a short one); `env` as in build_argv.
+    With `[vm_jobs] model` on, the VM runs the call instead (core/vm_jobs.py): `system`, `model_name`, `message` and `timeout` (at most 120 s) go with it; `lane` and `env` do not."""
     out: dict[str, Any] = {"status": "spawn", "exit": None, "duration_s": 0.0, "text": "", "usage": {}, "cost_usd": None, "api_ms": None, "turns": None, "stop_reason": "", "note": ""}
     t0 = time.monotonic()
     limit = timeout_s() if timeout is None else max(1.0, float(timeout))
+    if _vmjobs.enabled():
+        return _vmjobs.call(out, message, RUBRIC if system is None else system, model_name or model(), limit)
     try:
         with tempfile.TemporaryDirectory(prefix=_cfg.ROUTER_CWD_PREFIX) as cwd:
             # [agents_box] ssh set: the same call runs on that box, in an empty temporary directory made there (the prefix the puller knows a router call by) and ended there at the limit

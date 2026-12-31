@@ -31,6 +31,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
 from stackshot.core import proc as _proc
+from stackshot.core import vm_jobs as _vmjobs
 from stackshot.model import member_gates as _mgates
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.model.ids import _norm_id
@@ -160,6 +161,8 @@ def where(co: "_cfg.RemoteCheckout") -> tuple[str, str]:
         raise OSError(f"no host is known for {co.ssh!r}")
     if own_machine(host):
         return "", os.path.expanduser(co.path)
+    if _vmjobs.sala_enabled():      # no ssh to the agents' machine: nothing is known of a checkout there, so nothing in it reads as live yet
+        raise OSError("[vm_jobs] sala is on: this board reads no checkout over ssh")
     return host, (co.path[2:] or ".") if co.path.startswith("~/") else co.path      # ssh starts in the home folder there, so "~/x" is sent as "x"
 
 

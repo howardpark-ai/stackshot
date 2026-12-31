@@ -27,6 +27,7 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import vm_jobs as _vmjobs
 from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
 from stackshot.core import behind_door_settings as _bds
@@ -2106,12 +2107,20 @@ def _box_refusal(who: str, sess: str, e: Exception) -> ToolError:
                      f"Send the same call again in a minute; if it keeps failing, {_model.member_word()} needs to know that box is not reachable.")
 
 
+def _said_gone(who: str) -> ToolError:
+    """The refusal under [vm_jobs] sala: no transcript can be read any more, so a `said` that needs one is not recorded."""
+    return ToolError(f"Refused: {who}: the check of {_model.member_word()}'s words against a session transcript is gone on this board, so they cannot be recorded from a transcript. "
+                     f"What works: {_model.member_word()} answers on the item, and the call is then sent without said (or with said as plain text cut from that answer).")
+
+
 def _said_verify(sess: str, spec: dict[str, str], root: Any, prefixes: Any, phrases: Any, marker: str = "") -> tuple[str, dict[str, Any]]:
     """Check one said entry against the transcript of the session it names → (the transcript id to store, said.verify's result). A permanent id
     (what _session_id gives once the registry knows the session) has no transcript of its own, so the candidates are: the session as given
     when it is a transcript id, then the registry's transcripts of that session, newest first, then what _session_id makes of it. The first
     candidate whose transcript is on this box is the one verified against and stored; none → the newest candidate, unchecked. An entry of kind
     acted is checked by said.verify_acted (a queued_command attachment entry of human origin), every other by said.verify (his typed message)."""
+    if _vmjobs.sala_enabled():
+        raise _said_gone("said")
     fn = _said.verify_acted if spec.get("kind") == _said.ACTED else _said.verify
     sid, cands = _said_candidates(sess)
     for c in cands:
@@ -2170,8 +2179,10 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
     message of his that holds the text is refused: the words are not his. The second basis is his own board answer or comment on `item` that holds the text (board_said): it stands when the transcript has no
     message of his with those words, whether the transcript is readable or not, and a lead's box that cannot read a transcript is no obstacle to it; a transcript message that holds the text is used as before."""
     board = board_said(item, quote)
-    if board and dry:
+    if board and (dry or _vmjobs.sala_enabled()):
         return [board]
+    if _vmjobs.sala_enabled():
+        raise _said_gone("said")
     try:
         sid, cands = _said_candidates(sess)
     except _ab.BoxError as e:

@@ -17,6 +17,7 @@ PENDING_RETRY = 300.0   # a stuck spawn (a call that did not end in time) is ask
 NEVER_UP = 1800.0       # an engineer asked for this long ago with no live session gives up its place (exit 0 only says the start was queued)
 PRIORITIES = ("p1", "p2")
 STUCK = -1              # the private code of a call that did not end in sala_timeout: none of sala's (its exit codes are 0 to 255)
+HANDED = -2             # [vm_jobs] sala: nothing is asked of sala and the board's back session was told the wanted lead; counts toward no cap, not sent again
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ OUTCOMES: dict[int, Outcome] = {
     14: Outcome("refused", False, GAP, True),           # the lead has no lane row
     15: Outcome("refused", False, GAP, True),           # no free engineer name
     STUCK: Outcome("pending", False, PENDING_RETRY, False),  # asked, no answer: once more, then escalated
+    HANDED: Outcome("handed_over", False, None, False),
 }
 OTHER = Outcome("failed", False, GAP, False)            # sala missing or any other exit (1, 3, ...): logged, asked again in an hour
 
