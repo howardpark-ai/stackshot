@@ -27,9 +27,12 @@ from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _norm_id
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _canvas_page
+from stackshot.service import canvas_static as _static
+from stackshot.service import canvas_write as _canvas_write
 from stackshot.service import request_item as _request_item
 from stackshot.service import store as _svcstore
 from stackshot.service import translate as _translate
+from stackshot.web import canvas_guard as _guard
 from stackshot.web import live as _live
 from stackshot.web import i18n as _i18n
 from stackshot.web.auth.signin import _ui_guard
@@ -63,26 +66,32 @@ def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]
     return lookup(str(request.path_params.get("n") or ""), request.path_params.get("id"))
 
 
-def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[str, Any] | None = None) -> bytes:
+def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[str, Any] | None = None, static: bool = False) -> bytes:
     """The page as it is served: the stored bytes, the base theme stylesheet (the board's theme when `theme` names it) and where the page needs them a default link color and the shared tooltip (service/canvas_page.py).
     `fit` (the page is drawn in the board's panel, `?fit=1`) adds the script that reports its height. `rec` (the canvas's record, given for the newest canvas of an item drawn in the panel or item page, `&decide=1`,
-    and only for its current page) also gives a decision block for the canvas's own item its options to pick and its memo box with the up-arrow send (service/decision_block.py)."""
+    and only for its current page) also gives a decision block for the canvas's own item its options to pick and its memo box with the up-arrow send (service/decision_block.py).
+    `static` (a page a VM-held key wrote) is given no script, and a policy of its own before anything in it, for a reader that gets the text without the board's headers."""
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return data
-    out = _canvas_page.served(text, theme, fit, under(_gh.item_page("")), _ui_canvas.decision_for(rec, text) if rec is not None else None, under(_canvas.PATH + "/"))
+    out = _canvas_page.served(text, theme, fit, under(_gh.item_page("")), _ui_canvas.decision_for(rec, text) if rec is not None else None, under(_canvas.PATH + "/"), static=static)
+    if static:
+        out = _static.with_meta(out)
     return data if out == text else out.encode("utf-8")
 
 
-def in_language(data: bytes, number: int, entry: dict[str, Any], lang: str) -> bytes:
-    """The `lang` copy of a page that the translator has finished (service/translate.py `canvas_page`), else the stored bytes: a page with no copy yet, or not UTF-8 text, is served as it is."""
+def in_language(data: bytes, number: int, entry: dict[str, Any], lang: str, static: bool = False) -> bytes:
+    """The `lang` copy of a page that the translator has finished (service/translate.py `canvas_page`), else the stored bytes: a page with no copy yet, or not UTF-8 text, is served as it is. The copy of a
+    `static` page is held to the page's own rules (service/canvas_static.py): a model wrote it, so one that does not fit them is not served."""
     try:
         text = data.decode("utf-8")
         ko = _translate.canvas_page(number, entry["sha256"], text, lang)
     except (UnicodeDecodeError, OSError):
         return data
-    return data if ko is None else ko.encode("utf-8")
+    if ko is None or (static and _static.scan(ko, _canvas_write.board())[0]):
+        return data
+    return ko.encode("utf-8")
 
 
 def _shown_to(item_id: Any, viewer: str) -> bool:
@@ -111,8 +120,9 @@ def client_payload(number: str, locale: str = "en", viewer: str = "") -> tuple[i
     if rec is None or entry is None or data is None or viewer and not any(_shown_to(g, viewer) for g in (rec["item"], *(rec.get("also") or []))):
         return 404, {"error": f"no canvas {n}: the store has none, or it has no current page"}
     said = locale in _translate.LANGS
+    static = _canvas.vm_written(rec)
     return 200, {"number": int(n), "title": _translate.canvas_title(int(n), rec["title"], locale) if said else rec["title"],
-                 "html": _with_defaults(in_language(data, int(n), entry, locale) if said else data).decode("utf-8", errors="replace")}
+                 "html": _with_defaults(in_language(data, int(n), entry, locale, static) if said else data, static=static).decode("utf-8", errors="replace")}
 
 
 def _not_found() -> Response:
@@ -166,11 +176,13 @@ async def canvas_raw(request: Request):
         return _not_found()
     theme = str(request.query_params.get("theme") or "")      # the board's theme, dark or light, when the page is drawn inside the board; anything else is the device's
     fit = request.query_params.get("fit") == "1"      # the board's panel asks for it; the shell's frame and the bare page do not
+    static = _canvas.vm_written(got[0])
     asked, lang = request.query_params.get("lang"), _i18n.current()
     if asked != "original" and not (asked == "en" and lang == _translate.LANG):      # a reader gets the copy in their language where there is one; `?lang=original` (for a Korean reader also `?lang=en`) is the page as stored
-        data = in_language(data, got[0]["number"], got[2], lang)
-    decide = fit and got[1] is None and request.query_params.get("decide") == "1"      # the newest canvas of an item, current page, in the board's panel or item page: the only place a block decides
-    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None), headers={"Content-Type": "text/html; charset=utf-8", "Vary": "Cookie", "Cache-Control": "no-store"})
+        data = in_language(data, got[0]["number"], got[2], lang, static)
+    decide = fit and not static and got[1] is None and request.query_params.get("decide") == "1"      # the newest canvas of an item, current page, in the board's panel or item page: the only place a block decides
+    headers = {"Content-Type": "text/html; charset=utf-8", "Vary": "Cookie", "Cache-Control": "no-store", **({} if static else {_guard.SCRIPTS: "1"})}
+    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None, static), headers=headers)
 
 
 async def canvas_revision(request: Request):

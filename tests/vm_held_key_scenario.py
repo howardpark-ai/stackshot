@@ -292,6 +292,205 @@ e = call("update", {"item_id": made_id, "sender": ME, **FRESH}); check("own deci
 d = json.loads(made.read_text()); d["status"] = "completed"; made.write_text(json.dumps(d))
 before = made.read_text(); e = call("update", {"item_id": made_id, "sender": ME, **FRESH, "draft": "Late."}); check("a completed item's decision is not rewritten", e != "" and made.read_text() == before, e)
 
+# ---- 2d its own unanswered question is taken down, with `clear_ask` and a sentence, and nothing else goes
+(T / "store/g").mkdir(parents=True, exist_ok=True)
+def put_g(n, **meta):      # an issue-numbered item, the kind a data-for or a data-decision (digits) names
+    put(n, **meta)
+    d = json.loads(stored(n)); d["id"] = str(n); (T / f"store/g/{n}.json").write_text(json.dumps(d)); (T / f"store/a/{n}.json").unlink()
+def vm_key(who=ME, vm="vm1"): return ks.issue(who, machine=vm, mark=ks.VM_HELD, vm_token=TOKENS[vm])      # as vm/keys.py issues it: tied to the VM's token
+TOKENS = {"vm1": "1" * 64, "vm2": "2" * 64}
+CLIENTS = pathlib.Path(_cfg.secrets("clients.json")); CLIENTS.parent.mkdir(parents=True, exist_ok=True)
+CLIENTS.write_text(json.dumps({m: {"sha256": h} for m, h in TOKENS.items()}))
+ks.revoke(ME); ks.revoke("home-other")
+def doc(i): return json.loads(stored(i))
+def history_of(i): return [x["text"] for x in (meta_at(i).get("stall") or {}).get("log") or []]
+TAKE = {"clear_ask": True, "happened": "The question is moot", "sender": ME}
+
+as_key(vm_key()); raise_decision(40); old_ref = ref_of(40); had = meta_at(40)
+check("decision: the record names the VM that raised it", meta_at(40).get("ask_rec", {}).get("vm") == "vm1", meta_at(40).get("ask_rec"))
+for label, args in (("no sentence", {"happened": ""}), ("an empty sentence", {"happened": "none"}), ("needs too", {"needs": []}), ("clear_needs too", {"clear_needs": True}), ("the draft too", {"draft": "none"}),
+                    ("clear_draft too", {"clear_draft": True}), ("the options too", {"clear_options": True}), ("a new mover too", {"mover": THEM}), ("a close too", {"status": "completed"}),
+                    ("a step tick too", {"done": [1]}), ("another title too", {"subject": "[home] another"}), ("ask=none beside it", {"ask": "none"})):
+    refused(f"take down, {label}", "update", {"item_id": "a40", **TAKE, **args}, [40])
+refused("take down with ask=none instead of clear_ask", "update", {"item_id": "a40", "ask": "none", "happened": "moot", "sender": ME}, [40])
+e = call("update", {"item_id": "a40", **TAKE}); check("take down: the raiser takes its unanswered question down", e == "", e)
+m = meta_at(40)
+check("take down: the question and the decision need are gone", "ask" not in m and "decision" not in m.get("needs", []) and "ask_rec" not in m, m)
+check("take down: nothing else is removed", had.get("options") and (m.get("options"), m.get("draft")) == (had["options"], had["draft"]), (had, m))
+check("take down: the item stays open with its agent", (doc(40)["status"], m.get("mover")) == ("open", ME), (doc(40)["status"], m.get("mover")))
+check("take down: the timeline and History say so", m["timeline"][-1]["text"] == "The question is moot" and any("question withdrawn" in h for h in history_of(40)), (m.get("timeline"), history_of(40)))
+# …and until someone outside the VM acts on it, no VM key closes the item or empties what stood with the question
+for label, name, args in (("a close", "complete", {"item_id": "a40", **DONE}), ("a closing update", "update", {"item_id": "a40", "status": "completed", **DONE}),
+                          ("clear_draft", "update", {"item_id": "a40", "clear_draft": True, "sender": ME}), ("draft=none", "update", {"item_id": "a40", "draft": "none", "sender": ME}),
+                          ("clear_options", "update", {"item_id": "a40", "clear_options": True, "sender": ME})):
+    refused(f"after a take-down, {label}", name, args, [40], want="was taken down")
+e = call("update", {"item_id": "a40", "description": GOAL + "\n- still to do", "sender": ME}); check("after a take-down: the rest of the item is still the agent's to write", e == "" and "ask_withdrawn" in meta_at(40), e)
+answered(40, old_ref); m = meta_at(40)
+check("after a take-down: the member's own words end the hold", "ask_withdrawn" not in m, m)
+check("take down: an answer sent afterwards is kept as a comment and decides nothing", m["answers"][-1]["kind"] == "comment" and "decision" not in m.get("needs", []), m.get("answers"))
+refused("take down twice", "update", {"item_id": "a40", **TAKE}, [40])
+
+raise_decision(41); got = answered(41, ref_of(41))      # the answer got there first
+check("take down: (the answer is in)", "stale" not in got.lower() and "decision" not in meta_at(41).get("needs", []), got)
+refused("take down an answered question: the answer stands", "update", {"item_id": "a41", **TAKE}, [41])
+put(42, mover=ME, next=f"{ME}: build it")
+refused("take down where no question is", "update", {"item_id": "a42", **TAKE}, [42])
+for i, rec, extra in ((43, {"by": THEM, "key": THEM}, {}), (44, {"by": ME}, {}), (45, None, {}), (46, {"by": ME, "key": ME}, {"consent": {"state": "asked"}}), (47, {"by": ME, "key": ME}, {"then": THEM})):
+    put(i, **{"mover": "the owner", "then": ME, **extra}, needs=["decision"], ask=ASK, options=OPTS, next=f"{ME}: build it", **({"ask_rec": {**rec, "at": time.time(), "text": ASK}} if rec else {}))
+    refused(f"take down a question this key may not ({rec}, {extra})", "update", {"item_id": f"a{i}", **TAKE}, [i])
+raise_decision(49); e = call("update", {"item_id": "a49", **TAKE}); check("take down: (a49)", e == "", e)
+as_key(ks.issue(THEM, mark=ks.ORDINARY))
+e = call("update", {"item_id": "a49", "description": GOAL + "\n- seen", "sender": THEM}); check("after a take-down: a write outside the VM that leaves the question's parts keeps the hold", e == "" and "ask_withdrawn" in meta_at(49), e)
+e = call("update", {"item_id": "a49", "clear_draft": True, "sender": THEM}); check("after a take-down: a session outside the VM that acts on the question ends the hold", e == "" and "ask_withdrawn" not in meta_at(49), (e, meta_at(49)))
+ks.revoke(THEM)
+as_key(vm_key())
+raise_decision(48); as_key(vm_key(vm="vm2"))
+refused("take down the same name's question from another VM", "update", {"item_id": "a48", **TAKE}, [48])
+refused("write it again from another VM", "update", {"item_id": "a48", **FRESH, "sender": ME}, [48])
+as_key(vm_key("home-other", "vm2"))
+refused("take down another VM agent's question", "update", {"item_id": "a48", "clear_ask": True, "happened": "moot"}, [48])
+
+# ---- 2e canvases: it adds and updates its own pages, which run nothing and name only what is its own
+from stackshot.service import canvas as _canvas, canvas_static as _static, canvas_write as _cw
+_cfg.CFG.setdefault("canvas", {})["write"] = True
+def url(i): return f"{_cw.board()}/items/a{i}"
+def page(*ids, body="<p>Words.</p>"): return '<!doctype html><meta charset="utf-8"><body><p>' + " ".join(f'<a href="{url(i)}">item {i}</a>' for i in ids) + "</p>" + body
+def canvases(): return {str(f.relative_to(T)): f.read_bytes() for f in sorted((T / "state/canvas").rglob("*")) if f.is_file() and not f.name.endswith(".lock")}
+def newest(): return _canvas.counter()
+def no_page(label, args, why=""):
+    before, items, n = canvases(), store(), len(refusals())
+    e = call("canvas", {"title": "t", "sender": ME, **args})
+    check(f"canvas refused: {label}", "Refused" in e and "VM-held" in e and why in e, e)
+    check(f"canvas refused: {label}: nothing is written", canvases() == before and store() == items)
+    check(f"canvas refused: {label}: one log line", len(refusals()) == n + 1, len(refusals()) - n)
+
+as_key(vm_key()); put(60, mover=ME, next=f"{ME}: build it"); put(61, mover=THEM, next=f"{THEM}: build it"); put(62, mover=ME, next=f"{ME}: build it")
+put(63, mover=ME, next=f"{ME}: build it", needs=["decision"], ask=ASK, options=OPTS, ask_rec={"by": THEM, "at": time.time(), "text": ASK})      # this agent moves it; another raised its question
+d = doc(62); d["status"] = "completed"; (T / "store/a/62.json").write_text(json.dumps(d))
+put_g(61, mover=THEM, next=f"{THEM}: build it"); put(61, mover=THEM, next=f"{THEM}: build it")      # both: a61 is what a link names, g61 what a mark does
+e = call("canvas", {"action": "add", "page": page(60), "title": "Mine", "sender": ME}); check("canvas: it adds a page for an item it moves", e == "", e)
+MINE = newest(); rec = _canvas.read(MINE)
+check("canvas: the page keeps who made it, read from the key", rec.get("creator") == {"vm": "vm1", "board": "main", "agent": ME} and rec["current"]["session"] == ME, rec)
+e = call("canvas", {"action": "update", "number": MINE, "page": page(60, body="<p>Second.</p>"), "sender": ME}); check("canvas: it updates its own page", e == "", e)
+check("canvas: the version before stays", len(_canvas.read(MINE)["versions"]) == 1 and _canvas.read(MINE)["creator"] == rec["creator"], _canvas.read(MINE))
+e = call("canvas", {"action": "history", "number": MINE}); check("canvas: it reads", e == "", e)
+refused("canvas undo", "canvas", {"action": "undo", "number": MINE, "sender": ME})
+refused("canvas, an action of no name", "canvas", {"action": "delete", "number": MINE, "sender": ME})
+NOT_MINE = "is not one this agent moves"
+for label, ids, body, why in (("another agent's item", (61,), "", NOT_MINE), ("its own item beside another's", (60, 61), "", NOT_MINE), ("an item with another's question", (63,), "", "did not raise"), ("a closed item", (62,), "", "is closed"),
+                              ("an item that is not there", (999,), "", "cannot be read"), ("a later link to another's item", (60,), f'<p><a href="{url(61)}">see</a></p>', NOT_MINE),
+                              ("an option block for another's item", (60,), '<div data-decision="61"><b data-option="Send">x</b></div>', NOT_MINE), ("a letter mark for another's item", (60,), '<div data-for="61"><b data-option="A">x</b></div>', NOT_MINE)):
+    no_page(f"add naming {label}", {"action": "add", "page": page(*ids, body=body)}, why)
+    no_page(f"update to name {label}", {"action": "update", "number": MINE, "page": page(*ids, body=body)}, why)
+no_page("add a page with a script", {"action": "add", "page": page(60, body="<script>alert(1)</script>")})
+no_page("update to a page with a script", {"action": "update", "number": MINE, "page": page(60, body='<p onclick="x()">tap</p>')})
+as_key(vm_key(vm="vm2"))
+no_page("update a page the same name made from another VM", {"action": "update", "number": MINE, "page": page(60)})
+as_key(vm_key("home-other", "vm2")); put(64, mover="home-other", next="home-other: build it")
+e = call("canvas", {"action": "update", "number": MINE, "page": page(64), "sender": "home-other"}); check("canvas refused: another agent's page", "was not made by this agent" in e and _canvas.read(MINE)["creator"] == rec["creator"], e)
+
+PLAIN_KEY = ks.issue(THEM, mark=ks.ORDINARY); as_key(PLAIN_KEY)
+e = call("canvas", {"action": "add", "page": page(60, body="<script>1</script>"), "title": "Theirs", "sender": THEM}); check("canvas: an ordinary key writes as before", e == "" and "creator" not in _canvas.read(newest()), e)
+THEIRS = newest()
+e = call("canvas", {"action": "update", "number": MINE, "page": page(60, body="<p>Their words.</p>"), "sender": THEM}); e2 = call("canvas", {"action": "undo", "number": MINE, "sender": THEM})
+check("canvas: another writer's update and undo keep who made the page", e == "" and e2 == "" and _canvas.read(MINE)["creator"] == rec["creator"], (e, e2))
+as_key(vm_key())
+no_page("update a page an ordinary key made", {"action": "update", "number": THEIRS, "page": page(60)})
+
+# a page named an item that another agent has taken: the page before this one is changed by the write too
+put(65, mover=ME, next=f"{ME}: build it")
+call("canvas", {"action": "add", "page": page(60, 65), "title": "Two", "sender": ME}); TWO = newest()
+put(65, mover=THEM, next=f"{THEM}: build it")
+no_page("drop an item another agent took from the page", {"action": "update", "number": TWO, "page": page(60)})
+# …a mark and a link past the first part too, which the canvas's record does not hold
+for n, body in ((80, '<div data-for="80"><b data-option="A">x</b></div>'), (81, "<p>" + "words " * 500 + f'</p><p><a href="{url(81)}">later</a></p>')):
+    (put_g if n == 80 else put)(n, mover=ME, next=f"{ME}: build it")
+    call("canvas", {"action": "add", "page": page(60, body=body), "title": "Named", "sender": ME}); number = newest()
+    check(f"canvas: (the record does not hold {n})", not any(str(n) in str(x) for x in (_canvas.read(number).get("also") or [])), _canvas.read(number))
+    (put_g if n == 80 else put)(n, mover=THEM, next=f"{THEM}: build it")
+    no_page(f"drop from the page an item it only {'marks' if n == 80 else 'links later'}, taken by another", {"action": "update", "number": number, "page": page(60)}, NOT_MINE)
+as_key(PLAIN_KEY); e = call("canvas", {"action": "update", "number": MINE, "page": page(60, body="<script>1</script>"), "sender": THEM}); check("canvas: (another writer puts a script on it)", e == "", e)
+as_key(vm_key()); no_page("update over a page a VM key could not have written", {"action": "update", "number": MINE, "page": page(60)}, "cannot be checked")
+as_key(PLAIN_KEY); e = call("canvas", {"action": "undo", "number": MINE, "sender": THEM}); check("canvas: (and takes it back)", e == "", e)
+as_key(vm_key())
+# another agent's question shows the page: by its canvas field, or by a link in its own text
+for i, extra in ((66, {"canvas": MINE}), (67, {"brief": f"- see /canvas/{MINE}"}), (68, {"links": [{"label": "page", "url": f"{_cw.board()}/canvas/{MINE}"}]}),
+                 (72, {"options": [{"label": "Send", "line": f"See /canvas/{MINE}"}]}), (73, {"step": f"Open /canvas/{MINE}"}), (74, {"draft": f"Read /canvas/{MINE} first."}),
+                 (75, {"work": {"text": f"drawing /canvas/{MINE}"}})):
+    put(i, mover=THEM, next=f"{THEM}: build it", needs=["decision"], **{"ask": ASK, "options": OPTS, **extra})
+    no_page(f"update a page shown beside another's question ({sorted(extra)})", {"action": "update", "number": MINE, "page": page(60, body="<p>Changed under them.</p>")})
+    (T / f"store/a/{i}.json").unlink()
+
+# shown beside an open question of its own: the question is asked again
+raise_decision(70); ref0 = ref_of(70)
+e = call("canvas", {"action": "add", "page": page(70), "title": "Beside", "sender": ME}); BESIDE = newest(); ref1 = ref_of(70)
+check("canvas: a new page beside its own question asks it again", e == "" and ref1 != ref0 and meta_at(70).get("canvas_rev"), (e, ref0, ref1))
+asked = len(meta_at(70).get("asked_at") or [])
+e = call("canvas", {"action": "update", "number": BESIDE, "page": page(70, body="<p>New figures.</p>"), "sender": ME}); ref2 = ref_of(70); m = meta_at(70)
+check("canvas: an update of that page asks it again", e == "" and ref2 != ref1 and len(m.get("asked_at") or []) == asked + 1, (e, ref1, ref2))
+check("canvas: the words of the question stand", (m.get("ask"), m.get("draft")) == (ASK, "Hello, old text.") and len(m.get("options") or []) == len(OPTS), m)
+check("canvas: the timeline and History say so", m["timeline"][-1]["text"] == "Changed: canvas page." and any(f"canvas {BESIDE}" in h for h in history_of(70)), (m.get("timeline"), history_of(70)))
+before = stored(70); e = call("canvas", {"action": "update", "number": BESIDE, "page": page(70, body="<p>New figures.</p>"), "sender": ME}); check("canvas: the same page again asks nothing", e == "" and stored(70) == before, e)
+e = call("canvas", {"action": "update", "number": BESIDE, "page": page(70, body="<p>New figures.</p>"), "title": "Renamed", "sender": ME}); ref3 = ref_of(70)
+check("canvas: a new title over the same page asks it again", e == "" and ref3 != ref2, (e, ref2, ref3))
+def stale(label, ref):
+    got = answered(70, ref); check(f"canvas: an answer for {label} is stale", "stale" in got.lower() and "decision" in meta_at(70).get("needs", []), got)
+for n, words in enumerate((ASK2, ASK)):      # the ask written again and back: nothing brings an old page's reference back
+    e = call("update", {"item_id": "a70", "ask": words, "options": OPTS, "draft": "Hello, old text.", "happened": f"Reworded, pass {n}", "sender": ME}); check(f"canvas: (the ask is written again, pass {n})", e == "", e)
+for label, ref in (("the title before", ref2), ("the page before", ref1), ("before the page", ref0), ("no question", "")):
+    stale(label, ref)
+held = ref_of(70)
+e = call("update", {"item_id": "a70", **TAKE}); check("canvas: (the question is taken down)", e == "", e)
+e = call("canvas", {"action": "update", "number": BESIDE, "page": page(70, body="<p>Changed while nothing was asked.</p>"), "sender": ME}); check("canvas: (the page changes meanwhile)", e == "", e)
+e = call("update", {"item_id": "a70", "needs": "decision", "ask": ASK, "options": OPTS, "draft": "Hello, old text.", "sender": ME}); check("canvas: (the same question is asked again)", e == "" and meta_at(70).get("ask") == ASK, e)
+for label, ref in (("the page before the question was taken down", held), ("the first page", ref0), ("no question, again", "")):
+    stale(label, ref)
+got = answered(70, ref_of(70)); check("canvas: the answer to what stands counts", "stale" not in got.lower() and "decision" not in meta_at(70).get("needs", []), got)
+
+# ---- 2f what such a page may hold: a strict form of HTML, an allowlist
+def fault(body): return _static.scan(page(60, body=body), _cw.board())[0]
+PNG = "data:image/png;base64,iVBORw0KGgo="
+FITS = ('<style>@media (max-width: 600px){p:not(.a){color:rgb(1,2,3);width:calc(100% - (2px))}}</style><!-- note --><details><summary>More</summary><p style="color: var(--x)">1 &lt; 2 &amp; 3</p></details>'
+        f'<img src="{PNG}" alt="a"><a href="#top">top</a> <a href="{_cw.board()}/canvas/3">three</a><table><tr><td colspan="2" data-x="1" aria-label="y">c</td></tr></table>')
+check("static: plain HTML fits", fault(FITS) == "", fault(FITS))
+for body in ('<script>x()</script>', '<SCRIPT src=https://evil.example/x.js></SCRIPT>', '<img src=x onerror=x()>', '<p onclick="x()">a</p>', '<a/onmouseover=x() href="#a">a</a>', '<p ONLOAD=x()>a</p>',
+             '<form action="#a"><input name=q></form>', '<button formaction="#a">b</button>', '<meta http-equiv="refresh" content="0;url=https://evil.example/">', '<meta http-equiv="content-security-policy" content="">',
+             '<base href="https://evil.example/">', '<a href="javascript:x()">a</a>', '<a href="&#106;avascript:x()">a</a>', '<a href="java&#9;script:x()">a</a>', '<a href="JaVaScRiPt:x()">a</a>', '<a href="data:text/html,x">a</a>',
+             '<a href="https://evil.example/">a</a>', '<a href="//evil.example/">a</a>', '<a href="/items/a60">a</a>', f'<a href="{_cw.board()}.evil.example/items/a60">a</a>', f'<a href="{_cw.board()}/items/a60?x=1">a</a>',
+             '<a href="\\\\evil.example">a</a>', '<a href="#a" ping="https://evil.example/">a</a>', '<a href="#a" target="_top">a</a>', '<img src="https://evil.example/x.png">', '<img src="//evil.example/x.png">', '<img src="/x.png">',
+             '<img src="data:image/svg+xml;base64,PHN2Zz4=">', f'<img srcset="https://evil.example/x.png 1x" src="{PNG}">', '<image src=x>', '<p background="https://evil.example/x.png">a</p>',
+             '<link rel="stylesheet" href="https://evil.example/x.css">', '<link rel="dns-prefetch" href="//evil.example">', '<style>p{background:url(https://evil.example/x)}</style>', f'<style>p{{background:URL({PNG})}}</style>',
+             '<style>@import "https://evil.example/x.css";</style>', '<style>@font-face{font-family:a;src:local(a)}</style>', '<style>p{background:image-set("https://evil.example/x" 1x)}</style>',
+             '<style>p{background:\\75rl(https://evil.example/x)}</style>', '<style>p{background:u/**/rl(x)}</style>', '<p style="background:url(//evil.example/x)">a</p>', '<p style="background:&#117;rl(//evil.example/x)">a</p>',
+             '<svg><style><img src=x onerror=x()></style></svg>', '<math></math>', '<iframe srcdoc="x"></iframe>', '<object data="x"></object>', '<embed src="x">', '<video src="https://evil.example/x"></video>',
+             '<noscript><p>a</p></noscript>', '<template><p>a</p></template>', '<textarea></textarea>', '<title><img src=x></title>', '<title><a title="</title><img src=https://evil.example/x>"></title>',
+             '<style>a{content:"</style><img src=x>"}</style>', '<style/>p{}', '<!--><img src=x onerror=x()>-->', '<!---><script>x()</script>-->', '<!-- a --!><script>x()</script>-->', '<!-- open', '<?x ?>', '<![CDATA[x]]>',
+             '<!doctype html>', '</ >', 'a < b', '<p title="a>a</p>', '<p title="a"class="b">a</p>', '<p class=a class=b>a</p>', '<p is="x-y">a</p>', '<p data-for="٦١">a</p>', '<p xml:base="https://evil.example/">a</p>', '<p data-for="61\x1c">a</p>', '<p title="a<b">a</p>', '<!-- <p> -->'):
+    check(f"static: refused {body!r}", fault(body) != "", body)
+check("static: the policy runs no script and reaches nothing", "allow-scripts" not in _static.CSP and "script-src" not in _static.CSP and "default-src 'none'" in _static.CSP and "http" not in _static.CSP, _static.CSP)
+check("static: the page's own policy goes before anything that loads", _static.with_meta(page(60)).startswith("<!doctype html>" + _static.META), _static.with_meta(page(60))[:120])
+
+# served: no script added, none allowed, and no decision block taken as the item's answer box
+from stackshot.service import decision_block as _decision
+from stackshot.web.routes import canvas as _routes
+from stackshot.web.ui import canvas as _uic
+put_g(71, mover=ME, next=f"{ME}: build it", needs=["decision"], ask=ASK, options=OPTS, ask_rec={"by": ME, "key": ME, "vm": "vm1", "at": time.time(), "text": ASK})
+block = '<div data-decision="71"><p data-option="Send">a</p><p data-option="Hold">b</p><span data-tip="t">w</span></div>'
+blocked = f'<!doctype html><meta charset="utf-8"><body><p><a href="{_cw.board()}/items/71">item 71</a></p>{block}'
+check("served: the block is one the board reads", _decision.live(blocked, "71") is not None, blocked)
+e = call("canvas", {"action": "add", "page": blocked, "title": "Block", "sender": ME}); number = newest()
+check("canvas: a decision block on its own item is saved", e == "", e)
+html_ = _routes._with_defaults(_canvas.page(number, _canvas.read(number)["current"]), fit=True, static=True).decode()
+check("served: no script of the board's is added", "<script" not in html_ and _static.META in html_, html_[:400])
+check("served: the item keeps its own answer form", not _uic.carries("g71", ["Send", "Hold"]) and not _uic.asks_decision("g71") and _uic.decision_for(_canvas.read(number), blocked) is None)
+status, got = _routes.client_payload(str(number))
+check("served: a client gets the page with its own policy and no script", status == 200 and _static.META in got["html"] and "<script" not in got["html"], got)
+frame = _uic.item_block("g71")[0]
+check("frame: no scripts, and the agent's name beside it", 'sandbox=""' in frame and f'<span class="bcanvas-by">{ME}</span>' in frame, frame[:400])
+shell = _uic.shell(_canvas.read(number), None)
+check("shell: no scripts in the frame, and the agent's name in the bar", 'sandbox=""' in shell and f'<span class="cv-by">{ME}</span>' in shell, shell[:600])
+ks.revoke(ME); ks.revoke("home-other"); ks.revoke(THEM); CLIENTS.unlink()
+
 # ---- 4 an ordinary key, and one from before the marks
 def unlimited(label, key):
     as_key(key); put(6, mover=THEM, next=f"{ME}: build it"); put(7, mover=ME, next=f"{MEMBER}: look at the thing\n{ME}: build it")

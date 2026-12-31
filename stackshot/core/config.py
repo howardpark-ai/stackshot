@@ -103,7 +103,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "consent",               # the days from which the consent rules apply
     "session_state",         # the boards whose agents VM may report its sessions' state (service/session_state.py)
 )
-BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts", "release_state")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts", "release_state", "vm_jobs")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -1335,6 +1335,10 @@ VM_GITHUB_SESSIONS: Setting[Any] = Setting("vm_github", "sessions", [], _as_is) 
 VM_GITHUB_TOKEN_MACHINES: Setting[Any] = Setting("vm_github", "token_machines", (), _vm_machines)      # of `machine`, those given a token; these two judged by service/vm_github.py
 VM_GITHUB_GROUP: Setting[Any] = Setting("vm_github", "group", {}, _as_is)
 VM_GITHUB_DELIVERY: Setting[Any] = Setting("vm_github", "delivery", {}, _as_is)      # { <VM> = "<its delivery key's client name>" }, the one token given GitHub tokens
+VM_JOBS_MODEL = Setting("vm_jobs", "model", False, _yes)      # these three read by core/vm_jobs.py: the model calls go to the VM `machine`, calling from one of `addresses`
+VM_JOBS_SALA = Setting("vm_jobs", "sala", False, _yes)      # the fleet tool's calls go to that VM too
+VM_JOBS_MACHINE = Setting("vm_jobs", "machine", "", _text)
+VM_JOBS_ADDRESSES: Setting[tuple[str, ...]] = Setting("vm_jobs", "addresses", (), lambda v, _: tuple(str(a) for a in v) if isinstance(v, list) else ())
 VM_DELIVERY_SUFFIX = "-deliver"      # a client name that ends so is a delivery key, held to its own route (web/delivery_gate.py)
 REVIEW_VERDICTS_KEY: Setting[Any] = Setting("review_verdicts", "key", "", _as_is)      # the reviewer's client name; these three judged by core/review_verdicts.py
 REVIEW_VERDICTS_REPOS: Setting[Any] = Setting("review_verdicts", "repos", [], _as_is)      # the repositories where only the server's verdicts count
@@ -1460,7 +1464,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
                                       HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
                                       JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS, VM_GITHUB_TOKEN_MACHINES, VM_GITHUB_GROUP,
-                                      VM_GITHUB_DELIVERY,
+                                      VM_GITHUB_DELIVERY, VM_JOBS_MODEL, VM_JOBS_SALA, VM_JOBS_MACHINE, VM_JOBS_ADDRESSES,
                                       REVIEW_VERDICTS_KEY, REVIEW_VERDICTS_REPOS, REVIEW_VERDICTS_ALERT_TO,
                                       CROSSING_REPORT_ENABLED, CROSSING_REPORT_TO, CROSSING_REPORT_SENDER,
                                       REFUSAL_REPORT_ENABLED, REFUSAL_REPORT_TO, REFUSAL_REPORT_TOP, REFUSAL_REPORT_SENDER,

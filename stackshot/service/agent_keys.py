@@ -89,7 +89,7 @@ class _Unchecked(str):
 
 UNCHECKED = _Unchecked()      # `verify`'s answer for a key it could not check: an empty name, so it proves nobody, and no key rule is held to the call
 SIGNIN_EVENT, REFUSED_EVENT = _ident.AGENT_SIGNIN_EVENT, _ident.AGENT_REFUSED_EVENT
-ALLOWED_EVENT = "agent_key_allowed"      # a VM-held key's write of its own open decision (service/vm_held.py)
+ALLOWED_EVENT = "agent_key_allowed"      # a VM-held key's write of its own open decision, or of a page beside it (service/vm_held.py, vm_canvas.py)
 KEY_SHAPE = re.compile(rf"{re.escape(_store.PREFIX)}[A-Za-z0-9_-]{{43}}")      # a key as `agent_key_store.issue` makes it: the prefix and token_urlsafe(32)
 HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
 VERIFIED: contextvars.ContextVar[str] = contextvars.ContextVar("agent_key_verified", default="")      # the agent the call's key proves ("" when none was sent or it proves nobody); set by `_AgentKeys` for the length of one tool call

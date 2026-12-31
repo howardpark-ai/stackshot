@@ -94,6 +94,11 @@ def stored_labels(block: dict, stored: list[str]) -> list[str]:
     return [by.get(flat(o), "") for o in block["options"]]
 
 
+def _few(words: list[str]) -> list[str]:
+    """A few of a page's own words, each cut short: a reply says them back, and the page holds as many and as long as it likes."""
+    return [w[:60] for w in words[:10]]
+
+
 def notices(page: str, key: str, labels: list[str] | None) -> list[str]:
     """What to tell the writer of a page that holds decision blocks, one sentence each; none for a page with no block. `key` is the number of the item the page is for, `labels` the item's stored option
     labels (None or empty: the item has none to compare with)."""
@@ -103,7 +108,7 @@ def notices(page: str, key: str, labels: list[str] | None) -> list[str]:
         return out
     mine = [b for b in found if b["item"] == str(key)]
     if not mine:
-        names = ", ".join(sorted({b["item"] or "no item" for b in found}))
+        names = ", ".join(_few(sorted({b["item"] or "no item" for b in found})))
         out.append(f"the decision block names {names}, not this page's item {key}: only a block for the page's own item decides in this stage")
         return out
     if len(found) > 1:
@@ -119,7 +124,7 @@ def notices(page: str, key: str, labels: list[str] | None) -> list[str]:
         if gone:
             out.append("the decision block has no option for " + ", ".join(f'"{x}"' for x in gone) + ": the item stores it, so a reader of the page could not pick it")
         if extra:
-            out.append("the decision block's " + ", ".join(f'"{x}"' for x in extra) + " is not an option the item stores: a pick of it would not be recorded")
+            out.append("the decision block's " + ", ".join(f'"{x}"' for x in _few(extra)) + " is not an option the item stores: a pick of it would not be recorded")
     return out
 
 

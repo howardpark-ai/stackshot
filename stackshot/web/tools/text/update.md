@@ -50,4 +50,5 @@ call writes ask and options.
 - A date is a wait: the item stops reading as work in hand.
 To park: until="YYYY-MM-DD" plus wait_reason. On another item: after=["<board>#N"]. To unpark: clear_wait=true alone.
 For a step or decision needed from {{OWNER}}: step= or needs="decision" with ask and options, plus brief and happened.
+A VM-held key takes down an unanswered decision it raised with clear_ask=true and happened, nothing else.
 Close with complete.

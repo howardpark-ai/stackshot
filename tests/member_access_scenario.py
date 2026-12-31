@@ -22,7 +22,9 @@ ROUTES = (("GET", "/client/{what}", "/client/whoami", None), ("GET", "/client/{w
           ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}),
           ("POST", "/client/vm-github-tokens", "/client/vm-github-tokens", {}), ("POST", "/client/vm-release-autonomy", "/client/vm-release-autonomy", {}),
           ("POST", "/client/release-state", "/client/release-state", {}), ("POST", "/client/vm-release-state", "/client/vm-release-state", {}),
-          ("POST", "/client/review-verdict", "/client/review-verdict", {}), ("POST", "/client/review-verdicts", "/client/review-verdicts", {}))
+          ("POST", "/client/review-verdict", "/client/review-verdict", {}), ("POST", "/client/review-verdicts", "/client/review-verdicts", {}),
+          ("POST", "/client/jobs", "/client/jobs", {}), ("POST", "/client/job-result", "/client/job-result", {}))
+JOB_ADDRESS = "192.0.2.10"      # where the board's job VM calls from
 
 
 def main():
@@ -59,6 +61,7 @@ def main():
     from stackshot.core import config as _cfg
     # on, for a machine no token below belongs to (off, the route is 404 to everyone): a good token is 403, a bad one 401, and GitHub is never asked
     _cfg.CFG["vm_github"] = {"machine": "box-vm", "token_machines": ["box-vm"], "app_dir": str(T / "no-app")}
+    _cfg.CFG["vm_jobs"] = {"machine": "job-box", "addresses": [JOB_ADDRESS]}      # the job routes take this machine's token alone, from this address
     app = server.mcp.http_app()
     srv, th, sock, port = serve(app)
     base = f"http://127.0.0.1:{port}"
@@ -95,6 +98,12 @@ def main():
     def shut(label, token):
         got = statuses(token)
         check(f"{label}: every client route refuses the token", all(s == 401 for s in got.values()), {k: s for k, s in got.items() if s != 401})
+
+    def job_statuses(token):
+        """The job routes as asked from the job VM's own address, so that only the token's machine decides."""
+        h = {**bearer(token), "x-forwarded-for": JOB_ADDRESS}
+        return {path: web.post(path, headers=h, json=body).status_code
+                for path, body in (("/client/jobs", {"wait": 0}), ("/client/job-result", {"id": "0" * 32, "ok": False, "error": "failed"}))}
 
     def web_sign_in(token):
         google[0] = token
@@ -142,6 +151,11 @@ def main():
         opens("a token naming a member written by hand", bobs)
         opens("a token naming no member", free)
         shut("a token naming a member the board never had", mint("box-ghost", "ghost"))
+        for label, token in (("a member", theirs), ("a member written by hand", bobs), ("an admin", alices), ("no member", free)):
+            got = job_statuses(token)
+            check(f"a token naming {label}: only the job VM takes and answers jobs", set(got.values()) == {403}, got)
+        got = job_statuses(mint("job-box"))
+        check("... and the job VM's own token gets past that refusal", got == {"/client/jobs": 200, "/client/job-result": 410}, got)
 
         # ---------------------------------------------------------------- removed
         before = held(T)

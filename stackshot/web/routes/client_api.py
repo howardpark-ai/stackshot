@@ -89,6 +89,7 @@ from stackshot.service import update as _update_svc
 from stackshot.service import release_state as _release
 from stackshot.service import review_verdicts as _review
 from stackshot.service import vm_github as _vm_github
+from stackshot.core import vm_jobs as _vmjobs
 from stackshot.web.routes import review_allow as _review_allow
 from stackshot.service import vm_reads as _vm_reads
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
@@ -1115,6 +1116,67 @@ async def client_vm_github(request: Request):
 _VERDICT_BODY_MAX = 4096
 
 
+async def _vm_jobs_call(request: Request, most: int) -> tuple[dict[str, Any] | None, Response | None]:
+    """A VM job route's caller and body -> (body, None), else (None, the refusal): 401 with no client token, 403 unless the token's machine and the address are [vm_jobs]'s, 413 and 400 for the body."""
+    nocache = {"Cache-Control": "no-store"}
+    machine = _client_machine(request.headers.get("authorization", ""), request)
+    if not machine:
+        return None, JSONResponse({"error": "a machine token is required"}, status_code=401, headers=nocache)
+    if not _vmjobs.admits(machine, _peer(request)):
+        print(f"vm-jobs: refused: {request.url.path.rsplit('/', 1)[-1]} by {machine}", file=sys.stderr, flush=True)
+        return None, JSONResponse({"error": "not this board's job VM"}, status_code=403, headers=nocache)
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > most:
+            return None, JSONResponse({"error": f"the body is at most {most} bytes"}, status_code=413, headers=nocache)
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise ValueError
+    except (ValueError, RecursionError):
+        return None, JSONResponse({"error": "the body is a JSON object"}, status_code=400, headers=nocache)
+    return body, None
+
+
+async def client_jobs(request: Request):
+    """`POST /client/jobs` {wait: 0..55} -> 200 {jobs: [{id, verb, args, expires}]}: held until a job waits or `wait` seconds pass; each job is handed out once (core/vm_jobs.py).
+    Nothing here uses the thread pool: the callers that wait for these jobs may hold all of it."""
+    body, refused = await _vm_jobs_call(request, _VERDICT_BODY_MAX)
+    if refused:
+        return refused
+    wait = body.get("wait", 0)
+    if not isinstance(wait, int) or isinstance(wait, bool) or not 0 <= wait <= _vmjobs.WAIT_MAX:
+        return JSONResponse({"error": f"wait is a whole number of seconds, 0 to {_vmjobs.WAIT_MAX}"}, status_code=400, headers={"Cache-Control": "no-store"})
+    deadline = time.monotonic() + wait
+    jobs: list[dict[str, Any]] = []
+    while not await request.is_disconnected():      # a job handed to a caller that has left would be lost
+        jobs = _vmjobs.take()
+        if jobs or time.monotonic() >= deadline or _stopping.stopping():
+            break
+        await _stopping.pause(0.25)
+    return JSONResponse({"jobs": jobs}, headers={"Cache-Control": "no-store"})
+
+
+async def client_job_result(request: Request):
+    """`POST /client/job-result` {id, ok, result: {text, usage} | error} -> 200 {ok: true}; 410 for a job that is unknown, answered or past its time; error is timeout | failed | bad_args | unavailable."""
+    body, refused = await _vm_jobs_call(request, _vmjobs.RESULT_BODY_MAX)
+    if refused:
+        return refused
+    ok, result, error = body.get("ok"), body.get("result"), body.get("error")
+    nocache = {"Cache-Control": "no-store"}
+    reason = body.get("reason")
+    if ok is True and isinstance(result, dict):
+        payload: Any = result
+    elif ok is False and isinstance(error, str) and error in _vmjobs.ERRORS:
+        payload = error
+    else:
+        return JSONResponse({"error": "the body is {id, ok: true, result: {text, usage}} or {id, ok: false, error: " + " | ".join(_vmjobs.ERRORS) + "}"}, status_code=400, headers=nocache)
+    if not _vmjobs.finish(body.get("id"), ok, payload, reason if isinstance(reason, str) else ""):
+        return JSONResponse({"error": "no job of that id waits for an answer"}, status_code=410, headers=nocache)
+    return JSONResponse({"ok": True}, headers=nocache)
+
+
 async def _review_call(request: Request, fn: Any):
     """A verdict route: a client token alone (a pass, a session's key and a sign-in are nobody's here), and a small JSON body."""
     from starlette.concurrency import run_in_threadpool
@@ -1217,6 +1279,8 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     mcp.custom_route("/client/vm-release-state", methods=["POST"])(client_vm_release_state)
     mcp.custom_route("/client/review-verdict", methods=["POST"])(client_review_verdict)
     mcp.custom_route("/client/review-verdicts", methods=["POST"])(client_review_verdicts)
+    mcp.custom_route("/client/jobs", methods=["POST"])(client_jobs)
+    mcp.custom_route("/client/job-result", methods=["POST"])(client_job_result)
     _review_allow.register(mcp)
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)

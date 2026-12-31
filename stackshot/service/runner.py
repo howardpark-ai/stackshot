@@ -55,6 +55,7 @@ from stackshot.service import green_tick as _greentick
 from stackshot.service import release_state as _releases
 from stackshot.service import review_verdicts as _reviews
 from stackshot.service import vm_github as _vm_github
+from stackshot.service import vm_jobs as _vmjobs
 from stackshot.service import job_alert as _jobalert
 from stackshot.service import page_debt as _page_debt
 from stackshot.service import stall_tick as _stalltick
@@ -156,6 +157,7 @@ def ticks() -> "list[_minute.Tick]":
         T("release_state_tick", lambda: _releases.stale_tick(), "tenmin", "tenmin", board=True),
         T("review_verdicts_tick", lambda: _reviews.tick(), "tenmin", "tenmin", board=True),
         T("vm_github_tick", lambda: _vm_github.alert_tick(), "tenmin", "tenmin", board=True),
+        T("vm_jobs_tick", lambda: _vmjobs.queue_tick(), "tenmin", "tenmin", board=True),
     ]
 
 
