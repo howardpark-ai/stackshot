@@ -614,14 +614,14 @@ try:      # the warning stays for a runner that stops by itself: its registratio
 finally:
     RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
 
-# ---- 7c. the Runners column (ui/runners.py .rl) lists its runners in up to two columns, read down the first then the second (CSS columns, so a narrow window keeps one; tests/account_pages_check.py draws both)
+# ---- 7c. a machine's runners (ui/runners.py .rl) are one plain list in what its line opens, a popup too narrow for two columns
 def rl_rule(css):
     m = re.search(r"(?m)^\.rl\{([^}]*)\}", css); return m.group(1) if m else ""
 SIX = {"ts": T0, "errors": {}, "runners": [{"box": "box-a", "repo": "salamander", "state": st, "name": f"box-a-salamander-{i}", "kind": "", "reason": "", "job": None}
                                           for i, st in enumerate(("idle", "running", "idle", "offline", "idle", "running"))]}
 for label, mod in (("ui/runners.py", R2),):
     rule = rl_rule(mod._CSS)
-    check(f"{label}: the runner list (.rl) is at most two columns of a least width, never a row-by-row grid", re.search(r"(?:^|;)columns:2 \d+px(?:;|$)", rule) is not None and "grid" not in rule, rule)
+    check(f"{label}: the runner list (.rl) is a plain list, never a row-by-row grid", rule != "" and "grid" not in rule, rule)
     check(f"{label}: a runner is never split between the two columns", "break-inside:avoid" in mod._CSS, None)
     h = mod.table_html(SIX, T0)
     lists = re.findall(r'<ul class="rl">(.*?)</ul>', h, re.S)

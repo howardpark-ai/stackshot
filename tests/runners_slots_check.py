@@ -13,6 +13,7 @@ for key, val in (("fleet_names", f"{tmp}/session-names.tsv"), ("test_slots_dir",
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml, n = re.subn(r'(?m)^repos = \[\]', 'repos = ["example"]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^test_vm_hosts = \{\}', 'test_vm_hosts = { "test-host-a" = "test-machine" }', toml); assert n == 1
+toml, n = re.subn(r'(?m)^boxes = \[.*\]', 'boxes = []', toml); assert n == 1      # no line for a machine that neither a runner nor a test run names
 _env.write(tmp, toml, rulebook=False, timezone=None)
 for d in ("store/a", "fleet/a", "brain/projects", "slots"): (T / d).mkdir(parents=True)
 (T / "fleet/a/sessions.json").write_text("{}")
@@ -29,7 +30,10 @@ for i, (state, label) in enumerate((("running", "tests/run-suite board_demo"), (
     (T / f"slots/r{i}.json").write_text(json.dumps({"session": f"made-up-builder-with-a-long-name-{i}", "label": label, "host": "test-host-a", "state": state,
                                                     "queued_at": now - 300, "started_at": now - 200, "pid": os.getpid()}))
 S.receive("writer-box", F.reading(str(T / "slots"), time.time()))
-page = R2.page_html(render.Board(str(T / "store")), {"ts": now, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}, {"box": "box-b", "repo": "example", "name": "box-b-example", "state": "offline", "reason": "offline for 12m", "kind": "fault"}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []})
+draw = lambda: R2.page_html(render.Board(str(T / "store")), {"ts": now, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}, {"box": "box-b", "repo": "example", "name": "box-b-example", "state": "offline", "reason": "offline for 12m", "kind": "fault"}], "errors": {}, "repos": ["example"], "switch": {b: {"ok": True, "mode": "on", "held": [], "gate": [], "since": 0.0} for b in ("box-a", "box-b")}, "failed": []})
+page = draw()
+S.reset(); S.receive("writer-box", {**F.reading(str(T / "slots"), time.time()), "at": time.time() - S.STALE_S - 60})      # its machine stopped reporting 4 minutes ago
+old_page = draw()
 
 # a point of the window where a click lands on neither the explanation nor anything that acts (the open explanation may cover the table, and a phone's table has no head row)
 OUTSIDE = """() => { for (let y = innerHeight - 3; y > 0; y -= 20) for (let x = innerWidth - 3; x > 0; x -= 20) {
@@ -45,6 +49,7 @@ try:
 except ImportError:
     print("no playwright: run through tests/run-suite"); sys.exit(1)
 (T / "page.html").write_text(page, encoding="utf-8")
+(T / "old.html").write_text(old_page, encoding="utf-8")
 with sync_playwright() as p:
     br = p.chromium.launch()
     for width in (1280, 390):
@@ -78,6 +83,12 @@ with sync_playwright() as p:
                 check(f"{at}: every line, the one with a runner offline too, stays on one line", len(set(tall)) == 1 and pg.locator("table.rtab .rflag").count() == 1, tall)
             shots = os.environ.get("RUNNERS_SLOTS_SHOTS")
             if shots: pathlib.Path(shots).mkdir(parents=True, exist_ok=True); pg.screenshot(path=f"{shots}/slots-{width}-{scheme}.png", full_page=True)
+            pg.goto((T / "old.html").as_uri()); table.wait_for()
+            cells = row.locator("td").all_inner_texts()
+            check(f"{at}: an old reading: a dash for the test runs, no old count", cells[-1] == "–" and "2 · 1" not in row.inner_text(), cells)
+            (cell.tap if width < 600 else cell.click)()
+            check(f"{at}: ...and the opened line says who stopped reporting, with no run", opened.is_visible() and "Tests: not read since writer-box stopped reporting (4m ago)" in opened.inner_text() and opened.locator("li.rn").count() == 0, opened.inner_text() if opened.is_visible() else "")
+            if shots: pg.screenshot(path=f"{shots}/slots-{width}-{scheme}-old-open.png", full_page=True); pg.keyboard.press("Escape"); pg.screenshot(path=f"{shots}/slots-{width}-{scheme}-old.png", full_page=True)
             ctx.close()
     br.close()
 sys.exit(1 if fails else 0)

@@ -484,10 +484,10 @@ def _said(names: list[str], unsure: bool, none: str) -> str:
     return _i18n.t("runners.pop.unknown" if unsure else none)
 
 
-def _lead(name: str, mine: list[dict[str, Any]], shown_as: dict[str, str], folded: int, v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any]]], ci_unsure: bool, neither: bool) -> str:
+def _lead(name: str, mine: list[dict[str, Any]], shown_as: dict[str, str], folded: int, v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any] | None]], ci_unsure: bool, neither: bool) -> str:
     """The first words of what a machine's line opens: its name, then what it runs for CI and what it runs for tests (the second only where test runs are read), or one line that it runs neither."""
     if neither:
-        lines = [_i18n.t("runners.pop.neither")]
+        lines = [_e(_i18n.t("runners.pop.neither"))]
     else:
         jobs = []
         for x in mine:
@@ -495,11 +495,13 @@ def _lead(name: str, mine: list[dict[str, Any]], shown_as: dict[str, str], folde
                 j = x["job"] or {}
                 repo = j.get("repo") or ("" if x["repo"].endswith(ORG_MARK) else x["repo"])
                 jobs.append(job_name(repo, j) or shown_as.get(x["name"], x["name"]))      # an org runner whose job was not found: the runner
-        lines = [_i18n.t("runners.pop.ci", what=_said(jobs, ci_unsure, "runners.pop.no_job" if mine or folded else "runners.pop.not_here"))]
-        if v is not None:
-            labels = [r["label"] or _i18n.t("runners.slots.no_label") for _host, h in entries for r in h["running"]]
-            lines.append(_i18n.t("runners.pop.test", what=_said(labels, _slots.unsure(v), "runners.pop.no_run" if entries else "runners.pop.not_here")))
-    return f'<div class="rlead"><b>{_e(name)}</b>' + "".join(f"<div>{_e(x)}</div>" for x in lines) + "</div>"
+        lines = [_e(_i18n.t("runners.pop.ci", what=_said(jobs, ci_unsure, "runners.pop.no_job" if mine or folded else "runners.pop.not_here")))]
+        if v is not None and _slots.unread(v, entries):      # the reason is markup: its age counts on in the open page
+            lines.append(_e(_i18n.t("runners.pop.test", what="\x01")).replace("\x01", _slots.why(v, entries)))
+        elif v is not None:
+            labels = [r["label"] or _i18n.t("runners.slots.no_label") for _host, h in entries if h for r in h["running"]]
+            lines.append(_e(_i18n.t("runners.pop.test", what=_said(labels, _slots.unsure(v), "runners.pop.no_run" if entries else "runners.pop.not_here"))))
+    return f'<div class="rlead"><b>{_e(name)}</b>' + "".join(f"<div>{x}</div>" for x in lines) + "</div>"
 
 
 def _places_cell(total: int, later: bool, ci: int, test: int, unsure: bool) -> str:
@@ -562,11 +564,11 @@ def _machines_table(snap: dict[str, Any], now: float, token: Any, cols: list[str
             up: bool | None = False
         elif mine:
             up = any(x["state"] != "offline" or x.get("kind") == "restarting" for x in mine)
-        elif entries or (b in ours and sw.get("ok") and sw["mode"] == "on" and not sw.get("none")):
+        elif any(h for _host, h in entries) or (b in ours and sw.get("ok") and sw["mode"] == "on" and not sw.get("none")):
             up = True
         else:
             up = None                                            # no runner and no switch reading: nothing says on or off
-        places_cell = _places_cell(*planned[b], busy, _slots.running(entries), bool(unlisted) or _slots.unsure(v)) if b in planned else "–"
+        places_cell = _places_cell(*planned[b], busy, _slots.running(entries), bool(unlisted) or _slots.unsure(v) or _slots.unread(v, entries)) if b in planned else "–"
         key = "rm-" + (re.sub(r"[^A-Za-z0-9]+", "-", b) or "no-machine")
         marks = "".join(f'<div class="rflag {c}"><span class="rfm" aria-hidden="true">{m}</span><span class="rfw">{_e(t)}</span></div>' for c, m, t in flags)
         cls = " ".join(c for c, on in (("isoff", dim), ("isnone", neither)) if on)
