@@ -678,6 +678,7 @@
   "runners.vars.read_at": "read {at}",
   "runners.vars.error": "read failed ({cls})",
   "runners.recent.all_hosted": "None of these jobs ran on our own runners: they all go to GitHub's runners for now.",
+  "runners.recent.repo_hosted": "None ran on our own runners: these jobs go to GitHub's runners for now.",
   "runners.recent.heading": "Recent jobs",
   "runners.recent.about": "The jobs of the last {n} workflow runs, split by where they ran: on a local (self-hosted) runner or a GitHub-hosted one. Wait is the time from a job's creation to its start. Waiting counts the jobs that have not started yet.",
   "runners.recent.local": "Local",

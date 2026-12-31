@@ -252,24 +252,32 @@ def recent_note(snap: dict[str, Any], now: float) -> str:
 _HOSTED_LABEL = re.compile(r"(?:ubuntu|windows|macos)-[a-z0-9.-]+")      # GitHub's own runners' labels
 
 
+def _hosted_read(snap: dict[str, Any], repo: str, r: dict[str, Any]) -> tuple[int, bool] | None:
+    """One repo's hosted job count, and whether any router variable of it is set, when the stored data shows that none of its recent jobs ran on a local runner and nothing points there: its recent
+    jobs read whole, with none local, every variable read now and none marked failed, and each set one naming GitHub's runners only. All unset counts too (unset means GitHub's runners). None
+    otherwise, also with no variables read yet."""
+    if not r.get("ok") or r.get("late") or r.get("skipped") or (r.get("runs") and r["local"]["jobs"]):
+        return None
+    row = (snap.get("vars") or {}).get(repo) or {}
+    if not row or not all(a.get("ok") and not a.get("failed") for a in row.values()):
+        return None
+    named = [str(a.get("value") or "") for a in row.values() if a.get("set")]
+    if not all(_HOSTED_LABEL.fullmatch(x.lower()) for value in named for x in value.split(", ")):
+        return None
+    return r["hosted"]["jobs"] if r.get("runs") else 0, bool(named)
+
+
+def _repo_hosted(snap: dict[str, Any], repo: str, r: dict[str, Any]) -> bool:
+    """The repo has recent jobs, all on GitHub's runners, and the data shows why (_hosted_read)."""
+    read = _hosted_read(snap, repo, r)
+    return read is not None and read[0] > 0
+
+
 def _all_hosted(snap: dict[str, Any]) -> bool:
-    """No recent job ran on a local runner because the router variables point at GitHub's runners: said only when the stored data shows both. Every repo's recent jobs read whole, with
-    none local, and every variable of every repo read now and none marked failed. Each set one names GitHub's runners only, and at least one is set in some repo. A repo with all of them unset
-    runs its jobs on GitHub's runners, so it does not block; a repo with no variables read yet does."""
-    recent = snap.get("recent") or {}
-    jobs, pointed = 0, False
-    for repo, r in recent.items():
-        if not r.get("ok") or r.get("late") or r.get("skipped") or (r.get("runs") and r["local"]["jobs"]):
-            return False
-        jobs += r["hosted"]["jobs"] if r.get("runs") else 0
-        row = (snap.get("vars") or {}).get(repo) or {}
-        if not row or not all(a.get("ok") and not a.get("failed") for a in row.values()):
-            return False
-        named = [str(a.get("value") or "") for a in row.values() if a.get("set")]
-        if not all(_HOSTED_LABEL.fullmatch(x.lower()) for value in named for x in value.split(", ")):
-            return False
-        pointed = pointed or bool(named)
-    return pointed and jobs > 0
+    """The same for the whole page: every repo passes _hosted_read, there is at least one hosted job, and at least one variable is set in some repo."""
+    reads = [_hosted_read(snap, repo, r) for repo, r in (snap.get("recent") or {}).items()]
+    passed = [x for x in reads if x is not None]
+    return len(passed) == len(reads) and any(pointed for _, pointed in passed) and sum(jobs for jobs, _ in passed) > 0
 
 
 def _recent_rows(snap: dict[str, Any]) -> dict[str, Any]:
@@ -286,6 +294,7 @@ def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
     if not recs:
         return note
     many = len(recs) > 1
+    hosted = _all_hosted(snap)
     body = []
     for repo, r in recs.items():
         for side in ("local", "hosted"):
@@ -295,10 +304,11 @@ def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
             cells = [str(s["jobs"]), _dur(s["median"]) if s["started"] else "–", _dur(s["longest"]) if s["started"] else "–",
                      _i18n.t("runners.recent.waiting_cell", n=s["waiting"], dur=_dur(s["waiting_longest"])) if s["waiting"] else "0"]
             body.append(f'<tr class="{side}"><th scope="row">{_e(lab)}</th>' + "".join(f"<td>{_e(c)}</td>" for c in cells) + "</tr>")
+            if side == "local" and not hosted and _repo_hosted(snap, repo, r):      # with every repo so, one line under the table says it
+                body.append(f'<tr><td class="rnote" colspan="{1 + len(cells)}">{_e(_i18n.t("runners.recent.repo_hosted"))}</td></tr>')
     runs = max(r["runs"] for r in recs.values())
     tip = _xp.explain("runners-recent", _i18n.t("runners.recent.about", n=runs), _i18n.t("runners.recent.heading"))
     cols = "".join(f'<th scope="col">{_e(_i18n.t("runners.recent.col." + k))}</th>' for k in ("jobs", "median", "longest", "waiting"))
-    hosted = _all_hosted(snap)
     note = _slots.no_source_line(hosted) + note
     if hosted:
         note = f'<p class="sub rrecnote" role="status">{_e(_i18n.t("runners.recent.all_hosted"))}</p>' + note
