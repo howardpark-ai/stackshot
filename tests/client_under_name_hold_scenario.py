@@ -162,7 +162,7 @@ with TestClient(app, raise_server_exceptions=False) as web:
         return {p.name: p.read_bytes() for p in sorted((T / "store").rglob("*.json"))}
 
     # ---------------------------------------------------------------- the allow-list: every declared /client route, and every verb of /client/{what}
-    NAMED = {("POST", w) for w in ("poll", "ack", "job-failed", "job-ok")} | {("GET", w) for w in (
+    NAMED = {("POST", w) for w in ("poll", "ack", "job-failed", "job-ok", "/client/jobs", "/client/job-result")} | {("GET", w) for w in (
         "registry", "project", "projects-record", "roster", "roles", "items", "item-facts", "item-record", "asks-named", "page-ts", "inbox-waiting")}
     check("allow-list: the named routes are these and no other (a new name is added here too)", set(_reach.VM_TOKEN_ROUTES) == NAMED, sorted(set(_reach.VM_TOKEN_ROUTES) ^ NAMED))
     VERBS = {"GET": set(_reach.CLIENT_READS) | set(_outside.READS), "POST": set(_capi._VERBS) | set(_reach.CLIENT_WRITES)}

@@ -1,0 +1,6 @@
+
+[vm_jobs]                                           # the board's model calls, run by one VM (stackshot/core/vm_jobs.py; `python3 client/vm_jobs.py` in the VM). In the board's own file alone
+model = false                                       # true: each call is queued for the VM; with no answer it fails as a failed `claude -p` does. false: the call runs as [router] says
+sala = false                                        # true: delivered and the session list are asked of the VM, no spawn or ssh read is made, a `said` needing a transcript is refused
+machine = ""                                        # the VM's machine token name (`stackshot client mint <name>`): no other may take or answer a job
+addresses = []                                      # the IP addresses the VM calls from, never loopback; a call from any other is refused

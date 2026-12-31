@@ -434,5 +434,23 @@ start(0); unname(); offline(); tick(122)
 check("8 a record with no engineer name, the lead's machine not checking in: still counted", rec(1)["active"] and len(calls()) == 1, (rec(1), calls()))
 SESS.write_text(BASE_SESS); MACH.write_text(BASE_MACH)
 
+# ================================================================ 9. [vm_jobs] sala: no spawn; the board's back session is told each wanted lead once
+_real_ask, _real_back, _real_tell = auto_svc._vmjobs.ask, auto_svc._bf.get, telling.tell_woken
+JOBS = []
+auto_svc._vmjobs.ask = lambda *a: (JOBS.append(a), ("timeout", {}, ""))[1]
+auto_svc._bf.get = lambda name: "team-desk" if name == "back" else ""
+_cfg.CFG["vm_jobs"] = {"sala": True}
+board(); on(per_project=0, total=0); tick(0); tick(61); tick(130); tick(4000)
+r = rec(1)
+check("9 no job and no sala call, never stuck, counted against no cap", not JOBS and not calls() and r["code"] == AS.HANDED and not AS.live(r), (JOBS, calls(), r))
+text = desk_told()[0][2] if desk_told() else ""
+check("9 the back session is told once, naming project, item and lead", len(desk_told()) == 1 and "projects/alpha" in text and "a1" in text and f"wanted lead {LEAD}" in text, desk_told())
+def unsent(gid, owner, note, tag="wake", result=None, **kw): result.update(ok=False, why="no pane")
+board(); on(); tick(0); telling.tell_woken = unsent; tick(61)
+check("9 a message that fails is logged and not counted as sent", "handover_unsent" in events() and rec(1)["code"] != AS.HANDED, (events(), rec(1)))
+telling.tell_woken = _real_tell; tick(62); early = len(desk_told()); tick(130); tick(4000)
+check("9 ...it is tried again in an hour until it goes", early == 0 and len(desk_told()) == 1 and rec(1)["code"] == AS.HANDED, (early, desk_told(), rec(1)))
+auto_svc._vmjobs.ask, auto_svc._bf.get = _real_ask, _real_back; _cfg.CFG["vm_jobs"] = {}
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

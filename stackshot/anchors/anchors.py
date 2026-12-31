@@ -36,6 +36,7 @@ from typing import Any, Callable
 
 from stackshot.core import agentbox as _ab  # noqa: E402  (the agents' box over ssh, when [agents_box] ssh names one)
 from stackshot.core import config as _cfg  # noqa: E402  (stackshot.toml; next to this module)
+from stackshot.core import vm_jobs as _vmjobs  # noqa: E402  ([vm_jobs] sala: the fleet tool is asked in the board's VM)
 from stackshot.core import store as _cstore  # noqa: E402  (is_test: a test item is on no list)
 from stackshot.core import timing as _timing
 from stackshot.core import members as _members  # noqa: E402
@@ -716,6 +717,8 @@ def sala_rows(timeout: float | None = None) -> list[dict[str, Any]] | None:
     names, the aliases and the renames reads sala once here and derives each from the rows (live_of, renames_of). `timeout` None: SALA_TIMEOUT, or with [agents_box] ssh set that setting's `timeout` (the
     ssh handshake and the command, which the short local limit would cut)."""
     try:
+        if _vmjobs.sala_enabled():      # the VM's answer, its last copy, or None: unknown, never "no session is live"
+            return None if _sr._dir() is None else _vmjobs.sessions(not _xlock.holds("item"), float(timeout) if timeout is not None else _vmjobs.SESSIONS_WAIT)
         timeout = float(timeout) if timeout is not None else (_ab.call_limit() if _ab.enabled() else SALA_TIMEOUT)
         if _sr._dir() is None or _ab.down():      # (down: the agents' box did not answer a moment ago; the roles go without `live` rather than wait for it again)
             return None
@@ -756,9 +759,13 @@ def sala_delivered(session: str, ids: list[str], timeout: float | None = None) -
     unknown, waiting, answered, held (kept back on purpose) or drawn; only `drawn` says the reply that carried the result is on the person's screen. The same route as sala_rows (the agents' box over ssh when [agents_box] ssh is set, the same
     process group, temp file and timeout); exit 0 is the answer, any other exit (2 is a wrong call) or output that is not an object of the ids asked is an error. Never raises."""
     try:
+        if _vmjobs.sala_enabled():
+            timeout = float(timeout) if timeout is not None else _vmjobs.SESSIONS_WAIT
         timeout = float(timeout) if timeout is not None else (_ab.call_limit() if _ab.enabled() else SALA_TIMEOUT)
         if not ids or len(ids) > 50:
             return None, "sala chat delivered takes one to 50 message ids"
+        if _vmjobs.sala_enabled():
+            return _vm_delivered(session, ids, timeout if _sr._dir() is not None and not _xlock.holds("item") else 0.0)
         if _sr._dir() is None or _ab.down():
             return None, "sala cannot be read (no fleet store configured, or the agents' box did not answer a moment ago)"
         exe = os.environ.get("STACKSHOT_SALA") or ("sala" if _ab.enabled() else shutil.which("sala") or os.path.expanduser("~/.local/bin/sala"))
@@ -785,6 +792,28 @@ def sala_delivered(session: str, ids: list[str], timeout: float | None = None) -
         return {i: got[i] for i in ids}, ""
     except Exception as e:  # noqa: BLE001
         return None, f"sala chat delivered: {e.__class__.__name__}"
+
+
+VM_BACK_OFF = 60.0          # seconds `delivered` is not asked after the VM did not answer, so one pass does not wait for every item
+_VM_SILENT = [-1e9]         # monotonic time of that
+
+
+def _vm_delivered(session: str, ids: list[str], timeout: float) -> tuple[dict[str, dict[str, Any]] | None, str]:
+    """sala_delivered as jobs of the VM, one an id, all within `timeout`. No answer is (None, why), so the item stays open and is asked again."""
+    if time.monotonic() - _VM_SILENT[0] < VM_BACK_OFF:
+        return None, "sala chat delivered: not asked, the VM did not answer a moment ago"
+    end, got = time.monotonic() + timeout, {}
+    for i in ids:
+        left = end - time.monotonic()
+        if left <= 0:
+            return None, "sala chat delivered: the VM was not asked (no time, no fleet store, or a write under way)"
+        status, result, note = _vmjobs.ask("delivered", {"session": session, "id": i}, left)
+        if note in ("vm job: not fetched", "vm job: no answer"):      # silent; a `timeout` the VM reported is one slow session
+            _VM_SILENT[0] = time.monotonic()
+        if status != "ok" or not isinstance(result.get("state"), str):
+            return None, f"sala chat delivered: {note or 'no state in the answer'}"
+        got[i] = {"state": result["state"], "reply": None, "drawn_at": None}
+    return got, ""
 
 
 def sala_rows_later(timeout: float | None = None) -> Any:
