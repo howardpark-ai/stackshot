@@ -397,6 +397,38 @@ check("canvas: another writer's update and undo keep who made the page", e == ""
 as_key(vm_key())
 no_page("update a page an ordinary key made", {"action": "update", "number": THEIRS, "page": page(60)})
 
+# a key that was in use before: its record names no VM until `agent_keys.py tie` records one, which its canvas writes alone read
+from stackshot.service import session_state as _state
+ks.revoke(ME); as_key(ks.issue(ME, mark=ks.VM_HELD))      # revoked first: an issue over a VM's key keeps its tie to the VM
+no_page("add by a key tied to no VM", {"action": "add", "page": page(60)}, "names no VM")
+had, record = {k: _cfg.CFG.get(k) for k in ("vm_github", "web")}, CLIENTS.read_text()
+_cfg.CFG["vm_github"], _cfg.CFG["web"] = {"machine": ["vm1"]}, {**(had["web"] or {}), "client_api_under_name": True}
+try:
+    ks.tie(ME, "vm1", apply=True)
+    e = call("canvas", {"action": "add", "page": page(60), "title": "Tied", "sender": ME})
+    check("canvas: a key tied to its VM later writes a page", e == "" and _canvas.read(newest()).get("creator") == {"vm": "vm1", "board": "main", "agent": ME}, e)
+    check("tie: the key's record names no VM to anything else", vm_held.identity(ME) is None)
+    CLIENTS.write_text(json.dumps({"vm1": {"sha256": "3" * 64}}))
+    no_page("add once the VM's token is rotated", {"action": "add", "page": page(60)}, "names no VM")
+    check("tie: a rotated token leaves the key working", ks.live_entry(ME) is not None)
+    CLIENTS.write_text(record)
+    _cfg.CFG["vm_github"] = {"machine": []}
+    no_page("add once the machine is no VM's", {"action": "add", "page": page(60)}, "names no VM")
+    _cfg.CFG["vm_github"] = {"machine": ["vm1"]}
+    ks.untie(ME, apply=True)
+    no_page("add once the key is untied", {"action": "add", "page": page(60)}, "names no VM")
+    # a member's tied key posts no session report for the VM, as before the tie; a key issued for the VM does
+    ks.revoke(ME); member_key = ks.issue(ME, member=MEMBER, mark=ks.VM_HELD); ks.tie(ME, "vm1", apply=True)
+    check("tie: a tied member's key may not post the VM's session report", _state.vm_of(member_key) == "", _state.vm_of(member_key))
+    ks.revoke(ME); born_key = ks.issue(ME, machine="vm1", member=MEMBER, mark=ks.VM_HELD, vm_token=TOKENS["vm1"])
+    check("tie: (a member's key issued for the VM may)", _state.vm_of(born_key) == "vm1", _state.vm_of(born_key))
+finally:
+    CLIENTS.write_text(record)
+    for k, v in had.items():
+        if v is None: _cfg.CFG.pop(k, None)
+        else: _cfg.CFG[k] = v
+ks.revoke(ME); as_key(vm_key())
+
 # a page named an item that another agent has taken: the page before this one is changed by the write too
 put(65, mover=ME, next=f"{ME}: build it")
 call("canvas", {"action": "add", "page": page(60, 65), "title": "Two", "sender": ME}); TWO = newest()

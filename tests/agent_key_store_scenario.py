@@ -13,6 +13,7 @@ A key is shown once and only its hash is kept. A check that fails never prints a
   9  tool        `issue` prints the key alone on stdout, `revoke` and `list` print none; exit codes 0 / 2 / 1
   10 not_wired   nothing under stackshot/web, stackshot/router, stackshot/core, stackshot/model or stackshot/projects imports the store, and in service only agent_keys.py does (the header check); no tool is registered for it
   11 hostile     a lone-surrogate key and a store entry whose sha256 is not ASCII find nobody and raise nothing; the other agents still verify
+  13 tie         `tie` records a VM on a VM-held key in use and `--off` restores the entry; each refusal writes nothing, as a dry run does; only tied_vm and tied_vm_token change; each applied change is in the access log
   12 cache       the file is read again only when it changes: a repeat lookup reads it once, and an issue, a revoke or a damaged file shows at the next call
 
     tests/run-suite agent_key_store         -> exit 0 / 1"""
@@ -173,6 +174,75 @@ try:
     check("cache: a file removed answers nobody", ks.agent_for_key(kh) is None)
 finally:
     ks._load = _real_load
+
+# 13 tie
+from stackshot.core import config as _cfg
+CLIENTS = pathlib.Path(_cfg.secrets("clients.json")); CLIENTS.parent.mkdir(parents=True, exist_ok=True)
+VM_TOKEN = "1" * 64
+CLIENTS.write_text(json.dumps({"box-vm-a": {"sha256": VM_TOKEN}, "box-vm-b": {"sha256": "2" * 64}, "box-plain": {"sha256": "3" * 64},
+                               "box-vm-jobs": {"sha256": "5" * 64, "jobs_only": True}, "box-vm-gone": {"sha256": "6" * 64, "member": "gone-person"}}), encoding="utf-8")
+conf = _instance._set((T / "stackshot.toml").read_text(encoding="utf-8"), "vm_github", "machine", '["box-vm-a", "box-vm-b", "box-vm-untold", "box-vm-jobs", "box-vm-gone"]').rstrip("\n")
+if any(x.split("#")[0].strip() == "[web]" for x in conf.split("\n")):
+    conf = _instance._set(conf, "web", "client_api_under_name", "true")
+else:
+    conf += "\n[web]\nclient_api_under_name = true"
+tie_toml = T / "tie.toml"
+tie_toml.write_text(conf + "\n", encoding="utf-8")
+def tie_tool(*args, **more):
+    env = {**os.environ, "STACKSHOT_CONFIG": str(tie_toml), **more}
+    p = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/agent_keys.py"), "tie", *args], capture_output=True, text=True, env=env, cwd=tmp, timeout=120)
+    return p.returncode, p.stdout, p.stderr
+FILE.unlink(missing_ok=True)
+tied_key = ks.issue("vm-agent", machine="box-host", mark=ks.VM_HELD)
+ks.issue("plain-agent", machine="box-host", mark=ks.ORDINARY)
+ks.issue("far-agent", board="elsewhere", machine="box-host", mark=ks.VM_HELD)
+ks.issue("halted-agent", machine="box-host", mark=ks.VM_HELD)
+ks.issue("born-agent", machine="box-vm-a", mark=ks.VM_HELD, vm_token=VM_TOKEN)      # as vm/keys.py issues it
+doc = json.loads(FILE.read_text(encoding="utf-8")); doc["keys"]["halted-agent"]["stopped"] = 1.0
+FILE.write_text(json.dumps(doc), encoding="utf-8")
+def no_tie(label, why, *args):
+    was = FILE.read_bytes()
+    rc, out, err = tie_tool(*args, "--apply")
+    check(f"tie refused: {label}", rc == 1 and why in err and not out and FILE.read_bytes() == was, (rc, err[:300]))
+no_tie("no key for the agent", "holds no key", "nobody-here", "--vm", "box-vm-a")
+no_tie("a key not marked vm-held", "is not marked vm-held", "plain-agent", "--vm", "box-vm-a")
+no_tie("a stopped key", "is stopped", "halted-agent", "--vm", "box-vm-a")
+no_tie("a key of another board", "of another board", "far-agent", "--vm", "box-vm-a")
+no_tie("a machine with no token on record", "no token", "vm-agent", "--vm", "box-vm-untold")
+no_tie("a machine that is not a VM's", "not a VM's", "vm-agent", "--vm", "box-plain")
+no_tie("a jobs-only token", "jobs-only", "vm-agent", "--vm", "box-vm-jobs")
+no_tie("a token of a member who lost the board", "does not have this board", "vm-agent", "--vm", "box-vm-gone")
+no_tie("a key that names another VM", "not overwritten", "born-agent", "--vm", "box-vm-b")
+no_tie("--off on a key vm/keys.py tied", "was not tied by", "born-agent", "--off")
+no_tie("--off on a key with no tie", "was not tied by", "vm-agent", "--off")
+def logged(): return [r for f in sorted((STATE / "access").glob("*.jsonl")) for r in map(json.loads, f.read_text(encoding="utf-8").splitlines()) if r["event"] in ("agent_key_tied", "agent_key_untied")]
+was, entry = FILE.read_bytes(), stored()["vm-agent"]
+rc, out, err = tie_tool("vm-agent", "--vm", "box-vm-a")
+check("tie: a dry run says what it would do, writes nothing and logs nothing", rc == 0 and not out and "dry run" in err and "box-vm-a" in err and FILE.read_bytes() == was and logged() == [], (rc, err[:300]))
+rc, out, err = tie_tool("vm-agent", "--vm", "box-vm-a", "--apply", SUDO_USER="op-person")
+tied = stored()["vm-agent"]
+check("tie: it writes the VM and its token and no other field", rc == 0 and tied == {**entry, "tied_vm": "box-vm-a", "tied_vm_token": VM_TOKEN}, (rc, sorted(tied), err[:300]))
+lines = logged()
+check("tie: one access-log line says who, the agent and the VM", len(lines) == 1 and lines[0]["event"] == "agent_key_tied" and lines[0]["actor"] and lines[0]["detail"] == {"agent": "vm-agent", "vm": "box-vm-a", "sudo_user": "op-person"}, lines)
+check("tie: stderr says so too, and no key or hash is printed or logged", "op-person" in err and "box-vm-a" in err and not any(x in out + err + json.dumps(lines) for x in (tied_key, entry["sha256"], VM_TOKEN)), err[:300])
+check("tie: the same key still finds its agent", ks.agent_for_key(tied_key) == "vm-agent")
+was = FILE.read_bytes(); rc, _, err = tie_tool("vm-agent", "--vm", "box-vm-a", "--apply")
+check("tie: the same VM again changes and logs nothing", rc == 0 and "nothing to change" in err and FILE.read_bytes() == was and len(logged()) == 1, (rc, err[:300]))
+rc, _, err = tie_tool("born-agent", "--vm", "box-vm-a", "--apply")
+check("tie: a key vm/keys.py issued for that VM has nothing to change", rc == 0 and "nothing to change" in err and FILE.read_bytes() == was, (rc, err[:300]))
+no_tie("a tied key that names another VM", "not overwritten", "vm-agent", "--vm", "box-vm-b")
+rc, _, err = tie_tool("vm-agent", "--off")
+check("tie: a dry run of --off writes nothing", rc == 0 and "dry run" in err and FILE.read_bytes() == was, (rc, err[:300]))
+rc, _, err = tie_tool("vm-agent", "--off", "--apply")
+check("tie: --off restores the entry exactly and is logged", rc == 0 and stored()["vm-agent"] == entry and [r["event"] for r in logged()] == ["agent_key_tied", "agent_key_untied"], (rc, err[:300]))
+tie_tool("vm-agent", "--vm", "box-vm-a", "--apply")
+CLIENTS.write_text(json.dumps({"box-vm-a": {"sha256": "4" * 64}}), encoding="utf-8")
+check("tie: rotating the VM's token does not stop a tied key", ks.agent_for_key(tied_key) == "vm-agent")
+rc, _, err = tie_tool("vm-agent", "--vm", "box-vm-a", "--apply")
+check("tie: tying again records the new token", rc == 0 and stored()["vm-agent"]["tied_vm_token"] == "4" * 64, (rc, err[:300]))
+ks.issue("vm-agent", machine="box-host", mark=ks.VM_HELD)
+check("tie: a new key has no tie", not {"tied_vm", "tied_vm_token"} & set(stored()["vm-agent"]))
+no_tie("--off on a key issued again", "was not tied by", "vm-agent", "--off")
 
 print(("ok" if not fails else "FAILED") + f": agent key store scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

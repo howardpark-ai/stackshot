@@ -115,6 +115,11 @@ def live_entry(agent: str) -> dict[str, Any] | None:
     return _store.live_entry(agent)
 
 
+def tied_vm(entry: dict[str, Any]) -> str:
+    """The VM `agent_keys.py tie` recorded on a key while that still counts, else "", for service/vm_canvas.py."""
+    return _store.tied_vm(entry)
+
+
 def mode() -> str:
     """`[agent_keys] mode`: "off" for a missing key, a value that is no word of MODES, or a table that is no table."""
     v = _cfg.get("agent_keys", "mode", default=OFF)

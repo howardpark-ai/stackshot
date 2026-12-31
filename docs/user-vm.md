@@ -85,6 +85,8 @@ seed to the hypervisor's account (below). To end the sign-ins, on the board's ho
 The two keys work only while the VM's token is on the board's record, so `client.py revoke` or a `mint --rotate` of it stops them too.
 A key issued again by hand (`agent_keys.py issue`) stays tied to that token, and once the token is ended none is issued until
 `agent_keys.py revoke AGENT`.
+A `vm-held` key already in use, with no VM on record, can be given its canvas writes without a new key: `agent_keys.py tie AGENT --vm MACHINE --apply`, and back with `tie AGENT --off --apply`
+([the key store](configuration-integrations.md#agent-keys-the-key-store)).
 
 - `remove` and `rebuild` go on only once the board refuses the VM's token, so end the sign-ins first. A board that does not answer,
   or answers anything else, is no refusal, and neither is a board that cannot read its token record. The board calls a token ended only

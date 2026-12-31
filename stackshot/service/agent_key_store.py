@@ -4,7 +4,7 @@ The only reader on a request path is service/agent_keys.py: `verify` (the header
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
-    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>", "side": "front" | "back", "mark": "ordinary" | "vm-held"}}}
+    {"schema": 1, "keys": {"<name>": {"agent": "<name>", "board": "<board>", "created": <epoch seconds>, "machine": "<host>", "session": "<permanent id>", "others": {"<permanent id>": <bool>}, "sha256": "<hex of sha256(key)>", "waiting": true, "held": true, "stopped": <epoch seconds>, "member": "<member>", "side": "front" | "back", "mark": "ordinary" | "vm-held", "vm_token": "<hex>", "tied_vm": "<VM>", "tied_vm_token": "<hex>"}}}
 
 `mark` is what the issuing side says the key is (`issue` refuses without it): "vm-held" is a key held inside a VM, which the server limits (service/vm_held.py). Only `issue` writes it, so the key's holder cannot change it.
 Keys issued before the mark existed carry none: an unmarked entry counts as ordinary only when its `created` is earlier than the time in `agent-keys-marks-since`, a file beside the store written once by the first code that reads it
@@ -13,6 +13,9 @@ Keys issued before the mark existed carry none: an unmarked entry counts as ordi
 `member` marks the key as that member's own agent (vm/keys.py, or `tools/agent_keys.py issue AGENT --member`): service/member_scope.py (through agent_keys) holds such a key to that member's own sessions, and at the front door
 it also reaches the personal brain of its board whose one member that is, while the agent is still theirs (agent_keys `sign_in`). An issue that names no member keeps it; only `revoke` drops it.
 `side` marks a member's VM key as the key of that member's cos front or cos back (vm/keys.py alone writes it): service/member_scope.py `vm_pair` lets the two write to each other and `own_back` lets the member write to the back one. An issue that names none drops it.
+
+`vm_token` (vm/keys.py) ties the key to the VM `machine` names: the key works only while that VM's token is on record. `tied_vm` and `tied_vm_token` (`tie` and `untie` alone write them) name the VM a key already in
+use is held in, and only its canvas writes read them (`tied_vm`, service/vm_canvas.py): the key does not stop with that token, and an issue drops both.
 
 `session` is the session the key was issued to: the id the launcher sends with the issue, else the session that goes by the name then, by the sessions registry (the latest made, where several live ones share it), and left out when
 the registry holds no live session of that name. A key with no `session` goes by the name alone. `others` is every other session the registry then showed with that name, now or before, and whether it was then a live session under it.
@@ -28,9 +31,10 @@ A key is `PREFIX` plus `secrets.token_urlsafe(32)` (256 random bits), so a plain
 file, not in a log, not in an error text. A second `issue` for the same agent replaces the first (the old key stops working at once); `revoke` removes the entry. Keys never expire by time.
 
 A file that cannot be read or parsed is never overwritten: `issue` and `revoke` raise `StoreError` (its text holds no key) and `agent_for_key` answers None, so a damaged store refuses and never loses the other agents' keys.
-Stdlib plus the config and the sessions registry."""
+Stdlib plus the config and the sessions registry, and in `tie` alone service/member_scope.py."""
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import hmac
@@ -267,23 +271,26 @@ def _vm_token_gone(entry: dict[str, Any]) -> bool:
         return True
 
 
-def _stopped(entry: dict[str, Any]) -> bool:
-    """Whether the key of the entry is refused. For good once it says `stopped`, or the name was taken from a session the registry has shown under it, which is then written into it; an entry still `waiting` for that is refused without it. A write that fails still answers the same."""
+def _stopped(entry: dict[str, Any], *, write: bool = True) -> bool:
+    """Whether the key of the entry is refused. For good once it says `stopped`, or the name was taken from a session the registry has shown under it, which is then written into it; an entry still `waiting` for that is refused without it. A write that fails still answers the same. With `write` false nothing is written into it."""
     if "stopped" in entry or _vm_token_gone(entry):
         return True
     if entry.get("waiting"):
         if _sr.carriers(entry["agent"]).get(entry.get("session")):
-            _mark(entry, {}, ("waiting", "held"))
+            if write:
+                _mark(entry, {}, ("waiting", "held"))
         elif entry.get("held"):
             return True
         elif _taken(entry):
-            _mark(entry, {"held": True})
+            if write:
+                _mark(entry, {"held": True})
             return True
         else:
             return False
     if not _taken(entry):
         return False
-    _mark(entry, {"stopped": round(time.time(), 3)})
+    if write:
+        _mark(entry, {"stopped": round(time.time(), 3)})
     return True
 
 
@@ -334,6 +341,83 @@ def revoke(agent: str) -> bool:
             return False
         _write(keys)
     return True
+
+
+def _tieable(keys: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
+    """The entry `tie` and `untie` may change: a working VM-held key of this board. Raises StoreError; writes nothing."""
+    e = keys.get(name.casefold())
+    if e is None:
+        raise StoreError(f"{name} holds no key")
+    if str(e.get("board") or "").casefold() != board_name().casefold():
+        raise StoreError(f"the key of {name} is of another board")
+    if mark_of(e) != VM_HELD:
+        raise StoreError(f"the key of {name} is not marked {VM_HELD}")
+    if _stopped(e, write=False):
+        raise StoreError(f"the key of {name} is stopped")
+    return e
+
+
+def _vm_token_on_record(machine: str) -> str:
+    """The sha256 of the machine token on record for `machine`; "" for none, or a record that cannot be read."""
+    try:
+        token = json.loads(Path(_cfg.secrets("clients.json")).read_text(encoding="utf-8"))[machine]["sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return token if isinstance(token, str) else ""
+
+
+def tied_vm(entry: dict[str, Any]) -> str:
+    """The VM `tie` recorded on a key while that still counts: a VM-held key, the token tied still the one on record, the machine still a VM's; else ""."""
+    vm = str(entry.get("tied_vm") or "")
+    if not vm or mark_of(entry) != VM_HELD or not _cfg.vm_token_held(vm):
+        return ""
+    token = _vm_token_on_record(vm)
+    return vm if token and entry.get("tied_vm_token") == token else ""
+
+
+def tie(agent: str, machine: str, *, apply: bool = False) -> bool:
+    """Record on the VM-held key `agent` already holds that it is held in the VM `machine`: `tied_vm`, and `tied_vm_token` (that VM's token on record now); no other field changes. True when it changes anything
+    (a tie to a token since rotated is written again), False when the key names that VM already. Without `apply` nothing is written. Raises StoreError."""
+    name = _check_name(agent)
+    with _Locked() if apply else contextlib.nullcontext():
+        keys = _load()
+        e = _tieable(keys, name)
+        had = str((e.get("machine") if "vm_token" in e else e.get("tied_vm")) or "")
+        if had and had != machine:
+            raise StoreError(f"the key of {name} already names the VM {had}: it is not overwritten")
+        token = _vm_token_on_record(machine)
+        if not token:
+            raise StoreError(f"no token of the machine {machine} is on record")
+        if not _cfg.vm_token_held(machine):
+            raise StoreError(f"{machine} is not a VM's machine here ([vm_github] machine, with [web] client_api_under_name)")
+        record = json.loads(Path(_cfg.secrets("clients.json")).read_text(encoding="utf-8"))[machine]
+        if record.get("jobs_only"):      # both refused as web/routes/client_api.py `_client_machine` refuses them
+            raise StoreError(f"the token of the machine {machine} is jobs-only, which the server refuses")
+        from stackshot.service import member_scope as _scope      # here, as it imports this module's reader
+        if (member := str(record.get("member") or "")) and not _scope.has_board(member):
+            raise StoreError(f"the token of the machine {machine} names a member who does not have this board, which the server refuses")
+        if "vm_token" in e or (had and e.get("tied_vm_token") == token):
+            return False
+        if apply:
+            e.update(tied_vm=machine, tied_vm_token=token)
+            _write(keys)
+    return True
+
+
+def untie(agent: str, *, apply: bool = False) -> str:
+    """Take off the key of `agent` the two fields `tie` wrote; the VM they named. A key `tie` did not write on is refused. Without `apply` nothing is written. Raises StoreError."""
+    name = _check_name(agent)
+    with _Locked() if apply else contextlib.nullcontext():
+        keys = _load()
+        e = _tieable(keys, name)
+        if "tied_vm" not in e:
+            raise StoreError(f"the key of {name} was not tied by `tie`: it is left as it is")
+        vm = str(e["tied_vm"])
+        if apply:
+            del e["tied_vm"]
+            e.pop("tied_vm_token", None)
+            _write(keys)
+    return vm
 
 
 def member_of(agent: str) -> str:
