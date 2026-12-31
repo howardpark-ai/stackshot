@@ -1018,6 +1018,13 @@ for name, text, kw in (("a question", "is the PR merged?", {}), ("a marked quest
                        ("urgent", "urgent: the PR is merged", {}), ("the owner's mark", "[for Oliver] the PR is merged", {}), ("the owner's words", 'Oliver: "ship it". Merged.', {})):
     got = says(text, **kw)
     check(f"9b: {name} goes through at once", got[1:] == (1, 0), got)
+for text in ("s5: deploy the merged fix", "Go live with the export."):
+    got = says(text)
+    check(f"9b: an instruction holding a status word goes through at once: {text}", got[1:] == (1, 0), got)
+item(33, owner=A)
+got = says("job of a33, merged")
+check("9b: a report the hand-over rule acts on goes through at once", got[1:] == (1, 0), got)
+(T / "store/a/33.json").unlink()
 item(31, owner=A); item(30, owner=A, after=["a31"])
 got = says("a31 is done")
 check("9c: a done that an open item waits on goes through at once", got[1:] == (1, 0), got)
@@ -1050,6 +1057,10 @@ for t in telling.held_due_tick(): t.join()
 sent_ = reach(X, n0)
 check("9j: the tick pushes them as one turn, each in its own words, and holds them no longer", len(sent_) == 1 and sent_[0][1] == "\n\n".join(due_[0][3]) and held.count(X) == 0, (sent_, held.count(X)))
 _fev._agent_state = _real_state
+fresh()
+held.add(held.key_of(X), "fyi", REPORT, to=X, now=time.time() - held.KEEP_DAYS * 86400 - 60)
+due_ = held.take_due()
+check("9k: a held report past KEEP_DAYS is dropped, not pushed", due_ == [] and held.count(X) == 0, (due_, held.count(X)))
 
 fresh()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))

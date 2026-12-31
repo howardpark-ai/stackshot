@@ -363,7 +363,10 @@ def take_due(now: float | None = None) -> list[tuple[str, str, list[str], list[s
     try:
         with _locked():
             for p in dir_().glob("*.jsonl"):
-                rows = _read(p)
+                read = _read(p)
+                rows = _fresh(read, now, p.stem)
+                if len(rows) != len(read):
+                    _write(p, rows)
                 mine = [r for r in rows if r.get("to") and float(r.get("lease", 0)) <= now]
                 if not any(float(r.get("due", 0)) <= now for r in mine):
                     continue

@@ -50,6 +50,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
 from stackshot.model import key_card as _key_card
 from stackshot.model import model as _model
+from stackshot.model import step_howto as _step_howto
 from stackshot.service import owner_ok as _owner_ok
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
@@ -515,13 +516,27 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
         return ""
 
 
+# What makes a report-shaped message an instruction all the same (_asks_work): a line opening `<name or id>:`, or a clause opening with an imperative verb (step_howto's, for steps on screen, plus the verbs of work).
+_STEP_PREFIX = re.compile(r"(?m)^[\s>#*\u2022-]*[\w.#/@-]+\**(?:\s*\([^()\n]*\))?\**\s*:(?!//)")
+_WORK_ORDER = re.compile(r"(?i)^(?:(?:please|kindly|then|now|also|first|next|just)\b[ ,]*)*(?:let'?s|deploy|merge|release|ship|push|land|build|fix|update|write|make|take|start|stop|restart|remove|delete|close|reopen|revert|rebase|rerun|retry|test|record|keep|tell|ask|hold|finish|complete|retire|move|set|use|do)\b")
+_CLAUSE = re.compile(r"[.!;:,\n()\u2014\u2013]+|\s-\s|\b(?:and|then|so|but)\b")
+
+
+def _asks_work(text: str) -> bool:
+    """Does the text tell the receiver to do something? A doubtful one counts: it is delivered at once."""
+    if _STEP_PREFIX.search(text):
+        return True
+    clauses = (c.strip(" \t>#*-\u2022\"'") for c in _CLAUSE.split(_reports._IDS.sub(" ", text)))
+    return any(_WORK_ORDER.match(c) or _step_howto._IMPERATIVE.match(c) for c in clauses)
+
+
 def _plain_report(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]) -> bool:
     """Is this message to the background agent `to` one to hold as if sent with fyi? Only when the front agents' own report test (reports.report_doubt: no question, no word of trouble or waiting, nobody named) finds a plain report
-    that nobody waits on: `to` asked nothing of `sender` (asked_by) and handed it no work (handed_to), no open item waits after one it names, and `to` is not idle while an open item it moves is not waiting.
+    that tells nobody to do anything (_asks_work), hands `to` no item (agent_names._handed_refs: the hand-over rule must run) and that nobody waits on: `to` asked nothing of `sender` (asked_by) and handed it no work (handed_to), no open item waits after one it names, and `to` is not idle while an open item it moves is not waiting.
     False on any doubt, an unknown agent state included."""
     try:
         front = tuple(n for n, r in _anc.session_roles().items() if r.get("role") == "front")
-        if _reports.report_doubt(raw, front) or asked_by(to, sender, idx) or handed_to(to, sender, idx, raw):
+        if _reports.report_doubt(raw, front) or _asks_work(raw) or _agent_names._handed_refs(raw) or asked_by(to, sender, idx) or handed_to(to, sender, idx, raw):
             return False
         states = _hooks().audit_mod("agent_state")
         state = _fleetev._agent_state(to, time.time()).state
