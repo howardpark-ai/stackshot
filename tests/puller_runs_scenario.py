@@ -107,6 +107,11 @@ with a:
     with a:
         assert xlock.holds("windows-import-probe")
 assert not xlock.holds("windows-import-probe")
+from stackshot.core import timing
+timing._held.set({})
+with timing.phase("probe"):
+    pass
+assert timing.resource is None and "w:probe" not in timing._held.get() and not [k for k in timing._held.get() if k.startswith("n:")], timing._held.get()
 print("thread lock only")
 """)
         check("xlock without fcntl: enabled() is false and an XLock is taken, nested and released on its thread lock", rc == 0 and "thread lock only" in out, out)
