@@ -304,7 +304,7 @@ def part_brief():
                 check(f"{who}, {key}: the brief posts the forms the item's page posts, field for field", b.posts() == page_forms, (b.posts(), page_forms))
         shapes = {k: [f["kind"] for f in brief(k)[1].forms] for k in ("a1", "a3", "a4", "a9")}
         check("cards on a decision, a comment box on an item on its agent, nothing on a closed one, the step's own box on a step",
-              shapes == {"a1": [["data-cards"]], "a3": [["data-comment-only"]], "a4": [], "a9": [["data-step"]]}, shapes)
+              shapes == {"a1": [["data-cards"]], "a3": [["data-comment-only"]], "a4": [], "a9": [["data-of", "data-step"]]}, shapes)
 
         # ---- 4. what is shown
         def at(text, *words):      # every word is there, in this order
@@ -489,7 +489,7 @@ def part_brief():
         box = a29.split('<li class="now">', 1)[-1].split('<li class="nx">', 1)[0]
         check("a to-do: the timeline, then the box with Answer on top, the question, the recommendation, the risk, then the step form and Done",
               "Your to-do" in box and at(box, "replyword29", "briefq", "briefreco", "briefrisk", "<form", 'value="done"'), a29)
-        check("…the form is the item page's, once", [f["kind"] for f in d29.forms] == [["data-step"]], d29.forms)
+        check("…the form is the item page's, once", [f["kind"] for f in d29.forms] == [["data-of", "data-step"]], d29.forms)
         nx = a29.split('<li class="nx">', 1)[-1].split("</ol>", 1)[0]
         check("Next is the brief's Next (written After here)","Next" in nx and "it ends in 40 seconds." in nx, a29)
         early = fold_of(a29, "4 earlier")[1]

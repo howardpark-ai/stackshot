@@ -80,3 +80,4 @@ body::after{content:"";display:none;position:fixed;top:0;right:calc(__PW__px - 1
 .phead{display:none}}
 __D2FACE__
 .istepabout{margin:8px 0 0}.istepabout summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--mut)}.istepabout .bpart{margin:6px 0 0}.istepabout .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut)}.istepabout .bpt{overflow-wrap:anywhere}
+.pheld{margin:0 0 14px;min-width:0}.pheld>.isent{margin:0 0 12px}.pheld .draft{margin:0}.pheld .dhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.pheld pre{white-space:pre-wrap;overflow-wrap:anywhere}

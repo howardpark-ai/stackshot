@@ -15,7 +15,7 @@ var mine=[],add=document.addEventListener;
 document.addEventListener=function(a,b,c){mine.push([a,b,c]);return add.call(document,a,b,c)};
 try{F._att=SalaAttach.create(row,{
 endpoint:F.getAttribute('action').replace(/\/answer$/,'')+'/files-up/'+encodeURIComponent(t),
-fetch:function(u,o){var n=o&&o.body&&o.body.name;return fetch(u+'?name='+encodeURIComponent(n||''),Object.assign({credentials:'same-origin'},o))},
+fetch:function(u,o){var n=o&&o.body&&o.body.name;return fetch(u+'?name='+encodeURIComponent(n||''),Object.assign({credentials:'same-origin'},o)).then(function(r){if(n&&r.clone)r.clone().json().then(function(d){if(d&&d.name)(F._names=F._names||{})[d.name]=n},function(){});return r})},      // the file's own name, kept for a pull's set-aside note (pull.js)
 limits:{perFile:10*MB,perImageSource:5*MB,maxFiles:4,totalBytes:100*MB},
 t:T,chipsEl:chips,dropTarget:F,
 isBusy:function(){return F.hasAttribute('aria-busy')},

@@ -47,4 +47,8 @@ function heard(d){down=false;if(d.audit||d.rcv)document.dispatchEvent(new Custom
 Promise.resolve(seen(d.ts,d.v)).catch(function(){if(!out)down=true}).then(draw)}
 function lost(){down=true;draw();fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;down=false;w.stop();draw()}}).catch(function(){})}
 var w=ssWatch('@ROOT@/render-stamp?live=1',heard,lost);
+// a pull (ui/static/pull.js) drew the page's <main> from a newer read `D`: this script's stamps follow it, and a block outside <main> takes the same read
+document.addEventListener('stackshot:pulled',function(e){var D=e.detail,m=D.querySelector('meta[name="stackshot-rendered"]'),W=bl(D);if(!m)return;
+Object.keys(W).forEach(function(k){var o=document.getElementById(k),n=D.getElementById(k);if(o&&n&&V[k]!==W[k]&&!o.closest('main')&&!busy(o))swap(o,n);if(o&&o.closest('main'))V[k]=W[k]});
+R=+m.content;M.content=m.content;newer=false;down=false;tried=0;ss(KF,null);draw()});
 window.addEventListener('offline',function(){down=true;draw()})})();
