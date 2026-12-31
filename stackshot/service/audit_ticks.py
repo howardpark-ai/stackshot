@@ -796,9 +796,9 @@ def _owner_present_reader(now: float) -> "Callable[[str], bool]":
 
 
 def _vm_unseen(name: str, present: "Callable[[str], bool]") -> str:
-    """The one line a front pass says for the VM agents it left alone because the owner's typing there is not known, "" for none."""
+    """The one line a front pass says for the VM agents it left alone because typing there is not known, "" for none."""
     names = sorted(getattr(present, "unseen", ()))
-    return f"{name}: left alone, the owner's typing in a VM is not reported: {', '.join(names)}" if names else ""
+    return f"{name}: left alone, typing in a VM is not reported: {', '.join(names)}" if names else ""
 
 
 _PANE_IDLE = "idle"      # the snapshot's pane word of a pane that is not in a turn and takes a message at once; a `shell` pane (turn over, a background task running) has claude alive, and `sleeping` is held; neither is counted as a started turn here, whatever a wake sent to `shell` may do (fleet_events.awake sends it)

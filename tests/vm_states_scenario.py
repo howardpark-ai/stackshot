@@ -241,7 +241,8 @@ check("6 a mover told before it went unread is not told twice", woke == [] and s
 # ================================================================ 7. the front passes: the owner's typing in a VM is not known
 import threading
 def woken(gid, owner, note, tag="wake", result=None):
-    sent.append((owner, note)); result.update(ok=True, why="")
+    sent.append((owner, note))
+    if result is not None: result.update(ok=True, why="")
     th = threading.Thread(target=lambda: None); th.start()
     return th
 at._telling.tell_woken = woken
