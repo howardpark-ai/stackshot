@@ -305,6 +305,13 @@ cmd = ""
     s = fast("repo-check-missing", other=TOML.replace('["suites", "lint"]', '["suites", "web"]').replace("checks_s = 2700", "checks_s = 120"))
     check("repo: every check of tests_check must be reported", s["rc"] != 0 and not enqueues(s), (s["rc"], s["log"]))
 
+    # ---------------------------------------------------------------- [release] review_verdicts of the releasing box, read by the engine's package (the released folder has none)
+    s = fast("repo-verdicts-off", other=TOML, gate_refuse="23")
+    check("repo: review_verdicts off asks the server nothing", s["rc"] == 0 and bool(enqueues(s)) and not exists(s, "gate.log"), (s["rc"], read(s, "gate.log"), s["log"]))
+    for name, value in (("on", "on"), ("unreadable", "crash")):
+        s = fast(f"repo-verdicts-{name}", other=TOML, gate_refuse="23", verdicts=value)
+        check(f"repo: review_verdicts {name} asks the server, and no PASS refuses", s["rc"] != 0 and nothing(s) and "--other --server" in read(s, "gate.log"), (s["rc"], read(s, "gate.log"), s["log"]))
+
     # ---------------------------------------------------------------- the queue, the unit and its copy of the engine
     q = scenario("repo-queue", raw=["queue", "23"], units="", other=TOML)
     args = read(q, "started-args")
@@ -553,6 +560,19 @@ done"""
     HELD = QUIET.replace('cmd = "./deploy.sh"\n', 'cmd = "./deploy.sh"\nhold_until_resume = true\n', 1)
     s = fast("repo-quiet-held", other=HELD, merge="ok", changed="nothing", files={"releases/deploy.paused": "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"})
     check("quiet: a release held by a deploy pause is reported", s["rc"] == 1 and not s["deploys"] and "FAILED at deploy paused" in s["msg"], (s["rc"], s["msg"]))
+
+    # ---------------------------------------------------------------- the merge-only mode, another repository
+    SALA = HELD.replace('cmd = "./deploy.sh"\n', 'cmd = "./deploy.sh"\nafter_cmd = "touch after-ran"\n', 1)
+    held = {"releases/deploy.paused": "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"}
+    s = fast("repo-merge-only", other=SALA, merge="ok", merge_only="on", files=held)
+    check("merge-only, salamander: ends at the merge: no deploy, no after_cmd, the deploy pause neither stops it nor is touched, no wait for main", s["rc"] == 0 and not s["deploys"] and not s["sysrun"] and "run list" not in s["gh"]
+          and "done: merged, not deployed from here: this repository's merged, green main goes live by itself from the operations side" in s["log"] and "--merged" not in s["log"] + s["msg"] and exists(s, "releases/deploy.paused") and not exists(s, "releases/queue.paused") and "FAILED" not in s["log"], (s["rc"], s["out"], s["log"][-900:]))
+    for name, kw in (("path", dict(pickfiles="lib/x.py,web/Migrations/001.py")), ("sql-file", dict(pickfiles="schema.sql")), ("schema-line", dict(extra={"RT_PRDIFF": "+CREATE TABLE IF NOT EXISTS t (k);"}))):
+        s = fast("repo-merge-only-db-" + name, other=SALA, merge="ok", merge_only="on", **kw)
+        check(f"merge-only, salamander: a database change ({name}) is refused before the merge", s["rc"] != 0 and "FAILED at database" in s["log"] and "enqueued" not in s["log"] and "pr merge" not in s["gh"] and not s["deploys"], (s["rc"], s["log"][-900:]))
+    for slug in ("example-owner/other", "someone-else/salamander"):
+        s = fast("repo-merge-only-refused-" + slug.split("/")[0], other=SALA, merge="ok", merge_only="on", other_slug=slug)
+        check(f"merge-only: --repo {slug} is refused and nothing is merged", s["rc"] != 0 and "merges salamander only" in s["out"] and "pr merge" not in s["gh"] and "enqueue" not in s["gh"] and not s["deploys"], (s["rc"], s["out"], s["gh"]))
 
     # ---------------------------------------------------------------- the engine's own repository
     own =pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-self-")); dirs.append(own)

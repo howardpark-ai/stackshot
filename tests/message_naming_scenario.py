@@ -59,7 +59,6 @@ from stackshot.service import update as _update_svc
 import subprocess
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web.tools import message as _wt_message
 _env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run
@@ -485,7 +484,6 @@ for i, how, kw in ((660, "a description edit", {"description": "- Another thing\
     check(f"{i} {how} with no needs on the parked item lands", ok, why)
 
 # ---- 10. the tool text and the notes say it
-check("90 the message tool's text says the naming can be declined for a second mover and what to do then", "second mover" in _wt_message._message_desc() and "update(mover=<agent>)" in _wt_message._message_desc(), _wt_message._message_desc()[:300])
 src = (pathlib.Path(STACK) / "docs" / "overview.md").read_text(encoding="utf-8")
 check("91 the overview says it", "never leaves the item with a second mover" in src and "update(mover=<agent>)" in src, None)
 

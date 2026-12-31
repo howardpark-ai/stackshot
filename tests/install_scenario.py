@@ -948,8 +948,10 @@ files = sorted(p.name for p in tdir.iterdir() if p.is_file())
 check("pairs, all wanted: exactly these unit files", rc == 0 and files == sorted(BASE + installed), (rc, files, out[-500:]))
 check("pairs, all wanted: exactly these systemctl calls, in order", writes(calls) == ENABLED + ARMED + ["--user enable --quiet stackshot-puller.service"], writes(calls))
 templates = {p.name[:-len(".in")] for p in pathlib.Path(STACK, "units").glob("*.timer.in")}
-check("pairs: every timer template of units/ is installed when everything is wanted, and no other timer (the table of install.sh and units/ agree)",
-      templates == {f for f in files if f.endswith(".timer")}, (sorted(templates), files))
+# a system timer that root alone puts in place (tools/deploy_timer_install.sh, docs/deploy-timer.md): install.sh, which the login runs for its own user units, must never install it
+ROOT_ONLY = {"stackshot-deploy-timer.timer"}
+check("pairs: every timer template of units/ but the root-only ones is installed when everything is wanted, and no other timer (the table of install.sh and units/ agree)",
+      templates - ROOT_ONLY == {f for f in files if f.endswith(".timer")} and ROOT_ONLY <= templates, (sorted(templates), files))
 check("pairs: every timer template has its service template", all(pathlib.Path(STACK, "units", t[:-len(".timer")] + ".service.in").is_file() for t in templates), sorted(templates))
 for u in installed: (tdir / u).write_text("stale\n")
 rc, out, calls = units(on, "--restart", env=TH)

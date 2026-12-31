@@ -54,6 +54,26 @@ def may_answer(meta: dict[str, Any], member: str) -> bool:
     return _steps.takes_part(meta, member) if step else member == _model.item_person(meta).name
 
 
+def theirs(meta: dict[str, Any], member: str, agents: tuple[str, ...] = ()) -> bool:
+    """Is the item `member`'s, alone or with others: False only when it is some other member's alone. A standing question is asked_member's unless `member` has an open step; else a member who is the
+    mover; else whoever had a step on the checklist or decided on it (what a closed item keeps); else the item's member (model.item_person), who is also the fallback of an item that names nobody,
+    so the `agents` it came from and went to are asked too: all of them another member's makes it that member's."""
+    if not many() or member in _steps.open_members(meta):
+        return True
+    if pick := pick_of(meta):
+        return pick == member
+    if (mover := _members.person_of(_states.clean(meta.get("mover")))) is not None:
+        return mover.name == member
+    had = {w for w in _steps.member_rows(meta)[2] if w}
+    had |= {p.name for p in _members.members() for a in meta.get("answers") or [] if isinstance(a, dict) and a.get("kind") != AnswerKind.COMMENT and said_by(a, p.name)}
+    if had:
+        return member in had
+    if _model.item_person(meta).name != member:
+        return False
+    whose = {p.name for a in agents if (p := _members.agent_member(a)) is not None}
+    return not whose or member in whose
+
+
 def pick_of(meta: dict[str, Any]) -> str:
     """The member whose pick the item waits for, on a board of several members: asked_member while a question stands on it (a decision need with its ask or options), else ""."""
     if not many() or "decision" not in _needs_kinds(meta) or not (meta.get("ask") or meta.get("options")):

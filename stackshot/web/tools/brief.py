@@ -5,10 +5,8 @@ import datetime as dt
 import json
 import re
 import time
-from typing import Annotated
 
 from fastmcp.exceptions import ToolError
-from pydantic import Field
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg, instance as _inst
@@ -24,7 +22,7 @@ from stackshot.web.tools import get as _get, notes as _notes, text as _wttext
 from stackshot.web.tools.text import _lead, load_text, _READS
 from stackshot.model.item import is_completed, is_open, meta_of
 
-_T = load_text("brief", {"BOARD_URL": str(_inst.BOARD_URL)})
+_T = load_text("brief")
 
 COMPLETED_MAX = 100      # rows of the completed list: one call never overflows a session's context
 REPLY_MAX = 700_000      # the most the reply takes, counted as JSON with non-ASCII escaped (the widest an encoding makes it): an MCP proxy refuses a reply event over 1 MiB (1,048,576 bytes)
@@ -138,7 +136,7 @@ _BRIEF_DESC = (
 )
 
 
-def stackshot_brief(completed_since: Annotated[str, Field(description=_T.param("completed_since"))] = "") -> str:
+def stackshot_brief(completed_since: str = "") -> str:
     if completed_since.strip():
         _oauth._who()
         return _completed_text(completed_since)

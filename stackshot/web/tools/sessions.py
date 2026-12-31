@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import cloud as _cloud, config as _cfg
 from stackshot.fleet import clients as _clients, fleet as _fleet, liveness as _lv, sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
-from stackshot.service import member_scope as _scope, telling as _telling
+from stackshot.service import member_scope as _scope, session_state as _state, telling as _telling
 from stackshot.web.auth import admin as _admin, oauth as _oauth
 from stackshot.web.tools.text import ZONE, _lead, load_text, _READS
 
@@ -16,7 +17,7 @@ _fleet_names = None      # set by register: the server's own, looked up at each 
 
 
 OPERATOR = str(_cfg.get("fleet", "operator_label") or "operator session")
-_T = load_text("sessions", {"OPERATOR": OPERATOR})
+_T = load_text("sessions")
 
 
 def _machine_states() -> dict[str, str]:
@@ -28,25 +29,44 @@ def _machine_states() -> dict[str, str]:
         return {}
 
 
+def _report(vm: dict | None, name: str, now: float, running: bool) -> str:
+    """The end of a session's row on a VM that reports (service/session_state.py), "" for a row on any other machine; `name` is case-folded. A session the newest report leaves out reads "no report", and an old report
+    says only that there is no newer one: neither ever says an earlier state. A row that reads not running gets no state."""
+    if vm is None:
+        return ""
+    def when(at: float) -> str:
+        return f"{dt.datetime.fromtimestamp(at, ZONE):%m-%d %H:%M %Z}"
+    said = vm["sessions"].get(name)
+    if said is None or (now - vm["at"] > _state.STALE_S and not running):
+        return " · no report"
+    if now - vm["at"] > _state.STALE_S:
+        return f" · no report since {when(vm['at'])}"
+    since = "since unknown" if said["since"] is None else f"since {when(said['since'])}"
+    return f" · VM reports {said['activity']} ({since}), mode {said['mode']}, window {said['window']}"
+
+
 def stackshot_sessions(name: str = "") -> str:
     who = _oauth._who()
     held = _scope.restricted(who)
     if held:
         _admin.log_refusal(who, "sessions")
-    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if held else None, links=not _scope.held_member(who))
+    return _sessions_listing(name.strip().lower(), only=_scope.own_names() if held else None, links=not _scope.held_member(who),
+                             reports=_state.reported() if _state.read_by(who) else None)
 
 
 _ROLE_LABEL = {"front": "front agent", "back": "background agent"}
 
 
-def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None, links: bool = True) -> str:
+def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str] | None = None, links: bool = True, reports: dict | None = None) -> str:
     """The sessions tool's answer. A session the view holds as gone is listed while it is still expected back (gone for less
     than the grace, "not running now") or while an open board item names it as mover ("not running", kept for its items); a
     session the fleet tool marks asleep (no process, its pane stays, a message wakes it) is listed as "sleeping" for as long as it is;
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
     identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
     personal board lists the whole fleet. `only` (a member who is no admin of the instance, member_scope): the names of this board's own sessions, and nothing else is
-    listed, on any board: no operator, no cloud mover (no roster says whose it is), no "Machines:" block and no machine on a session's row. `links` False (a member who is no admin): each name with no link. `now` is for tests."""
+    listed, on any board: no operator, no cloud mover (no roster says whose it is), no "Machines:" block and no machine on a session's row. `links` False (a member who is no admin): each name with no link. `reports`
+    (the board's owner alone, service/session_state.py): with it, a name with a running session has no row for a gone one, a session on a VM that reports ends its row with what the newest report says of it; a name in a fresh report, and a board agent the server records a VM for, has a row whether or not a puller reports it
+    (its row is not "not running", and a name with no row gets one here alone, which makes nothing). `now` is for tests."""
     states = _machine_states() if only is None else {}
     names = _fleet_names()
     shared = only is not None or _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
@@ -95,26 +115,60 @@ def _sessions_listing(q: str = "", now: float | None = None, only: frozenset[str
             rows.append((nm.lower(), f"- {nm} — {ci['url']} · {'claude.ai chat' if ci['chat'] else 'cloud'}{role(o, str(nm))}"))
     for o in [x for x in owners if _sr.is_perm_id(x)]:        # a mover stored as a permanent id is its session's transcripts and names too
         owners.update(_sr.transcripts(o)); owners.update(_sr.names_of(o))
-    for sid, v in _sessions_index().items():
-        if not v.get("name") or (q and q not in v["name"].lower()) or (only is not None and (v["name"] not in only or not _scope.own(sid))):
+    now = time.time() if now is None else now
+    carries = reports is not None                  # every rule of one row per session is for who is shown reports: any other answer is one row per heartbeat row
+    known = _state.known_vms() if carries else {}
+    reports = {**{L: {"at": 0.0, "sessions": {}} for _, L in known.values()}, **(reports or {})}      # a VM with no report yet says nothing of any session
+    # (machine, case-folded name) of every session a fresh report lists and this view may show → the name as reported
+    fresh = {(L, n): s["name"] for L, vm in reports.items() if now - vm["at"] <= _state.STALE_S
+             for n, s in vm["sessions"].items() if (not q or q in n) and (only is None or s["name"] in only)}
+    index = list(_sessions_index().items())
+    marked = [(sid, v, sid in owners or v["name"] in owners) for sid, v in index if v.get("name")]      # the mover of an open item of this board
+    # with reports, a mover's name and not only the transcript the item stores: the running session of that name is the one listed
+    kept = {v["name"] for _, v, mover in marked if mover} if carries else set()
+    found = []
+    for sid, v, mover in marked:
+        if (q and q not in v["name"].lower()) or (only is not None and (v["name"] not in only or not _scope.own(sid))):
             continue
-        held = sid in owners or v["name"] in owners          # the mover of an open item of this board
-        if shared and not (role(v["name"], sid) or held):      # on a shared board: an agent this board's project record lists, or the mover of one of its open items
+        key = (v.get("machine"), v["name"].casefold())
+        held, said = mover or v["name"] in kept, key in fresh          # said: in its VM's fresh report
+        if shared and not (role(v["name"], sid) or held or said):      # on a shared board: an agent this board's project record lists, or the mover of one of its open items
             continue
         if _lv.sleeping(v):                       # no process, its pane stays: a message wakes it
             at = _lv.ts(_lv.sleeping(v))
             tag = f" · sleeping{f' since {dt.datetime.fromtimestamp(at, ZONE):%m-%d %H:%M %Z}' if at else ''} (asleep until a message wakes it)"
-        elif _lv.running(v):
+        elif _lv.running(v) or said:
             tag = ""
         elif _lv.present(v, now):                 # gone for less than the grace: a pane being relaunched, or just retired
             tag = " · not running now (relaunching, or retired; shown as last known)"
-        elif held:   # an identity record the board still needs: say so, with its last sign of life
-            tag = f" · not running (last seen {dt.datetime.fromtimestamp(_clients._ts(v.get('seen')), ZONE):%m-%d %H:%M %Z}; kept as the mover of open items)"
+        elif held or (key[0] in reports and role(v["name"], sid)):   # an identity record the board still needs, or its agent on a reporting VM: say so, with its last sign of life
+            tag = f" · not running (last seen {dt.datetime.fromtimestamp(_clients._ts(v.get('seen')), ZONE):%m-%d %H:%M %Z}{'; kept as the mover of open items' if held else ''})"
         else:
             continue
+        found.append((_lv.running(v), said, _clients._ts(v.get("seen")), key, sid, v, tag))
+    running = {key[1] for up, _, _, key, *_ in found if up}
+    reported_names = {n for _, n in fresh}
+    placed: set = set()                            # (machine, name) and name of the rows made
+    for up, said, _, key, sid, v, tag in sorted(found, key=lambda f: f[:3], reverse=True):      # running first, then reported, then latest seen
+        if carries and not up and (key[1] in running or (key in placed if said else key[1] in placed or key[1] in reported_names)):
+            continue
+        placed.update((key, key[1]))
         box = f" · {names.get(v.get('machine', ''), v.get('machine', ''))}" if only is None else ""
         link = f" — {v.get('url') or '(no link now)'}" if links else ""      # a member opens no session: the name alone
-        rows.append((v["name"].lower(), f"- {v['name']}{link}{box}{role(v['name'], sid)}{tag}"))
+        rows.append((v["name"].lower(), f"- {v['name']}{link}{box}{role(v['name'], sid)}{tag}{_report(reports.get(key[0] if up or key[1] not in known else known[key[1]][1]), key[1], now, up)}"))
+    for key, name in fresh.items():               # a session only its VM's report knows: a row of this listing and nothing else
+        if key in placed or key[1] in running:
+            continue
+        box = f" · {names.get(key[0], key[0])}" if only is None else ""
+        link = " — (no link now)" if links else ""
+        rows.append((key[1], f"- {name}{link}{box}{role(name)}{_report(reports[key[0]], key[1], now, True)}"))
+    listed = running | {n for n in placed if isinstance(n, str)} | {n for _, n in fresh}
+    for folded, (name, L) in known.items():       # a board agent with a known VM and no row: listed all the same, never missing
+        if folded in listed or (q and q not in folded) or (only is not None and name not in only) or not role(name):
+            continue
+        box = f" · {names.get(L, L)}" if only is None else ""
+        link = " — (no link now)" if links else ""
+        rows.append((folded, f"- {name}{link}{box}{role(name)}{_report(reports[L], folded, now, True)}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
     out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")

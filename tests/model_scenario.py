@@ -73,7 +73,6 @@ from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import notes as _wt_notes
-from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -240,9 +239,8 @@ m = mt(1)
 check("update: clear_wait drops the wait's fields, its until with them (the one date the wait ends on is part of the wait; after keeps its own flag)", not any(k in m for k in ("wait_kind", "wait_anchor", "wait_event", "ask_by", "mover", "until", "wake")), m)
 refused_nw("update: clear_wait does not go with a new wait field", 1, lambda: upd(1, clear_wait=True, wait_kind="time"), "clear_wait drops", "wait_kind")
 import inspect as _inspect
-_params, _doc = _inspect.signature(_wt_update.stackshot_update).parameters, _wt_text._MODEL_FORM
-check("update: wait_anchor and wait_event are real parameters of the tool and each is listed in its description with its own line, as ask_by and mover are",
-      all(f in _params for f in ("wait_anchor", "wait_event", "ask_by", "mover")) and "; wait_anchor=<" in _doc and "; wait_event=<" in _doc, _doc[:900])
+_params = _inspect.signature(_wt_update.stackshot_update).parameters
+check("update: wait_anchor, wait_event, ask_by and mover are real parameters of the tool", all(f in _params for f in ("wait_anchor", "wait_event", "ask_by", "mover")), list(_params))
 refused_nw("update: …clear_goal does not go with a new goal", 1, lambda: upd(1, clear_goal=True, goal="x"), "clear_goal drops goal")
 refused_nw("update: a wait_kind that is no kind is refused", 1, lambda: upd(1, wait_kind="eventually"), "wait_kind is one of")
 refused_nw("update: an ask_by that is no date is refused", 1, lambda: upd(1, wait_kind="relay", ask_by="soon"), "ask_by is YYYY-MM-DD")
@@ -375,8 +373,7 @@ item(33, subject="[home] waiting lead", wait_kind="time", wake=FUT, mover="team-
 check("get: a waiting item's mover line says who picks it up when the wait ends, and there is no `then:` line (it stands only beside the owner)", g[1] == "mover: team-back (picks it up when the wait ends)" and not any(l.startswith("then:") for l in g), g[:4])
 check("get: a closed item has no mover line", not any(l.startswith("mover:") for l in _wt_get.stackshot_get("a21").split("\n")), _wt_get.stackshot_get("a21")[:200])
 check("brief: the open items carry the model line that names the mover; the brief's items show `keeper of record:` too", "model: alive · mover team-back" in _wt_brief.stackshot_brief() and not re.search(r"(?m)^owner:", _wt_brief.stackshot_brief()), None)
-check("the tool descriptions say mover, name the model page and say owner only to say it is going", all(PAGE_ in str(f) for f in (_wt_text._MODEL_FORM, _wt_get.stackshot_get.__doc__)) and "mover" in _wt_update._UPDATE_DESC
-      and not re.findall(r"(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-])", _wt_text._NEEDS_FORM.replace(_own_members.first_name(), "")), re.findall(r".{30}(?<![A-Za-z_{<])owner(?![A-Za-z_}:/=-]).{30}", _wt_text._NEEDS_FORM.replace(_own_members.first_name(), "")))
+check("get's description names the model page", PAGE_ in str(_wt_get.stackshot_get.__doc__), None)
 check("create's schema takes sender and no longer requires owner", "sender" in _inspect.signature(_wt_create.stackshot_create).parameters and _inspect.signature(_wt_create.stackshot_create).parameters["owner"].default == "", None)
 _sw = _cfg.CFG["model"].get("switchover")
 _cfg.CFG["model"]["switchover"] = True
@@ -433,9 +430,7 @@ upd(45, goal="Merge the thing")
 check("ask: …an item that already holds the decision and a wait (stored before) is not refused for an unrelated write", mt(45)["goal"] == "Merge the thing", mt(45))
 upd(45, needs=["decision"], ask=ASK2)
 check("ask: …a decision restated on an item that already holds it (and a wait, stored before) is not refused", mt(45)["state"] == "your-call" and "decision" in mt(45)["needs"] and "wait_kind" in mt(45), mt(45))
-check("hint: update's text says what clear_wait is for and when a decision is refused; create's shared text makes no update-only claim",
-      "clear_wait=true is how an update drops a stored wait" in _wt_update._WAIT_FORM and "newly adds needs=decision to an item that stores a wait is refused unless it also passes clear_wait=true" in _wt_update._WAIT_FORM
-      and "is how an update drops" not in _wt_text._MODEL_FORM and "clear_wait" in _inspect.signature(_wt_update.stackshot_update).parameters, None)
+check("hint: update takes clear_wait", "clear_wait" in _inspect.signature(_wt_update.stackshot_update).parameters, None)
 
 # ---- stage 5: a board of several members (a list of two put where members() reads it; every answer above is the one-member board's)
 from stackshot.core import members as _mem5

@@ -23,6 +23,7 @@ from typing import Any
 from stackshot.core import vouches as _vouches
 from stackshot.fleet import caller_keys as _keys
 from stackshot.model import holders as _holders
+from stackshot.service import member_scope as _scope
 
 VERB = "said-vouch"
 KEY_LABEL = "sala"          # the label of the key sala enrolled: `sala` itself or `sala-<more>`
@@ -30,13 +31,14 @@ NOT_SALA = ("refused: only sala's own key may vouch: the call must carry a pass 
             "and `sender` must be that key's label or start with it and a `-`; a machine token or a plain connector vouches for nothing")
 
 
-def sala_key(machine: str) -> bool:
+def sala_key(machine: str, by_name: bool = False) -> bool:
     """Does the call carry the pass of the approved key sala enrolled: a pass whose key is approved now (a revoke is in force at once), whose label is `sala` or starts with `sala-`, that is not the sign-in key
-    (caller_pass.sign_in_only) and that is no member's (caller_pass.held). The one check every verb that is sala's alone makes."""
+    (caller_pass.sign_in_only) and that is no member's (caller_pass.held). The one check every verb that is sala's alone makes.
+    `by_name`: the pass is one minted at the board's own name, where every caller is held to the board's own (member_scope._board_only), so only a member's key counts as held there."""
     from stackshot.service import caller_pass as _caller_pass      # here, not at the top: caller_pass reaches the write path, which reads this module's `entry` through gates
     entry = _keys.lookup_approved(machine[len(_caller_pass.MACHINE_PREFIX):]) if _caller_pass.is_pass(machine) else None
     label = str((entry or {}).get("sender") or "")
-    return bool(entry) and (label == KEY_LABEL or label.startswith(KEY_LABEL + "-")) and not _caller_pass.sign_in_only(machine) and not _caller_pass.held(machine)
+    return bool(entry) and (label == KEY_LABEL or label.startswith(KEY_LABEL + "-")) and not _caller_pass.sign_in_only(machine) and not (_scope.held_member(_scope.MACHINE + machine) if by_name else _caller_pass.held(machine))
 
 
 def _sala_pass(machine: str, sender: str) -> bool:

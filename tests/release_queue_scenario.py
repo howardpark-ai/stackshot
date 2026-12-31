@@ -1301,4 +1301,36 @@ glog = (s["dir"] / "releases/pr-25.log").read_text() if (s["dir"] / "releases/pr
 check("second review: a group PR whose head moved after its check is not handed to the merge queue; the other goes on", [c for c in s["mq"] if c.startswith("mq add")] == ["mq add 23 --repo example-owner/stackshot"]
       and "is not the one that was checked (1111111, now 2222222)" in glog and s["deploys"] == [M1] and "25" not in s["queue"], (s["rc"], s["mq"], glog, s["deploys"], s["queue"], s["log"][-600:]))
 
+def gate_lines(s): return [l.split() for l in (s["dir"] / "gate.log").read_text().splitlines()] if (s["dir"] / "gate.log").exists() else []
+# [release] review_verdicts on, a group: `salamander mq add` takes no head and nothing gates again, so every merged commit is judged before the deploy
+s = grp("on-group-review-on", verdicts="on", fplist=f"{M2},{M1}")
+check("second review, group: each PR is judged before the hand-over and again with its own merge commit before the one deploy", s["rc"] == 0 and s["deploys"] == [M2]
+      and {(l[0], l[4]) for l in gate_lines(s) if "--merged" in l} == {("23", M1), ("25", M2)}, (s["rc"], gate_lines(s), s["log"][-900:]))
+s = grp("on-group-review-fail-queued", verdicts="on", fplist=f"{M2},{M1}", gate_alarm="25", gate_merged_only="1")
+check("second review, group: a FAIL that came while queued stops the deploy of the whole tree and pauses the release queue", s["rc"] != 0 and not s["deploys"] and s["paused"] and "FAILED at second review" in prlog(s, 25), (s["rc"], s["deploys"], s["paused"], s["log"][-900:]))
+s = grp("on-group-review-ff-head", verdicts="on", prstate=f"23=MERGED#{H1},25=OPEN", mq_prs=f"25=merged@{M2[:7]}", landing=f"{H1}={M2}/{M1}", fullshas=f"{M1},{M2},{H1}", fplist=f"{M2},{M1}", files=QF(["23", "25"], started=["23"]))
+check("second review, group: a PR merged already that reads head:<oid> is judged on the commit that brought it in", s["rc"] == 0 and s["deploys"] == [M2]
+      and ["--merged", M1] in [l[3:5] for l in gate_lines(s) if l[0] == "23"], (s["rc"], gate_lines(s), s["log"][-900:]))
+s = grp("on-group-review-off", gate_alarm="25", gate_merged_only="1")
+check("second review, group, switch off: two calls of three words, nothing judged after the merge", s["rc"] == 0 and s["deploys"] == [M2] and [len(l) for l in gate_lines(s)] == [3, 3], (s["rc"], gate_lines(s)))
+
+# ---- the merge-only mode (release.sh, root's merge-only file): a release on a machine that cannot deploy ends at its merge
+s = scenario("merge-only", merge="ok", merge_only="on", files=QF(["23", "25"], started=["23"]), units="")
+check("merge-only: the release ends at the confirmed merge: no deploy, no look at main's run, one done line that says who deploys",
+      s["rc"] == 0 and not s["deployed"] and "run list" not in s["gh"] and "done: merged, not deployed from here: the server's deploy timer deploys" in s["log"] and "not deployed and not live" in s["msg"], (s["rc"], s["log"][-900:], s["msg"]))
+check("merge-only: the queue goes on and is not paused, and nothing is claimed live", not s["paused"] and s["queue"] == ["25"] and s["started"] == ["25"] and not s["released"] and "--release green" not in s["msg"], (s["queue"], s["started"], s["released"], s["msg"]))
+done_line = next((l.split("Z ", 1)[1] for l in s["log"].splitlines() if "Z done: " in l), "")
+sys.path[:0] = [STACK, os.path.join(STACK, "tools")]
+import deploy_timer, release_speed_report
+from stackshot.core import release_stage
+check("merge-only: neither the speed report nor the stage reader takes its done line as live", bool(done_line) and not release_speed_report.DONE.match(done_line) and release_speed_report.DONE.match("done: abc1234, restarted nothing")
+      and not any(rx.match(done_line) and key == "deployed" for rx, key in release_stage._LINES), done_line)
+for name, kw in (("the file says off", {"merge_only": "off"}), ("the file is not root's", {"merge_only": "on", "merge_only_owner": os.getuid() + 1}), ("only a variable says so", {"extra": {"MERGE_ONLY_FILE": "/dev/null", "MERGE_ONLY_OWNER": str(os.getuid())}})):
+    s = scenario("merge-only-not-" + name.split()[-1].replace("'", ""), merge="ok", pickfiles="stackshot/registry/db.py", **kw)
+    check(f"merge-only is off when {name}: a PR that changes a database is merged and deployed as before", s["rc"] == 0 and s["deployed"], (s["rc"], s["log"][-900:]))
+for path in deploy_timer.DB_PATHS:
+    path = path.replace("*", "0001.sql")
+    s = scenario("merge-only-db-" + path.rsplit("/", 1)[1].split(".")[0], merge="ok", merge_only="on", pickfiles="README.md," + path)
+    check(f"merge-only: a PR that changes {path} is refused before the merge", s["rc"] != 0 and "FAILED at database" in s["log"] and "enqueued" not in s["log"] and "pr merge" not in s["gh"] and not s["deployed"], (s["rc"], s["log"][-900:]))
+
 finish()

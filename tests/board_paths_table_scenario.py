@@ -155,6 +155,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "anchors-hub": p_hub,
     "green-tick-anchors": p_green_anchors,
     "roles-roster": lambda: set(_boards.other_roles_by_board()) - {"main"},
+    "vm-sessions": p_listing,
     "projects-other": p_projects,
     "autospawn-load": p_listing,
     "job-alert": p_listing,
@@ -176,6 +177,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "decision-time": [("tools/decision_time_report.py", "boards.listing()")],
+    "vm-sessions": [("stackshot/fleet/vm_sessions.py", "_boards.listing()")],
     "crossing-report": [("stackshot/tools/crossing_report.py", "_boards.listing()")],
     "client-boards-read": [("stackshot/service/outside_reads.py", "_boards.listing()")],
     "minute-runner": [("install.sh", "boards.board_units()")],

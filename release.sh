@@ -12,6 +12,7 @@
 #   - For several PRs, queue them: `release.sh queue N [N...]`.
 #   - A PR whose branch is behind main is not touched: the merge queue builds it on main's tip.
 #   - Auto mode also refuses a loop of release.sh runs.
+#   - Where root's /etc/vm-bot-box reads `on`, a release ends at its merge and deploys nothing (THE MERGE-ONLY MODE).
 #
 #   ./release.sh <pr> [--recycle | --no-recycle]   start the release; prints the unit and the log path
 #   ./release.sh --merged <pr>                     release a PR that is merged already, and stop if it is not
@@ -95,6 +96,27 @@ own_state() {   # $1 = a folder: 0 when it is a state folder of the engine's own
     local d; d="$(realpath -m -- "$1")"
     [ "$d" = "$(realpath -m -- "$ENGINE_STATE")" ] || [ "$d" = "$(realpath -m -- "$HOME/.local/state/stackshot/releases")" ]
 }
+# THE MERGE-ONLY MODE (docs/release.md): on a machine that cannot deploy, a release ends at its confirmed merge. Only root's file switches it; both values are set here, so no variable of a session does
+MERGE_ONLY_FILE=/etc/vm-bot-box; MERGE_ONLY_OWNER=0
+merge_only() { [ "$(stat -c %u "$MERGE_ONLY_FILE" 2>/dev/null)" = "$MERGE_ONLY_OWNER" ] && [ "$(cat "$MERGE_ONLY_FILE" 2>/dev/null)" = on ]; }
+merge_only_repo() {   # merge-only with --repo: 0 for the one other repository this mode knows a database rule for, salamander of the engine's own owner
+    local own; own="$(cd "$LIVE_ENGINE" && git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
+    [ -n "$own" ] && [ "$REPO" = "${own%/*}/salamander" ]
+}
+db_refusal() {   # merge-only: $1 = the PR. Prints why it cannot be merged from here: it changes a database, or what it changes cannot be read; nothing otherwise. The engine's own: tools/deploy_timer.py DB_PATHS. salamander: a migration, backfill or .sql path, or an added or removed schema statement
+    trace "fn db_refusal"
+    local files f
+    files="$(gh api "repos/$REPO/pulls/$1/files?per_page=100" --paginate --jq '.[] | .filename, .previous_filename // empty')" && [ -n "$files" ] || { echo "the PR's changed files cannot be read, so a database change cannot be ruled out"; return 0; }
+    while IFS= read -r f; do
+        if [ -n "$OTHER" ]; then case "${f,,}" in *migrat*|*backfill*|*.sql*) ;; *) continue ;; esac
+        else case "$f" in stackshot/registry/migrations/*|stackshot/service/migrations.py|stackshot/service/canvas_migrate.py|stackshot/registry/db.py) ;; *) continue ;; esac; fi
+        echo "the PR changes a database ($f), which is not merged from a machine that cannot deploy"; return 0
+    done <<< "$files"
+    [ -n "$OTHER" ] || return 0
+    files="$(gh pr diff "$1" --repo "$REPO")" && [ -n "$files" ] || { echo "the PR's diff cannot be read, so a database change cannot be ruled out"; return 0; }
+    ! grep -qiE '^[+-].*\b((create|alter|drop)[[:space:]]+((virtual|temp|temporary|unique)[[:space:]]+)?(table|index|view|trigger)\b|pragma[[:space:]]+user_version)' <<<"$files" ||
+        echo "the PR adds or removes a database schema statement, which is not merged from a machine that cannot deploy"
+}
 cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it
 repo_config() {   # --repo, another repository: every setting is its release.toml's (a RELEASE_* variable still wins), and nothing falls back to what is right for the engine's own repository: a file that cannot be read stops here, and so does one that asks for a step the engine can only do for its own
     local want
@@ -124,11 +146,14 @@ repo_config() {   # --repo, another repository: every setting is its release.tom
     RELEASE_LIVE_CHECK=off   # the live check asks the board's own server whether a change is live
 }
 if [ -n "$OTHER" ]; then repo_config "$@"
+! merge_only || merge_only_repo || repo_stop "this machine cannot deploy, and with --repo it merges salamander only, the one other repository it has a database rule for: nothing was released" "$LOGDIR" "$@"
 else
 LOGDIR="$(python3 "$ENGINE/stackshot/core/config.py" state releases)"; mkdir -p "$LOGDIR"
 REPORT_TO="$(engine_py -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
 DEPLOY_SSH="$(engine_py -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
 fi
+# [release] review_verdicts of the releasing box's config (default off): "on" = the server is asked for its review verdicts too (tools/review_gate.py --server). Off, nothing of it runs. A config that cannot be read is on: it may only refuse more
+VERDICTS="$(cd "$ENGINE" && python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_review_verdicts", lambda: False)() else "")' 2>/dev/null)" || VERDICTS=on   # read by the engine's package: under --repo engine_py runs where there is none to import
 deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of release.toml, through tools/release_config.py. Each is off only when the file says so (ssh = "", a boolean false): a missing key and a file that cannot be read leave it on, as before the switch existed. They only switch: the host is the host file's [release] deploy_ssh
     local out
     SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
@@ -1993,6 +2018,7 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
 mq_host_mode() {   # prints off | shadow | on, or "bad: <why>". No host file is off. The file and the default folder are the ones salamander reads
     trace "fn mq_host_mode"
     [ "${HOST_MQ:-true}" = true ] || { echo off; return 0; }   # another repository ([merge] host_mq = false)
+    ! merge_only || { echo off; return 0; }   # merge-only: a group release deploys
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/mergequeue/${REPO//\//__}.toml"
     [ -e "$f" ] || { echo off; return 0; }
     python3 -c '
@@ -2458,11 +2484,49 @@ queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     hold_note
     q_locked queue_add_locked "$@"
 }
-review_gate() {   # $1 = the PR, $2 = its head commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff;
-                  # whatever it cannot read is refused). Its words, the reason of a refusal among them, come out on stdout. Another repository released through --repo is not asked: the list is this one's
+review_gate() {   # $1 = the PR, $2 = its head commit, $3 (a PR merged already) its merge commit. 0 when it may be released: tools/review_gate.py (a PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff;
+                  # whatever it cannot read is refused). Its words, the reason of a refusal among them, come out on stdout. Another repository released through --repo is not asked: the list is this one's.
+                  # With $VERDICTS on, a repository the server's [review_verdicts] repos names needs the server's PASS too (--repo and merged PRs included), and exit 3 of the gate raises an alarm
+    local out rc=0 to
     trace "fn review_gate"
-    [ -z "$OTHER" ] || return 0
-    python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
+    if [ -z "$VERDICTS" ]; then
+        [ -z "$OTHER" ] || return 0
+        python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" 2>&1 9>&-
+        return
+    fi
+    out="$(python3 "$ENGINE/tools/review_gate.py" "$1" "$2" "$REPO" ${3+--merged "$3"} ${OTHER:+--other} --server 2>&1 9>&-)" || rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out"
+    if [ "$rc" = 3 ]; then
+        tell "[release] ALARM: no usable review verdict for $REPO PR #$1, it is not released: $out"
+        to="$(engine_py -c 'from stackshot.core import config; print(config.get("review_verdicts", "alert_to", default="") or "")' 2>/dev/null)" || to=""
+        [ -z "$to" ] || REPORT_TO="$to" tell "[release] ALARM: no usable review verdict for $REPO PR #$1: $out"
+    fi
+    return "$rc"
+}
+# What still owes the second review ($VERDICTS on): one "PR commit" line per PR handed to a merge, the commit its head or its merge commit. Lines are only ever added; a commit that is live owes nothing, one a rollback took out owes it again
+review_owe() {   # $1 = the PR, $2 = the commit (head:<oid> reads as <oid>). Non-zero when it cannot be written
+    [ -n "$VERDICTS" ] && [ -n "${2#head:}" ] || return 0
+    grep -qxF "$1 ${2#head:}" "$LOGDIR/review-owed" 2>/dev/null || printf '%s %s\n' "$1" "${2#head:}" >> "$LOGDIR/review-owed"
+}
+review_merged() {   # $1 = a merged PR, $2 = its merge commit. A refusal pauses the release queue: the words are on stdout
+    local rc=0
+    review_gate "$1" "$(gh_head "$1")" "$2" || rc=$?
+    [ $rc = 0 ] || q_locked review_pause_locked "$1" >&2
+    return $rc
+}
+review_pause_locked() { [ -f "$QUEUE.paused" ] || printf '%s\n' "PR #$1 is merged and the second review refuses it, $(date -u +%FT%TZ)" > "$QUEUE.paused"; }
+review_before_deploy() {   # $1 = the commit about to be deployed: every owed commit it would bring live is judged again, this release's and earlier ones. 1 when one is refused, with the reason on stdout
+    [ -n "$VERDICTS" ] || return 0
+    local line n c land out seen=" "; local -a owed=()
+    [ ! -e "$LOGDIR/review-owed" ] || mapfile -t owed < "$LOGDIR/review-owed" || { echo "the list of commits that still owe the second review cannot be read"; return 1; }
+    for line in ${owed[@]+"${owed[@]}"}; do
+        n="${line%% *}"; c="${line#* }"
+        git merge-base --is-ancestor "$c" "$1" 2>/dev/null || continue
+        ! git merge-base --is-ancestor "$c" HEAD 2>/dev/null || continue
+        land="$(mq_landing "$c")"
+        [[ "$seen" != *" $n:$land "* ]] || continue; seen="$seen$n:$land "
+        out="$(review_merged "$n" "$land")" || { echo "$out (${c:0:7} is on main and owes the second review, so ${1:0:7} is not deployed; the list: $LOGDIR/review-owed)"; return 1; }
+    done
 }
 gh_head() {   # $1 = the PR: its head commit as GitHub says it now; empty when that cannot be read
     gh pr view "$1" --repo "$REPO" --json headRefOid 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&- | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefOid") or "")' 2>/dev/null
@@ -2789,7 +2853,18 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     done
     [ -z "$premerged" ] || pre_note="; $premerged had been merged by an earlier run of this group and went out with it"
     [ ${#merged_prs[@]} -eq 0 ] || q_fail=pause
-    if [ -z "$OTHER" ] && [ ${#addprs[@]} -gt 0 ]; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
+    if [ -n "$VERDICTS" ] && [ ${#merged_prs[@]} -gt 0 ]; then   # merged before this group started: judged before any other PR is merged on top
+        local mg_out i land
+        fetch_retry || fail "second review" "main cannot be fetched to judge what is merged already; nothing of this group was deployed"
+        for i in "${!merged_prs[@]}"; do
+            review_owe "${merged_prs[$i]}" "${shas[$i]}" || fail "second review" "the list of commits that still owe the second review cannot be written"
+            land="$(mq_landing "${shas[$i]#head:}")"
+            [ -n "$land" ] || continue   # not on main: lost below, and still owed
+            mg_out="$(review_merged "${merged_prs[$i]}" "$land")" || { q_fail=pause; fail "second review" "$mg_out (PR #${merged_prs[$i]} is merged; nothing of this group was deployed)"; }
+            [ -z "$mg_out" ] || gsay "$mg_out"
+        done
+    fi
+    if [ ${#addprs[@]} -gt 0 ] && { [ -z "$OTHER" ] || [ -n "$VERDICTS" ]; }; then   # the second review, for each PR on the head GitHub shows now: a refused one is dropped and the rest go on
         local mhead rg_out i kept=() checked=()
         for m in "${addprs[@]}"; do
             mhead="$(gh_head "$m")"
@@ -2800,7 +2875,9 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
         addprs=()
         for i in "${!kept[@]}"; do   # `mq add` takes no head: each is read again right before it, and one that moved since its check is not handed over
             m="${kept[$i]}"; mhead="$(gh_head "$m")"
-            if [ "$mhead" = "${checked[$i]}" ]; then addprs+=("$m")
+            if [ "$mhead" = "${checked[$i]}" ]; then
+                review_owe "$m" "$mhead" || { member_fail "$m" "second review" "the list of commits that still owe the second review cannot be written"; continue; }
+                addprs+=("$m")
             else member_fail "$m" "second review" "the PR's head is not the one that was checked (${checked[$i]:0:7}, now ${mhead:0:7}): queue the PR again"; fi
         done
     fi
@@ -2933,6 +3010,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     done
     [ -n "$M" ] || fail "merge commit" "the merge commits the queue reported (${uniq[*]}) are not in one line; merged, not live ($(deploy_by_hand "by hand"))"
     git merge-base --is-ancestor "$M" "$T" || fail "merge commit" "the merge commit ${M:0:7} is not in main's history (tip ${T:0:7}); merged, not live ($(deploy_by_hand "by hand"))"
+    for i in "${!merged_prs[@]}"; do review_owe "${merged_prs[$i]}" "${fulls[$i]}" || fail "second review" "the list of commits that still owe the second review cannot be written; merged, not live"; done
     gsay "merged by the merge queue: $(mn) at ${M:0:7} (main's tip ${T:0:7}); deploying them once"
     stage_event merged merged "$M"
     take_lock "merged, not live ($(deploy_by_hand "by hand once it is free"))"
@@ -2960,6 +3038,8 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
     if [ $live_now = 1 ]; then boards_live; boards_pause "$live_pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"; restarted=nothing
     else
         local before; before="$(git rev-parse HEAD)"
+        out="$(review_before_deploy "$verified")" || { pending_clear; exec 9>&-; q_fail=pause; fail "second review" "$out (main is merged: merged, not live)"; }
+        [ -z "$out" ] || gsay "$out"
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
         deploy_facts "$out"
@@ -3276,7 +3356,9 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         [ $lg_rc = 0 ] || fail "language files" "a language file lacks a key of the catalog PR #$pr brings; the language file must get the key, then queue the PR again (nothing was merged)"
         rg_out="$(review_gate "$pr" "$headsha")" || fail "second review" "$rg_out (nothing was merged)"   # on the head about to be enqueued, a regenerated one too
         [ -z "$rg_out" ] || say "$rg_out"
+        if merge_only; then rg_out="$(db_refusal "$pr")"; [ -z "$rg_out" ] || fail "database" "$rg_out (nothing was merged)"; fi
         queued_head="$headsha"
+        review_owe "$pr" "$headsha" || fail "second review" "the list of commits that still owe the second review cannot be written (nothing was merged)"
         enqueue_pr
         wait_merged && break
         mergeable_stage removed
@@ -3297,12 +3379,26 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         merge_note="$merge_note; queued twice: the first merge group failed its required checks ($retry_run)"
     done
     fi
+    if [ -n "$VERDICTS" ]; then   # merged: judged again (a FAIL may have come while it was queued), before the queue hands on
+        q_fail=pause
+        review_owe "$pr" "$mergeoid" || fail "second review" "the list of commits that still owe the second review cannot be written (merged, not deployed)"
+        rg_out="$(review_merged "$pr" "$mergeoid")" || fail "second review" "$rg_out (merged as ${mergeoid:0:7}, not deployed by this release)"
+        [ -z "$rg_out" ] || say "$rg_out"
+    fi
     q_fail=after   # from here a failure is one of a merged release: the PR leaves the release queue now, the next waiting PR starts, and a failure after this pauses nothing of the queue unless main's own run failed (before the merge it was skipped)
     dp_at_merge="$(dp_stamp)"   # the deploy pause as it stood at the merge: one that appears or changes while this release waits stops its deploy (q_paused_deploy_stop)
     q_handoff merged
     # the head branch goes after the merge, never with it: the open PRs based on it are retargeted to main first (one is closed when the PR it was based on merges)
     retarget_and_delete_branch "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefName") or "")')" \
         "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("isCrossRepository") is True)')"
+    if merge_only; then   # the release ends here: no deploy, no wait for main's run, nothing claimed live, no pause. "done: merged, " is not the "done: <sha>, " of a deploy, which the stage and speed readers take as live
+        local who="the server's deploy timer deploys ${mergeoid:0:7} once a person allows that commit (docs/deploy-timer.md)" state="not deployed and not live"
+        [ -z "$OTHER" ] || { who="this repository's merged, green main goes live by itself from the operations side (${mergeoid:0:7}); nothing is claimed live here"; state="not deployed from here"; }
+        say "done: merged, not deployed from here: $who$merge_note"
+        stage_event merged_not_deployed "" "$mergeoid"
+        tell "[release] PR #$pr merged as ${mergeoid:0:7}, $state: $who; main's run is not watched from here · log $log"
+        exit 0
+    fi
     fetch_retry || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but main cannot be fetched from origin to deploy it (merged, not deployed; $(deploy_by_hand "by hand"))"
     git cat-file -e "$mergeoid^{commit}" 2>/dev/null || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but that commit is not among the commits fetched from main (merged, not deployed; look at main by hand)"
     # 4. the deploy takes the deploy lock, so two releases never deploy at once; the waits above are outside it. fd 9 is closed for every
@@ -3332,6 +3428,8 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     local out="" rc=0
     if [ $live_now = 1 ]; then boards_live; boards_pause "PR #$pr" "$verified"; exec 9>&-; sha="$(git rev-parse --short HEAD)"
     else
+        rg_out="$(review_before_deploy "$verified")" || { pending_clear; exec 9>&-; q_fail=pause; fail "second review" "$rg_out (merged as ${mergeoid:0:7}, not deployed by this release)"; }
+        [ -z "$rg_out" ] || say "$rg_out"
         local hlog=""; [ -z "$PAUSE_HOLDS" ] || hlog="$(head_log)"   # as it stands before the deploy (deploy_fail_rollback)
         boards_before
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"

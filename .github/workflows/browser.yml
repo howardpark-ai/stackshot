@@ -191,6 +191,8 @@ jobs:
     needs: [plan, home-look, light-checks, brief-queue, one-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read        # the default floor; it reads only the needs context
     steps:
       - name: red when a job failed or was cancelled
         env:

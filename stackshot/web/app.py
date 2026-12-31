@@ -18,7 +18,8 @@ from stackshot.core import behind_door as _door, frontdoor_identity as _ident, t
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, release_state as _release, review_verdicts as _review, vm_github as _vm_github
+from stackshot.web import client_answer as _client_answer
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -44,7 +45,7 @@ from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
 from stackshot.web.tools import start as _tool_start
 from stackshot.web.tools import slack_post as _tool_slack_post
-from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
+from stackshot.web import canvas_guard as _canvas_guard, delivery_gate as _delivery_gate, door_guard as _door_guard, frame_guard as _frame_guard, one_answer as _one_answer, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _AgentKeys, _ArgShape, _Fingerprint, _LinkIds, _MemberSources, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
@@ -288,12 +289,15 @@ def _vm_token_refusal(request, route: str):
     """The 403 for a board-held machine token on a /client route not named for it (web/member_reach.py `VM_TOKEN_ROUTES`), else None. A pass of a key is not one: it opens its own verbs."""
     if not route.startswith("/client/"):
         return None
-    machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
-    if not machine or not _scope._board_only(_scope.MACHINE + machine):
+    authorization = request.headers.get("authorization", "")
+    if _caller_pass.by_name_pass(authorization) and not (_scope.BY_NAME.get() and request.method == "POST" and request.path_params.get("what") == _client_answer.VERB):      # the route's own 401 follows
+        print(f"page pass refused: it opens /client/{_client_answer.VERB} at the board's name alone: {request.method} {route}", file=sys.stderr, flush=True)
+    machine = _routes_client_api._client_machine(authorization, request)
+    if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or _release.deployer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method
-    if (method, what) in _reach.VM_TOKEN_ROUTES:
+    if (method, what) in (_reach.PAGE_TOKEN_ROUTES if _routes_client_api._page_token(machine) else _reach.VM_TOKEN_ROUTES):      # the page token gets its own list in place of a VM's, never both
         return None
     said = what if route != "/client/{what}" or what in _reach.CLIENT_READS | _reach.CLIENT_WRITES else "{other}"      # a guessed name is the caller's words
     _reach.log_client_refusal(_scope.MACHINE + machine, method.lower(), said)
@@ -378,7 +382,7 @@ class BoardAddress:
     is sent to the sign-in with the address it asked for, a script gets the 401 the sign-in guard gives it; signed in, a person who is no member of this board, a board this server does not have and a
     path the board lacks all get the one 404 (the same status, headers and body: `my_boards.refused`, a page for a browser opening one, the plain `_not_found` for anything else). Root routes (the first segment is a route of the server, a page directory or a file name), the
     machines' routes and the sign-in are served as before, at the root address only. The one exception, off by default ([web] client_api_under_name): a request the router would hand to a declared
-    `/client/...` route is also served under this board's own name, by the same route and its same token check."""
+    `/client/...` route is also served under this board's own name, by the same route and its same token check, and with [web] page_token set so is `POST /keys/pass` for that one token."""
 
     def __init__(self, app: Any, prefix: str, aliases: tuple[str, ...] = ()):
         self.app = app
@@ -409,7 +413,8 @@ class BoardAddress:
     def _address(self, scope: dict[str, Any]) -> tuple[str, str]:
         """("root", "") for a request this wrapper leaves alone, ("own", the path the routes see) for this board's address, ("alias", the path after it) for one of the board's aliases, ("none", "") for any other board's.
         ("join", "/join") is this board's setup page, `/<name>/join`, open to anyone on a board that can invite ([invites]): the address an invite's link names.
-        ("client", "/client/...") is a call of this board's client API under its own name, only with [web] client_api_under_name true."""
+        ("client", "/client/...") is a call of this board's client API under its own name, only with [web] client_api_under_name true.
+        ("pass", "/keys/pass") is the page token trading a claim under this board's own name, only with [web] page_token set as well."""
         path = str(scope.get("path") or "/")
         raw = bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
         if path == "/" or not path.startswith("/"):
@@ -429,7 +434,19 @@ class BoardAddress:
             return "join", rest
         if first == self.prefix[1:] and _cfg.web_client_api_under_name() and self._client_route(scope, rest):
             return "client", rest
+        if first == self.prefix[1:] and rest == "/keys/pass" and scope.get("method") == "POST" and _cfg.web_page_token() and self._page_token_sent(scope):
+            return "pass", rest
         return ("none", "") if rest.split("/")[1] in _MACHINE_PATHS else ("alias" if alias else "own", rest)
+
+    @staticmethod
+    def _page_token_sent(scope: dict[str, Any]) -> bool:
+        """Whether the request's Authorization header is the page token ([web] page_token), by the name its own hash is filed under. A refusal leaves one line, with no word of what was sent."""
+        from starlette.requests import Request
+        machine = _routes_client_api._client_machine(Request(scope).headers.get("authorization", ""))
+        if machine == _cfg.web_page_token():
+            return True
+        print(f"page token refused: POST /keys/pass by {'machine:' + machine if machine else 'no token of this board'}", file=sys.stderr, flush=True)
+        return False
 
     def _client_route(self, scope: dict[str, Any], rest: str) -> str:
         """The pattern of the `/client/...` route the router would hand `rest` to, "" when it would hand it to none or to another route (so nothing but a declared client route is reached this way)."""
@@ -509,8 +526,8 @@ class BoardAddress:
         if where == "join":      # ahead of the sign-in and member check: the reader is not signed in yet
             await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
             return
-        if where == "client":      # ahead of the sign-in and member check too: a machine has no sign-in, and the route asks for its token as it does at the root
-            _requestlog.note(scope, route=self._client_route(scope, rest).replace("{what}", "{other}"))      # the request log names the route as at the root; a handler that takes the verb names it
+        if where in ("client", "pass"):      # ahead of the sign-in and member check too: a machine has no sign-in, and the route asks for its token as it does at the root
+            _requestlog.note(scope, route=rest if where == "pass" else self._client_route(scope, rest).replace("{what}", "{other}"))      # the request log names the route as at the root; a handler that takes the verb names it
             named = _scope.BY_NAME.set(True)      # held to this board's own sessions (member_scope._board_only)
             try:
                 await self.app({**scope, "path": rest, "raw_path": rest.encode("utf-8")}, receive, send)
@@ -628,7 +645,6 @@ def build(
     busy_live,
     busy_read_at,
     fleet_names,
-    inbox_flag_minutes,
     message,
     anchor_release,
     watch_label,
@@ -680,6 +696,7 @@ def build(
     _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
+    _delivery_gate.install(mcp)      # a VM's delivery key reaches its own routes alone (web/delivery_gate.py). Around every layer and route above, so what is added there is refused it too
     _stopping.install(mcp)      # a held client poll ends at once when the server is told to stop (web/stopping.py); touches nothing else
     _refusal_drain.install(mcp)      # a status of 400 or more leaves only after the request's body is read, so the client is not reset (web/refusal_drain.py). Around every layer that refuses; inside the request log
     _timing.install(mcp)      # `Server-Timing` on page GETs and a line for a slow one (core/timing.py): around every layer above, inside the request log
@@ -694,7 +711,7 @@ def build(
     _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live, busy_read_at=busy_read_at)
     _tool_complete.register(mcp, sender_not_owner=sender_not_owner)
     _tool_sessions.register(mcp, fleet_names=fleet_names)
-    _tool_message.register(mcp, inbox_flag_minutes=inbox_flag_minutes, message=message)
+    _tool_message.register(mcp, message=message)
     _tool_route.register(mcp, anchor_release=anchor_release, watch_label=watch_label)
     _tool_anchors.register(mcp, evw_boxes=evw_boxes, machine_state=machine_state)
     _tool_rules.register(mcp)

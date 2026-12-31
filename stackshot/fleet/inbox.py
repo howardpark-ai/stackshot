@@ -1,19 +1,8 @@
 """inbox.py — the server-side inbox: where a notice or a message waits until the session's own machine fetches it (the design doc).
 
-The server box reaches into no other machine (since an earlier change this is the one path there; the ssh delivery is gone): push.py puts
-the line here, and the machine's puller (puller.py) asks for what is waiting for the sessions live on it, hands each line to
-the CLI's own inbox, and confirms. One file per item, <state>/inbox/<source>/<id>.json:
-    {id, ts, src: hub|msg, to: <as addressed: a transcript uuid or a pane name>, uuid, name, pid, text[, from][, kind]}
-`pid` is the PERMANENT session id the line is for (sessions_registry.py), resolved when the line is put (code finds a
-session by its permanent id, names are for people): from a name, an alias, a transcript id or the permanent id itself, of a live registry session. A poll offers
-the line to whichever live transcript carries that id (`_carriers`), so a relaunch with a new transcript, a rename or the CLI's placeholder name cannot strand it;
-`name` keeps the session's name for display. A line with no `pid` (a name the registry does not know, a registry that was down, a line stored before an earlier change)
-is matched as before: by the id and the name it carried when it was put (`uuid`, `name`). `uuid` and `name` are what `to` meant when the line was put,
-so a line addressed to a pane that was since retired and spawned again under the same name finds the new pane instead of stranding under the old id.
+See docs/fleet-modules.md, "inbox.py": the line's fields, how it is matched, the lease and the pause flags.
 
-A line handed to a puller is leased, not removed: it goes when the puller confirms it (ack), and is offered again when
-the lease runs out. The pause flags and held lists of the reboot hooks apply here too: a paused source hands nothing out,
-except to the keys a resume released. Cloud sessions are not served from here: the server box delivers to them itself.
+A line handed to a puller is leased, not removed, until the puller confirms it.
 Stdlib only: push.py, the server and the reboot hooks import it.
 """
 from __future__ import annotations
@@ -55,8 +44,8 @@ def label(sender: str, text: str) -> str:
     return f"from: {sender}\n{text}" if sender else text
 
 
-def _locked():
-    return _flock.held(DIR / "lock")
+def _locked(root: Path | None = None):
+    return _flock.held((root or DIR) / "lock")
 
 
 def _leases() -> dict[str, float]:
@@ -174,9 +163,11 @@ def stale_kind(text: Any) -> str:
         return ""
 
 
-def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: str = "", kind: str = "") -> str:
+def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: str = "", kind: str = "",
+        root: Path | None = None, vm: str = "", cross: bool = False) -> str:
     """One line for a session → its id. `to` = a transcript uuid, a pane name or a permanent session id, as the caller addressed it; `sender` goes out
-    as the line's `from:`; `kind` (clean_kind) is stored with the line when given, so the digest can tell a notice that asks its recipient to act from one that does not. The permanent id the reference resolves to is stored on the line (`pid`) and is what a poll matches by."""
+    as the line's `from:`; `kind` (clean_kind) is stored with the line when given, so the digest can tell a notice that asks its recipient to act from one that does not. The permanent id the reference resolves to is stored on the line (`pid`) and is what a poll matches by.
+    A line for a VM session (fleet/vm_sessions.py): `vm` is the one machine that may be handed it, `root` the inbox of the board that machine asks, and `cross` says that board is not this one."""
     src = "msg" if src == "msg" else "hub"
     ref = str(to).strip()
     pid = _live_pid(ref)                  # from what the caller wrote, before it is turned into an address: a permanent id, a transcript id or a name all end here
@@ -187,12 +178,18 @@ def put(to: str, text: str, src: str = "hub", now: float | None = None, sender: 
         uuid, name = _by_name(idx).get(to, ""), to      # to a pane mid-relaunch records its id; a retired namesake never takes it
     if pid:
         name = _sr.display_name(pid) or name            # the name is for people: the session's name now
+    if vm:
+        uuid, name = "", to if not UUID.match(to) else name      # the transcript this board last saw may be an old machine's: the VM's is matched by name
+    if cross:
+        pid = ""
     iid = f"{int((time.time() if now is None else now) * 1000):013d}-{secrets.token_hex(3)}"
     it = {"id": iid, "ts": time.time() if now is None else now, "src": src, "to": to, "uuid": uuid, "name": name, "pid": pid, "text": text, "from": sender}
     if clean_kind(kind):
         it["kind"] = clean_kind(kind)
-    with _locked():
-        d = DIR / src; d.mkdir(parents=True, exist_ok=True)
+    if vm:
+        it.update(vm=vm, **({"cross": True} if cross else {}))
+    with _locked(root):
+        d = (root or DIR) / src; d.mkdir(parents=True, exist_ok=True)
         tmp = d / f".{iid}.tmp"
         json.dump(it, open(tmp, "w", encoding="utf-8"), ensure_ascii=False); os.replace(tmp, d / f"{iid}.json")
     return iid
@@ -219,8 +216,8 @@ def peek(ids: list[str]) -> list[dict[str, Any]]:
     return out
 
 
-def exists(iid: str) -> bool:
-    return bool(_well_formed([iid])) and any((DIR / s / f"{iid}.json").exists() for s in SOURCES)
+def exists(iid: str, root: Path | None = None) -> bool:
+    return bool(_well_formed([iid])) and any(((root or DIR) / s / f"{iid}.json").exists() for s in SOURCES)
 
 
 def lines_of(p: Path) -> list[str]:
@@ -411,7 +408,7 @@ def take(live: dict[str, str], known: set[str] | None = None, only_src: str | No
         leases = {k: v for k, v in _leases().items() if v > now}
         flags = {s: blocked(s) for s in SOURCES}
         for it in _items(only_src):
-            if it["id"] in leases:
+            if it["id"] in leases or (taker and it.get("vm") and it["vm"] != taker):
                 continue
             if _stale.expired(it, now):             # an automatic notice that waited past the cutoff goes whether or not a session can take it now (a retired session's lines would otherwise wait for ever)
                 _drop(it, leases, "older than the cutoff")
@@ -429,7 +426,8 @@ def take(live: dict[str, str], known: set[str] | None = None, only_src: str | No
             if u:
                 out.setdefault((u, it["src"]), []).append(it)
         for (u, src), its in list(out.items()):
-            keep, dropped = _stale.screen(its, {u, live.get(u, ""), *(k for it in its for k in _keys(it))}, now)     # a notice whose item has closed, moved or been parked again since is not handed out
+            keep, dropped = _stale.screen([it for it in its if not it.get("cross")], {u, live.get(u, ""), *(k for it in its for k in _keys(it))}, now)     # a notice whose item has closed, moved or been parked again since is not handed out
+            keep = [it for it in its if it.get("cross") or it in keep]      # another board's items cannot be read here
             for it, why in dropped:
                 _drop(it, leases, why)
             if keep:

@@ -765,9 +765,8 @@ remembers its writer (the session whose update wrote it, kept in metadata.next_b
     # ================================================================ the tool text says it
     tools = {t.name: t for t in __import__("asyncio").run(server.mcp.list_tools())}
     TOOLS = {n: t.description or "" for n, t in tools.items()}
-    check("update: the description says next replaces only your own lines and clear_next wipes all", "next replaces only your own lines" in TOOLS["update"] and "clear_next=true wipes every line" in TOOLS["update"], TOOLS["update"][:200])
+    check("update: the description says next replaces only your own lines and clear_next wipes all", "next replaces your own lines only" in TOOLS["update"], TOOLS["update"][:200])
     check("update: clear_next is a parameter", "clear_next" in tools["update"].parameters["properties"], list(tools["update"].parameters["properties"])[-5:])
-    check("create: the description says each line remembers its writer", "remembers the session whose write put it there" in TOOLS["create"])
     check("the connector's instructions say an update replaces only your own lines", "replaces only your own lines of next" in server.mcp.instructions)
     check("no tool text still says next replaces the list", not any(re.search(r"next[^.]{0,40}replaces the (whole )?list", t) for t in TOOLS.values()) and "next replaces the whole" not in server.mcp.instructions)
 

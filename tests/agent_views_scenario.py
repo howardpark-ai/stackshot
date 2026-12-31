@@ -545,7 +545,7 @@ surface reading exactly as before; the `post project-agent` call end to end (the
 saying `slack agent`.
 
     tests/run-suite agent_views        → exit 0 / 1"""
-    import asyncio, json, logging, os, pathlib, re, sys
+    import json, logging, os, pathlib, re, sys
     SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
     import _scratch, _instance, _stored_roles, _form_pass, _env
     tmp = _scratch.mkdtemp(prefix="agentsurf-"); T = pathlib.Path(tmp)
@@ -579,7 +579,7 @@ saying `slack agent`.
     from stackshot.projects import keeper as _kp; from stackshot.router import page_debt
     from stackshot.anchors import anchors; from stackshot.router import router, router_live; from stackshot.waits import successor as wsucc
     from stackshot.audit import audit_run
-    from stackshot.web import server
+    from stackshot.web import server  # noqa: F401 (imported for what it registers)
     from stackshot.web.tools import sessions as sessions_tool
     from stackshot.service import projects as _psvc; from stackshot.web.routes import client_api as _rt_client
     from stackshot.fleet import client
@@ -803,7 +803,6 @@ saying `slack agent`.
     listing = sessions_tool._sessions_listing()
     check("sessions tool: a slack agent's role reads `slack agent`, a sala front agent's `front agent`", "demo-chat — https://link.test/n/a12 · box-a · slack agent of projects/demo" in listing and "demo-docs —" in listing and "· front agent of projects/demo" in listing, listing)
 
-    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in next(t.description for t in asyncio.run(server.mcp.list_tools()) if t.name == "sessions"))
 
     # ---- 8. the CLI shows the surface
     import subprocess

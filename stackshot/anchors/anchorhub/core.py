@@ -489,8 +489,15 @@ class Hub:
         self.starting: set[str] = set()        # receivers whose start has not settled (being tried or retried): until its saver is registered, persist() writes back the position the receiver loaded
         self.catchups: dict[str, object] = {}  # receiver → fn(since_epoch) returning the number of notices it caught up
         self.inflight = 0                      # deliveries running right now (a clean stop waits for them)
-        try: self.saved = json.load(open(CURSORS))
-        except Exception: self.saved = {}
+        self.saved, self.saved_bad = {}, False      # saved_bad: the file is there and could not be read
+        try:
+            saved = json.load(open(CURSORS))
+            if not isinstance(saved, dict): raise ValueError("not a table")
+            self.saved = saved
+        except FileNotFoundError: pass
+        except Exception as e:
+            self.saved_bad = True
+            log.warning("cursors.json could not be read (%s); the read positions start empty", type(e).__name__)
         self.resolvers: dict[str, object] = {}   # kind → fn(anchor_id) → {"label": …, "url": …}
         self.triggers: "dict[str, queue.Queue[tuple[str, str]]]" = {r: queue.Queue() for r in set(TRIGGER_OWNER.values())}   # receiver → its own (kind, key) "go look now"; each loop reads only its own
         self.hooks: dict[str, object] = {}       # route → handler(headers, body) → (status, text)

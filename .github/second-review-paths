@@ -50,6 +50,11 @@ reboot-hooks/
 bin/stackshot
 install.sh
 deploy.sh
+tools/deploy_timer.py
+tools/deploy_timer_install.sh
+units/stackshot-deploy-timer*
+tools/deploy_unit.py
+tools/live_check.py
 portal-sync.sh
 release.sh
 release.toml
@@ -73,4 +78,6 @@ tests/_release_harness.py
 
 # the gate itself
 tools/review_gate.py
+stackshot/core/review_verdicts.py
+stackshot/service/review_verdicts.py
 .github/second-review-paths

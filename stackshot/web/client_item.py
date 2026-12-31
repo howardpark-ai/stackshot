@@ -37,6 +37,7 @@ from stackshot.model.needs import _needs_of
 from stackshot.service import canvas as _canvas
 from stackshot.service import client_reads as _cr
 from stackshot.service import client_words as _words
+from stackshot.service import request_item as _request_item
 from stackshot.service import translate as _translate
 from stackshot.service.store import _load, _path
 from stackshot.web import answers as _web_answers
@@ -75,11 +76,14 @@ def _options(w: _words.Words, gid: str, rows: Any) -> list[dict[str, Any]]:
     return [{"label": w(gid, label), "line": w(gid, str(o.get("line") or ""))} for o, label in zip(opts, shown)]
 
 
-def payload(key: str, locale: str = "") -> tuple[int, dict[str, Any]]:
+def payload(key: str, locale: str = "", viewer: str = "") -> tuple[int, dict[str, Any]]:
+    """With a `viewer` (a member's name) an item that is another member's alone is answered as one that is not there (request_item.shown_to)."""
     k = str(key or "").strip()
     try:
         gid = _norm_id("board#" + k if k.isdigit() else k)
         item = _load(gid)
+        if viewer and not _request_item.shown_to(item, viewer):
+            raise ToolError("another member's")
     except ToolError:
         return 404, {"error": f"no item {k[:80]!r}: an id as shown, <board name>#<n>, or its store id"}
     item = dict(item, gid=gid)

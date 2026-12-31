@@ -1,6 +1,6 @@
 # The client contract
 
-What this page covers: what a machine needs from stackshot, which board a `client.py` call goes to, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the owner's whole Your move group, a pane waiting in its terminal, the agent state the fleet's session manager pushes (the route and what it keeps), the machine list the fleet manager posts (the route, the `post machines` verb, its limits and the file it keeps), which machine may run a session (the owner record, its route and what it holds back), a gap in a scheduled job, a hook's catch of a turn that signed off with no question, a failed run of a scheduled job, an item a script opens for a background agent, an item a script keeps in step with a condition, the anchors a hook adds for a pull request or an issue, the import that moves a canvas in, a caller's own key, and pushing the agent state with the script client (the `post agent-state` verb). Back to the [README](../README.md).
+What this page covers: what a machine needs from stackshot, which board a `client.py` call goes to, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the owner's whole Your move group, a pane waiting in its terminal, the agent state the fleet's session manager pushes (the route and what it keeps), the session state a board's agents VM reports, the machine list the fleet manager posts (the route, the `post machines` verb, its limits and the file it keeps), which machine may run a session (the owner record, its route and what it holds back), a gap in a scheduled job, a hook's catch of a turn that signed off with no question, a failed run of a scheduled job, an item a script opens for a background agent, an item a script keeps in step with a condition, the anchors a hook adds for a pull request or an issue, the import that moves a canvas in, a caller's own key, and pushing the agent state with the script client (the `post agent-state` verb). Back to the [README](../README.md).
 
 A machine where Claude Code runs needs three things from stackshot, and no copy of the config:
 
@@ -424,6 +424,52 @@ subagents are the detail a line says and the audit ties to an item by name. 200 
   Anything else (no snapshot, a torn file, a stale one, an agent it does not list, `read` false, an unknown state) is unknown, never idle: the audit writes its unknown line, flags nothing and hands nothing on. A busy agent's subagents are
   the ones the entry lists; an idle agent has none. The reader trusts `state` and does not count the subagents again. When this board has no snapshot of its own that reads, the reader falls back to the file `[agent_state] shared_path` names (another board's, on the same box; off by default) and judges it by the same rules.
 
+## The session state a board's agents VM reports
+
+A board's agents VM tells the server the state of its own sessions, and the board's owner reads it at the end of each session's row in the `sessions` tool. Off unless the instance config names the board:
+
+```toml
+[session_state]
+boards = ["main", "example-board"]
+
+[session_state.vms]      # only for keys whose record names no VM
+"example-agent" = "example-vm"
+```
+
+- A name is the board's `[behind_frontdoor] board_name`. The main board is `main` when nothing else names it; another board with no `board_name` goes by its folder under the boards folder.
+- The table is read from the instance config on every board of the instance (a copy in a board's own file is not read). It routes nothing: it is not part of `[agents_box]`, and a board needs no entry there.
+- A missing table, a `boards` that is not a list and a name no board has leave the board off.
+- `vms` names the VM of an agent's VM-held key whose record names none. The server's operator alone writes it. The agent name matches in any case; the VM name is the machine name the server knows the VM by, matched exactly. A missing table, one that is no table and a value that is no text name no VM.
+
+- **The call.** `POST /client/session-state`, `Authorization: Bearer <agent key>`: an agent's VM-held key. No other key and no machine token is taken, and the key opens no other `/client` call. The VM is never read from the request:
+  - A key that `vm/keys.py issue` made carries the VM's token and a member: the VM is the one its record names, and the member must have the board. If `vms` names another VM for the agent, the key is refused.
+  - A VM-held key with no VM token is taken only for an agent `vms` lists, as that VM. A member its record names must have the board.
+  - Either key works only on the board its record names, which must be listed in `boards`.
+- **The script client.** `stackshot/fleet/client.py post session-state --file <path>` sends the file byte for byte, with the VM's agent key in `STACKSHOT_CLIENT_PASS`. A file over 64,000 bytes is refused there.
+- **The body**, these fields and no other (the names and lists are in `stackshot/service/session_state.py`):
+
+```
+{"schema": 1, "written": <epoch s>,
+ "sessions": {"<session name>": {"mode": "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions" | "dontAsk" | "unknown",
+                                 "activity": "working" | "idle" | "asleep" | "unknown",
+                                 "since": <epoch s> | null,
+                                 "window": "none" | "permission" | "question" | "startup" | "other" | "unknown"}}}
+```
+
+- **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
+- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". `window` "startup" is a session held at a window before its first turn. A report older than ten minutes reads "no report since <time>". In a fresh report every session has a row, also one no puller reports (a row of the listing only: it makes no agent, entry or permission), and no row reads "not running" beside it. A session on a reporting VM that its newest report leaves out reads "no report". So does a board agent whose VM the server records (an ownership record, a key issued beside the VM's token, `[session_state.vms]`) while that VM's newest report, if any, leaves it out: it has a listing row even with no puller row. In that view a name with a running session has no second row for one that is gone. Storing a report starts no turn, sends no notice and moves no item.
+
+### What the report decides
+
+`fleet/vm_sessions.py` reads the report to say whether a session is there. It counts for a name only when the server's own records put that name on that VM (a key issued beside the VM's token, `[session_state.vms]`, an ownership record). Another VM's report changes nothing, and nothing of a report's words is shown by this.
+
+- A name a fresh report lists is live, whatever a retired mark or an old row of another machine says. The server logs that once.
+- A name is gone only when it carries a retired mark and a fresh report leaves it out.
+- Anything else is "no report": wakes, answers, messages and notices go to the session first. A line not handed over within 15 minutes also goes to today's taker, saying since when. The mover of an item stays.
+- Sessions on no VM are judged as before.
+
+A VM session's line waits in the inbox of the board its VM is keyed to, also when another board of the host sent it, and only that VM's puller is handed it. The lines still waiting are listed in `<state>/vm-copies.json`.
+
 ## The machine list the fleet manager posts
 
 The fleet manager knows which machines a fleet has and the server does not, so it posts its list, and the server keeps the last good one. One authenticated write, `POST /client/machines`, `Authorization: Bearer <machine token>`, the body
@@ -561,13 +607,93 @@ stackshot/fleet/client.py get job-drift [--json] [--board <name>]    # exit 0 no
 
 ## GitHub tokens for a VM
 
-`POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]` (stackshot.example.toml); from the board's own config file (a table in an included base is not read). With it unset the route is 404 and writes no line of its own (the request log still has the request).
+`POST /client/vm-github-tokens`, sent by `stackshot client vm-github-tokens`, hands one VM short-lived GitHub App installation tokens, so the App's private key never enters it. The server is set up by `[vm_github]`, from the board's own config file (a table in an included base is not read). With no `token_machines`, or neither a group nor an `app_dir`, the route is 404; a call with no client token then writes no line of its own (the request log still has the request).
 
-- **Auth.** A machine token `[vm_github] machine` names (one name, or a list), and no other: another machine's token is 403; no token, a pass, a session's key or a sign-in is 401. A token that names a member who is no admin of the instance is 403 even when it is the named one. While `[web] client_api_under_name` is on, that machine is refused here (403; docs/front-door.md). The body and the query are never read. The verb sends this machine's token, as every verb does, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
+```toml
+[vm_github]
+machine = ["vm-a", "vm-b"]          # the VMs
+token_machines = ["vm-b"]           # the ones among them that are given a token: none while not written
+delivery = { "vm-b" = "vm-b-deliver" }   # the client name that fetches it: none while not written
+
+[vm_github.group.build]
+machines = ["vm-b"]                 # each one a token machine
+app_dir = "/path/to/app"            # app.json and the App's private key
+permissions = { contents = "write", pull_requests = "write" }
+write = ["owner/name"]
+```
+
+- **Auth.** The delivery key of a VM `[vm_github] token_machines` names, and no other. `delivery = { "vm-b" = "vm-b-deliver" }` gives each VM one client name of its own, ending `-deliver`. The VM's machine token is refused (403): every session of the VM can use it. With no `delivery` written no token is served to anyone: a machine token is 403, and no token is 401. `token_machines` is a subset of `machine`: a VM it leaves out keeps everything else `machine` means and gets no token. A name `machine` lacks, or a `delivery` entry that is not as above, is 503. Another machine's token is 403, and so is the key of a VM that no group names; no token, a pass, a session's key or a sign-in is 401. A key that names a member who is no admin of the instance is 403. The body and the query are never read. The verb sends the token of the user that runs it, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
+- **The delivery key.** It may `POST /client/vm-github-tokens`, `POST /client/vm-release-autonomy` (below), `POST /client/vm-release-state` ([Release state](#release-state)) and `POST /client/review-verdicts` ([Review verdicts](#review-verdicts)), at the root address or under the board's name, and nothing else: every other request that presents it (the board, its pages, messages, posts, every other `/client` route, `/mcp`) is 403, a route added later included, with one line in the server's log. This goes by the name ending `-deliver`, whatever the config says, so no other client should be given such a name. Mint it on the server (`stackshot client mint vm-b-deliver`), and in the VM keep it as the client token of a system user that no session can read.
+- **What a token may do.** `contents: write`, `pull_requests: write` and `metadata: read`, on the group's `write` repositories alone, and never `administration` or any organization right. Every token is asked with exactly those, so the App needs them; `workflows: write`, `actions: write` and `checks: read` are added for a pinned group alone (below). `permissions` holds `contents = "write"` and may hold `pull_requests = "write"`, `metadata = "read"`, `workflows = "write"`, `actions = "write"` and `checks = "read"`, nothing else, and `read` is left out or empty. The top-level `app_dir`, `write` and `read` give nobody a token.
+- **A group that cannot be used.** A wider or misspelt value, an unknown key or an entry that cannot be read is 503 for the machines that group names, and for no other: nothing is widened or passed over. So is a machine given repositories of one account by two groups. A `group` that is not one table a group, or a `token_machines` that `machine` does not cover, is 503 for every token machine. The server looks every ten minutes and reports a group, or the table, that cannot be used as a job alert ([the job alert](#a-failed-run-of-a-scheduled-job)) for the unit `vm-github-group.<name>` or `vm-github-config`; the item closes once it can be used. That needs `[job_alert] fallback_project`.
 - **Answer.** `{"tokens": {"<owner, lower case>": {"token", "expires_at", "repositories": ["owner/name"], "permissions": {...}}}}`: one token per owner, one hour each (`expires_at` in epoch seconds). The client writes exactly this object, mode 0600, replaced whole.
 - **Picking.** A caller takes the entry of the repository's owner.
-- **Refused.** 503 for a config that cannot be used (the lists, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
-- **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the machine token stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also remove the `[vm_github] machine` setting.
+- **Refused.** 503 for a config that cannot be used (the groups, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
+- **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the delivery key stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also take the name out of `[vm_github] token_machines` (and `machine`).
+
+### `workflows`, `actions` and `checks` for pinned groups
+
+`permissions = { contents = "write", pull_requests = "write", workflows = "write", actions = "write", checks = "read" }` asks for `workflows: write`, `actions: write` and `checks: read`, each only where the group names it, and only when the pin file on the server names that group and the delivery key that calls. The group and `delivery` alone never give them: a `delivery` entry pointed at another client name gets the other three. The path is fixed, `/etc/stackshot-vm-github/workflows-pin.toml`, and no config or environment setting moves it:
+
+```toml
+machine = "vm-b"                          # the group's one machine
+delivery = "vm-b-deliver"                 # the client name that fetches its tokens, exactly
+write = ["owner/one", "owner/two"]        # exactly its two or three write repositories
+```
+
+That single form pins one VM and still works. To pin several, the file holds one `[[pin]]` table a VM, each with exactly those three keys, and nothing outside the tables:
+
+```toml
+[[pin]]
+machine = "vm-b"
+delivery = "vm-b-deliver"
+write = ["owner/one", "owner/two"]
+
+[[pin]]
+machine = "vm-c"
+delivery = "vm-c-deliver"
+write = ["owner/one", "owner/three"]      # two entries may share repositories
+```
+
+A group is held to the entry of its own machine alone. One bad entry (a key missing or extra, a wrong type), a machine or a delivery key named twice, an empty list, both forms mixed or a file over 4096 bytes refuses the whole file, and with it the pinned rights of every VM.
+
+The group's `machines` is that one machine alone, and its `write` is those two or three repositories (case aside). Before the group names one of these rights, the App's owner gives the App that permission and the installation accepts it: otherwise GitHub refuses the whole mint and the VM gets no token. Install the pin as root, from a file `pin.toml` in either form:
+
+```sh
+sudo install -d -o root -g root -m 755 /etc/stackshot-vm-github
+sudo install -o root -g root -m 644 pin.toml /etc/stackshot-vm-github/workflows-pin.toml
+```
+
+The server reads it at every mint and refuses it unless the file is a regular file of mode 644, the file and every folder above it are owned by root and writable by neither group nor others, no part of the path is a symbolic link, and the server itself does not run as root. A file that is missing, refused, of neither form or not matching leaves the group its other three permissions, with a line in the server's log. The pin does not protect against an account that can become root, and it does not limit the server account itself, which reads the App private key. Add the `workflows`, `actions` and `checks` lines to the group only after the code that reads them is live, and take them out before a rollback: older code refuses a line it does not know, and with it every machine the group names. A three-repository pin and group `write` also go in only once the code is live, and before a rollback the pin and the group's `write` go back to two: older code refuses a pin of three and silently drops `workflows`. Older code also refuses `[[pin]]` tables: write them only once the code that reads them is live, and go back to the single form before a rollback.
+
+### Whether a VM's release may go without asking
+
+`POST /client/vm-release-autonomy` answers the delivery key above, and no other caller, `{"release_auto": true | false}`: whether the `release` level of the autonomy profile ([autonomy.example.toml](autonomy.example.toml)) is `auto` for the person the VM works for. That person is the member the delivery key or the VM's machine token records, else the instance's owner. Every other level, a missing person, kind or word and a file that cannot be read are `false`. The other answers are the token route's: 404 while that route is off, 401 and 403 for any other caller, and 503 when the person cannot be told (the clients file unread, or the key and the VM naming two people or one who is no member). It reads the Authorization header alone and writes nothing. A caller takes anything but 200 with `true` as no.
+
+### Release state
+
+What became of the last release, written by whatever deploys ([deploy-timer.md](deploy-timer.md)) and read by a VM before it queues a change.
+
+- **Write.** `POST /client/release-state` with `{"state": "unclear" | "running" | "good" | "failed", "pr": <number, 0 for none>}`, no other field. The token is that of the client `[release_state] key` names, ending `-deployer`, written in the board's own config file. That key calls this route alone, and no token over the API mints such a name. 401 for no token, 404 while no key is named, 403 for another, 400 for other fields, 503 when it could not be written. The server stamps the time and the writer and appends one line to `release-state.jsonl` in its state folder.
+- **Read.** `POST /client/vm-release-state` answers the delivery key above, refused as `vm-release-autonomy` is, `{"paused": bool, "last": {"result": "good" | "failed", "pr": n} | null}`. `paused` is true unless the record's last line is `good` or `failed`. A caller takes anything but 200 with `paused: false` as paused. The delivery key cannot write.
+- **A stale `running`.** Older than 2 hours, the server raises its job alert `release-state`.
+
+## Review verdicts
+
+A reviewer account of its own records the second review's verdict on the server, for a release to read from there. Set up by `[review_verdicts]`, from the board's own config file alone:
+
+```toml
+[review_verdicts]
+key = "review-verdict"          # the reviewer's client name, ending -verdict (mint it on the server: stackshot client mint review-verdict)
+repos = ["owner/name"]          # where only these verdicts count; empty (the default): pull request comments count, as before
+alert_to = "a-session"          # told of a hit cap or of verdicts that are not arriving
+```
+
+- **Write.** `POST /client/review-verdict`, bearer the reviewer's key: exactly `{repo, pr, head, base, patch_id, result, reasons, run}`; `result` is `PASS`, `FAIL` or `UNCLEAR`, `run` 1 or 2, `head`, `base` and `patch_id` 40 hex digits, `reasons` at most 5 lines and 600 characters. No other key, token, pass or sign-in writes, and the reviewer's key calls nothing else. No token over the API mints a name ending `-verdict`. The route is 404 while no key is set.
+- **Read.** `POST /client/review-verdicts`, bearer a delivery key `[vm_github] delivery` names: `{repo, pr, head}` or `{repo, patch_id}` → `{"on", "verdict", "verdicts": [{"pr", "head", "base", "result", "run", "at"}]}`, each row naming the pull request and head it was recorded on. `reasons` is never answered. A release calls `python3 -m stackshot.core.review_verdicts check <repo> --patch-id <id>` or `commit <repo> <commit>` (exit 0 passes; with the switch off it passes without looking at a commit or diff; over ssh when `[release] deploy_ssh` names the server). The change to release.sh and `tools/review_gate.py` that makes these calls is separate and not yet in.
+- **What stands.** A verdict is judged by its patch id: a FAIL beats every PASS, then UNCLEAR does, whatever the head or pull request. The record is one append-only file in the state folder.
+- **A rerun.** The board's owner, signed in on the board, opens `/review-verdicts/allow?repo=<owner/name>&patch_id=<id>` and presses the button. Only verdicts written after it count.
+- **Caps.** a `PASS` is turned away once one repo, pull request and head has 4 verdicts since the last allow, or 100 were written in 24 hours; a `FAIL` or `UNCLEAR` is stored past both. A hit cap, and a verdict a release asked for that is still missing an hour later, are each told to `alert_to` at most once in 24 hours.
 
 ## A hook's catch of a turn that signed off with no question
 
@@ -804,6 +930,8 @@ proxy in front of it names in `X-Forwarded-For` when that proxy is on the same b
 objects (a part nested too deep for the parser included); 401 a header that is not EdDSA or an `iss` that is not a fingerprint (nothing is looked up for these), and, for a claim whose signature verified, an `aud` that is not this board, a missing or bad `iat`, `exp` or `jti` (a number that is not finite or is past a trillion seconds is bad), a life or clock
 fault, an expired claim or a reused `jti` (`error` says which); 403 a key that is not approved, or a signature that is not the named key's (`state`: `unknown`; `pending` only for a claim signed with the key that is still waiting); 429 a limit above; 503 a standby copy, no `[instance]
 board_url`, or no `cryptography` package on the server (the signature library its other dependencies bring).
+
+One more caller trades a claim, at the board's own name: the token `[web] page_token` names (`POST /<name>/keys/pass`, `Authorization: Bearer <that token>`). The claim's `aud` is the board's address with its name followed by `/client/answer`, and the pass opens only `POST /<name>/client/answer`, which then takes the header `X-Sala-Signed-In: <address>` (403 unless it is a sign-in address of the member the answer is recorded as). See [A board at an address of its own](front-door.md#a-board-at-an-address-of-its-own).
 
 **Using the pass.** `Authorization: Bearer <pass>` on a form call, where a machine token went. The server reads it as the caller `pass:<fingerprint>`, which is a form call when the key is still approved (and is no member's) and the
 call's `sender` is the key's label or starts with it and a `-`; a key revoked after the pass was given fails the next call. A pass whose call is not the form's (for `post project-agent`: a `sender` the key does not cover, including a session

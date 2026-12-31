@@ -101,8 +101,9 @@ INSTANCE_TABLES = (                                        # read from the insta
     "registry_database",     # the one database that holds the members and the board addresses
     "said",                  # where transcripts are, and how the fleet tool marks the text it types
     "consent",               # the days from which the consent rules apply
+    "session_state",         # the boards whose agents VM may report its sessions' state (service/session_state.py)
 )
-BOARD_FILE_ONLY = ("vm_github", "slack_post")             # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts", "release_state")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -894,6 +895,13 @@ def release_codex_review() -> bool:
     return True if v is None else (v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0"))
 
 
+def release_review_verdicts() -> bool:
+    """[release] review_verdicts (default false), in the config of the box that runs release.sh: whether a release asks the server for its review verdicts too (tools/review_gate.py --server). Any value but
+    false, "false", "no", "off" or "0" turns it on. Read by release.sh at each release."""
+    v = get("release", "review_verdicts")
+    return v is not None and v not in (False, 0) and str(v).strip().lower() not in ("false", "no", "off", "0")
+
+
 def release_deploy_request() -> bool:
     """[release] deploy_request (default false): release.sh asks the stackshot-deploy.service on the deploy_ssh box for each deploy and rollback, through the deploy request ref, instead of running deploy.sh over
     ssh itself (docs/deploy-unit.md). Only true or "true" turns it on, and it does nothing without deploy_ssh. Read by release.sh at each release."""
@@ -1320,10 +1328,20 @@ def _vm_machines(v: Any, _: Any) -> tuple[str, ...]:      # one machine token's 
 
 
 VM_GITHUB_MACHINE: Setting[Any] = Setting("vm_github", "machine", (), _vm_machines)      # as written: service/vm_github.py reads it from the whole table, so a host word stays a word
-VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py
+VM_GITHUB_APP_DIR: Setting[Any] = Setting("vm_github", "app_dir", "", _as_is)      # these three judged by service/vm_github.py; write and read, and app_dir outside a group, give nobody a token
 VM_GITHUB_WRITE: Setting[Any] = Setting("vm_github", "write", [], _as_is)
 VM_GITHUB_READ: Setting[Any] = Setting("vm_github", "read", [], _as_is)
 VM_GITHUB_SESSIONS: Setting[Any] = Setting("vm_github", "sessions", [], _as_is)      # judged by service/member_scope.py
+VM_GITHUB_TOKEN_MACHINES: Setting[Any] = Setting("vm_github", "token_machines", (), _vm_machines)      # of `machine`, those given a token; these two judged by service/vm_github.py
+VM_GITHUB_GROUP: Setting[Any] = Setting("vm_github", "group", {}, _as_is)
+VM_GITHUB_DELIVERY: Setting[Any] = Setting("vm_github", "delivery", {}, _as_is)      # { <VM> = "<its delivery key's client name>" }, the one token given GitHub tokens
+VM_DELIVERY_SUFFIX = "-deliver"      # a client name that ends so is a delivery key, held to its own route (web/delivery_gate.py)
+REVIEW_VERDICTS_KEY: Setting[Any] = Setting("review_verdicts", "key", "", _as_is)      # the reviewer's client name; these three judged by core/review_verdicts.py
+REVIEW_VERDICTS_REPOS: Setting[Any] = Setting("review_verdicts", "repos", [], _as_is)      # the repositories where only the server's verdicts count
+REVIEW_VERDICTS_ALERT_TO: Setting[Any] = Setting("review_verdicts", "alert_to", "", _as_is)
+REVIEW_KEY_SUFFIX = "-verdict"      # a client name that ends so is a reviewer's key, held to its own route (web/delivery_gate.py)
+RELEASE_STATE_KEY: Setting[Any] = Setting("release_state", "key", "", _as_is)      # the deployer's client name; judged by service/release_state.py
+DEPLOYER_KEY_SUFFIX = "-deployer"      # a client name that ends so is a deployer's key, held to its own route (web/delivery_gate.py)
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
@@ -1415,6 +1433,7 @@ FRONT_REQUEST_ITEM_SENDERS: Setting[Any] = Setting("front", "request_item_sender
 WEB_PATH_PREFIX: Setting[Any] = Setting("web", "path_prefix", "", _as_is)
 WEB_LEGACY_REDIRECTS = Setting("web", "legacy_redirects", True, _switch)
 WEB_CLIENT_API_UNDER_NAME = Setting("web", "client_api_under_name", False, _true)
+WEB_PAGE_TOKEN: Setting[Any] = Setting("web", "page_token", "", _as_is)
 PAGES_DIRS: Setting[Any] = Setting("pages", "dirs", ["projects"], _as_is)
 PAGES_FLAVOR: Setting[Any] = Setting("pages", "flavor", "plain", _as_is)
 PAGES_TEMPLATE_PAGE: Setting[Any] = Setting("pages", "template_page", "", _as_is)
@@ -1440,7 +1459,9 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       INVITES_ADMINS, INVITES_MCP_URL, ANDROID_PACKAGE_NAME, ANDROID_FINGERPRINTS,
                                       HEALTH_MODE, HEALTH_JUDGE, HEALTH_PROGRESS, HEALTH_UNANSWERED, HEALTH_RAISE_AFTER, HEALTH_CALLS, HEALTH_MINUTES, HEALTH_CALLS_PER_DAY,
                                       HEALTH_RAISES_PER_DAY, HEALTH_LANE, HEALTH_MODEL, HEALTH_SKIP_TEST_ITEMS, AGENT_STATE_SHARED_PATH, UI_LOCALE_DIR, UI_DRIVE_SCHEME,
-                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS,
+                                      JOB_GAP_REPOS, VM_GITHUB_MACHINE, VM_GITHUB_APP_DIR, VM_GITHUB_WRITE, VM_GITHUB_READ, VM_GITHUB_SESSIONS, VM_GITHUB_TOKEN_MACHINES, VM_GITHUB_GROUP,
+                                      VM_GITHUB_DELIVERY,
+                                      REVIEW_VERDICTS_KEY, REVIEW_VERDICTS_REPOS, REVIEW_VERDICTS_ALERT_TO,
                                       CROSSING_REPORT_ENABLED, CROSSING_REPORT_TO, CROSSING_REPORT_SENDER,
                                       REFUSAL_REPORT_ENABLED, REFUSAL_REPORT_TO, REFUSAL_REPORT_TOP, REFUSAL_REPORT_SENDER,
                                       RULEBOOK_ENABLED, RULEBOOK_FILES, RULEBOOK_KEEPER, RULEBOOK_TERMS, RULEBOOK_SERVER, RULEBOOK_SALA, RULEBOOK_HELP_VERBS, RULEBOOK_SENDER, RULEBOOK_SALA_LIB, RULEBOOK_SALA_KEEPER,
@@ -1456,7 +1477,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       REGISTRY_DB_HOST, REGISTRY_DB_PASSWORD_FILE, REGISTRY_DB_PORT, REGISTRY_DB_NAME, REGISTRY_DB_USER, REGISTRY_DB_CONNECT_TIMEOUT, REGISTRY_DB_CACHE,
                                       RELEASED_REPOS, RELEASED_LAST_GOOD, FRONT_AGENT, FRONT_RESULT_TURN_AGENTS,
                                       FRONT_RESULT_TURN_HOURS, FRONT_RESULT_TURN_CAP, FRONT_TURN_SENDERS, FRONT_TURN_SENDER_CAP, FRONT_TO_BACKGROUND_SENDERS, FRONT_REQUEST_STAND_IN_PAGE,
-                                      FRONT_REQUEST_ITEM_SENDERS, WEB_PATH_PREFIX, WEB_LEGACY_REDIRECTS, WEB_CLIENT_API_UNDER_NAME, PAGES_DIRS, PAGES_FLAVOR, PAGES_TEMPLATE_PAGE,
+                                      FRONT_REQUEST_ITEM_SENDERS, WEB_PATH_PREFIX, WEB_LEGACY_REDIRECTS, WEB_CLIENT_API_UNDER_NAME, WEB_PAGE_TOKEN, PAGES_DIRS, PAGES_FLAVOR, PAGES_TEMPLATE_PAGE,
                                       PAGES_RULES_LINE, PAGES_TIMELINE_SOURCE, PAGES_COPY_PROJECT_LINES, PAGES_MIRROR_SOURCE, PAGES_MIRROR_CHECKOUT, PAGES_MIRROR_BRANCH)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
@@ -1686,6 +1707,13 @@ def web_client_api_under_name() -> bool:
     """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
     BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
     return WEB_CLIENT_API_UNDER_NAME.value()
+
+
+def web_page_token() -> str:
+    """[web] page_token (default ""): the name in this board's clients file of the one token a page on another server presents at the board's own name (web/member_reach.py `PAGE_TOKEN_ROUTES`,
+    web/app.py BoardAddress). "" unless [web] client_api_under_name is true as well. Read live."""
+    name = WEB_PAGE_TOKEN.value()
+    return name.strip() if isinstance(name, str) and web_client_api_under_name() else ""
 
 
 def vm_token_held(machine: str, cfg: dict[str, Any] | None = None) -> bool:

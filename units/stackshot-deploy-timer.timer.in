@@ -1,0 +1,10 @@
+# stackshot-deploy-timer.timer — runs stackshot-deploy-timer.service. A system unit, installed by tools/deploy_timer_install.sh and enabled by hand (docs/deploy-timer.md).
+[Unit]
+Description=stackshot — look for an allowed commit of main to deploy
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target

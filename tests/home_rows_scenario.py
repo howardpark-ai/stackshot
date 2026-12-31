@@ -825,7 +825,7 @@ def part_home_rows_newest():
     from stackshot.service import store as svcstore
     (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "one", "description": "- a thing", "status": "open", "updated": time.time(),
         "metadata": {"owner": "team-back", "mover": "ada", "needs": ["decision"], "ask": "Decide: ship it? · Recommend: yes · Stakes: low · By: Fri"}}))
-    client_answer.refusal = lambda machine: None
+    client_answer.refusal = lambda *_: None
     client = TestClient(server.mcp.http_app())
     def app_answer():
         status, out = client_answer.post("m", {"key": "a1", "choice": "", "text": "a word back", "ref": client_answer._answers._question_ref(svcstore._load("a1"))})

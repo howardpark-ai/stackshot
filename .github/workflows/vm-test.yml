@@ -1,0 +1,81 @@
+name: vm test
+# A builder VM's own tests before its pull request (docs/vm-test-runs.md). The delivery script pushes vm/<vm>/_test/<slug>: a history
+# unrelated to main that holds only this file and the files the VM's branch changes, so no pull request can be opened from it and no other
+# workflow is on it. The commit message names the commit of main those files go on, and the files deleted. Nobody has read the code: hosted
+# runners only, no secret, a read-only token.
+on:
+  push:
+    branches: ['vm/*/_test/*']
+permissions:
+  contents: read
+concurrency:
+  group: vm-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  queue:
+    if: github.repository == 'howardpark-ai/stackshot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: not while the merge queue waits for a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          runs="repos/$GITHUB_REPOSITORY/actions/runs"
+          waiting=$(gh api "$runs?event=merge_group&status=queued" --jq .total_count)
+          ids=$(gh api "$runs?event=merge_group&status=in_progress&per_page=100" --jq '.workflow_runs[].id')
+          case $waiting in ''|*[!0-9]*) echo "::error::cannot tell whether the merge queue waits: nothing ran"; exit 1 ;; esac
+          for id in $ids; do
+            queued=$(gh api "$runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.status == "queued")] | length')
+            waiting=$((waiting + queued))
+          done
+          if [ "$waiting" -gt 0 ]; then
+            echo "::error::the merge queue is waiting for runners: nothing ran, deliver the test again later"
+            exit 1
+          fi
+  test:
+    needs: queue
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: put the changed files on their commit of main
+        run: |
+          set -eu
+          test=$(git rev-parse HEAD)
+          message=$(git log -1 --format=%B)
+          base=$(printf '%s\n' "$message" | sed -n 's/^base: \([0-9a-f]\{40\}\)$/\1/p')
+          git merge-base --is-ancestor "$base" origin/main
+          git checkout -q --detach "$base"
+          printf '%s\n' "$message" | sed -n 's/^deleted: //p' | while IFS= read -r path; do git rm -qf -- "$path"; done
+          git checkout -q "$test" -- .
+          GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
+            git commit -q --allow-empty -m "the change under test"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+          enable-cache: false
+      - name: the changed test suites
+        run: |
+          set -u
+          git diff --no-renames --name-only --diff-filter=AM HEAD~1 HEAD -- tests > "$RUNNER_TEMP/changed"
+          failed=0 ran=0
+          while IFS= read -r path; do
+            case $path in
+              tests/*/*) continue ;;
+              tests/*_scenario.py) name=${path#tests/}; name=${name%_scenario.py} ;;
+              tests/*_check.py) echo "::notice::$path needs a browser and is not run here"; continue ;;
+              *) continue ;;
+            esac
+            ran=$((ran + 1))
+            echo "== $name"
+            tests/run-suite "$name" < /dev/null || failed=$((failed + 1))
+          done < "$RUNNER_TEMP/changed"
+          echo "vm test: $ran suites run, $failed failed"
+          [ "$failed" -eq 0 ]

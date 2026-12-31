@@ -51,6 +51,7 @@ from stackshot.anchors import merge_log as _mlog
 from stackshot.core import check_runs as _runs
 from stackshot.core import config as _cfg
 from stackshot.core import release_running as _relrun
+from stackshot.core import review_verdicts as _verdicts
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
 from stackshot.model import merge_tie as _mtie
@@ -325,6 +326,17 @@ def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str, 
 
 def _verdict_failed(repo: str, n: int, sha: str) -> bool:
     """Is the newest verification verdict on the head commit `sha` a FAIL (anchors/event_log.py's line and authors; the login the sessions post as is `[anchor_hub] github_login`)? False when the comments cannot all be read."""
+    try:
+        server = _verdicts.on(repo)
+    except _verdicts.Unreadable as e:      # the switch cannot be read: the comments are read, as with it off
+        print(f"green pr: {repo}#{n} verdict switch not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        server = False
+    try:
+        if server:      # only the server's verdicts count there, no comment
+            return _verdicts.lookup(repo, pr=int(n), head=sha)["verdict"] in ("FAIL", "UNCLEAR")
+    except (_verdicts.Unreadable, OSError) as e:
+        print(f"green pr: {repo}#{n} verdicts not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return False
     me = str(_cfg.get("anchor_hub", "github_login") or "").strip()
     last = ""
     for page in range(1, COMMENT_PAGES + 1):      # GitHub lists them oldest first

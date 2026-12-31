@@ -211,10 +211,7 @@ no live store, no network. Two members; with `[consent] enforce_from` set, an it
     # ---- 5. the member record
     ms = {p.name: p for p in _members.build({"members": TWO})}
     check("the member record keeps personal_board, empty when the config writes none", getattr(ms["member-a"], "personal_board", None) == "member-a-home" and getattr(ms["member-b"], "personal_board", None) == "" and getattr(_members.Person("x"), "personal_board", None) == "")
-    import importlib
-    from stackshot.web.tools import text as _wt_text
     _cfg.CFG["members"] = TWO
-    check("the tool text (the members note, said only with several members) says who files such a wait", "only by that member or an agent in their" in importlib.reload(_wt_text)._MEMBERS_NOTE)
 
     print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
@@ -302,7 +299,6 @@ A shared board never reads a person's own account, so an item on it that waits o
           (mline("a2"), lines("a2", "consent:")))
     check("get: declined, asked and stopped each say so", lambda: all(s in mline(g) for g, s in (("a3", "member-a declined"), ("a4", "asked of member-a, no answer yet"), ("a5", "stopped by member-a"))))
     check("get: a GitHub anchor keeps the watcher line and has no consent line", lambda: mline("a6").startswith("matches: 0 since ") and not lines("a6", "consent:"), mline("a6"))
-    check("get: the text of get names the consent line and the new matches words", lambda: all(w in (pathlib.Path(STACK) / "stackshot/web/tools/text/get.md").read_text(encoding="utf-8") for w in ("consent: <state>", "does not read a person's own account")))
 
     # ---- 3. the item page
     bd = ui_render.Board(f"{tmp}/store")

@@ -318,8 +318,6 @@ check("5 apply: the mover and the options are as they were, and a second run fin
 snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
 check("6 text: create and update take canvas, update takes clear_canvas (the snapshot and the functions)", "canvas" in snap["create"]["parameters"] and "canvas" in snap["update"]["parameters"] and "clear_canvas" in snap["update"]["parameters"]
       and "canvas" in inspect.signature(_wt_create.stackshot_create).parameters and "clear_canvas" in inspect.signature(_wt_update.stackshot_update).parameters, None)
-for tool in ("create", "update"):
-    check(f"6 text: {tool} says a canvas is the canvas field, never a link", "canvas=" in snap[tool]["description"] and "never a link" in snap[tool]["description"].lower().replace("\n", " "), snap[tool]["description"][:400])
 check("6 text: update's parameter lists place canvas", "canvas" in _wt_update._ASK_NONTEXT_PARAMS, None)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)

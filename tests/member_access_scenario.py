@@ -20,7 +20,9 @@ ROUTES = (("GET", "/client/{what}", "/client/whoami", None), ("GET", "/client/{w
           ("GET", "/client/canvases/{n}", "/client/canvases/1", None), ("GET", "/client/items/{key}/files/{id}/{name}", ITEM_PATH + "/files/x/y", None),
           ("GET", "/client/colors/combos", "/client/colors/combos", None), ("POST", "/client/colors/combos", "/client/colors/combos", {}),
           ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}),
-          ("POST", "/client/vm-github-tokens", "/client/vm-github-tokens", {}))
+          ("POST", "/client/vm-github-tokens", "/client/vm-github-tokens", {}), ("POST", "/client/vm-release-autonomy", "/client/vm-release-autonomy", {}),
+          ("POST", "/client/release-state", "/client/release-state", {}), ("POST", "/client/vm-release-state", "/client/vm-release-state", {}),
+          ("POST", "/client/review-verdict", "/client/review-verdict", {}), ("POST", "/client/review-verdicts", "/client/review-verdicts", {}))
 
 
 def main():
@@ -56,7 +58,7 @@ def main():
     put_client_back = _env.client_id(lambda: "board-client")
     from stackshot.core import config as _cfg
     # on, for a machine no token below belongs to (off, the route is 404 to everyone): a good token is 403, a bad one 401, and GitHub is never asked
-    _cfg.CFG["vm_github"] = {"machine": "box-vm", "app_dir": str(T / "no-app"), "write": ["acme/site"]}
+    _cfg.CFG["vm_github"] = {"machine": "box-vm", "token_machines": ["box-vm"], "app_dir": str(T / "no-app")}
     app = server.mcp.http_app()
     srv, th, sock, port = serve(app)
     base = f"http://127.0.0.1:{port}"

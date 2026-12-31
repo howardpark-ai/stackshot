@@ -32,6 +32,7 @@ from stackshot.fleet import inbox as _inbox
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.service import telling as _telling
 from stackshot.service.passes_hooks import hooks as _hooks
@@ -53,6 +54,10 @@ def clients_tick() -> None:
         inbox_flag_tick()     # its own clock, below; it reads no item, so it goes on while a migration holds the board
     except Exception as e:  # noqa: BLE001  — the flag is an extra: the clients' tick above has run
         print(f"inbox: flag pass failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _vm.sweep()      # a VM session's line not handed over in time goes to today's taker too; after the holds, and it reads no item
+    except Exception as e:  # noqa: BLE001  — the lines stay listed
+        print(f"inbox: VM copy pass failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
 
 # ----------------------------------------------------------------------------- a line that waits too long in the inbox
@@ -146,6 +151,8 @@ def _usable(name: str) -> bool:
     name as well: the page is read under the name it lists the session by now."""
     if not name:
         return False
+    if _vm.stands(name):
+        return True
     try:
         roles = _anc.session_roles()
         if _sr.retired(name) or (roles.get(_sr._role_name(roles, name)) or {}).get("retired"):
@@ -218,6 +225,8 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
         return False, "no session is named"
     if not _usable(name):
         return False, "the session is retired or its pane is gone"
+    if _vm.stands(name):
+        return True, ""      # what this board's rows say of its pane is an old machine's
     try:
         idx = _sessions_index()
         byid = idx.get(_sr.resolve(name) or name)
@@ -276,6 +285,8 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None, ski
             tried.append(f"{rung} {_sr.display_name(who) or who}: a front agent takes no work by fallback")
             continue
         ok, why = awake(who, now)
+        if ok and rung != "session" and (v := _vm.of(who)) and v.state != "live":
+            ok, why = False, "its VM has no report of it"      # a fallback is a receiver that is there
         if ok and rung != "session" and not known(who):
             ok, why = False, "no heartbeat or registry knows it"
         if ok and skip and (why := skip(who)):

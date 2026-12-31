@@ -58,6 +58,7 @@ loginctl enable-linger "$account"            # the agents run while nobody is lo
 
 PEER_PORT = 22                            # ssh, the one thing a peer VM may call on a guest (`firewall --calls`)
 FORWARD_BASE = 24000
+DNS = ["1.1.1.1", "9.9.9.9", "8.8.8.8"]     # the guest's resolvers without `create --dns`: a network may not reach some of them
 VM_RANGE = "10.231.0.0/16"                # every VM's own network is one /24 of it, by its index
 VIRSH = ["virsh", "-c", "qemu:///system"]
 NAME = re.compile(r"[a-z][a-z0-9-]{0,30}[a-z0-9]")      # a VM's
@@ -1058,6 +1059,8 @@ def load(host, name):
     if spec.name != name:                    # every path and every virsh call below is made from the record's name
         raise Refused(f"{host.record(name)} records the VM {spec.name}, not {name}")
     account_name(spec.account)
+    if spec.dns == DNS[:2]:                  # the former default: its next rebuild gives the guest the third
+        spec.dns = list(DNS)
     return spec
 
 
@@ -1106,7 +1109,7 @@ def new_spec(host, a):
         raise Refused(f"index {index} is not free (1 to 254, one for each VM)")
     address, port = server_of(a.server)
     try:
-        dns = [str(ipaddress.IPv4Address(d)) for d in (a.dns or ["1.1.1.1", "9.9.9.9"])]
+        dns = [str(ipaddress.IPv4Address(d)) for d in (a.dns or DNS)]
     except ValueError:
         raise Refused("--server is IPV4-ADDRESS:PORT and --dns an IPv4 address") from None
     if a.server_name and not re.fullmatch(r"[A-Za-z0-9.-]+", a.server_name):

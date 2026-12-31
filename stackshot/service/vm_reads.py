@@ -48,6 +48,11 @@ def _clean(x: Any) -> Any:
     return x
 
 
+def clean(doc: dict) -> dict:
+    """What `answer` takes out of every read, for a route that answers a board-held token with its own JSON (the page token's item and canvas)."""
+    return _clean(doc)
+
+
 def _only(row: Any, fields: tuple[str, ...]) -> dict:
     return {k: row[k] for k in fields if k in row} if isinstance(row, dict) else {}
 

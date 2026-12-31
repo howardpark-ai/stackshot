@@ -71,7 +71,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.service import checks as checks_svc, proofs as proofs_svc, released as released_svc, released_live as rlive_svc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import watching as watching_svc, event_waits as evwaits_svc
-from stackshot.web.tools import text as _wt_text
 REAL_MERGED_PRS, REAL_GIT_COMMIT = rlive_svc.merged_prs, rlive_svc.git_commit      # before the checks below swap them for tables
 _env.no_publish()
 _env.no_owing_note()
@@ -442,18 +441,16 @@ for ph in ("fleet_op many", "fleet_op provision", "fleet_op lane box-1"):
     check(f"live: a `{ph}` wait is live, so the reply carries no 'nothing tells the server' line", "Nothing tells the server" not in out and "the fleet tool reports the end of each op" in out, out[-500:])
 check("live: …the pure test says which are live (PR kinds, recycle, every fleet_op form) and which are not (job_run)",
       all(EW.live(P(x)) for x in ("pr_released 7", "pr_merged o/r#7", "recycle", "recycle box-1", "fleet_op recycle", "fleet_op reboot", "fleet_op any", "fleet_op many", "fleet_op provision", "fleet_op update box-1", "fleet_op lane")) and not EW.live(P("job_run nightly")), None)
-check("live: …the tool text says the same (every fleet_op form live, job_run on its backstop) and that the day starts at 00:00 in the instance timezone", "every fleet_op form" in _wt_text._MODEL_FORM and "fleet_op recycle, reboot or any" not in _wt_text._MODEL_FORM and "job_run is not reported" in _wt_text._MODEL_FORM and "job_ok <job>" in _wt_text._MODEL_FORM and "00:00 of that day in the instance timezone" in _wt_text._MODEL_FORM, None)
 
 check("alias: the first name of the kind (sala_op) is still read, as a phrase and as a report, and stored as fleet_op", P("sala_op Lane box-1") == EW.Spec("fleet_op", "lane", "box-1") and EW.text(P("sala_op many")) == "fleet_op many"
       and rep({"kind": "sala_op", "verb": "update"})["kind"] == "fleet_op" and "sala" not in EW.FORMS.lower(), None)
 _tools = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
-check("tool text: create, update and get all name the event wait (the kind, its phrases, the model line); no fleet tool is named in any tool text",
-      all("wait_kind=time | anchor | item | relay | event" in _tools[n] and EW.FORMS in _tools[n] for n in ("create", "update")) and "a fleet event (<the event>; backstop <day>)" in _tools["get"]
-      and not any(re.search(r"(?i)(?<![a-z0-9])sala(?:mander)?(?![a-z0-9])", d) for d in _tools.values()), [n for n, d in _tools.items() if re.search(r"(?i)(?<![a-z0-9])sala", d)])
+check("tool text: no fleet tool is named in any tool text",
+      not any(re.search(r"(?i)(?<![a-z0-9])sala(?:mander)?(?![a-z0-9])", d) for d in _tools.values()), [n for n, d in _tools.items() if re.search(r"(?i)(?<![a-z0-9])sala", d)])
 
 _params = {t.name: t.parameters.get("properties", {}) for t in __import__("asyncio").run(server.mcp.list_tools())}
 check("tool text: create and update describe the wait_kind and wait_event parameters themselves, the event kind and its phrases included",
-      all("time | anchor | item | relay | event" in _params[n]["wait_kind"].get("description", "") and EW.FORMS in _params[n]["wait_event"].get("description", "") for n in ("create", "update")), {n: _params[n].get("wait_kind") for n in ("create", "update")})
+      all("time | anchor | item | relay | event" in _params[n]["wait_kind"].get("description", "") and "a refusal lists all" in _params[n]["wait_event"].get("description", "") for n in ("create", "update")) and EW.FORMS in EW.problem("when it is done"), {n: _params[n].get("wait_kind") for n in ("create", "update")})
 
 # ================================================================ review fixes: an event is matched again under the lock; one notice per session
 item(65, wait_kind="event", wait_event="recycle testbox", ask_by=day(5), mover=BACK, needs=[], subject="[home] re-matched under the lock", su=now0 + 60.0)

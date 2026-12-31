@@ -221,7 +221,7 @@ character). The password is never printed, never taken from the command line and
 tools/review_gate.py: a change to the code that decides who reads a member's data is released only with a recorded second review.
 
 ```text
-    python3 tools/review_gate.py PR HEAD OWNER/REPO        in the checkout that is released
+    python3 tools/review_gate.py PR HEAD OWNER/REPO [--server]        in the checkout that is released
 ```
 
 The sensitive paths are `.github/second-review-paths` as origin/main has it. When the diff `origin/main...HEAD` changes one of them, the newest `verify:` comment on the
@@ -231,12 +231,30 @@ pull request by an allowed author must be a PASS for that diff:
     verify: PASS patch-id=<40 hex> head=<40 hex>           (or PASS+NOTES)
 ```
 
+The deploy timer's `allow` (docs/deploy-timer.md) takes each PR's reader from the person allowing, not from the comment.
+
 `patch-id` is `git diff --full-index origin/main...<head> | git patch-id --verbatim`. The verdict stands for HEAD when HEAD's patch id is the verdict's, or when HEAD reaches the
 verdict's head through clean merges of main alone. A comment by the pull request's own author does not count, unless that author is the shared bot account: builders and
 verifiers that are sessions post through that one account, so what this can require of them is that a verdict is recorded, not who wrote it.
 
 Exit 0: no sensitive path, or a standing PASS. Exit 1: refused, with the reason on stdout. Whatever cannot be read is refused. release.sh runs it before it puts a pull
 request into the merge queue, so it holds for a release by hand and for one a job starts. A merge made on GitHub itself does not pass through it. Standard library only.
+
+**The server's verdicts.** Off by default. `[release] review_verdicts = true` in the config of the box that runs release.sh turns them on (release.sh then passes `--server`); off, the
+server is never asked. On, a repository named in `[review_verdicts] repos` of the server's config is released only when the server also holds a PASS for it. That list is read on the server
+(over ssh when `[release] deploy_ssh` names it). This only adds refusals: the comment above is still wanted for a sensitive path, and a comment alone releases nothing in a listed repository.
+
+- **Counts:** a PASS in the server's record, which only the reviewer's key writes (`core/review_verdicts.py`). A FAIL or UNCLEAR for the head or its patch id refuses.
+- **Bound to:** the repository, pull request and head (each row of an answer names `pr` and `head`; an answer with a row lacking either is refused), that head's patch id, and a base on
+  main since which main changed none of the pull request's files.
+- **Carries over:** to a later head that only merged main in cleanly, under the same base rule. A rebased head needs a new verdict.
+- **Sensitive paths:** runs 1 and 2, each with such a PASS. Elsewhere one is enough.
+- **Alarm (exit 3):** no usable PASS, the reviewer's cap (it leaves no PASS), a server that cannot be asked, a malformed answer, or no verdict record to ask. release.sh tells
+  `[release] report_to`, and `[review_verdicts] alert_to` when the releasing box's config names it.
+- **Merged:** every merged pull request is judged again, the merge commit against its first parent, after the merge and before the deploy, so a FAIL recorded while it was queued counts.
+  A refusal pauses the release queue. release.sh notes each pull request it hands to a merge in `<state>/releases/review-owed`, and no release deploys one of those commits until it is
+  judged and passes. A commit that will never pass (reverted on main, say) is taken out by deleting its line by hand. A merge release.sh on this box had no part in is not noted.
+- A repository released with `--repo` is asked for the server's PASS alone, when listed.
 
 ## tools/scrub_step.py
 

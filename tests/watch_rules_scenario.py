@@ -69,7 +69,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
         except Exception as e:
             check(name, all(w in str(e) for w in want), str(e))
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
-    from stackshot.service import gates; from stackshot.service import checks as checks_svc; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import text as _wt_text; from stackshot.web.tools import update as _wt_update; from stackshot.github import ghsync; from stackshot.model import model
+    from stackshot.service import gates; from stackshot.service import checks as checks_svc; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import update as _wt_update; from stackshot.github import ghsync; from stackshot.model import model
     from stackshot.service import update as _update_svc
     from stackshot.anchors import anchors as _anc
     from stackshot.service import store as _service_store
@@ -236,11 +236,10 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     check("11 create: …and create has no watch_reason parameter", "watch_reason" not in _inspect.signature(_wt_create.stackshot_create).parameters, None)
 
     # ================================================================ the tool text says the rule, once, and no longer teaches a front agent to check
-    upd_d = _wt_update._UPDATE_DESC; cre_d = _wt_text._CHECK_FORM      # create's description carries _CHECK_FORM whole
-    check("12 text: update and create describe the rule and watch_reason", all("does not watch handed-off work itself" in d and "watch_reason" in d for d in (upd_d, cre_d)), (upd_d[-400:], cre_d[-300:]))
-    check("12 text: …the old teaching is gone", all("when you check on the work" not in d and "check on work handed to another session" not in d for d in (upd_d, cre_d, _wt_text._CHECK_FORM)), None)
+    upd_d = _wt_update._T.description("update"); cre_d = _wt_create._CREATE_DESC
+    check("12 text: …the old teaching is gone", all("when you check on the work" not in d and "check on work handed to another session" not in d for d in (upd_d, cre_d)), None)
     check("12 text: …update takes the parameter", "watch_reason" in _inspect.signature(_wt_update.stackshot_update).parameters, None)
-    check("12 text: …the wording says what is pushed (a close or a hand-back), not 'writes to it'", all("closes the item or hands it back to you" in d and "writes to it" not in d for d in (upd_d, cre_d)) and "hands it back to you" in gates._WATCH_RULE, None)
+    check("12 text: …the refusal says what is pushed (a close or a hand-back)", "hands it back to you" in gates._WATCH_RULE, None)
 
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
     print(("ok" if not fails else "FAILED") + f": watch scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

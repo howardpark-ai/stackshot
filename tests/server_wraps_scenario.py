@@ -89,6 +89,19 @@ out redacted through uvicorn's own access formatter.
     out = buf.getvalue().strip()
     check("a line logged the way uvicorn logs it comes out redacted through uvicorn's access formatter", out == '127.0.0.1:5555 - "GET /auth/callback?state=[redacted]&code=[redacted]&scope=email HTTP/1.1" 302 Found', out)
 
+    # every wrapper forwards what it lacks: FastMCP reads app.state.path on the outermost one at HTTP startup
+    path = getattr(server.mcp.http_app(path="/mcp").state, "path", None)
+    check("the fully wrapped app answers .state with the app's", path == "/mcp", path)
+    import asyncio
+    from unittest import mock
+    with mock.patch.object(uvicorn.Server, "serve", new_callable=mock.AsyncMock) as serve:      # no socket is opened
+        try:
+            asyncio.run(server.mcp.run_async(transport="http", host="127.0.0.1", port=0, path="/mcp", show_banner=False))
+            failed = None
+        except Exception as e:  # noqa: BLE001
+            failed = repr(e)
+    check("the server's own start (run_async) reaches uvicorn's serve", failed is None and serve.await_count == 1, (failed, serve.await_count))
+
     print(("ok" if not fails else "FAILED") + f": redact scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 
 

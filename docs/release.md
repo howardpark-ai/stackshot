@@ -19,6 +19,7 @@ GitHub tests and merges; release.sh enqueues, deploys main and watches main's fu
 - With the salamander merge queue in mode on (host file; THE TWO MERGE QUEUES below) the release queue starts one thing at a time: two or more queued PRs (at most 4 at a time, release.sh's own number) are released together by that queue (`release.sh --group N N...`, which the release queue starts itself): one deploy and one `done:` line per PR; one queued PR is released alone. GitHub's queue is the default (no host file, or mode off).
 - A PR whose branch is behind main is not touched: the merge queue builds it on main's tip. A PR that conflicts with main only on generated files (tests/tool_text.snapshot/, the split docs, stackshot.example.toml: GENERATORS of tools/single_writer.py) is mended (2a below). Watch a release with `release.sh --status N`: the log's newest line says what is waited for.
 - A PR that changes a path of .github/second-review-paths needs a verifier's recorded PASS for its diff (tools/review_gate.py; CONTRIBUTING.md). Without it the release, queued or by hand or in a group, fails `second review` before anything is merged, and its log says why: get the verdict, then run it again.
+- With `[release] review_verdicts = true` on this box (default false), a repository named in `[review_verdicts] repos` of the server's config also needs the server's own PASS, before the merge and again before the deploy, or the release fails `second review` and raises an alarm; after a merge it pauses the release queue (docs/tool-notes.md, "tools/review_gate.py").
 - With [release] deploy_ssh set, a release copies its last-good record to the server box itself; after a copy that failed, `release.sh --copy-record` does it now (4c-record). It also tells that box that it runs (4c-running).
 - Auto mode also refuses a loop of release.sh runs.
 - `release.sh --merged N` releases a PR that is merged already and stops if it is not, so it never merges one.
@@ -91,6 +92,17 @@ THE BOARD CHECK (boards_before, boards_after): the extra boards (stackshot-board
 ### THE LIVE GUARD
 
 THE LIVE GUARD: after the live check, for each released PR that is a fast-lane change (copy, colors, docs), tools/live_guard.py reads the signed-in pages with the render cookie (docs/render-cookie.md) for the changed copy or color and, when it is not there, opens a revert pull request (`Release: auto`; it never merges it; one per merge, never a revert of a revert). Of the copy, only keys in the page scripts' table can be judged; the rest is logged as not checked. A check that cannot run opens nothing. Every result is a `live guard:` log line; an opened revert, a failure with none, a check that could not run, a timeout and a crash are reported too. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
+
+### THE MERGE-ONLY MODE
+
+For a machine that cannot deploy. It is on only when root's file `/etc/vm-bot-box` reads `on`; no variable and no setting of a session turns it on or off.
+
+- Every step before the merge runs as ever. A pull request that changes a database, or whose files cannot be read, is refused before the merge (`FAILED at database`).
+- After the confirmed merge the head branch is handled as usual and the release ends: `done: merged, not deployed from here: ...`. Nothing is deployed, main's run is not watched, no item is told it is live, no notice or recycle is sent, and the release queue goes on without a pause.
+- Two repositories can be merged this way, each with its own database rule; `--repo` with any other is refused. The engine's own: the paths `tools/deploy_timer.py` will not roll back (`DB_PATHS`). salamander (the repository of that name under the engine's owner): a path holding `migrat`, `backfill` or `.sql`, or a diff that adds or removes a schema statement. No `deploy.sh`, `after_cmd`, hold or deploy pause of it is run or set.
+- salamander's merged, green main goes live by itself from the operations side. Nothing is claimed live by this release.
+- The engine's own: the server's deploy timer deploys the merge once a person allows the commit ([deploy-timer.md](deploy-timer.md)). Until the timer is enabled on the server, nothing deploys it.
+- The salamander merge queue's group release is not used (the host file's `mode` reads as `off`).
 
 ### THE DEPLOY PAUSE
 

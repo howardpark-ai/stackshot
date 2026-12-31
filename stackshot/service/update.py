@@ -165,7 +165,7 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 @_faults.collected
 @_shell_links.on_write
 def update_unlocked(call: UpdateArgs) -> str:
-    """The update tool; its description is _UPDATE_DESC (+ _WAIT_FORM). The caller checks the identity (_who): the update and
+    """The update tool; its description is text/update.md. The caller checks the identity (_who): the update and
     complete tools do, the client API's recycle-due write is proved by its machine token instead."""
     inp = _update_input.read(call)      # the arguments as the write takes them; a value this write may change before it saves is a local from here on, everything else is read off `call`, which nothing changes
     call, given, close_extra, happened = inp.call, inp.given, inp.close_extra, inp.happened
@@ -535,6 +535,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         if steps_on or not marks:      # on a closed item the checklist is not read at all (no steps above), and the refusal above already says that: its marks are not refused a second time for finding no step
             fc.add(f"Refused: {e}")
         done_ix, drop_ix, reword_ix, marks_bad = [], [], {}, True      # the marks of this call cannot be read: what depends on them is judged once they can
+    own_drop = bool(set(drop_ix) - _settle.SERVER_MARKS.get()) or bool(call.clear_next)      # the call's own dropped= or clear_next, before the server adds drops of its own
     if not (marks_bad or closing or call.clear_next or server_next or str(call.step or "").strip()) and (done_ix or drop_ix) and next.strip():      # next still lists a step this call marks: the mark is explicit, so the line leaves next
         kept, clash = _steps.relisted(steps_old, next, {*done_ix, *drop_ix} - _settle.SERVER_MARKS.get())      # only a mark the writer passed: one step_settle.py added says nothing about the writer's line
         listed = {_steps.key(c) for c in kept}
@@ -1273,6 +1274,7 @@ def update_unlocked(call: UpdateArgs) -> str:
     if held_step is not None and fc.found:
         raise held_step
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
+    work_note += _asks._decision_left(item_was, item, meta, asking=bool(ask or lifted or opts), dropping=own_drop)
     if (call.wait_reason.strip() or meta.get("wait_reason")) and is_open(item) and not closing:      # the reason a bare until was accepted with stands for that wait only
         _model.keep_wait_reason({**item, "metadata": meta}, call.wait_reason, _item_read._after_open)
     elif closing:

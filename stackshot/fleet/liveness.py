@@ -1,37 +1,10 @@
 """liveness.py — one clock and one answer for "is this session or machine up, unreachable, or idle-live".
 
-Before this module the question was answered in several places, each with its own copy of the clock: clients.py (is a puller online, is a hook-registered session past its
-TTL, is a gone record past the horizon), fleet.py (running, gone for how long, present within the grace, dead after how long), server.py (`_idle_live`,
-`_machine_unreachable`, `_session_down`, `_pane_dead`) and mover_state.py (what a pane's registry row says, and for how long it has been idle). They now live here and the old
-names are the same functions (fleet.running, clients.online, mover_state.is_idle … are aliases, kept so a reader and a test that name them still resolve), so there is one definition of
-each answer and one place its threshold is read.
+See docs/fleet-modules.md, "liveness.py": the windows and the answers they give.
 
-The windows, each read at call time so a config reload is live at once, and each its own named function because the callers need different ones (none is unified with another):
-
-    online_window()   [client] online_minutes (10): a machine is online while its puller checked in within this. Also what clients.py calls its grace
-    grace()           the same number, named for the callers that mean "a gone session is still expected back": present(), machine_unreachable()
-    dead_after()      [client] dead_after_minutes (60), never less than grace(): a session gone this long takes no message (pane_dead); panes come back slowly after a reboot
-    session_ttl()     [client] session_ttl_hours (12): a hook-registered session with no puller behind it, quiet this long, is marked gone
-    horizon()         [client] session_horizon_days (30): a gone record is forgotten after this, unless an open item names it
-
-The answers:
-
-    running(row) / gone_for(row, now) / present(row, now)        presence of one session row (fleet.py's view)
-    sleeping(row)                                                 the time a session went to sleep, "" when it is not asleep: a sleeper (its process ended, its pane stays, a line
-                                                                  addressed to it wakes it) is never gone, present, never dead for a send (pane_dead) or down (session_down), and
-                                                                  not live for idle time (idle_live); only a non-empty string in the row's `sleeping` counts
-    puller_online(m, now)                                         a machine's own record (clients state): its puller checked in within online_window()
-    machine_online_ok(machine_json)                               the view's `online.ok` as a bool
-    machine_unreachable(letter, now, started)                     why a machine cannot be reached now, "" when it can or nothing is known
-    idle_live(row)                                                the session is running now (a cse_ session has no row: never)
-    session_down(row, stuck, started, now)                        why a session cannot move an item now, "" when it can or nothing is known
-    pane_dead(row, now)                                           why a session's row is no pane to send to, "" when it may be one
-    pane_row / status / is_idle / idle_since / idle_seconds / idle_for   what the CLI's registry says of an interactive pane on this box
-
-Two readers that give different answers on the same row are kept apart on purpose, by the name of the window each reads (see the Disagreements in the pull request that
-added this module): a session gone 30 minutes is not present() (grace, 10), is "not running" to session_down(), and is still a pane to pane_dead() (dead_after, 60).
-
-Reads files only through fleet.py (imported inside the function that needs it: fleet.py imports this module). No server import, no clock but `time.time()` when a caller passes no `now`."""
+The windows are not unified: two readers may answer differently on the same row on purpose.
+No server import.
+"""
 from __future__ import annotations
 
 import datetime as dt

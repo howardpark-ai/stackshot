@@ -16,12 +16,14 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Commit, PR and page text](commit-text.md): What commit messages, branch names, PR text and page strings may carry.
 - [Testing](testing.md): What to run before a push, suite cleanup, how CI picks suites and the weekly report.
 - [CI operations](ci-operations.md): Where CI runs, the fast lane, GitHub's call budget and the merge queue's replay cases.
+- [A builder VM's test runs](vm-test-runs.md): the `vm/<vm>/_test/<slug>` branch and the workflow that runs its changed tests.
 - [Tool text](tool-text.md): The gates on the text that tools show to a model.
 - [Layout and dependencies](layout.md): Where code goes, the dependencies and the generated files.
 - [Operating a live instance](operations.md): When the stall pass misfires, and where the instance's data lives.
 - [Shell style](shell-style.md): How new and changed lines of the shell scripts are written.
 - [Test baseline before the refactor](test-baseline.md): Each suite's check count and run time before the structural changes started, with the commit and CI run they came from.
 - [The deploy unit](deploy-unit.md): The fixed systemd unit that deploys the commit a deploy request ref names (off by default), the request format, its records and the commands a release runs on the server over ssh.
+- [The deploy timer](deploy-timer.md): The server host deploys an allowed commit of main by itself (off by default): the root install, the gates, the allow, the check after a deploy, the alarms and the stop switch.
 - [CI: the tests workflow](ci.md): What `tests.yml` runs for each event and why: the gate, the suite selection, the merge queue, the shards, the fast lane and where the jobs run.
 - [Principles](principles.md): The goals stackshot is built to, each with its why where one is recorded and the test that checks it (or `no test yet`).
 - [Which paths run for every board](board-paths.md): The one table of the code paths that run once for every board of a machine and the paths that are the main board's only, each with its reason, and the test that keeps it true.

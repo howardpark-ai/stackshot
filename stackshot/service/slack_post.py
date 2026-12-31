@@ -2,7 +2,9 @@
 agent that runs where no token may be (a VM) can still post. Off until `agent` is set, `channels` holds exactly one entry whose id is a direct message's (it begins with D), and `token_file` holds a token.
 
 Nothing a caller sends, and no part of the token, is in any reply, error or log line made here: a refusal says which rule, and names at most the one channel the settings list. Each send and each refusal is
-one `slack_post` line of the access log (the agent, the channel's name, the outcome and the reason), and a send has an `attempt` line written before it: nothing is sent when that line cannot be written. A send is tried once: after a timeout nobody knows whether Slack took it, and the reply says so."""
+one `slack_post` line of the access log (the agent, the channel's name, the outcome and the reason), and a send has an `attempt` line written before it: nothing is sent when that line cannot be written. A send is tried once: after a timeout nobody knows whether Slack took it, and the reply says so.
+
+`post_from_server` is the same send for the server's own use (the For you list with `slack_command = "slack_post"`): it needs no `agent`."""
 from __future__ import annotations
 
 import collections
@@ -149,6 +151,27 @@ def _send(token: str, payload: dict[str, Any]) -> tuple[str, str, str]:
     return "ok", "", ts if isinstance(ts, str) and _TS.fullmatch(ts) else ""
 
 
+def _payload(ident: str, text: str) -> dict[str, Any]:
+    return {"channel": ident, "text": _escape(text), "unfurl_links": False, "unfurl_media": False}
+
+
+def post_from_server(who: str, text: str) -> tuple[str, str]:
+    """Send `text` for a part of the server itself, named `who` in the access log. There is no caller, so `agent`, the channel argument and the tool's limits do not apply; the channel and token checks, the
+    escaping and the access-log lines are the tool's. → (outcome, reason): ok, failed (not posted) or unknown (it may have been)."""
+    name, ident, why = _channel()
+    token = ""
+    if not why:
+        token, why = _token()
+    if why:
+        _record("refused", who, why)
+        return "failed", why
+    if not _record("attempt", who, channel=name):
+        return "failed", "no-log"
+    outcome, reason, _ts = _send(token, _payload(ident, text))
+    _record(outcome, who, reason, name)
+    return outcome, reason
+
+
 def post(who: str, channel: str, text: str, thread_ts: str = "") -> str:
     """Send `text` for `who`, the agent signed in by its key ("" for any other caller); the reply line, or a ToolError."""
     allowed = agent()
@@ -179,7 +202,7 @@ def post(who: str, channel: str, text: str, thread_ts: str = "") -> str:
             _SENT.append(now)
     if full:
         _refuse(who, "rate", f"no more than {RATE} messages in {int(WINDOW)} seconds. Wait, then send.", channel)
-    payload: dict[str, Any] = {"channel": ident, "text": _escape(text), "unfurl_links": False, "unfurl_media": False}
+    payload = _payload(ident, text)
     if thread_ts:
         payload["thread_ts"] = thread_ts
     if not _record("attempt", who, channel=channel):      # before the send: a process that stops in it still leaves a line

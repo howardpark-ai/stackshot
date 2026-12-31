@@ -25,7 +25,7 @@ the opted-in channel; the list also reads as one comma- or whitespace-separated 
 every channel; someone else's post is delivered as before.
 
     tests/run-suite direct       -> exit 0 / 1"""
-import sys, os, re, json, pathlib, shutil, subprocess, tempfile, types, logging
+import sys, os, re, json, pathlib, shutil, subprocess, tempfile, threading, types, logging
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _env
@@ -64,7 +64,7 @@ def _fake_slack(optin):
             if oldest is not None: ms = [m for m in ms if float(m["ts"]) >= float(oldest)]
             return {"messages": ms[:limit]}
     class Socket:
-        def __init__(self, app_token=None, web_client=None): self.socket_mode_request_listeners = []
+        def __init__(self, app_token=None, web_client=None): self.socket_mode_request_listeners = []; self.message_listeners = []
         def connect(self): pass
         def is_connected(self): return True
         def send_socket_mode_response(self, r): pass
@@ -108,7 +108,7 @@ def part_direct():
     T0 = 1790812800.0 - ZONE_OFFSET        # 2026-10-01 00:00 +04 (1790812800 is 2026-10-01 00:00 UTC) = 2026-09-30 20:00 UTC
     clock = types.SimpleNamespace(t=T0)
     core.time = types.SimpleNamespace(time=lambda: clock.t, sleep=lambda s: None)
-    slack.threading = types.SimpleNamespace(Thread=lambda **k: types.SimpleNamespace(start=lambda: None))   # no watch loop
+    slack.threading = types.SimpleNamespace(Thread=lambda **k: types.SimpleNamespace(start=lambda: None), Lock=threading.Lock)   # no watch loop
     hub = core.Hub(); out: list[tuple] = []
     kinds: list[str] = []      # the push kind of each delivery, beside `out`
     hub.deliver = lambda anchor, session, text, board="", kind="": (kinds.append(kind), out.append((anchor, session, text))); hub.write_status = lambda: None
@@ -120,6 +120,10 @@ def part_direct():
     slack.run(hub)
     handle = SOCK[0].socket_mode_request_listeners[0]
     post, edit = _posters(handle, SOCK, out)
+    receiver = hub.savers["slack"].__self__
+    def post(ev, _post=post):
+        receiver.sent.clear()      # the cases below reuse one ts for different settings, which Slack never does: each is a new message
+        return _post(ev)
     URL = "https://fixture.slack.com/archives/CDIRECT/p"
 
     # two quick messages: two notices at once, to the direct session only, nothing pending
@@ -377,7 +381,7 @@ def part_slack_self():
     check, fails, ran = _checker()
     from stackshot.anchors.anchorhub import core, slack
     from stackshot.core import config
-    slack.threading = types.SimpleNamespace(Thread=lambda **k: types.SimpleNamespace(start=lambda: None))   # no watch loop
+    slack.threading = types.SimpleNamespace(Thread=lambda **k: types.SimpleNamespace(start=lambda: None), Lock=threading.Lock)   # no watch loop
     hub = core.Hub(); out: list[tuple] = []
     hub.event = lambda anchor, s, kind="slack": out.append((anchor, kind, s["who"], s["text"]))
     slack.run(hub)

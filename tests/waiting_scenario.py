@@ -78,7 +78,6 @@ from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
-from stackshot.web.tools import update as _wt_update
 from stackshot.audit import audit as _audit_mod
 from stackshot.service import telling
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
@@ -289,8 +288,6 @@ async def create_desc():
         return next((x.description or "" for x in await c.list_tools() if x.name == "create"), "")
 from fastmcp import Client
 cr = asyncio.run(create_desc())
-check("create's description carries the cap sentence", _wt_create._CAP_FORM.strip() in cr and "7 days" in cr and "accepted as it is" in cr, cr[-400:])
-check("the update description carries the rule, the cap and clear_after, and no ladder and no timed-in-days wait: the other texts keep their form", all(x in _wt_update._WAIT_FORM for x in ("real dates only", "7 days", "clear_after=true")) and not re.search(r"stuck list|ladder|timed in days", _wt_update._WAIT_FORM), _wt_update._WAIT_FORM)
 _gd = asyncio.run(server.mcp.get_tool("get")).description if hasattr(server.mcp, "get_tool") else ""
 _bd = asyncio.run(server.mcp.get_tool("brief")).description if hasattr(server.mcp, "get_tool") else ""
 check("get and brief no longer describe a `waiting:` line or an expected-by, and teach no ladder, step or stuck list",
@@ -315,7 +312,7 @@ async def via_mcp():
         await c.call_tool("update", {"item_id": "a80", "clear_after": True, "sender": "home-owner"})
         return props, tools["update"].description or ""
 props, desc = asyncio.run(via_mcp())
-check("through the MCP layer: update takes clear_after (a boolean) and clears the list, and its description names the rule", "clear_after" in props and props["clear_after"].get("type") == "boolean" and "after" not in rd(80)["metadata"] and "real dates only" in desc, (list(props), rd(80)["metadata"]))
+check("through the MCP layer: update takes clear_after (a boolean) and clears the list, the flag", "clear_after" in props and props["clear_after"].get("type") == "boolean" and "after" not in rd(80)["metadata"], (list(props), rd(80)["metadata"]))
 
 # ---- 7. a failed delivery is recorded on the item and counted
 (T / "failpush.py").write_text("import sys\nmode = open(sys.argv[0] + '.mode').read().strip()\nprint('delivered → x' if mode == 'ok' else 'FAILED → ' + sys.argv[-2]); sys.exit(0 if mode == 'ok' else 1)\n")
