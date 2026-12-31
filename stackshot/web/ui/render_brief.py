@@ -10,8 +10,9 @@ from stackshot.web.ui import asset
 from stackshot.web.ui.render_chrome import _audit_word, _scoped, _view, _viewer_is_machine_admin
 from stackshot.web.ui import brief_assets as _brief, search as _search, kit as _ui, explain as _xp
 from stackshot.core import config as _cfg, datewords as _datewords, ghbudget as _gb
-from stackshot.waits import dated_wait as _dw, waiting as _wt
-from stackshot.web import home as _home, whatschanged as _wc
+from stackshot.waits import waiting as _wt
+from stackshot.web import home as _home
+from stackshot.web.board_text import TextViews
 from stackshot.service import machines_panel as _mpanel
 from stackshot.model import option_labels as _ol, title_label as _tl, work as _work
 from stackshot.web.i18n import t as _t
@@ -26,39 +27,9 @@ _BOARD_CSS = asset("board.css")      # the main sheet, with the __NAME__ places 
 
 class BriefMixin:
     """The brief, board.md and the stylesheet: Board's methods, moved here unchanged (render.py)."""
-    def phase_counts(self):
-        """The counts board.md's head and the brief draw: {open, your_move, agents, alive, waiting}, from home_pairs. Every open item is alive or waiting; an alive item is the owner's move or an agent's (agents includes the home page's Queued for release),
-        so open = your_move + agents + waiting, alive = your_move + agents."""
-        p = self.home_pairs()
-        ym, ag, wt = (len(p[k]) for k in (_home.YOUR_MOVE, _home.AGENTS, _home.WAITING))
-        return {"open": ym + ag + wt, "your_move": ym, "agents": ag, "alive": ym + ag, "waiting": wt}
+    phase_counts = TextViews.phase_counts
 
-    @one_read()
-    def brief(self) -> str:
-        """The few lines a session sees at start."""
-        if not self.rows: return "Board: empty.\n"
-        T = self.phase_counts(); pairs = self.home_pairs()
-        n_basis = sum(1 for r in self.agent if _dw.basis_wait(r, self.now.timestamp(), after_open) is not None)    # the items the board lists as waiting for a wake that states its reason
-        stale = sum(1 for r in self.needs + self.agent + self.held if r.get("_fresh") == "stale")   # every open item; a parked one is held and never stale
-        lines = [f"Board: {T['open']} open ({T['your_move']} your move, {T['agents']} on agents, {T['waiting']} waiting), {len(self.done)} completed in 14d"
-                 + (f" · {stale} stale" if stale else "")
-                 + (f" · {len(self.undelivered)} with an undelivered notice" if self.undelivered else "") + "."]
-        lines += _wc.lines()                      # step 4b: what changed in the tools in the last 7 days (whatschanged.py)
-        lines += [f"  your move: {rid_full(r)} {self.titled(r)} [{self.lab(r)}]" for r, _m in pairs[_home.YOUR_MOVE][:5]]
-        lines += [f"  waiting: {rid_full(r)} {self.titled(r)} [{self.lab(r)}]{' · ' + _home.wait_phrase(m_, 'on', shown_full) if _home.wait_phrase(m_, 'on', shown_full) else ''}" for r, m_ in pairs[_home.WAITING][:5]]
-        nh = new_holds(self.held, self.now)       # the holds set in the last 24 hours, with their reason
-        lines += [f"  newly parked (24 h): {rid_full(r)} {self.titled(r)} [{self.lab(r)}] · {self.new_hold_words(r)}" for r in nh[:8]]
-        if len(nh) > 8: lines.append(f"  … and {len(nh) - 8} more newly parked")
-        if T["open"]:
-            lines.append(f"  alive {T['alive']} (your move {T['your_move']}, agents {T['agents']}) · waiting {T['waiting']}")
-            # held doing items that wait for their wake (dated_wait.held_wait) and doing items whose wake stands on a wait_basis (dated_wait.basis_wait) are left out on purpose: the line's advice (park it, or write the step that can run now) does not apply to an item already on hold
-            ndated = sum(1 for r in self.needs + self.agent + self.held if _dw.of(r, self.now.timestamp()) is not None and _dw.basis_wait(r, self.now.timestamp(), after_open) is None)      # the other way a stored doing item reads as waiting: every open step is dated for a later day (dated_wait.py)
-            if n_basis: lines.append(f"  {n_basis} of the doing items have a date that states its reason (wait_basis): the board lists them as waiting until that date, whatever the stored state says")
-            if ndated: lines.append(f"  {ndated} of the doing items have a date more than {_wt.dated_wait_min_hours():g} h out and every open step dated for a later day: the board lists them as waiting; park each (update until=..., wait_kind='time', wait_basis=...; within the wait cap's days a park needs his recorded words) or write the step that can run now")
-        if self.basis_waits and self.basis_due():     # the weekly list: long waits that stand on a real-world date, for a person to look at
-            lines += [f"  waits on a real-world date: {rid_full(r)} {self.titled(r)} [wake {self.when(wake_of(r))} · {_wt.basis_of(r['metadata'])}]" for r in self.basis_waits[:8]]
-            if len(self.basis_waits) > 8: lines.append(f"  and {len(self.basis_waits) - 8} more waits on a real-world date (the board's head lists them)")
-        return "\n".join(lines) + "\n"
+    brief = one_read()(TextViews.brief)
 
     @one_read()
     def markdown(self) -> str:

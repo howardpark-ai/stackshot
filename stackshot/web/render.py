@@ -9,7 +9,6 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import json, os, sys, datetime, re, html as H
 from urllib.parse import quote
 from stackshot.core.store import load_dir   # a letter folder's items by id, through the cached reader
-from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.core import datewords as _datewords   # a date in words, and when it says its year
 from stackshot.core import behind_door_members as _bdm   # the name this board is shown under: the header's and the tab's title
@@ -21,24 +20,21 @@ from stackshot.github import ghsync as _gh   # how an id is written for a person
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
-from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
 from stackshot.web import i18n as _i18n   # the languages the pages' string table names (LANGS)
 from stackshot.web.ui import kit as _kit   # the state words: the heading the home page draws over each list (kit.title)
-from stackshot.web.ui.lookup_shared import SharedLookups   # the names and lookups both renderers share
+from stackshot.web.ui.lookup_shared import NO_AGENT, SharedLookups   # the names and lookups both renderers share
 from stackshot.web.board_text import TextViews, link_label, m_link, open_ask, WATCH   # noqa: F401  board.md and the brief (board_text.py); the moved names, still importable from here
 from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
     _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
     _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (ui/text_shared.py)
-from stackshot.web.item_markdown import (nested_html, linkify, md_block, md_inline,      # noqa: F401  the item text's links and markdown; the moved names, still importable from here
-    _bare_link, _linkify_run, _linkify_plain, _md_bare_urls, _md_image, _md_make, _md)
+from stackshot.web.item_markdown import (nested_html, linkify, md_block, md_inline, _md)      # noqa: F401  the item text's links and markdown; the moved names, still importable from here
 from stackshot.web.asset_urls import ICON_DIR, asset_version, ICON_V, icon_href, FONT_DIR, FONT_FAMILY, font_slices, FONT_SLICES, font_href      # noqa: F401  the icons' and the font's addresses; importable from here
 from stackshot.web.history_view import HistoryViews, WHOSE, _OWNER, HISTORY_CAP, HIST_NEXT_CLIP   # noqa: F401  an item's History; the moved names, still importable from here
 from stackshot.web import home as _home   # the home page's three lists on that model: Your move, On agent, Waiting (home.py); board.md and the brief count from them
 from stackshot.core import instance as _inst   # the board's address (the brief renders on a client machine with the standard library alone: no model/ids.py here, which needs fastmcp)
 from stackshot.projects import projects as _prj   # the project record: an agent registered there whose page line is still owed (with_pending)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
-from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
 
 
 def fleet_names():
@@ -109,13 +105,12 @@ _BOARD_MENTION = r"board-tmp-[a-z0-9-]*[a-z0-9]#[1-9]\d*|<B>#[1-9]\d*"   # an is
 from stackshot.anchors.anchors import KINDS as _KIND     # an anchor id's prefix → its type; the one table, shared with anchor-hub
 from stackshot.anchors import anchors as _anc   # roles.json's live flag per session (roles_live)
 from stackshot.web.ui.state_shared import (receiver_type as receiver_type, due_of as due_of, sort_key, needs_of as needs_of, needs_sessions as needs_sessions, needs_kind, shown_ref as shown_ref, same_ref, after_of, state_words as state_words, after_open, is_parked, is_verifying as is_verifying, is_held,
-    wake_of, wait_date_of as wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
+    wake_of, wait_date_of as wait_date_of, wake_key, HOLD_WHY as HOLD_WHY, clean_anchor_entries as clean_anchor_entries, hold_whys, hold_set_of, hold_at, hold_by, provision_lag, waits_recycle,
     held_only_for_recycle, answers_of as answers_of, yesno_options as yesno_options, option_lines as option_lines, confirmed_at as confirmed_at, freshness, ask_of as ask_of, _vtime as _vtime, shown_full as shown_full, shown, rid_full, proj_key, proj_top as proj_top,
     NO_OUTCOME as NO_OUTCOME, outcome_word as outcome_word, outcome_of as outcome_of)   # the item state helpers both renderers share (ui/state_shared.py)
 _KIND_ORDER = ["Slack", "Notion", "Gmail", "Drive", "GitHub", "Link"]
 # The Board's class-level constants live here, at module level, and the class names them back (`Board.NAME is NAME`), so an edit of one binds that name
 # and not the class (tests/suitemap.py picks the suites that read it, not every suite that ran a Board scope). Board's own methods read the module name.
-NO_AGENT = "no agent"      # D7: the group of an open item that sits under no agent (it is the owner's and its `then` names none)
 _SENT = {"decision": ("ok", "Sent: your answer is on the item, it has left your queue, and the agent on it has been told."),
          "comment": ("ok", "Sent: your comment is on the item and the agent on it has been told."),
          "empty": ("warn", "Nothing sent: write something in the box, or pick an option."),
@@ -239,40 +234,6 @@ class Board(HistoryViews, TextViews, SharedLookups):
 
     # ---------------- the model ----------------
 
-    def sess_of(self, owner, owner_name=""):
-        """Resolve an item's owner (session id, or a legacy name) to {id, kind, name, url, machine}."""
-        o = str(owner or "")
-        if not o: return None
-        if o.startswith("cse_"):     # cloud session: its claude.ai title and link from the CLI's own lookup (cloud.py);
-            from stackshot.core import cloud as _cloud   # a chat's workspace opens as the chat and keeps the name the session gave
-            ci = _cloud.info(o)
-            return {"id": o, "kind": "cloud", "name": ci["title"] or owner_name or o, "url": ci["url"], "machine": "c"}
-        sid = _sr.resolve(o)
-        if sid:                      # the fleet tool's registry knows the session (step B): its name now, on the object of its present transcript
-            nm = _sr.display_name(sid) or o
-            best = None
-            for t in _sr.transcripts(sid):
-                x = self.sess.get(t)
-                if x is not None and (best is None or (_fleet.running(x), str(x.get("seen", ""))) >= (_fleet.running(best), str(best.get("seen", "")))): best = x
-            base = best or self.sess.get("name:" + nm) or {"id": sid, "kind": "pane", "name": nm, "url": "", "machine": ""}
-            return {**base, "name": nm}
-        if o in self.sess: return self.sess[o]
-        if "name:" + o in self.sess: return self.sess["name:" + o]
-        return {"id": o if len(o) >= 32 else "", "kind": "pane", "name": owner_name or o, "url": "", "machine": ""}
-    # A session name on the web pages links to that session's view in the fleet tool's web UI (link
-    # the board and the fleet tool both ways, so on a phone one tap takes the owner from an item to its session; Remote
-    # Control is not relied on, so the name no longer opens the url the fleet tool's store gives, which board.md and the brief keep). The link is
-    # by permanent id, [client] session_view with {id} (the name, url-quoted, in {name}; a session the registry does not resolve is linked by its name), read at use (a reload is live), and only while the session holding that name
-    # has a live pane by fleet's one rule (present: running, or relaunching within the grace; the name's row is the running
-    # one first, else the latest gone, __init__). A name with no live pane, a cloud session's included, stays plain text.
-    # Every place that shows a session name draws it here, inline mentions too; the view is another site, so it opens in a new
-    # tab, which the installed app's click handler (_APP_HEAD) leaves outside the app window.
-    def sess_href(self, name) -> str:
-        """The fleet tool's view of the session named `name` ([client] session_view) when it has a live pane, else ""."""
-        tpl, n = str(_cfg.get("client", "session_view") or ""), str(name or "")
-        x = self.sess.get("name:" + n) if n else None
-        if not tpl or not x or x.get("kind") != "pane" or not _fleet.present(x): return ""
-        return _sr.session_link(n, tpl)[0]
     def sess_html(self, name, label=None, cls="", title=None, arrow=False, inner=None) -> str:
         """A session name as HTML: a link to its view (sess_href) when it has a live pane, else the text. label = the words shown
         (default the name; "a/name" or a "-main" suffix on the index), escaped here; inner = HTML already escaped, in its place.
@@ -317,55 +278,6 @@ class Board(HistoryViews, TextViews, SharedLookups):
         """One line (a Next step) → inline HTML (md_inline), mentions linked."""
         return self.mentions(md_inline(text), own)
     NO_AGENT = NO_AGENT
-    def lab(self, r):
-        """The agent label an item is drawn under ("machine/name"); the no-agent group's name for an open item that sits under none; "" for a closed item with no session
-        (a closed item has no mover, so there is nothing to name: the store letter "g" it used to return drew as a stray letter on the Completed rows)."""
-        x = self.sess_of(*self.mover_ref(r))
-        if not x: return NO_AGENT if r.get("status") != "completed" else ""
-        return f"{x.get('machine') or r['L']}/{x.get('name') or x.get('id')}"
-    def _lines(self, k, rs):
-        """A project's lines on the index, each a session with the open items it owns (an agent is its own
-        row with its items on it, instead of a hover): the keeper first, then the other owners by label.
-        → [(label, url, short, is_agent, rows, flag, tip)]; short as in keeper_split(); with no keeper the owners are plain lines.
-        When the hub page lists its agents (`agents:`), every listed agent has a line, with or without an open item, and the
-        line says what does not match: flag "unlisted" = it owns an item here but the page does not list it; "no session" =
-        the page lists it but no such session is known to the fleet. tip = the agent's one line of mandate from the page.
-        Every session is listed, background agents too (board.md and brief read this); the index thins it in index_lines().
-        On a hub row the page's keeper gets a line only while it owns an open item here or is a listed agent
-        (retired name-line sessions were back on the index); with no pane it is flagged "no session"
-        (a cloud keeper counts as live). Otherwise its line goes and the others keep their full labels.
-        _lines → (has a name line first, the lines)."""
-        st, others = self.keeper_split(k, rs)
-        theirs = {id(r) for _u, g, _s in others.values() for r in g}
-        front, back = self.agent_roles(k)
-        decl = {**front, **back}; sname = st[0].split("/", 1)[-1] if st else ""; smach = st[0].split("/", 1)[0] if st else ""
-        srows = [r for r in rs if id(r) not in theirs] if st else []      # the keeper's own items (keeper_split() left them out of others)
-        sflag = ""
-        if st and decl:                                                    # a hub row (agents listed): the keeper is no line of its own for nothing
-            if not srows and sname not in decl:
-                st, sname = None, ""                                       # dropped: no label is shortened against a line that is not shown (smach still names the machine of an unknown listed agent)
-                others = {l: (u, g, "") for l, (u, g, _s) in others.items()}
-            else:
-                sx = self.sess.get("name:" + sname)
-                sflag = "" if smach == "c" or (sx and _fleet.present(sx)) else "no session"
-        out = [(st[0], st[1], "", False, srows, sflag, decl.get(sname, ""))] if st else []   # a keeper the page lists keeps its mandate
-        rest, seen = [], set()
-        pair = _bf.pair()      # the board's own agents are its members on every project: never "unlisted"
-        for l, (u, g, short) in others.items():
-            name = l.split("/", 1)[-1]; seen.add(name)
-            rest.append((l, u, short, bool(st), g, "unlisted" if decl and name not in decl and name not in pair and l != NO_AGENT else "", decl.get(name, "")))
-        for name, what in decl.items():                 # a listed agent with no open item still has its line
-            if name in seen or name == sname: continue
-            x = self.sess.get("name:" + name)
-            l = f"{(x or {}).get('machine') or smach or '?'}/{name}"
-            short = name[len(sname):] if sname and name.startswith(sname + "-") and (not x or str(x.get("machine") or "") == smach) else ""
-            rest.append((l, (x or {}).get("url") or "", short, bool(st), [], "" if x and _fleet.present(x) else "no session", what))   # gone past the grace: not running
-        return bool(st), out + sorted(rest, key=lambda t: t[0])
-    def proj_state(self, r):
-        """→ (key, registry info or None). The "page older than item" badge is gone: the server's page-debt
-        ledger is the one freshness signal, and the badge cost a git log per project per render."""
-        k = proj_key(r)
-        return k, (self.proj.get(k) if k else None)
     def row_of(self, k):
         """The board row a page key rolls up to: itself or the nearest ancestor with `board_row: true`, else its hub page (anchors.board_row_of)."""
         return _anc.board_row_of(k, self.proj)
@@ -408,9 +320,6 @@ class Board(HistoryViews, TextViews, SharedLookups):
         return (f'<span class="tip{" " + cls if cls else ""}" data-ts="{int(t.timestamp())}"{" data-q" if quiet else ""} '
                 f'data-tip="{"no change since " if quiet else ""}{t:%Y-%m-%d %H:%M} {_cfg.tz_abbr(t)}" title="">'
                 f'{">" + dur(s_) + " ago" if quiet else ago(s_)}</span>')
-    def anchor_entries(self, page):
-        """One page's anchors from the anchors file, as clean dicts (clean_anchor_entries)."""
-        return clean_anchor_entries(self.anchors.get(page))
     def _when(self, st, added=None):
         """HTML (already escaped): the anchor's last activity as a stamp (anchor-hub reads it from the source at first sight);
         none known (a source it cannot read) → ">age ago", counted from the later of the anchor's addition and
@@ -452,27 +361,6 @@ class Board(HistoryViews, TextViews, SharedLookups):
         return [(kind, groups[kind], any(x[4] for x in groups[kind])) for kind in _KIND_ORDER if kind in groups]
 
     WATCH = WATCH
-    def watch(self, k):
-        """The row's watch state (a green / yellow / red icon showing status health;
-        mapping by my-main), or None for the no-project row. → (state, the detail lines). Precedence bad > wait > ok > none:
-        bad = an anchor anchor-hub cannot read;
-        wait = a notice unruled past [pilot] waiting_minutes; ok = something watched and all of it heard and ruled;
-        none = no anchors and nothing in the log. The counts go in the overlay, one per line, not in the cell. anchor-hub itself being down is the
-        Machines panel's, not this column's: it blinds every row at once."""
-        from stackshot.anchors import anchors as _anc
-        if not k: return None
-        c = self.routing_counts(k); keys = self.group.get(k) or [k]
-        n_anch = sum(len(self.anchor_entries(p)) for p in keys)
-        bad = sum(1 for p in keys for e in self.anchor_entries(p)
-                  if (self.anchor_status.get(anchor_key(_anc.split_fragment(str(e.get("url") or ""))[0]) or "") or {}).get("unreadable"))
-        mins = lambda key, d: int(float(_cfg.get("pilot", key) or d))
-        span = lambda m: "an hour" if m == 60 else f"{m // 60} hours" if m % 60 == 0 else f"{m} minutes"
-        pl = lambda n, w: f"{n} {w}{'' if n == 1 else 's'}"
-        state = ("bad" if bad else "wait" if c["waiting"] else "ok" if (n_anch or c["in"] or c["pending"]) else "none")
-        parts = [pl(n_anch, "anchor") + " watched" + (f", {bad} unreadable by the anchors service" if bad else ""),
-                 pl(c["in"], "notice") + " in the last 24 hours"]
-        if c["waiting"] > 0: parts.append(f"{c['waiting']} unruled past {span(mins('waiting_minutes', 60))}")
-        return state, parts
     def when(self, ts, clock=True):
         """"Mon Mar 2nd 20:00" (clock=False: "Mon Mar 2nd"): the rulebook's form for a date a person reads, in the board's zone.
         ts = epoch seconds, a datetime, or a date (a date has no clock)."""
@@ -486,10 +374,6 @@ class Board(HistoryViews, TextViews, SharedLookups):
         h, w = hold_set_of(r), wake_of(r)
         why = hold_whys(r, self.scoped_urls(r["gid"]), self.after_words(r))
         return " · ".join([f"set by {hold_by(r) or 'unknown'} {self.when(hold_at(r))}", f"wake {self.when(w)}{server_mark(r)}" if w else "no wake date", "parked for " + ", ".join(why) if why else "nothing holds it now"])
-    def after_words(self, r):
-        """"after board#N" (several: "after board#N, board#M"): the open items an item waits on, "" when none."""
-        a = after_open(r)
-        return ("after " + ", ".join(shown(g) for g in a)) if a else ""
     def md_hold(self, r):
         """board.md's mark on a parked item: "parked, wake Thu Mar 12th 09:30", "parked, no wake date", or "after board#N"."""
         w = wake_of(r); parts = []
@@ -507,12 +391,6 @@ class Board(HistoryViews, TextViews, SharedLookups):
         if "full" in modes: out["full"] = self.markdown()
         return out
 
-    def base_mod(self, r):
-        """The item as the model reads it before the queue rule (model.derive, then model.view: a doing item whose wake is far out with every step dated reads as waiting), once per row."""
-        m = r.get("_base")
-        if m is None:
-            m = r["_base"] = _saidwait.overlay(r, _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open))
-        return m
 
     def queue_map(self):
         """{item: the item it is queued behind} over the board's open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board."""

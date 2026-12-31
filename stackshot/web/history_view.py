@@ -1,5 +1,5 @@
 """The History of an item as web/render.py's Board draws it (the search index reads it), with the tag for a recorded word. The pages draw their own, translated,
-in ui/render_item.py. web/render.py builds its Board on HistoryViews and imports the moved names back. The class uses the Board that inherits it: now, data_dir, proj,
+in ui/render_item.py, over the versions item_versions reads here. web/render.py builds its Board on HistoryViews and imports the moved names back. The class uses the Board that inherits it: now, data_dir, proj,
 sess_of, sess_html, mover_name, proj_label, md_line and when."""
 import json, os, re
 from stackshot.core import config as _cfg

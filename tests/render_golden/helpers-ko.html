@@ -1,0 +1,136 @@
+==== stackshot/web/render.py linkify
+see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;
+==== stackshot/web/render.py linkify
+- Goal: a thing that works
+- see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;
+
+A paragraph with **bold**, *italic* and a2.
+
+- top
+  - nested
+
+1. one
+
+&gt; quoted
+
+```
+fenced &lt;x&gt;
+```
+
+!<a href="https://example.invalid/i.png" target="_blank" rel="noopener">an image ↗</a> [bad](javascript:alert(1))
+==== stackshot/web/render.py md_block
+<p>see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;</p>
+
+==== stackshot/web/render.py md_block
+<ul>
+<li>Goal: a thing that works</li>
+<li>see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;</li>
+</ul>
+<p>A paragraph with <strong>bold</strong>, <em>italic</em> and a2.</p>
+<ul>
+<li>top
+<ul>
+<li>nested</li>
+</ul>
+</li>
+</ul>
+<ol>
+<li>one</li>
+</ol>
+<blockquote>
+<p>quoted</p>
+</blockquote>
+<pre><code>fenced &lt;x&gt;
+</code></pre>
+<p><a href="https://example.invalid/i.png" target="_blank" rel="noopener">an image ↗</a> [bad](javascript:alert(1))</p>
+
+==== stackshot/web/render.py md_inline
+see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;
+==== stackshot/web/render.py md_inline
+- Goal: a thing that works<br>
+- see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;<br>
+<br>
+A paragraph with <strong>bold</strong>, <em>italic</em> and a2.<br>
+<br>
+- top<br>
+- nested<br>
+<br>
+1. one<br>
+<br>
+&gt; quoted<br>
+<br>
+<code>fenced &lt;x&gt;</code><br>
+<br>
+<a href="https://example.invalid/i.png" target="_blank" rel="noopener">an image ↗</a> [bad](javascript:alert(1))
+==== stackshot/web/render.py nested_html
+<li>see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">r releases ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">Google Doc ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">session ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;<ul><li>under</li></ul></li><li>next</li>
+==== stackshot/web/render.py m_link
+see [r releases](https://github.com/o/r/releases) and [r#7](https://github.com/o/r/issues/7), [Google Doc](https://docs.google.com/document/d/x), [session](https://claude.ai/chat/x), example.com/path. [`code`](https://example.invalid/a?b=1&c=2) `[not.invalid`](https://not.invalid`) <b>raw</b>
+==== stackshot/web/ui/render_text.py linkify
+see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;
+==== stackshot/web/ui/render_text.py linkify
+- Goal: a thing that works
+- see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;
+
+A paragraph with **bold**, *italic* and a2.
+
+- top
+  - nested
+
+1. one
+
+&gt; quoted
+
+```
+fenced &lt;x&gt;
+```
+
+!<a href="https://example.invalid/i.png" target="_blank" rel="noopener">an image ↗</a> [bad](javascript:alert(1))
+==== stackshot/web/ui/render_text.py md_block
+<p>see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;</p>
+
+==== stackshot/web/ui/render_text.py md_block
+<ul>
+<li>Goal: a thing that works</li>
+<li>see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;</li>
+</ul>
+<p>A paragraph with <strong>bold</strong>, <em>italic</em> and a2.</p>
+<ul>
+<li>top
+<ul>
+<li>nested</li>
+</ul>
+</li>
+</ul>
+<ol>
+<li>one</li>
+</ol>
+<blockquote>
+<p>quoted</p>
+</blockquote>
+<pre><code>fenced &lt;x&gt;
+</code></pre>
+<p><a href="https://example.invalid/i.png" target="_blank" rel="noopener">an image ↗</a> [bad](javascript:alert(1))</p>
+
+==== stackshot/web/ui/render_text.py md_inline
+see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;
+==== stackshot/web/ui/render_text.py md_inline
+- Goal: a thing that works<br>
+- see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;<br>
+<br>
+A paragraph with <strong>bold</strong>, <em>italic</em> and a2.<br>
+<br>
+- top<br>
+- nested<br>
+<br>
+1. one<br>
+<br>
+&gt; quoted<br>
+<br>
+<code>fenced &lt;x&gt;</code><br>
+<br>
+<a href="https://example.invalid/i.png" target="_blank" rel="noopener">an image ↗</a> [bad](javascript:alert(1))
+==== stackshot/web/ui/render_text.py nested_html
+<li>see <a href="https://github.com/o/r/releases" target="_blank" rel="noopener">KO-REL r ↗</a> and <a href="https://github.com/o/r/issues/7" target="_blank" rel="noopener">r#7 ↗</a>, <a href="https://docs.google.com/document/d/x" target="_blank" rel="noopener">KO-DOC ↗</a>, <a href="https://claude.ai/chat/x" target="_blank" rel="noopener">KO-SESSION ↗</a>, <a href="https://example.com/path" target="_blank" rel="noopener noreferrer">example.com ↗</a>. <a href="https://example.invalid/a?b=1&amp;c=2" target="_blank" rel="noopener"><code>code</code> ↗</a> <code>https://not.invalid</code> &lt;b&gt;raw&lt;/b&gt;<ul><li>under</li></ul></li><li>next</li>
+==== stackshot/web/ui/render_text.py m_link
+see [KO-REL r](https://github.com/o/r/releases) and [r#7](https://github.com/o/r/issues/7), [KO-DOC](https://docs.google.com/document/d/x), [KO-SESSION](https://claude.ai/chat/x), example.com/path. [`code`](https://example.invalid/a?b=1&c=2) `[not.invalid`](https://not.invalid`) <b>raw</b>

@@ -1,0 +1,28 @@
+a1 [open] home · item a1
+times: created Tue Jan 12th 08:00 · last progress Tue Jan 12th 08:00
+mover: home-here
+- Goal: a thing that works
+- see https://github.com/o/r/releases and https://github.com/o/r/issues/7, https://docs.google.com/document/d/x, https://claude.ai/chat/x, example.com/path. [`code`](https://example.invalid/a?b=1&c=2) `https://not.invalid` <b>raw</b>
+
+A paragraph with **bold**, *italic* and a2.
+
+- top
+  - nested
+
+1. one
+
+> quoted
+
+```
+fenced <x>
+```
+
+![an image](https://example.invalid/i.png) [bad](javascript:alert(1))
+model: alive · mover home-here
+project: projects/alpha
+confirmed: Tue Jan 12th 08:00 (stale 3 d)
+next:
+home-here: read https://github.com/o/r/releases then `run it`
+  - and https://claude.ai/chat/x
+checklist:
+1. [open] home-here: read https://github.com/o/r/releases then `run it`

@@ -1,7 +1,6 @@
 """The text and link helpers of ui/render.py: splitting and bulleting of step text, linkify and the bare-address rule, the markdown subset, the escapes, the command boxes, the short ages and labels.
 Pure string helpers: no board state. render.py imports every name below back, so `render.esc` and the rest keep working. This module never imports render.py."""
-import sys, re, functools, html as H
-from stackshot.core import keep_span as _keep   # unkeep: the `{keep}` markers of a span the author keeps as written are not drawn
+import re, functools, html as H
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web.i18n import t as _t
 from stackshot.model.ask_shape import board_canvas_base, mockup_hit, mockup_hosts   # the one rule for what counts as a mockup link and the two addresses it reads
@@ -9,24 +8,10 @@ from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scope
 from stackshot.model import step_commands as _sc   # the step of a your-step item: numbered list, commands to copy (step_commands.py)
 from stackshot.web.ui.text_shared import (split_outside, next_steps, sentences, _sent, anchor_key, dur, cli_behind, esc, _CODE, _LINK_OR_CODE, _code, BARE_TLDS, BARE_TLD_NEEDS_PATH, CODE_RECEIVERS,      # noqa: F401  the moved names, still importable from here
     _ADDR_RX, _addresses, _board_host, _url_own, _own_target, _a_html, _PLAIN_LINK, _md_drop_bad_links, _md_text, _md_own_links, _md_link_open, _md_link_close,
-    _MD_LIST, _MD_FENCE, _md_prep, badge)   # the text helpers both renderers share (text_shared.py), under the names this module always had
+    _MD_LIST, _MD_FENCE, _md_prep, badge, LinkedText)   # the text helpers both renderers share (text_shared.py), under the names this module always had
 
 
 # ---------------- text helpers (pure: no board state) ----------------
-def nested_html(items, link=None):
-    link = link or linkify          # an item page passes the Board's linker, which adds item and session mentions (Board.linkify)
-    out, open_sub = [], False
-    for lvl, x in items:
-        if lvl == 0:
-            if open_sub: out.append("</ul></li>"); open_sub = False
-            elif out: out.append("</li>")
-            out.append(f"<li>{link(x)}")
-        else:
-            if not out: out.append("<li>")
-            if not open_sub: out.append("<ul>"); open_sub = True
-            out.append(f"<li>{link(x)}</li>")
-    if out: out.append("</ul></li>" if open_sub else "</li>")
-    return "".join(out)
 def when_words(t, clock=True, today=None):
     """"Thu Mar 5th 18:30" (clock=False: "Thu Mar 5th"), with the year when it is not the current one ("Fri Mar 5th 2027 18:30"): the rulebook's form for a date a person reads. t = an aware datetime
     (drawn in its own zone) or a date (no clock); today = the caller's own now (core/datewords). Board.when and the server's replies use it."""
@@ -55,14 +40,8 @@ def link_label(u):
     if h == "claude.ai" and path.startswith(("/code/session_", "/chat/")): return _t("link.session")   # the two addresses core/cloud.py gives a session
     if "slack.com" in h: return "Slack"
     return h
-def m_link(text):
-    text = str(text)
-    text = re.sub(r"\[([^\]]+)\]\((https?://[^\s<>\)]+)\)", r"[\1](\2)", text)
-    def _l(m):
-        u = m.group(1); tail = ""
-        while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]
-        return f"[{link_label(u)}]({u}){tail}"
-    return re.sub(r"(?<!\()(https?://[^\s<>\)]+)", _l, text)
+_draw = LinkedText(link_label)
+nested_html, linkify, md_block, m_link, _md = _draw.nested_html, _draw.linkify, _draw.md_block, _draw.m_link, _draw.md
 def ago(s): return _i18n.fmt_age(s)      # "just now", "12m ago" (i18n.fmt_age: the catalog's age forms)
 def landed_ago(s):
     """A close's age on the Landed page, in the page's one format (ago): "just now", "12m ago", "3h ago" (to 48 h), "5d ago". _LANDED_JS's ago() says the same, keep them in step."""
@@ -108,87 +87,9 @@ def _cmd_blocks(cmds, seen=None, context="", **kw):
         if 'class="cshell"' in blk: seen[0] = True
         out.append(blk)
     return "".join(out)
-def _bare_link(addr):
-    """A bare address → its link: href https://<address>, the short label of link_label, a new tab with rel="noopener noreferrer" (the board's own host: the same tab, see _a_html)."""
-    u = "https://" + addr
-    return _a_html(esc(u), esc(link_label(u)), _url_own(u), "noopener noreferrer")
-def linkify(text):
-    """[label](url) → labelled link; a bare url → link with a domain-derived label. Never a raw URL. A `backticked` span →
-    <code>, its text verbatim and never linked."""
-    text, out, i = _keep.unkeep(str(text)), [], 0      # the `{keep}` markers of a span kept as written are never drawn, whichever path reaches the text
-    for m in _LINK_OR_CODE.finditer(text):
-        out.append(_linkify_run(text[i:m.start()])); i = m.end()
-        out.append(f"<code>{esc(m.group(3))}</code>" if m.group(3) is not None
-                   else _a_html(esc(m.group(2)), _code(m.group(1)), _url_own(m.group(2))))
-    return "".join(out) + _linkify_run(text[i:])
-def _linkify_run(text):
-    """A run of plain text → HTML: each bare address (see _addresses) a link, the rest through _linkify_plain (markdown links and https:// addresses)."""
-    out, i = [], 0
-    for a, b, bare in _addresses(text):
-        if not bare: continue
-        out.append(_linkify_plain(text[i:a])); out.append(_bare_link(text[a:b])); i = b
-    return "".join(out) + _linkify_plain(text[i:])
-def _linkify_plain(text):
-    def _a(m):
-        if m.group(1) is not None: return _a_html(m.group(2), m.group(1), _url_own(H.unescape(m.group(2))))
-        u = m.group(3); tail = ""
-        while u and u[-1] in ".,;:!?": tail = u[-1] + tail; u = u[:-1]     # trailing punctuation is prose, not URL
-        return _a_html(u, esc(link_label(u)), _url_own(H.unescape(u))) + tail
-    return _PLAIN_LINK.sub(_a, esc(text))      # one pass: a link already written is never read again
-def _md_bare_urls(state):
-    from markdown_it.token import Token
-    md = state.md
-    for blk in state.tokens:
-        if blk.type != "inline" or not blk.children: continue
-        out, depth = [], 0
-        for t in blk.children:
-            if t.type == "link_open": depth += 1
-            elif t.type == "link_close": depth = max(depth - 1, 0)
-            if t.type != "text" or depth or ("://" not in t.content and "." not in t.content): out.append(t); continue
-            s, i = t.content, 0
-            for a, b, bare in _addresses(s):                                      # https:// and bare addresses, trailing punctuation left out
-                u = ("https://" + s[a:b]) if bare else s[a:b]
-                if not u or not md.validateLink(u): continue
-                if a > i: out.append(_md_text(state, s[i:a]))
-                lo = Token("link_open", "a", 1); lo.attrs = {"href": md.normalizeLink(u)}; lc = Token("link_close", "a", -1)
-                if bare: lo.meta = {"bare": True}
-                out += [lo, _md_text(state, link_label(u)), lc]
-                i = b
-            if i < len(s): out.append(_md_text(state, s[i:]))
-        blk.children = out
-def _md_image(self, tokens, idx, options, env):   # no <img>: an image is its plain link, alt text (else the short label) as the words, no leading "!"
-    t = tokens[idx]; src = t.attrGet("src") or ""
-    return _a_html(esc(src), esc(t.content or link_label(src)), _url_own(src))
-def _md_make():
-    from markdown_it import MarkdownIt      # here and not at the top: publish.py (the brief, flush and bump, on the system python) imports this module and never renders item text
-    md = MarkdownIt("zero", {"html": False, "linkify": False, "breaks": True, "typographer": False})
-    md.enable(["paragraph", "text", "newline", "escape", "backticks", "emphasis", "link", "image", "blockquote", "list", "fence"])
-    ok = md.validateLink
-    md.validateLink = lambda url: bool(re.match(r"https?://", str(url).strip(), re.I)) and ok(url)
-    md.add_render_rule("link_open", _md_link_open); md.add_render_rule("link_close", _md_link_close); md.add_render_rule("image", _md_image)
-    md.core.ruler.push("drop_bad_links", _md_drop_bad_links)
-    md.core.ruler.push("bare_urls", _md_bare_urls)
-    md.core.ruler.push("own_links", _md_own_links)
-    return md
-_MD = None
-def _md():
-    """The parser, built on first use. None when markdown-it-py cannot be imported (md_block and md_inline then fall back to the plain escaped text)."""
-    global _MD
-    if _MD is None:
-        try: _MD = _md_make()
-        except ImportError as e:
-            _MD = False; print(f"render: markdown-it-py is not importable ({e}); item text is shown as plain text", file=sys.stderr, flush=True)
-    return _MD or None
-def md_block(text):
-    """Item text (a description, a comment) → HTML, block level: the safe markdown subset above, after _md_prep."""
-    text = _keep.unkeep(str(text or ""))
-    md = _md()
-    if md is None: return "<ul>" + nested_html(sentences(text)) + "</ul>"     # no parser: the text as it was shown before, escaped, one bullet per sentence
-    return md.render(_md_prep(text))
 def md_inline(text):
-    """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
-    text, md = _keep.unkeep(str(text or "")), _md()
-    return linkify(text) if md is None else _inline(text, _i18n.current(), _i18n.signature(), _board_host(), board_canvas_base(), mockup_hosts())
+    """LinkedText.md_inline in the reader's language, its parse kept (_inline)."""
+    return _draw.md_inline(text, lambda t: _inline(t, _i18n.current(), _i18n.signature(), _board_host(), board_canvas_base(), mockup_hosts()))
 @functools.lru_cache(maxsize=8192)
 def _inline(text, _lang, _catalogs, _own_host, _canvas, _mockups):
     """md_inline's parse, kept: a list draws the same lines on every draw and parsing is most of what a line costs. The HTML depends on the text and on what the key holds: the request's language and the stamps of the catalog files (link_label words a link in them), the board's own host, its canvas address and the hosts that serve mockups. A change of any of them parses again."""

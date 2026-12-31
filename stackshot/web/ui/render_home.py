@@ -4,7 +4,7 @@ import html
 import json
 import re
 import textwrap
-from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, item_href,
+from stackshot.web.ui.render_state import (one_read, RELEASE_LIST, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, item_href,
     mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
@@ -17,7 +17,7 @@ from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, li
 from stackshot.model import line_forms as _forms
 from stackshot.model import nextlines as _nl
 from stackshot.model import (actor_names as _actors, brief_text as _bt, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
-    option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
+    option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
 from stackshot.web.ui import groups as _grp, releasing as _rel, kit as _ui, explain as _xp, under
 from stackshot.web import home as _home, i18n as _i18n, itempage as _ip, wait_words as _ww
@@ -57,12 +57,6 @@ class HomeMixin:
     # alive or waiting (model.py) and sits in exactly one of Your move, On agent and Waiting. A row is two lines: the goal (the subject,
     # linking the item page) and its age; the immediate next step (the first `next` line, its `<mover>: ` prefix stripped) and the mover. The
     # lists draw nothing that pushes, sends or repeats: the nag is the age's colour on Your move (amber past two days, red past five), here only.
-    def base_mod(self, r):
-        """The item as the model reads it (model.derive: the stored model fields, else today's fields), once per row, before the queue rule."""
-        m = r.get("_base")
-        if m is None:
-            m = r["_base"] = _saidwait.overlay(r, _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open))      # a doing item whose wake is far out with every step dated reads as waiting
-        return m
     def queue_map(self):
         """{item: the item it is queued behind} over the open rows (queued.board_queue: a mover busy on another item, `[model] queued_behind`), {} while the rule is off; read once per Board.
         The front-agent test is asked once per on-agent item and reads every session's role: in a pass memo the roles are worked out once for the queue (again if their files change)."""
