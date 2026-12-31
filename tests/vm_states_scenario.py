@@ -255,13 +255,13 @@ for label, age in (("no stamp", None), ("a fresh stamp", 0.0), ("an old stamp", 
         folder = at._ab.prompts_dir(); folder.mkdir(parents=True, exist_ok=True)
         (folder / U["vm-idle"]).unlink(missing_ok=True)
         if age is not None: (folder / U["vm-idle"]).write_text(f"{now0 - age}\n")
-        got, err = quiet(lambda: tick(now0, front=is_front))
+        got, err = quiet(lambda tick=tick: tick(now0, front=is_front))
         what = f"7 {tick.__name__}, {label}"
         check(f"{what}: nothing is handed on or started for the VM agent", (meta_(1).get("mover"), meta_(2).get("mover")) == ("vm-idle", "vm-idle") and not {"a1", "a2"} & set(got) and all(to != "vm-idle" for to, _t in sent), (got, sent, err))
         check(f"{what}: the agent on no VM goes on", got == ["a3"], (got, sent, err))
         check(f"{what}: one line names the VM agent", err.count("typing in a VM is not reported: vm-idle") == 1, err)
         said: list[str] = []
-        quiet(lambda: tick(now0, front=is_front, dry=said))
+        quiet(lambda tick=tick, said=said: tick(now0, front=is_front, dry=said))
         check(f"{what}: the dry reading says it too", sum("typing in a VM is not reported: vm-idle" in line for line in said) == 1, said)
 
 from stackshot.fleet import vm_sessions as VM
@@ -278,7 +278,7 @@ for who, record in (("vm-keyed", keys), ("vm-owned", stored)):
     record.write_text(whole[:len(whole) // 2])
     try:
         lost = VM.of(who, now0) is None
-        got, err = quiet(lambda: at._owner_present_reader(now0)(who))
+        got, err = quiet(lambda who=who: at._owner_present_reader(now0)(who))
     finally:
         record.write_text(whole)
     check(f"7 {who}: with {record.name} cut short it is not taken as away", placed and lost and got is True and "not judged" in err, (placed, lost, got, err))
