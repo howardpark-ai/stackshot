@@ -8,6 +8,7 @@ that consulted it for a VM session would act.
   4  the health check: who is woken, a VM rung it cannot read and what it raises
   5  the dry reading: the same answers with the audit and the balancer off, nothing written, nothing sent
   6  the stale wake, the folded tell and the stale-wait wake: an unread VM mover is not woken, and is once it reads
+  7  the two front passes: a VM front agent's item is neither handed on nor started, whatever stamp the server holds, and one on no VM goes on; a placement that cannot be read is never "away"
 
     tests/run-suite vm_states        -> exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, sys, time
@@ -236,6 +237,68 @@ sent.clear(); report()
 quiet(lambda: SW.check("probe", now0)); report(activity={"vm-unknown": "idle"})
 woke, err = quiet(lambda: SW.check("probe", now0))
 check("6 a mover told before it went unread is not told twice", woke == [] and sent == [], (woke, sent, err))
+
+# ================================================================ 7. the front passes: the owner's typing in a VM is not known
+import threading
+def woken(gid, owner, note, tag="wake", result=None):
+    sent.append((owner, note))
+    if result is not None: result.update(ok=True, why="")
+    th = threading.Thread(target=lambda: None); th.start()
+    return th
+at._telling.tell_woken = woken
+U["vm-idle"] = "00000000-0000-4000-8000-000000000002"
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+def is_front(who, project): return who in ("home-main", "vm-idle")
+for label, age in (("no stamp", None), ("a fresh stamp", 0.0), ("an old stamp", 86400.0)):
+    for tick in (at._front_handon_tick, at._front_pickup_tick):
+        wipe(); put(1, "vm-idle"); put(2, "vm-idle"); put(3, "home-main")
+        (T / "state/front-pickup.json").unlink(missing_ok=True)
+        folder = at._ab.prompts_dir(); folder.mkdir(parents=True, exist_ok=True)
+        (folder / U["vm-idle"]).unlink(missing_ok=True)
+        if age is not None: (folder / U["vm-idle"]).write_text(f"{now0 - age}\n")
+        got, err = quiet(lambda tick=tick: tick(now0, front=is_front))
+        what = f"7 {tick.__name__}, {label}"
+        check(f"{what}: nothing is handed on or started for the VM agent", (meta_(1).get("mover"), meta_(2).get("mover")) == ("vm-idle", "vm-idle") and not {"a1", "a2"} & set(got) and all(to != "vm-idle" for to, _t in sent), (got, sent, err))
+        check(f"{what}: the agent on no VM goes on", got == ["a3"], (got, sent, err))
+        check(f"{what}: one line names the VM agent", err.count("typing in a VM is not reported: vm-idle") == 1, err)
+        said: list[str] = []
+        quiet(lambda tick=tick, said=said: tick(now0, front=is_front, dry=said))
+        check(f"{what}: the dry reading says it too", sum("typing in a VM is not reported: vm-idle" in line for line in said) == 1, said)
+
+from stackshot.fleet import vm_sessions as VM
+# one agent placed by its key alone, one by its ownership record alone (on a machine only the report names): the record that places it is then cut short
+keys, owners, stored = (T / "state" / n for n in ("agent-keys.json", "owners.json", "session-state.json"))
+report()
+doc = json.loads(stored.read_text()); doc["machines"]["vm-three"] = {"written": now0, "received": now0, "sessions": {}}
+stored.write_text(json.dumps(doc))
+keys.write_text(json.dumps({"keys": {"vm-keyed": {"vm_token": "x", "machine": "vm-one"}}}))
+owners.write_text(json.dumps({"owners": {"vm-owned": {"state": "owned", "machine": "vm-three"}}}))
+for who, record in (("vm-keyed", keys), ("vm-owned", stored)):
+    whole = record.read_text()
+    placed = VM.of(who, now0) is not None
+    record.write_text(whole[:len(whole) // 2])
+    try:
+        lost = VM.of(who, now0) is None
+        got, err = quiet(lambda who=who: at._owner_present_reader(now0)(who))
+    finally:
+        record.write_text(whole)
+    check(f"7 {who}: with {record.name} cut short it is not taken as away", placed and lost and got is True and "not judged" in err, (placed, lost, got, err))
+keys.unlink(); owners.unlink()
+
+# a VM keyed to another board, whose member this board's claim disagrees with: no VM to a plain reading, never "away" to the front passes
+far = T / "boards/other"
+for d in ("store", "state"): (far / d).mkdir(parents=True)
+(far / "stackshot.toml").write_text(f'[paths]\nstore = "{far / "store"}"\nstate = "{far / "state"}"\n[session_state]\nboards = ["other"]\n')
+(far / "state/agent-keys.json").write_text(json.dumps({"keys": {"vm-far": {"vm_token": "x", "machine": "vm-four", "member": "someone-else"}}}))
+had = _cfg.CFG.get("board_create")
+_cfg.CFG["board_create"] = {"boards_dir": str(T / "boards")}
+try:
+    plain = VM.of("vm-far", now0)
+    got, err = quiet(lambda: at._owner_present_reader(now0)("vm-far"))
+finally:
+    if had is None: del _cfg.CFG["board_create"]
+    else: _cfg.CFG["board_create"] = had
+check("7 a VM of another board whose claim disagrees is not taken as away, and is still no VM without strict", plain is None and got is True, (plain, got, err))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

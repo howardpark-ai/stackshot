@@ -340,9 +340,9 @@ def _aliases(who: str) -> "tuple[str, ...]":
     return (label,) if label else ()
 
 
-def _vm_read(who: str, now: float | None = None) -> Any:
+def _vm_read(who: str, now: float | None = None, strict: bool = False) -> Any:
     """The reading of `who` from its VM's report (audit/agent_state.py `vm_read`), None for a session on no VM."""
-    return _hooks().audit_mod("agent_state").vm_read(who, time.time() if now is None else now, _aliases(who))
+    return _hooks().audit_mod("agent_state").vm_read(who, time.time() if now is None else now, _aliases(who), strict)
 
 
 def _vm_blind(who: str, now: float) -> bool:
@@ -757,7 +757,8 @@ class _PresenceUnreadable(Exception):
 def _owner_present_reader(now: float) -> "Callable[[str], bool]":
     """`present(who)` for the front pick-up and the front hand-on: is the owner in that conversation now? The fleet's index and the stamp folder (the prompt hook's files, or the copy of them from the agents' box) are read once for the pass and
     raise when they cannot be read (a local stamp folder that does not exist is no stamps: nothing has written one; with the agents' box set, a missing copy raises too), and so does an index that is partial (`idx.unreadable`: a machine's sessions.json could not be read, so a pane on it has no row to find its stamp by): the pass then starts nothing, so nothing is started on a guess. The pane's stamp is found by its session id in the fleet's index (a pane on another box than the server's counts), and
-    `front_turn.present` (the notices' own test, which needs the pane on this box) is asked too: either one saying present is present."""
+    `front_turn.present` (the notices' own test, which needs the pane on this box) is asked too: either one saying present is present. For a session the server places on a VM (`_vm_read`) nothing reports when the owner last typed, so his absence
+    is not known: `present` says True whatever stamps there are, and `present.unseen` holds the names it said that of, for the pass's one line (`_vm_unseen`). A placement that cannot be read is present too."""
     idx = _sr._sessions_index()
     if getattr(idx, "unreadable", None):      # a machine's sessions.json could not be read: a pane on it has no row, so "no stamp found" would read as absent while the owner may be typing there
         raise _PresenceUnreadable(f"the fleet's sessions index is partial (machine {', '.join(str(x) for x in idx.unreadable)} not read)")
@@ -768,8 +769,16 @@ def _owner_present_reader(now: float) -> "Callable[[str], bool]":
             raise
         stamps = set()      # the prompt hook makes the folder with its first stamp
     limit = _telling.presence_minutes() * 60.0
+    unseen: set[str] = set()
 
     def present(who: str) -> bool:
+        try:
+            on_vm = _vm_read(who, now, strict=True) is not None
+        except Exception:  # noqa: BLE001  — where it runs is not known (`vm_sessions.of` has said why): never "away"
+            return True
+        if on_vm:      # unknown is never "away"
+            unseen.add(who)
+            return True
         ids = {str(k) for k, r in idx.items() if isinstance(r, dict) and _anc.same_session(r.get("name"), who)}
         own = _hooks().session_id(who)
         if own:
@@ -782,7 +791,14 @@ def _owner_present_reader(now: float) -> "Callable[[str], bool]":
             if now - ts <= limit:      # a stamp dated ahead of the clock (clocks a few seconds apart) is the owner just now: present, never absent
                 return True
         return _front_turn.present(who)
+    present.__dict__["unseen"] = unseen
     return present
+
+
+def _vm_unseen(name: str, present: "Callable[[str], bool]") -> str:
+    """The one line a front pass says for the VM agents it left alone because typing there is not known, "" for none."""
+    names = sorted(getattr(present, "unseen", ()))
+    return f"{name}: left alone, typing in a VM is not reported: {', '.join(names)}" if names else ""
 
 
 _PANE_IDLE = "idle"      # the snapshot's pane word of a pane that is not in a turn and takes a message at once; a `shell` pane (turn over, a background task running) has claude alive, and `sleeping` is held; neither is counted as a started turn here, whatever a wake sent to `shell` may do (fleet_events.awake sends it)
@@ -852,6 +868,8 @@ def _front_pickup_tick(now: "float | None" = None, items: "dict[str, dict[str, A
         return []
     errors: list[str] = []
     rows = _fp.pick(_fp.due_all(items, now, front, idle, present, _handoff.ho_same, marks, skip, errors), _handoff.ho_same)
+    if left := _vm_unseen("audit: front pick-up", present):
+        _say_pass(left, dry)
     if errors:      # one line however many items could not be read
         print(f"audit: front pick-up: {errors[0]}" + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""), file=sys.stderr, flush=True)
     sent_: list[tuple[str, "threading.Thread | None", "dict[str, Any]", str]] = []      # (item, the sending thread, its result, the agent) of every line that went out
@@ -924,6 +942,8 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     idle = lambda who: _pane_idle(who, now, snap)      # noqa: E731  — busy, unknown, stale, missing and a pane that is no plain idle one are all "not idle"
     errors: list[str] = []
     rows = _fh.due_all(items, now, front, idle, present, _handoff.ho_same, skip, errors)
+    if left := _vm_unseen("audit: front hand-on", present):
+        _say_pass(left, dry)
     if errors:      # one line however many items could not be read
         print(f"audit: front hand-on: {errors[0]}" + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""), file=sys.stderr, flush=True)
     if not rows:

@@ -212,10 +212,10 @@ class VmRead(NamedTuple):
         return not self.known and not self.gone
 
 
-def vm_read(name: str, now: float, aliases: Iterable[str] = ()) -> VmRead | None:
+def vm_read(name: str, now: float, aliases: Iterable[str] = (), strict: bool = False) -> VmRead | None:
     """The reading of a session the server places on a VM (fleet/vm_sessions.py `of`), from that VM's report and never from the agent-state snapshot; None for a session on no VM, which `state_of` reads. `working` is busy;
     `idle` or `asleep` is busy with a helper running and idle with none; no fresh report, activity unknown, or idle or asleep with no `helpers` told is unknown. A `working` session with no `helpers` is busy but not `known`."""
-    v = next((v for n in (name, *aliases) if (v := _vm.of(n, now))), None)
+    v = next((v for n in (name, *aliases) if (v := _vm.of(n, now, strict=strict))), None)
     if v is None:
         return None
     gone = v.state == "gone"
