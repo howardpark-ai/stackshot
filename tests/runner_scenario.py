@@ -338,7 +338,7 @@ check("3 coverage: the table is the fleet's clocks and the wake passes, the publ
 check("3 gone: the wake loop, the fleet watch, the old round, the flag and the old-threads status are no longer there",
       not any(hasattr(server, n) for n in ("_wake_loop", "_fleet_watch", "_run_fleet_ticks", "_runner_enabled")) and not hasattr(R, "status_off"), [n for n in dir(server) if "fleet_watch" in n or "wake_loop" in n])
 check("3 board: the clocks that read items are marked to stand still while the migration holds the board; the registry sync, the clients' tick and the publish are not",
-      {t.name for t in ticks if not t.board} == {"wake_pass", "anchor_pass", "roles_sync_safe", "clients_tick", "held_due_tick", "fleet_publish"}, [(t.name, t.board) for t in ticks])
+      {t.name for t in ticks if not t.board} == {"wake_pass", "anchor_pass", "roles_sync_safe", "clients_tick", "fleet_publish"}, [(t.name, t.board) for t in ticks])
 
 TICK_FUNCS = {"wake_pass": "wake_pass", "anchor_pass": "anchor_pass", "phase_sweep": "_phase_tick", "evwait_tick": "evwait_tick", "check_tick": "check_tick", "proof_tick": "proof_tick", "balance_tick": "_balance_tick", "handoff_tick": "handoff_tick",
               "answer_tick": "_answer_tick", "roles_sync_safe": "_roles_sync_safe", "clients_tick": "clients_tick", "pilot_fallback_tick": "_pilot_fallback_tick",

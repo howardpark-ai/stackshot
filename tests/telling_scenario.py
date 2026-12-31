@@ -73,6 +73,7 @@ MOVED = {      # the telling's name here -> the name it had on server.py (a func
     "then_label": "_then_label", "then_part": "_then_part", "_then_who": "_then_who", "touched": "_touched", "writer_charge": "_writer_charge", "writers_since": "_writers_since",
     "_title": "_title",      # not a server.py move: the one helper every notice line in this file names an item by (anchors.notice_title), new with the title-group fix
     "ON_ITEM": "_ON_ITEM", "on_item": "_on_item",
+    "held_due_tick": "held_due_tick",   # not a server.py move: the tick that pushes a plain report no turn has taken
     "NOTICE_STAND_IN": "NOTICE_STAND_IN",   # a test's sender (tests/_env.notices)
 }
 

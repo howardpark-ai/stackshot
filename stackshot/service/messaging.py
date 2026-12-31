@@ -50,7 +50,6 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
 from stackshot.model import key_card as _key_card
 from stackshot.model import model as _model
-from stackshot.model import step_howto as _step_howto
 from stackshot.service import owner_ok as _owner_ok
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _needs_kinds, _needs_sessions
@@ -516,9 +515,14 @@ def _builder_report(target: str, raw: str, sender: str, idx: dict[str, dict[str,
         return ""
 
 
-# What makes a report-shaped message an instruction all the same (_asks_work): a line opening `<name or id>:`, or a clause opening with an imperative verb (step_howto's, for steps on screen, plus the verbs of work).
+# What makes a report-shaped message an instruction all the same (_asks_work): a line opening `<name or id>:`, or a clause opening with an imperative verb (of a step on screen, or of work).
 _STEP_PREFIX = re.compile(r"(?m)^[\s>#*\u2022-]*[\w.#/@-]+\**(?:\s*\([^()\n]*\))?\**\s*:(?!//)")
-_WORK_ORDER = re.compile(r"(?i)^(?:(?:please|kindly|then|now|also|first|next|just)\b[ ,]*)*(?:let'?s|deploy|merge|release|ship|push|land|build|fix|update|write|make|take|start|stop|restart|remove|delete|close|reopen|revert|rebase|rerun|retry|test|record|keep|tell|ask|hold|finish|complete|retire|move|set|use|do)\b")
+_WORK_ORDER = re.compile(
+    r"(?i)^(?:(?:please|kindly|then|now|also|first|next|finally|just)\b[ ,]*|\(?optional\)?[:, ]*)*"
+    r"(?:(?:let'?s|deploy|merge|release|ship|push|land|build|fix|update|write|make|take|start|stop|restart|remove|delete|close|reopen|revert|rebase|rerun|retry|test|record|keep|tell|ask|hold|finish|complete|retire|move|set|use|do|"
+    r"open|click|go|head|navigate|visit|download|upload|attach|copy|paste|select|choose|pick|press|tap|run|check|enable|disable|install|share|send|fill|review|type|enter|scroll|search|find|"
+    r"look|submit|save|export|import|add|create|confirm|verify|request|apply|print|forward|switch|turn|toggle|drag|hover|follow|call|email|read|sign up)\b|"
+    r"(?:log|sign) ?in(?:to)?(?= (?:to|at|with|on|using|via|as|the|your|https?)|\W*$))")
 _CLAUSE = re.compile(r"[.!;:,\n()\u2014\u2013]+|\s-\s|\b(?:and|then|so|but)\b")
 
 
@@ -527,7 +531,7 @@ def _asks_work(text: str) -> bool:
     if _STEP_PREFIX.search(text):
         return True
     clauses = (c.strip(" \t>#*-\u2022\"'") for c in _CLAUSE.split(_reports._IDS.sub(" ", text)))
-    return any(_WORK_ORDER.match(c) or _step_howto._IMPERATIVE.match(c) for c in clauses)
+    return any(_WORK_ORDER.match(c) for c in clauses)
 
 
 def _plain_report(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]) -> bool:
