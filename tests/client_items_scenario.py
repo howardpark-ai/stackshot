@@ -588,6 +588,18 @@ def old_items(key):
     check("the route answers items with the same text as the read", r.status_code == 200 and r.text == cr._client_items("alpha-main")[2] and r.headers["cache-control"] == "no-store", r.text[:200])
     check("…and runs it in a worker thread, so the pages keep answering during a scan", ("items", ) == tuple(w for w, t in seen_threads if "worker" in t.lower() and w == "items") and r2.status_code == 200, seen_threads)
 
+    # ---- 7a. a slow ask leaves the two slow lines, with the read as a step of its own
+    from stackshot.core import timing as _timing
+    limit, said = _timing.SLOW_MS, io.StringIO()
+    try:
+        _timing.SLOW_MS = 0.0
+        with contextlib.redirect_stderr(said), TestClient(server.mcp.http_app()) as c:
+            c.get("/client/items", params={"key": "alpha-main"}, headers=H); c.get("/client/registry", headers=H)
+    finally: _timing.SLOW_MS = limit
+    lines = [x for x in said.getvalue().splitlines() if x.startswith(("slow page: ", "slow draw: "))]
+    check("a slow /client/items leaves a `slow page` and a `slow draw` line naming it, with the wait for a thread and the read as wall/CPU; another read leaves none",
+          len(lines) == 2 and all("page=client_items " in x for x in lines) and re.search(r" client=\d+/\d+ms ", lines[1]) is not None and " queue=" in lines[1], said.getvalue())
+
     # ---- 7b. asks that arrive together share one look at the store (its stat and, when it changed, one scan), and each caller still gets its own answer
     looks = {"stamps": 0, "scans": 0}; _stamp_real, _pass_real = cr._board_stamp, cr._items_pass
     def counted_stamp(): looks["stamps"] += 1; return _stamp_real()

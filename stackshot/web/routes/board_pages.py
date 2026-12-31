@@ -308,7 +308,7 @@ def _stamp_past(page: str, held: str | None) -> str:
 @_timing.timed("home")
 def _board_home() -> str | None:
     """The root home page as HTML: the kept one while it is younger than _BOARD_HOME_TTL_S, else drawn now; the last good one if a draw fails (and for _BOARD_FAIL_BACKOFF_S after it, with no new draw); None before the first."""
-    with _BOARD_HOME_LOCK:
+    with _timing.locked(_BOARD_HOME_LOCK, "home"):
         return _board_home_draw_locked()["html"]
 
 

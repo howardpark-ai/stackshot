@@ -602,6 +602,26 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     finally:
         r2.Board = real_board; _web_board_home._BOARD_HOME.update(html=None, at=0.0, failed=0.0)
 
+    # a slow draw leaves a second line that splits each step into wall and CPU time, names and numbers only
+    import contextlib, io
+    from stackshot.core import timing as _timing
+    limit, said = _timing.SLOW_MS, io.StringIO()
+    try:
+        _timing.SLOW_MS = 0.0; _wapp._board_home_drop()
+        with contextlib.redirect_stderr(said):
+            get("/")
+    finally:
+        _timing.SLOW_MS = limit
+    drawn = [x for x in said.getvalue().splitlines() if x.startswith("slow draw: ")]
+    check("a slow draw leaves one `slow draw` line", len(drawn) == 1, said.getvalue())
+    line = drawn[0] if drawn else ""
+    check("...of names and numbers: wall, CPU, the process's CPU, the threads, then each step as wall/CPU and what the threads did",
+          re.fullmatch(r"slow draw: page=\w+( (wall|cpu|proc_cpu|gc)=\d+ms| threads=\d+| [a-z0-9_.-]+=\d+(/\d+)?ms| (inblock|majflt|vcsw|icsw)=\d+)+", line) is not None, line)
+    check("...with the load and the draw, the reads of a draw and the wait for the draw lock, each split, and the disk and blocking counts",
+          all(re.search(rf" {re.escape(k)}=\d+/\d+ms( |$)", line) for k in ("home", "load", "draw", "read.fleet", "read.items", "read.projects", "read.anchors", "read.machines", "lock.home"))
+          and all(f" {k}=" in line for k in ("proc_cpu", "threads", "inblock", "majflt", "vcsw", "icsw")), line)
+    check("...and the `slow page` line holds none of the second line's steps", all("read." not in x and "lock." not in x for x in said.getvalue().splitlines() if x.startswith("slow page: ")), said.getvalue())
+
     # /render-stamp never waits for a draw and never answers 0; an expired or absent copy is drawn once in the background, so an open page sees the new stamp at its next poll
     import threading
     def settle(limit=10.0):

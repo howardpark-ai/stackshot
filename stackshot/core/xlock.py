@@ -43,6 +43,7 @@ except ModuleNotFoundError:      # Windows: the puller reaches this module throu
 
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
+from stackshot.core import timing as _timing
 
 strict = os.environ.get("STACKSHOT_XLOCK_STRICT", "").strip().lower() in ("1", "true", "yes", "on")      # off unless the environment says so (tests/run-suite does): see the docstring, "Strict"
 ORDER = {"job-alert": 0, "wake": 0, "item": 1, "answers": 2, "for-you": 3, "landed": 3, "handback-held": 3, "ledger": 3, "stall": 3}      # a lock may be taken while holding one that has the same number or a lower one, never a higher one; a name not listed (machine-anchors, a test's) is outside the order
@@ -235,6 +236,10 @@ class XLock:
         return True
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        with _timing.step("lock." + os.path.basename(self.name)):
+            return self._acquire(blocking, timeout)
+
+    def _acquire(self, blocking: bool, timeout: float) -> bool:
         deadline = time.monotonic() + timeout if blocking and timeout >= 0 else None        # one deadline for both stages, as an RLock's one timeout
         if self._t._is_owned():          # this thread holds it already: a nested hold is a count, no descriptor, no wait
             self._t.acquire()
