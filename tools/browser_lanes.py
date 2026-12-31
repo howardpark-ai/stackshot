@@ -33,6 +33,7 @@ CHECKS = (
     ("decision_block_check", "canvas", 15, ("CANVAS_SHOTS", "canvas")),                 # the decision block (docs/canvas.md)
     ("account_pages_check", "account_pages", 15, ("ACCOUNT_PAGES_SHOTS", "account-pages")),   # Runners and Audits
     ("header_search_check", "all_boards", 15, None),                                    # who gets a search box in the header
+    ("live_redraw_check", "all_boards", 15, None),                                      # an open page draws a change at once
     ("font_slices_check", "font_slices", 15, None),                                     # the code font's slices (fonts/README.md)
     ("release_stage_check", "release_stage", 15, ("RELEASE_STAGE_SHOTS", "release-stage")),   # the stage on a Queued for release row
     ("runners_hold_check", "account_pages", 15, None),                                  # the runners page while GitHub reads are held

@@ -124,7 +124,7 @@ n=SENDS[url]}
 function answered(k,code,snap){var rec=snap.rec.indexOf(code)>=0;
 if(left()){delete SENDING[k];window.ssSettle(k,snap,rec?'':SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));return}      // the page was left: the script of the page shown now ends the draft
 var d=entry(k);delete d.s;
-if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
+if(rec){document.dispatchEvent(new Event('stackshot:recorded'));if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!d.c&&!d.t)d.f=''}
 save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){if(left())return;delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
@@ -159,11 +159,11 @@ if(!id||!window.fetch){keep();return}
 fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html','X-Stackshot-Fresh':'1'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
 var doc=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(doc.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
 if(!cur_)return;if(!n||!$('form.hanswer',n)){rowDim(cur_,said);ANSWERED[k]=1;return}
-var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(x,said);document.dispatchEvent(new Event('stackshot:swapped'))}).catch(keep)}
+var x=document.importNode(n,true);if(window.ssRedraw)ssRedraw.stamp(x);cur_.parentNode.replaceChild(x,cur_);sentLine(x,said);document.dispatchEvent(new Event('stackshot:swapped'))}).catch(keep)}
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
-function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
+function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);cur.late=null;under(n,k);fitIn(n);
 [].slice.call(V.children).forEach(function(c){if(!c.classList.contains('bback'))c.remove()});V.appendChild(n);var h=!P&&$('h2.ir-top',n);if(h){var h1=el('h1',h.className);while(h.firstChild)h1.appendChild(h.firstChild);h.parentNode.replaceChild(h1,h)}cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
 put(k,f,true);if(f)sync(f);
@@ -187,9 +187,15 @@ load(page(me.k)+'/brief').then(function(a){try{if(cur===me&&me.n===n)render(a,tr
 // the lists moved on: read the open item again; with nothing half-written it is drawn anew, else a line says it changed and the draft stays
 function check(){var me=cur;if(!me||!me.fp||SENDING[me.k])return;if(me.asked){me.again=1;return}var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur!==me||me.n!==n||SENDING[me.k])return;var old=$('.bchanged',V);
 if(a.getAttribute('data-fp')===me.fp){if(old)old.remove();return}
-var f=boxForm(),at=document.activeElement,typing=!!f&&f.contains(at)&&at.tagName==='TEXTAREA',d=D[me.k];
-if(!(d&&(d.c||d.t))&&!typing){render(a,true);return}
+me.late=a;if(redraws(me)){render(a,true);return}
 if(!old)banner(SST('js.brief.changed'))},function(){})}
+// whether the open item can be drawn anew with nothing of the reader's lost: the caret is in no box, no file waits on the note, and what is picked or written still answers the same question
+function redraws(me){var f=boxForm(),at=document.activeElement,d=D[me.k],g=form(me.late);
+if(f&&((f.contains(at)&&at.tagName==='TEXTAREA')||$('.attach-chips .chip',f)))return false;
+if(!(d&&(d.c||d.t)))return true;
+return !!(f&&g)&&family(f)===family(g)&&family(f)!=='step'&&refOf(f)===refOf(g)&&(!d.c||all('input[name=choice]',g).some(function(i){return i.value===d.c}))}
+// the box was left: the change that waited on it is drawn, from the read already made
+V.addEventListener('focusout',function(){var me=cur;setTimeout(function(){if(cur===me&&me&&me.late&&!me.asked&&!SENDING[me.k]&&$('.bchanged',V)&&redraws(me))render(me.late,true)},400)});
 V.addEventListener('submit',function(e){var f=e.target;if(!f.matches('form.ianswer')||e.submitter===undefined)return;e.preventDefault();send(f,e.submitter)});
 function typed(e){var t=e.target;if(!t||!t.matches||!t.form)return;var radio=t.matches('input[name=choice]'),text=t.matches('textarea[name=text]');
 if(!((radio&&e.type!=='input')||(text&&e.type==='input')))return;

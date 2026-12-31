@@ -1286,7 +1286,10 @@ with sync_playwright() as p:
     # the in-place swap, for real (_LIVE_JS replaces the Your move block with the newer render's): a focused box, or a box with text in it, holds the swap; once nothing holds it the swap lands and the new box is the composer again
     P1, P2 = (OUT / "index.html").read_text(encoding="utf-8"), (OUT / "index2.html").read_text(encoding="utf-8")   # the two renders again (h1 and h2 above are heights by now)
     m3 = re.search(r'<meta name="stackshot-blocks" content="([^"]*)"', P2).group(1); ym = re.search(r"your-move=(\w+)", m3).group(1)
-    h3 = P2.replace("your-move=" + ym, "your-move=" + ym[::-1])        # the newer render: the Your move block's fingerprint changed, so the page swaps that block
+    def retitled(t):      # the first row with a box says something else: the page redraws the rows that differ, so a fingerprint alone moves nothing
+        j = t.rindex('class="ir-link"', 0, t.index('class="hanswer', t.index('<section id="your-move"'))); k = t.index(">", j) + 1
+        return t[:k] + "changed " + t[k:]
+    h3 = retitled(P2.replace("your-move=" + ym, "your-move=" + ym[::-1]))        # the newer render: a row of Your move and that block's fingerprint changed
     assert h3 != P2 and "your-move=" + ym[::-1] in h3
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); st = {"stamp": ts1, "n": 0}
     def handler3(route, request):
@@ -1319,6 +1322,9 @@ with sync_playwright() as p:
         t = P2.replace(m3, m1)       # the newer render carries the first render's fingerprints, then the flipped blocks' differ
         for k in flip:
             hv = re.search(re.escape(k) + r"=(\w+)", m1).group(1); t = t.replace(k + "=" + hv, k + "=" + hv[::-1])
+            if k == "your-move": t = retitled(t)
+            else:
+                t, n = re.subn(r'(id="counts".*?<b>)(\d+)(</b>)', lambda c: c.group(1) + str(int(c.group(2)) + 1) + c.group(3), t, count=1, flags=re.S); assert n == 1, "no count to change"
         return t
     def block_case(tag, typed, flip, want_landed, want_banner, want_b_swapped):
         pagesx = {"n": 0, "stamp": ts1}; nt = newer_with(flip)

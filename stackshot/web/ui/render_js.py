@@ -162,25 +162,27 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 # cache); beside that poll it keeps one long poll open (/render-stamp?after=<the newest stamp seen>: the server holds it up to 25 s and answers the moment a draw ends after a write made
 # in that server process, then the script asks again at once; hang(), stopped while the tab is hidden, left to the 60 s poll when the server answers at once with the same stamp, as it does
 # beyond its cap of held requests); a write by another process is only seen by the 60 s poll. Its answer takes the path of the poll's: seen(). Unreachable (a failed fetch, a non-OK answer, a redirect to a sign-in, anything that is not the stamp) → the
-# warn banner, retried every 15 s until it answers; a newer render → the page updates itself in place, or the "newer board"
-# banner while a popover is open, a field has focus or text is selected, or an answer form holds a picked card or a typed note. That check comes before the frame check below: a refresh already on its way when
-# he picks, whose page differs in its frame (a deploy), would otherwise reload the page and take the pick and the note with it (tests/decision_pick_check.py).
+# warn banner, retried every 15 s until it answers; a newer render → the page updates itself in place (ui/static/redraw.js, row by row). A page whose frame differs (a deploy) cannot be drawn into this one: it
+# shows the "newer board" banner while a popover is open, a field has focus or text is selected, or an answer form holds a picked card or a typed note, and that check comes before the reload: a refresh already on
+# its way when he picks would otherwise reload the page and take the pick and the note with it (tests/decision_pick_check.py).
 # The stamp is the draw time and moves with every redraw, changed or not: /render-stamp also answers `v` (the held copy's stackshot-shell and stackshot-blocks metas joined by `|`), and a page whose own metas
 # read the same takes the new stamp (quiet()) without fetching the page, since nothing in it would be swapped.
 # In place, not a reload (the board "flickers" every few minutes, since every board write
 # republishes it): the script fetches the page itself (same URL, uncached; a redirect or a non-OK answer reads as unreachable,
 # as the stamp does), parses it, and swaps only the top-level blocks (the stat tiles, Need your call (agents), Machines, Anchor hub,
-# the index, the four item sections, by id) whose fingerprint in the stackshot-blocks meta changed. Kept across a swap: the scroll
-# position, each fold's open state, the live audit line (its own script keeps it current), the focused link; a block with a
-# popover open in it is left for the next tick. A block that holds the viewer's focus, selection, typed answer or an open side-panel menu
-# (busy(block)) is never swapped under them: the other changed blocks swap anyway, and the banner shows only when a held block itself changed. The page's own script and style are fingerprinted too (the stackshot-shell
+# the index, the four item sections, by id) whose fingerprint in the stackshot-blocks meta changed; in a block that holds item rows, only the rows that differ. Kept across a swap: what the reader is looking at
+# stays where it is, each fold's open state, the live audit line (its own script keeps it current), the focused link, a typed note (ui/static/brief.js puts it in the new row). A row or block waits, and is drawn
+# when let go, while it holds the focused box, selected text, an attached file, an open popover or side-panel menu, or a send under way (redraw.js `held`); the others are drawn anyway. The page's own script and style are fingerprinted too (the stackshot-shell
 # meta, Board.html): a render whose shell differs (a deploy that changed the page's JS, CSS or frame), a block set that
 # differs, or anything that throws falls back to the full reload (scroll position kept, the folds back to their defaults). A fetch that
 # still lands on the older copy (a cache in the way) does not loop: that stamp then only gets the banner; so does a fallback
 # reload that lands on it.
-# The guard of both live pages (the board home and the landing page, web/landing_live.py): busy(root) is true while a popover, a focused field, selected text or an answer form with a picked card or a typed note is in `root`.
+# The guard before a reload of either live page (the board home and the landing page, web/landing_live.py): busy(root) is true while a popover, a focused field, selected text or an answer form with a picked card or a typed note is in `root`.
 _BUSY_JS = asset("busy.js").removesuffix("\n")
 _LIVE_JS = asset("live.js").removesuffix("\n")
+# The redraw both live pages share (window.ssRedraw): rows are compared and replaced one by one, so a row the reader is working on holds back no other. It runs right after the page's content, before any
+# script has changed a row, and notes what the server drew; the live scripts compare the next read against that.
+_REDRAW_JS = asset("redraw.js").removesuffix("\n").replace("@BUSY@", _BUSY_JS)
 # The audit card (the side panel's Audit section): its name is a link to the Audits page, with the Audit now text link beside it, and under the name the shortlist: each audit group with its number of audits and
 # its findings in the last 24 hours (a dash for a group that keeps no findings log, never a zero). The static page carries the card already drawn (Board.audit_line:
 # a card that shipped hidden and empty blinked out on every reload; the rows this script draws are the ones the server draws, character for character, tests/phone_width_check.py compares them), hidden only when the audit is not enabled; this script

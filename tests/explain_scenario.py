@@ -473,7 +473,7 @@ process.stdout.write(JSON.stringify(out));
 """
 if shutil.which("node"):
     tree = Tree(xp.explain("KEY", "text", "Thing")).root["kids"][0]
-    (T / "h.js").write_text(HARNESS, encoding="utf-8"); (T / "in.json").write_text(json.dumps([xp.JS, tree, ct.NOTE_TO_TIP, re.search(r"(?s)function key\(a\)\{.*?(?=\nfunction apply\()", r2._LIVE_JS).group(0)]), encoding="utf-8")
+    (T / "h.js").write_text(HARNESS, encoding="utf-8"); (T / "in.json").write_text(json.dumps([xp.JS, tree, ct.NOTE_TO_TIP, re.search(r"(?s)function fkey\(a\)\{.*?(?=\nfunction place\()", r2._REDRAW_JS).group(0)]), encoding="utf-8")
     nr = subprocess.run(["node", str(T / "h.js"), str(T / "in.json")], capture_output=True, text=True, timeout=60)
     try: res = json.loads(nr.stdout)
     except ValueError: res = None

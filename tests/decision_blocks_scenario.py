@@ -353,7 +353,7 @@ console.log(JSON.stringify(out));
     # what the panel does with the item's home row once the server has answered a send (brief_assets.py answered)
     ANSWERED_FN = "function answered(" + PANEL.split("function answered(", 1)[1].split("\nfunction yours(", 1)[0]
     ROW = r"""
-var calls=[],ANSWERED,SENDING={},cur=null,reply='1',asks=false,window={dispatchEvent:function(){}};
+var calls=[],ANSWERED,SENDING={},cur=null,reply='1',asks=false,window={dispatchEvent:function(){}},document={dispatchEvent:function(){}};
 function Event(){}
 function $(q){return q==='.bsent'?{getAttribute:function(){return reply},textContent:'said'}:null}
 function load(){return {then:function(f){f({})}}}

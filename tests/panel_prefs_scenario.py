@@ -690,7 +690,8 @@ def part_order():
         check("the order script no longer closes the menu or cancels a drag on the live update's swap (the update waits instead)", "stackshot:swapped" not in js and "data-pbusy" in js and "removeAttribute('data-pbusy')" in js, js.count("swapped"))
         live_js = r2._LIVE_JS; busy_fn = live_js[live_js.index("function busy("):live_js.index("function draw()")]
         check("the live update is busy while the move menu is open or a drag is on (it keeps its 'newer board' state and retries), and fires 'swapped' only when a block was replaced",
-              "#panel[data-pbusy]" in busy_fn and "#panel-menu:not([hidden])" in busy_fn and "if(did)document.dispatchEvent(new Event('stackshot:swapped'))" in live_js and "did=true" in live_js
+              "#panel[data-pbusy]" in busy_fn and "#panel-menu:not([hidden])" in busy_fn and "if(did)document.dispatchEvent(new Event('stackshot:swapped'))" in live_js and "did=r.did" in live_js
+              and "o.closest('#panel')&&document.querySelector('#panel[data-pbusy],#panel-menu:not([hidden])'))return 'busy'" in r2._REDRAW_JS
               and live_js.count("stackshot:swapped") == 1, busy_fn)
         css = "".join(re.findall(r"<style[^>]*>(.*?)</style>", h, re.S))
         check("the panel's first-section style no longer rests on :first-of-type (a hidden first section would keep the border); the first visible one is styled",

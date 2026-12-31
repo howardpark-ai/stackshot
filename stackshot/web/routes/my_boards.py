@@ -199,7 +199,8 @@ def _page(boards: tuple[tuple[str, str], ...], member: bool, reads: list | None,
     after = frame_end + panel + ("" if member else _ct.NO_SAVED) + R._FAB_PAIR + R._THEME_JS + R._RELOAD_JS + R._TOTOP_JS + R._BFCACHE_JS + tail + live + '</body></html>'
     if not member:      # the head and the scripts hold this board's address: taken out, the content left as it is
         head, after = rootward(head), rootward(after)
-    return head + R._frame_open() + header + body + '</main>' + after
+    stamp = f"<script>{R._REDRAW_JS}</script>" if conn else ""      # the last thing in <main>: a shell's fragment cuts the page around </main> (ui/fragment.py)
+    return head + R._frame_open() + header + body + stamp + '</main>' + after
 
 
 def signed_out_page() -> str:
