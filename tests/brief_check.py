@@ -113,8 +113,9 @@ def check(name, cond, got=None):
     if not cond: fails.append(name)
 
 
-srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="warning", lifespan="on", ssl_certfile=str(T / "tls.crt"), ssl_keyfile=str(T / "tls.key")))
+srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="warning", lifespan="on", timeout_keep_alive=86400, ssl_certfile=str(T / "tls.crt"), ssl_keyfile=str(T / "tls.key")))
 th = threading.Thread(target=srv.run, daemon=True)      # started by the part that serves (part())
+# timeout_keep_alive: route.fetch() (play) reuses idle connections; a server that closes one as the next request goes out gives "socket hang up", so this one never does while a part runs
 
 
 def cookie():
@@ -1251,7 +1252,8 @@ def mutants(br, which):
             said, errs, found = play(br, scenario, (old, new))
             failed = [name for name, holds, _ in said if not holds]
             broken = [e for e in errs if "SyntaxError" in e]      # a script that does not parse would fail everything and prove nothing
-            check(f"mutant caught: {what}", found and not broken and target in failed, {"found": found, "script": broken, "failed": failed, "checks": len(said)})
+            stopped = [got for name, _, got in said if name == f"{scenario.__name__} ran to its end"]      # the exception, or a stopped run says nothing of why
+            check(f"mutant caught: {what}", found and not broken and target in failed, {"found": found, "script": broken, "stopped": stopped, "failed": failed, "checks": len(said)})
     finally:
         SHOTS = kept
 
