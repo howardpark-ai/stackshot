@@ -253,9 +253,10 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
 
     A subagent whose transcript was last written before the session's live process started (`process_started`) ended with the process before it, whatever its flag, its rows or its age say: it is left out, unless the
     session's transcript holds a resume of it dated since that start."""
-    path = _said.find_transcript(session, roots)
+    path = _said.find_transcript(session, roots, states_only=True)
     if path is None:
         raise Unreadable("no transcript of the session on this box")
+    wordless = _said.hidden(path.stem)      # never read: its subagents are listed and counted, with no words to tie them by
     out: list[dict[str, Any]] = []
     try:
         metas = sorted((path.parent / path.stem / "subagents").glob("agent-*.meta.json"))
@@ -289,8 +290,9 @@ def running(session: str, roots: Any, now: float) -> list[dict[str, Any]]:
                     continue      # finished and neither parked on a task of its own nor resumed since its last write: done
             elif interrupted(tp) and told()[0].get(aid, 0.0) < at - RESUME_SLACK_S:
                 continue      # stopped by an interruption and not resumed since its last row: dead, not quiet
-            desc, brief = str(meta.get("description") or ""), _brief(tp)
-            out.append({"id": aid, "description": desc, "brief": brief, "text": f"{desc}\n{brief}", "at": at, **({"quiet": True} if now - at > RUNNING_S else {})})
+            desc, brief = ("", "") if wordless else (str(meta.get("description") or ""), _brief(tp))
+            text = "" if wordless else f"{desc}\n{brief}"
+            out.append({"id": aid, "description": desc, "brief": brief, "text": text, "at": at, **({"quiet": True} if now - at > RUNNING_S else {})})
         except (Exception, RecursionError):  # noqa: BLE001  — any failure on one subagent's files: it may be running, and nothing can be tied to it
             entry: dict[str, Any] = {"id": aid, "text": "", "at": 0.0, "unreadable": True}
             try:

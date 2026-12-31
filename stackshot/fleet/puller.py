@@ -458,7 +458,7 @@ def stopped(sid: str) -> str:
     (a usage or credit limit, the workspace limit), as said.transcript_error reads it; "" when it did not, or when this machine
     holds no transcript for it. The server cannot read a transcript on another machine, so it asks the puller to."""
     try:
-        path = _said.find_transcript(sid, _transcript_roots())
+        path = _said.find_transcript(sid, _transcript_roots(), states_only=True)      # transcript_error tells no words of one never read
         if path is None:
             return ""
         st = path.stat()
