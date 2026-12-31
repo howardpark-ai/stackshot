@@ -122,6 +122,7 @@ DEFAULTS: dict[str, Any] = {
     "recent_runs": 0,        # how many of each repo's latest workflow runs are read for the hosted-versus-local split and the queue wait of recent jobs (one call for the list, one per run); 0 = not read. Needs "Actions: read"
     "recent_cache_s": 600,   # the route variable and the recent jobs are read once per this long, apart from the runners
     "test_slots_dir": "",    # the folder of the test runner's own record of its slots, on the machine that writes it (fleet/testslots.py); "" = no test slots on the page
+    "machine_readings_file": "",    # a JSON file on this server that a collector replaces about once a minute; only its test_slots part is read (web/slots.py); "" = none
     "places": {},            # machine -> how many places (one job each) it is to hold: 6, or {n = 1, planned = true}; a machine not listed reads a dash
     "test_vm_hosts": {},     # test host -> the machine it is a test-only virtual machine on: its runs are counted on that machine's row, which says so
     "switch_timeout_s": 90,  # one button press (pool-mode.sh, with its ssh calls and its GitHub listing) is stopped after this long

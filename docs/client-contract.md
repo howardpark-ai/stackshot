@@ -84,7 +84,7 @@ reported commit (`stackshot`) and it is the server's commit, the failed attempt 
 
 **Test slots.** `facts` may also carry `test_slots`, from a machine whose config names the test runner's slot record (`[runners] test_slots_dir`):
 `{"at": <epoch>, "ok", "bad", "hosts": {"<host>": {"total", "running": [{"session", "label", "since"}], "waiting": [...]}}}`. The server cuts the words down
-again, keeps each machine's last reading in memory for the CI runners page, and takes none from a token held to its member's own.
+again, keeps each machine's last reading in memory for the CI runners page, and takes none from a token held to its member's own. The same shape is what `test_slots` holds in the server's own `[runners] machine_readings_file`.
 
 ## Permanent session ids
 

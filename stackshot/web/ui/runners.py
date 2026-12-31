@@ -249,6 +249,27 @@ def recent_note(snap: dict[str, Any], now: float) -> str:
     return ""
 
 
+_HOSTED_LABEL = re.compile(r"(?:ubuntu|windows|macos)-[a-z0-9.-]+")      # GitHub's own runners' labels
+
+
+def _all_hosted(snap: dict[str, Any]) -> bool:
+    """No recent job ran on a local runner because the router variables point at GitHub's runners: said only when the stored data shows both. Every repo's recent jobs read whole, with
+    none local, and every variable of that repo read now, with at least one set and each set one naming GitHub's runners only."""
+    recent = snap.get("recent") or {}
+    jobs = 0
+    for repo, r in recent.items():
+        if not r.get("ok") or r.get("late") or r.get("skipped") or (r.get("runs") and r["local"]["jobs"]):
+            return False
+        jobs += r["hosted"]["jobs"] if r.get("runs") else 0
+        row = (snap.get("vars") or {}).get(repo) or {}
+        if not all(a.get("ok") and not a.get("failed") for a in row.values()):
+            return False
+        named = [str(a.get("value") or "") for a in row.values() if a.get("set")]
+        if not named or not all(_HOSTED_LABEL.fullmatch(x.lower()) for value in named for x in value.split(", ")):
+            return False
+    return jobs > 0
+
+
 def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
     """The recent jobs: per repo, a row for the jobs that ran on local runners and one for those on GitHub-hosted ones (runners.py _read_recent): how many, the median and the longest queue
     wait of those that started, and how many wait now. The heading carries the "?" that says what the numbers are."""
@@ -270,6 +291,8 @@ def recent_html(snap: dict[str, Any], now: float | None = None) -> str:
     runs = max(r["runs"] for r in recs.values())
     tip = _xp.explain("runners-recent", _i18n.t("runners.recent.about", n=runs), _i18n.t("runners.recent.heading"))
     cols = "".join(f'<th scope="col">{_e(_i18n.t("runners.recent.col." + k))}</th>' for k in ("jobs", "median", "longest", "waiting"))
+    if _all_hosted(snap):
+        note = f'<p class="sub rrecnote" role="status">{_e(_i18n.t("runners.recent.all_hosted"))}</p>' + note
     return (_xp.head(f'<h2>{_e(_i18n.t("runners.recent.heading"))}</h2>', tip)
             + f'<table class="rrec"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.recent.col.where"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>' + note)
 
@@ -556,7 +579,7 @@ def _machines_table(snap: dict[str, Any], now: float, token: Any, cols: list[str
                 flags.append(("fault", str(faults), "⚠ " + _i18n.t("runners.m.offline_n", n=faults)))
         ci = str(busy) + (" ?" if unlisted else "") + (" ⚠" if lost else "") if mine else "?" if unlisted else "–"
         # a machine with nothing to run: said only when both readings are whole
-        neither = not (mine or n_off or entries or unlisted or b in planned) and v is not None and not _slots.unsure(v)
+        neither = not (mine or n_off or entries or unlisted or b in planned) and v is not None and v["ok"] and not v["bad"]
         name = b or _i18n.t("runners.slots.no_machine")
         rest.append(_slots.detail(v, entries, b))
         pop = _lead(name, mine, names, n_off, v, entries, bool(unlisted), neither) + "".join(rest)

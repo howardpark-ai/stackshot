@@ -1,6 +1,7 @@
 """The test hosts' slots under the CI runners, from a made-up record in a temp folder: the machine that wrote it reads it (fleet/testslots.py) and sends it with its poll
 (fleet/puller.py), the server keeps the last reading of each machine (web/slots.py) and draws it (web/ui/slots.py). Only allowed words leave the machine and reach the page, a run whose
 process is gone is not counted, and the counts of a reading that is old or missing are never drawn: a dash, with the reason on the machine's line, never no slot in use. A token held to its member's own is not listened to.
+The server's own readings file ([runners] machine_readings_file) is read the same way. The line above the table that says why counts are unknown, and the line under the recent jobs when all ran on GitHub's runners, are here too.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
@@ -314,6 +315,9 @@ conf.update(boxes=[], repos=["example"], panel=True, places={"test-host-a": 4, "
 def sends(machine, *hosts, ok=True, bad=0):      # a machine's reading of those hosts, each with one run and one waiting
     r = [{"session": "made-up-builder", "label": "pytest", "since": CLOCK[0]}]
     S.receive(machine, {"at": CLOCK[0], "ok": ok, "bad": bad, "hosts": {h: {"total": 7, "running": r, "waiting": r} for h in hosts}})
+def note(html):
+    m = re.search(r'<p class="sub rwhyno" role="status">(.*?)</p>', html)
+    return re.sub(r"<[^>]+>", "", m[1]) if m else None
 def table():
     return R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": "", "job": None}]}, CLOCK[0])
 snap = {"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": []}
@@ -325,8 +329,10 @@ check("a reading at the age limit is still drawn", line(table(), "test-host-a")[
 CLOCK[0] += 1; page = table()
 check("an open page is redrawn when the reading goes old, with nothing sent", R2.version(snap) != before)
 check("old: a dash on every line, no old count, waiting count or run", unread(page, "test-host-a", "Tests: not read since old-sender stopped reporting (3m ago)")
-      and unread(page, "box-a", "Tests: not read since old-sender stopped reporting (3m ago)") and "waiting" not in page and "pytest" not in page and "slots in use" not in page and "?</td>" not in page, page)
-check("...and the places claim no test run and no empty place", "? / 4" in line(page, "test-host-a")[0] and not squares(line(page, "test-host-a")[0]) and "? / 2" in line(page, "box-a")[0] and not squares(line(page, "box-a")[0]), (line(page, "test-host-a"), line(page, "box-a")))
+      and line(page, "box-a")[2] == "–" and words(page, "box-a") == "Tests: not run here" and "waiting" not in page and "pytest" not in page and "slots in use" not in page and "?</td>" not in page, page)
+check("...and the places claim no test run and no empty place on the unread machine", "? / 4" in line(page, "test-host-a")[0] and not squares(line(page, "test-host-a")[0]), line(page, "test-host-a"))
+check("...while a machine that runs no tests keeps its own count", "0 / 2" in line(page, "box-a")[0] and squares(line(page, "box-a")[0]) == ["", ""], line(page, "box-a"))
+check("...and one line in sight says why: who stopped reporting, how long ago", note(page) == "Tests and used places may show – or ?: old-sender stopped reporting test runs 3m ago.", note(page))
 check("...and no warning stands above the table", 'class="rstale"' not in page, page)
 sends("new-sender", "test-host-b"); page = table()
 check("one old and one fresh sender: only the old one's host is dashed", unread(page, "test-host-a", "Tests: not read since old-sender stopped reporting (3m ago)") and "? / 4" in line(page, "test-host-a")[0]
@@ -346,11 +352,114 @@ S.reset(); sends("old-sender", "test-host-a", bad=1); page = table()
 check("fresh and short of records: the line above the table stays", "could not be read: 1" in page and "at least 1" in line(page, "test-host-a")[2], page)
 CLOCK[0] += S.STALE_S + 1
 check("...and goes with the reading", "could not be read" not in table())
+S.reset(); sends("old-sender", "test-host-a")
+check("every host read: no line about unknown counts", note(table()) is None, note(table()))
 S.reset(); sends("old-sender", ok=False); page = table()
-check("unreadable: a dash and \"not read\"", unread(page, "box-a") and "? / 2" in line(page, "box-a")[0], page)
+check("unreadable: a dash and \"not read\"", unread(page, "box-a") and "? / 2" in line(page, "box-a")[0] and note(page) == "Tests and used places may show – or ?: test runs could not be read.", page)
 sends("old-sender", "test-host-a"); CLOCK[0] += S.FORGET_S + 1; page = table()
 check("dropped after a day: a dash and \"not read\", no machine named", unread(page, "box-a") and "old-sender" not in page and "stopped reporting" not in page and unread(page, "test-host-a"), page)
 del conf["places"]; conf.update(boxes=[], repos=[], panel=False)
+
+# ---- the server's own readings file ----------------------------------------------------------------------------------
+conf.update(boxes=[], repos=["example"], panel=True, places={"test-host-a": 4, "box-a": 2}, test_slots_dir="")
+FILE = T / "state" / "machine-readings.json"
+conf["machine_readings_file"] = str(FILE)
+def rows(at=None, running=(), waiting=(), total=7, host="test-host-a", ok=True):
+    return {"at": CLOCK[0] if at is None else at, "ok": ok, "bad": 0, "hosts": {host: {"total": total, "running": list(running), "waiting": list(waiting)}}}
+def write(data):
+    """As the collector does: a new file renamed over the old one."""
+    tmpf = FILE.with_suffix(".tmp")
+    tmpf.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    os.replace(tmpf, FILE)
+def filed(slots, **more):
+    write({"schema": 1, "written": CLOCK[0], "machines": {"made-up-box": {"secret": SECRET}}, "test_slots": slots, **more})
+    return table()
+RUN = {"session": "made-up-builder", "label": "pytest", "since": 0}
+
+S.reset(); FILE.unlink(missing_ok=True); page = table()
+check("no file yet: the feature is on, a dash and \"not read\", no 0 and no square for the tests", S.latest() is not None and unread(page, "box-a") and "? / 2" in line(page, "box-a")[0] and "slots in use" not in page
+      and note(page) == "Tests and used places may show – or ?: test runs could not be read.", page)
+page = filed(rows(running=[RUN]))
+check("a fresh file: the counts, a square per place, no line about unknown counts", line(page, "test-host-a")[2] == "1" and squares(line(page, "test-host-a")[0]) == ["t", "", "", ""] and words(page, "test-host-a") == "Tests: pytest"
+      and "1 of 7 slots in use" in page and note(page) is None and SECRET not in page and "made-up-box" not in page, page)
+check("...and a machine it does not list keeps its CI count, with no test run", "0 / 2" in line(page, "box-a")[0] and line(page, "box-a")[2] == "–" and words(page, "box-a") == "Tests: not run here", line(page, "box-a"))
+page = filed(rows())
+check("idle hosts: a true 0", line(page, "test-host-a")[2] == "0" and "0 / 4" in line(page, "test-host-a")[0] and squares(line(page, "test-host-a")[0]) == ["", "", "", ""] and "0 of 7 slots in use" in page, line(page, "test-host-a"))
+page = filed({"at": CLOCK[0], "ok": True, "bad": 0, "hosts": {"test-host-a": {"total": 7, "argv": SECRET, "running": [{"session": "a b " + SECRET, "label": f"pytest --key {SECRET}", "since": CLOCK[0], "argv": SECRET}], "waiting": []}, "<script>bad host": {}}})
+check("every word of the file is cut as a polled one is", SECRET not in page and "<script>bad" not in page and view_hosts()["test-host-a"]["running"] == [{"session": "", "label": "pytest", "since": CLOCK[0]}] and S.latest()["bad"] == 1, S.latest())
+
+parses, real_parse = [], S._parse
+S._parse = lambda data, now: parses.append(1) or real_parse(data, now)
+filed(rows()); table(); table()
+check("the file is parsed once while it does not change", len(parses) == 1, len(parses))
+write("{half"); table(); table()
+check("...a broken one too", len(parses) == 2, len(parses))
+S._parse = real_parse
+
+good_at = CLOCK[0]
+def lost(page):
+    """The counts of the last good reading are not shown as current, and the reason names its time and no machine."""
+    return (unread(page, "test-host-a", "Tests: not read, last read 30s ago") and "? / 4" in line(page, "test-host-a")[0] and not squares(line(page, "test-host-a")[0]) and "slots in use" not in page
+            and "pytest" not in page and note(page) == "Tests and used places may show – or ?: test runs were last read 30s ago." and "stopped reporting" not in page and "0 / 2" in line(page, "box-a")[0])
+def doc(**change):
+    return json.dumps({"schema": 1, "test_slots": rows(running=[RUN]), **change})
+for said, break_it in (
+        ("missing", lambda: FILE.unlink()),
+        ("broken JSON", lambda: write("{half")),
+        ("not an object", lambda: write("[1]")),
+        ("too deep", lambda: write("[" * 100000)),
+        ("another schema", lambda: write(doc(schema=2))),
+        ("a schema that is no number", lambda: write(doc(schema=True))),
+        ("no test_slots", lambda: write('{"schema": 1}')),
+        ("says it did not read", lambda: write(doc(test_slots=rows(running=[RUN], ok=False)))),
+        ("oversized", lambda: write(doc() + " " * S.MAX_FILE_BYTES)),      # still JSON when cut: only the size says no
+        ("a pipe", lambda: (FILE.unlink(), os.mkfifo(FILE))),
+        ("a folder", lambda: (FILE.unlink(), FILE.mkdir()))):
+    S.reset(); CLOCK[0] = good_at; page = filed(rows(running=[RUN]))
+    assert line(page, "test-host-a")[2] == "1", page
+    CLOCK[0] += 30; break_it(); page = table()
+    check(f"the file {said}: no count shown as current, the time of the last good reading", lost(page), (line(page, "test-host-a"), words(page, "test-host-a"), note(page)))
+    FILE.rmdir() if FILE.is_dir() else FILE.unlink(missing_ok=True)
+
+S.reset(); page = filed(rows(running=[RUN])); CLOCK[0] += S.STALE_S
+check("the file at the age limit is still drawn", line(table(), "test-host-a")[2] == "1", table())
+CLOCK[0] += 1; page = table()
+check("an old file: a dash, no old count, and when it was last read", unread(page, "test-host-a", "Tests: not read, last read 3m ago") and "? / 4" in line(page, "test-host-a")[0] and "pytest" not in page, page)
+S.reset()
+check("...also for a server just started, which has only the old file", unread(table(), "test-host-a", "Tests: not read, last read 3m ago"), table())
+CLOCK[0] += S.FORGET_S; page = table()
+check("...and after a day no host is taken from it", S.latest()["hosts"] == {} and unread(page, "test-host-a") and "? / 2" in line(page, "box-a")[0], (S.latest(), page))
+
+S.reset(); FILE.unlink(missing_ok=True); sends("old-sender", "test-host-a", "test-host-b"); CLOCK[0] += S.STALE_S + 1
+page = table()
+check("an old polled reading and no file: the reason names no machine", unread(page, "test-host-a", "Tests: not read, last read 3m ago") and "old-sender" not in page, page)
+page = filed(rows(running=[RUN, RUN]))
+check("an old polled reading beside a fresh file keeps no host at a dash", line(page, "test-host-a")[2] == "2" and "2 / 4" in line(page, "test-host-a")[0] and "test-host-b" not in page and "old-sender" not in page and note(page) is None, page)
+sends("writer-box", "test-host-a"); page = table()
+check("a host that the fresh file and a fresh poll both list is counted once, as the file says", line(page, "test-host-a")[2] == "2", line(page, "test-host-a"))
+S.reset(); filed(rows(running=[RUN, RUN])); sends("writer-box", "test-host-a"); CLOCK[0] += 30; write("{half"); page = table()
+check("a broken file beside a fresh poll: the poll's counts stand", line(page, "test-host-a")[2] == "1 · 1 waiting" and note(page) is None, (line(page, "test-host-a"), note(page)))
+conf["machine_readings_file"] = "~/no-such-made-up-file.json"
+check("a path under ~ that is not there is only unread", line(table(), "test-host-a")[2] == "1 · 1 waiting", table())
+del conf["machine_readings_file"], conf["places"]; conf.update(boxes=[], repos=[], panel=False); S.reset()
+
+# ---- all recent jobs on GitHub's runners --------------------------------------------------------------------------------
+def side(jobs):
+    return {"jobs": jobs, "median": 1.0, "longest": 2.0, "started": jobs, "waiting": 0, "waiting_longest": 0.0}
+def var(value):
+    return {"ok": True, "set": True, "value": value, "changed": 0.0} if value else {"ok": True, "set": False}
+def told(local=0, hosted=3, heavy="ubuntu-latest", light="ubuntu-24.04-arm", other=None, **rec):
+    s = {"ts": CLOCK[0], "recent": {"example": {"ok": True, "runs": 2, "at": CLOCK[0], "skipped": 0, "local": side(local), "hosted": side(hosted), **rec}},
+         "vars": {"example": {"HEAVY_RUNNER": var(heavy), "LIGHT_RUNNER": var(light), "QUEUE_RUNNER": other or var(None)}}}
+    return "All of these jobs went to GitHub" in R2.recent_html(s, CLOCK[0])
+check("no local job and the variables name GitHub's runners: said", told())
+for said, shown in (("a job ran locally", told(local=1)), ("a variable names local runners", told(heavy="self-hosted, heavy")), ("a label that is not GitHub's", told(light="heavy")),
+                    ("a variable that was not read", told(other={"ok": False, "error": "HTTP 403"})), ("a kept answer whose latest read failed", told(other={**var("ubuntu-latest"), "failed": "HTTP 500"})),
+                    ("no variable set", told(heavy="", light="")), ("no job at all", told(hosted=0)), ("a run left out", told(skipped=1)), ("a table kept from earlier", told(late=True))):
+    check(f"...not said with {said}", shown is False)
+two = {"ts": CLOCK[0], "recent": {"example": {"ok": True, "runs": 2, "at": CLOCK[0], "local": side(0), "hosted": side(3)}, "second": {"ok": False, "soft": True}},
+       "vars": {"example": {"HEAVY_RUNNER": var("ubuntu-latest")}}}
+check("...nor with a repository whose recent jobs were not read", "All of these jobs went" not in R2.recent_html(two, CLOCK[0]))
 
 # ---- over the server's routes: the poll brings it, a held token's is not taken, and only who opens the page reads it -----
 from stackshot.web import server
@@ -358,7 +467,7 @@ from stackshot.web.auth import signin as _signin
 from starlette.testclient import TestClient
 TOKENS = {"writer-box": "fixture-" + "w" * 40, "member-box": "fixture-" + "m" * 40}
 (T / "secrets/clients.json").write_text(json.dumps({m: {"sha256": hashlib.sha256(t.encode()).hexdigest(), **({"member": "Sam Example"} if m == "member-box" else {})} for m, t in TOKENS.items()}))
-S.reset(); CLOCK[0] = time.time()
+conf["test_slots_dir"] = str(D); S.reset(); CLOCK[0] = time.time()
 signed = [""]
 _signin._ui_email = lambda request: signed[0]
 with TestClient(server.mcp.http_app()) as web:
