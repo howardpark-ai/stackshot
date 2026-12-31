@@ -28,6 +28,13 @@ def reading() -> tuple[dict[str, Any] | None, dict[str, list[tuple[str, dict[str
     return v, out
 
 
+def no_source_line(all_hosted: bool) -> str:
+    """The one line that says why the Tests column is empty when neither source is set; "" with either."""
+    if reading()[0] is not None:
+        return ""
+    return f'<p class="sub rrecnote" role="status">{_t("no_source_hosted" if all_hosted else "no_source")}</p>'
+
+
 def running(entries: list[tuple[str, dict[str, Any] | None]]) -> int:
     return sum(len(h["running"]) for _host, h in entries if h)
 
