@@ -7,6 +7,7 @@ that consulted it for a VM session would act.
   3  the hourly audit: its line, the idle hand-over, a sleeping builder, the idle mover's tell and the busy-stretch tell
   4  the health check: who is woken, a VM rung it cannot read and what it raises
   5  the dry reading: the same answers with the audit and the balancer off, nothing written, nothing sent
+  6  the stale wake, the folded tell and the stale-wait wake: an unread VM mover is not woken, and is once it reads
 
     tests/run-suite vm_states        -> exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, sys, time
@@ -56,7 +57,7 @@ _messaging._message = lambda to, text, sender, auth="", origin="", fyi=False: (s
 fleetev.inbox_flag_send = lambda *a, **k: None
 AS.state_of = lambda *a, **k: AS.AgentState(AS.IDLE, "", "idle", now0 - 3600, ())      # the snapshot calls everyone idle: it must never be asked about a VM session
 stall_svc.stall_on = lambda now=None: True
-SEAMS.tell = lambda gid, to, text: (sent.append((to, text)), (True, ""))[1]
+SEAMS.tell = lambda gid, to, text, wait=True: (sent.append((to, text)), (True, ""))[1]
 SEAMS.main_operator = SEAMS.board_operator = lambda: ""
 SEAMS.keeper = SEAMS.lead = lambda project: ""
 
@@ -199,6 +200,39 @@ check("5 it shows the moves and wakes with the audit and the balancer off", "wou
 check("5 nothing is moved from or woken in a silent or unknown session", not re.search(r"(from|wake) vm-(silent|unknown)", text), text)
 after = snapshot_files()
 check("5 nothing is written and nothing sent", after == before and sent == [], ([k for k in set(before) | set(after) if before.get(k) != after.get(k)], sent))
+
+# ================================================================ 6. the other wakes
+_cfg.CFG["audit"]["enabled"] = True
+def quiet_for_hours(): return {"last_activity": {"at": now0 - 90 * MIN, "kind": "update", "what": "wrote a line"}}
+def told_to(): return sorted(to for to, _t in sent)
+wipe()
+for i, who in enumerate(("vm-silent", "vm-unknown", "vm-idle", "home-build"), 1): put(i, who, **quiet_for_hours())
+woke, err = quiet(lambda: at._stale_wake_tick(now0))
+check("6 the stale wake skips an unread VM mover and wakes the others", woke == ["a3", "a4"] and told_to() == ["home-build", "vm-idle"] and "stale_wake" not in meta_(1) and "stale_wake" not in meta_(2), (woke, sent, err))
+check("6 one line names the unread movers", err.count("left alone, the VM reports no readable state: vm-silent, vm-unknown") == 1, err)
+sent.clear(); report(activity={"vm-unknown": "idle"})
+woke, err = quiet(lambda: at._stale_wake_tick(now0))
+check("6 it is woken once it reads", woke == ["a2"] and told_to() == ["vm-unknown"], (woke, sent, err))
+
+wipe(); put(1, "vm-idle", act=5)
+for i, who in ((2, "vm-unknown"), (3, "home-build")): put(i, who, act=5, next=f"{who}: do the thing, folded into {NR.shown('a1')}")
+told, err = quiet(lambda: at._folded_tell_tick(now0))
+check("6 the folded tell skips an unread VM mover", told == ["a3"] and told_to() == ["home-build"] and "folded_tell" not in meta_(2), (told, sent, err))
+
+from stackshot.health import stale_wait_wake as SW
+_cfg.CFG.setdefault("health", {})["mode"] = "on"
+SEAMS.usable = lambda who: True
+SW._parked.flagged = lambda *a, **k: [("a1", "its wait has ended"), ("a2", "its wait has ended")]
+wipe(); put(1, "vm-unknown"); put(2, "home-build")
+woke, err = quiet(lambda: SW.check("probe", now0))
+check("6 the stale-wait wake skips an unread VM mover", woke == ["a2"] and told_to() == ["home-build"], (woke, sent, err))
+sent.clear(); report(activity={"vm-unknown": "idle"})
+woke, err = quiet(lambda: SW.check("probe", now0))
+check("6 and tells it once it reads", woke == ["a1"] and told_to() == ["vm-unknown"], (woke, sent, err))
+sent.clear(); report()
+quiet(lambda: SW.check("probe", now0)); report(activity={"vm-unknown": "idle"})
+woke, err = quiet(lambda: SW.check("probe", now0))
+check("6 a mover told before it went unread is not told twice", woke == [] and sent == [], (woke, sent, err))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

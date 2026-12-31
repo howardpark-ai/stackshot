@@ -16,7 +16,7 @@ for (its notices already being sent are).
 
 An item it still finds held, with a session as mover, is told once through the health pass's own wake route (`seams.tell`, kind exempt, the notice shape of `notice.message`). The mark of what was told is
 `_stale` in the health record (`{gid: why}`, state.py `stale_swap`): the same item on the same words is told once; an item no longer found drops out of the mark, so a later hold on a new basis is told again. The mark is
-written before the notice is sent. `[health] mode` off, a read-only copy, a paused board and a stall pass that is off or paused do nothing (the pass's own gates); mode shadow journals what it would do and writes nothing.
+written before the notice is sent. A VM mover whose report does not tell its state (`seams.unread`) is not told and gets no new mark, so a later check tells it once it reads; a mark it already has is kept. `[health] mode` off, a read-only copy, a paused board and a stall pass that is off or paused do nothing (the pass's own gates); mode shadow journals what it would do and writes nothing.
 A failure here never reaches the answer, the release or the start that ran it."""
 from __future__ import annotations
 
@@ -111,6 +111,10 @@ def _check(moment: str, now: float) -> list[str]:
     front = getattr(_audit_ticks._silence_env(), "is_front", None)
     found = dict(_parked.flagged(items, now, front, skip_test))
     movers = {gid: str(_ac._item_view(items, gid)[3] or "") for gid in found}
+    unread = {gid for gid in found if movers[gid] and _seams.unread(movers[gid])}
+    if unread:
+        print(f"health: stale-wait check: left alone, the VM reports no readable state: {', '.join(sorted({movers[g] for g in unread}))}", file=sys.stderr, flush=True)
+        found = {gid: why for gid, why in found.items() if gid not in unread}
     if mode == "shadow":
         for gid, why in found.items():
             print(f"health: {gid} (shadow) stale wait found at {moment}, would wake its mover: {why}", file=sys.stderr, flush=True)
@@ -119,7 +123,7 @@ def _check(moment: str, now: float) -> list[str]:
     for gid in found.keys() - reach.keys():
         print(f"health: {gid} stale wait found at {moment}: no mover to wake: {found[gid]}", file=sys.stderr, flush=True)
     woke: list[str] = []
-    for gid in _state.stale_swap(reach):
+    for gid in _state.stale_swap(reach, keep=unread):
         mover = movers[gid]
         text = _notice.message("wake", _notice.lead(gid, items[gid]), gid, mover, found[gid], f"{found[gid]}. {_PICK_UP}")
         ok, bad = _seams.tell(gid, mover, text, wait=False)

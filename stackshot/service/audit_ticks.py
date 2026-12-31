@@ -1237,7 +1237,7 @@ def _stale_wake_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     """The stale wake (audit/stale_wake.py), its own pass of the ten-minute audit tick, no key of its own: it follows `[audit] enabled` and the script mode through `_silence_tick`, so it runs on every board. An open item on an agent with
     no visible activity for over an hour (`last_activity`, strictly more than 60 minutes) wakes its mover once with a message naming the item and its last line. The record `metadata.stale_wake = {at, for}` is saved before anything is sent,
     and one History line, "woke <mover> at <time>", says so whether or not the mover is online (a message to an offline session waits in its queue). A later write moves the last-activity record on, so a second stale spell wakes again. The
-    wake is no activity. Stands still in a read-only copy and while the board is paused. → the ids woken."""
+    wake is no activity. Stands still in a read-only copy and while the board is paused. A blind VM session (`_vm_blind`) is not woken and nothing is recorded, so it is woken once it reads again. → the ids woken."""
     _sw = _hooks().audit_mod("stale_wake")
     _silence = _hooks().audit_mod("silence")
     if _ro.is_read_only() or _handoff.handoff_paused():
@@ -1246,6 +1246,10 @@ def _stale_wake_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     items = items if items is not None else _hooks().next_report_all(None)
     env = env if env is not None else _silence_env()
     rows = _sw.stale_wake_rows(items, now, _silence.queued(items, now, env), getattr(env, "is_front", None))
+    left = {r["mover"] for _g, r in rows if _vm_blind(r["mover"], now)}
+    rows = [(g, r) for g, r in rows if r["mover"] not in left]
+    if said := _vm_left("audit: stale wake", left):
+        print(said, file=sys.stderr, flush=True)
     done: list[str] = []
     told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
     for gid, row in rows:
@@ -1285,7 +1289,7 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
     """The folded-open tell (audit/folded_open.py), its own pass of the ten-minute audit tick, no key of its own: it follows `[audit] enabled` and the script mode through `_silence_tick`. An open item whose own words say it was
     folded into another item that exists, or that has an open step naming an item completed since, tells its mover once per finding (the key is the kind, the named item and the phrase; the record is `metadata.folded_tell.keys`):
     what was read, the other item's state, and the two ways out. One History line goes on the item. It never completes, moves or edits the item beyond that record. A parked item with a folded phrase is told too. Stands still in
-    a read-only copy and while the board is paused. → the items told."""
+    a read-only copy and while the board is paused. A blind VM session (`_vm_blind`) is not told and no key is recorded, so it is told once it reads again. → the items told."""
     _fo = _hooks().audit_mod("folded_open")
     _silence = _hooks().audit_mod("silence")
     if _ro.is_read_only() or _handoff.handoff_paused():
@@ -1294,6 +1298,10 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
     items = items if items is not None else _hooks().next_report_all(None)
     env = env if env is not None else _silence_env()
     found = _fo.folded_findings(items, now, _silence.queued(items, now, env), getattr(env, "is_front", None))
+    left = {f["mover"] for f in found if _vm_blind(f["mover"], now)}
+    found = [f for f in found if f["mover"] not in left]
+    if said := _vm_left("audit: folded tell", left):
+        print(said, file=sys.stderr, flush=True)
     done: list[str] = []
     told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
     for f in found:
