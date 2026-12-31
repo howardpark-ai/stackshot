@@ -103,6 +103,17 @@ merge_only_repo() {   # merge-only with --repo: 0 for the one other repository t
     local own; own="$(cd "$LIVE_ENGINE" && git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
     [ -n "$own" ] && [ "$REPO" = "${own%/*}/salamander" ]
 }
+pr_diff() {   # $1 = the PR. Its diff on stdout, for a check to read and never to print. Fails when it cannot be read. gh refuses terminal escape sequences unless told to print them; a gh without that flag, and a diff that leaves a file out as binary, are read by git diff --text of the PR's two commits
+    local out ends base head
+    if [[ "$(gh pr diff --help 2>/dev/null)" == *--allow-escape-sequences* ]]; then
+        out="$(gh pr diff "$1" --repo "$REPO" --allow-escape-sequences)" || return 1
+        LC_ALL=C grep -qE '^(Binary files .* differ$|GIT binary patch)' <<<"$out" || { printf '%s' "$out"; return 0; }
+    fi
+    ends="$(gh pr view "$1" --repo "$REPO" --json baseRefOid,headRefOid --jq '.baseRefOid + " " + .headRefOid')" || return 1
+    read -r base head <<<"$ends"; [ -n "$base" ] && [ -n "$head" ] || return 1
+    { git cat-file -e "$base^{commit}" && git cat-file -e "$head^{commit}"; } 2>/dev/null || git fetch --quiet origin "$base" "$head" >/dev/null 2>&1 || return 1
+    git diff --text --no-ext-diff --no-textconv --no-color "$base...$head" -- 2>/dev/null
+}
 db_refusal() {   # merge-only: $1 = the PR. Prints why it cannot be merged from here: it changes a database, or what it changes cannot be read; nothing otherwise. The engine's own: tools/deploy_timer.py DB_PATHS. salamander: a migration, backfill or .sql path, or an added or removed schema statement
     trace "fn db_refusal"
     local files f
@@ -113,8 +124,8 @@ db_refusal() {   # merge-only: $1 = the PR. Prints why it cannot be merged from 
         echo "the PR changes a database ($f), which is not merged from a machine that cannot deploy"; return 0
     done <<< "$files"
     [ -n "$OTHER" ] || return 0
-    files="$(gh pr diff "$1" --repo "$REPO")" && [ -n "$files" ] || { echo "the PR's diff cannot be read, so a database change cannot be ruled out"; return 0; }
-    ! grep -qiE '^[+-].*\b((create|alter|drop)[[:space:]]+((virtual|temp|temporary|unique)[[:space:]]+)?(table|index|view|trigger)\b|pragma[[:space:]]+user_version)' <<<"$files" ||
+    files="$(pr_diff "$1")" && [ -n "$files" ] || { echo "the PR's diff cannot be read, so a database change cannot be ruled out"; return 0; }
+    ! LC_ALL=C grep -qaiE '^[+-].*\b((create|alter|drop)[[:space:]]+((virtual|temp|temporary|unique)[[:space:]]+)?(table|index|view|trigger)\b|pragma[[:space:]]+user_version)' <<<"$files" ||
         echo "the PR adds or removes a database schema statement, which is not merged from a machine that cannot deploy"
 }
 cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it

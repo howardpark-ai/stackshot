@@ -364,8 +364,13 @@ if a[:1] == ["api"] and "/actions/workflows/" in a[1]:   # main's runs, newest f
     try: print(json.dumps({"workflow_runs": [{"id": r["databaseId"], "head_sha": r["headSha"], "conclusion": r.get("conclusion")} for r in json.loads(raw)]}))
     except Exception: print(raw)
     sys.exit(0)
-if a[:2] == ["pr", "diff"]:   # merge-only, another repository: the PR's diff, RT_PRDIFF
-    print(env("RT_PRDIFF", "+x = 1")); sys.exit(0)
+if a[:2] == ["pr", "diff"]:   # merge-only, another repository: the PR's diff, RT_PRDIFF; RT_PRDIFF_FAIL: the read ends in an error after part of it. As gh: escape sequences are printed only when asked for
+    if "--help" in a: print("      --allow-escape-sequences   Allow printing terminal escape sequences"); sys.exit(0)
+    out = env("RT_PRDIFF", "+x = 1")
+    if "\x1b" in out and "--allow-escape-sequences" not in a: print("refusing to print terminal escape sequences", file=sys.stderr); sys.exit(1)
+    print(out)
+    if env("RT_PRDIFF_FAIL"): print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
+    sys.exit(0)
 if a[:1] == ["api"] and "/pulls/" in a[1] and "/files" in a[1]:   # the files the PR changed (the session pick): RT_PICKFILES, comma-separated (server.py by default); fail: the read errors
     if env("RT_PICKFILES") == "fail": print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
     print("\n".join(x for x in env("RT_PICKFILES", "server.py").split(",") if x)); sys.exit(0)
