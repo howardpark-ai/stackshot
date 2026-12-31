@@ -631,9 +631,9 @@ write = ["owner/name"]
 - **Refused.** 503 for a config that cannot be used (the groups, `app.json`, a missing key file, an owner with no installation) and on a read-only standby copy; 502 for a key that cannot sign, an installation on another account, or GitHub unreachable or not giving exactly what was asked; 500 for an unexpected error, logged by its type only. While the route is on, each mint and each refused call is one line in the server's log naming the machine.
 - **Warnings.** The tokens travel in the answer, so the server address the VM uses must be encrypted. Revoking the delivery key stops new mints; tokens already minted live until they expire. The identity is the token's name: after a revocation an instance admin's operations token can mint that name again, so to remove access also take the name out of `[vm_github] token_machines` (and `machine`).
 
-### `workflows`, `actions` and `checks` for one pinned group
+### `workflows`, `actions` and `checks` for pinned groups
 
-`permissions = { contents = "write", pull_requests = "write", workflows = "write", actions = "write", checks = "read" }` asks for `workflows: write`, `actions: write` and `checks: read`, each only where the group names it, and only when a pin file on the server names that group and the delivery key that calls. The group and `delivery` alone never give them: a `delivery` entry pointed at another client name gets the other three. The path is fixed, `/etc/stackshot-vm-github/workflows-pin.toml`, and no config or environment setting moves it:
+`permissions = { contents = "write", pull_requests = "write", workflows = "write", actions = "write", checks = "read" }` asks for `workflows: write`, `actions: write` and `checks: read`, each only where the group names it, and only when the pin file on the server names that group and the delivery key that calls. The group and `delivery` alone never give them: a `delivery` entry pointed at another client name gets the other three. The path is fixed, `/etc/stackshot-vm-github/workflows-pin.toml`, and no config or environment setting moves it:
 
 ```toml
 machine = "vm-b"                          # the group's one machine
@@ -641,14 +641,30 @@ delivery = "vm-b-deliver"                 # the client name that fetches its tok
 write = ["owner/one", "owner/two"]        # exactly its two or three write repositories
 ```
 
-The group's `machines` is that one machine alone, and its `write` is those two or three repositories (case aside). Before the group names one of these rights, the App's owner gives the App that permission and the installation accepts it: otherwise GitHub refuses the whole mint and the VM gets no token. Install the pin as root, from a file `pin.toml` with the three keys:
+That single form pins one VM and still works. To pin several, the file holds one `[[pin]]` table a VM, each with exactly those three keys, and nothing outside the tables:
+
+```toml
+[[pin]]
+machine = "vm-b"
+delivery = "vm-b-deliver"
+write = ["owner/one", "owner/two"]
+
+[[pin]]
+machine = "vm-c"
+delivery = "vm-c-deliver"
+write = ["owner/one", "owner/three"]      # two entries may share repositories
+```
+
+A group is held to the entry of its own machine alone. One bad entry (a key missing or extra, a wrong type), a machine or a delivery key named twice, an empty list, both forms mixed or a file over 4096 bytes refuses the whole file, and with it the pinned rights of every VM.
+
+The group's `machines` is that one machine alone, and its `write` is those two or three repositories (case aside). Before the group names one of these rights, the App's owner gives the App that permission and the installation accepts it: otherwise GitHub refuses the whole mint and the VM gets no token. Install the pin as root, from a file `pin.toml` in either form:
 
 ```sh
 sudo install -d -o root -g root -m 755 /etc/stackshot-vm-github
 sudo install -o root -g root -m 644 pin.toml /etc/stackshot-vm-github/workflows-pin.toml
 ```
 
-The server reads it at every mint and refuses it unless the file is a regular file of mode 644, the file and every folder above it are owned by root and writable by neither group nor others, no part of the path is a symbolic link, and the server itself does not run as root. A file that is missing, refused, not those three keys or not matching leaves the group its other three permissions, with a line in the server's log. The pin does not protect against an account that can become root, and it does not limit the server account itself, which reads the App private key. Add the `workflows`, `actions` and `checks` lines to the group only after the code that reads them is live, and take them out before a rollback: older code refuses a line it does not know, and with it every machine the group names. A three-repository pin and group `write` also go in only once the code is live, and before a rollback the pin and the group's `write` go back to two: older code refuses a pin of three and silently drops `workflows`.
+The server reads it at every mint and refuses it unless the file is a regular file of mode 644, the file and every folder above it are owned by root and writable by neither group nor others, no part of the path is a symbolic link, and the server itself does not run as root. A file that is missing, refused, of neither form or not matching leaves the group its other three permissions, with a line in the server's log. The pin does not protect against an account that can become root, and it does not limit the server account itself, which reads the App private key. Add the `workflows`, `actions` and `checks` lines to the group only after the code that reads them is live, and take them out before a rollback: older code refuses a line it does not know, and with it every machine the group names. A three-repository pin and group `write` also go in only once the code is live, and before a rollback the pin and the group's `write` go back to two: older code refuses a pin of three and silently drops `workflows`. Older code also refuses `[[pin]]` tables: write them only once the code that reads them is live, and go back to the single form before a rollback.
 
 ### Whether a VM's release may go without asking
 
