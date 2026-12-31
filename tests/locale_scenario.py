@@ -22,7 +22,7 @@ Covers:
 import contextlib, datetime, io, json, logging, os, pathlib, re, subprocess, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _page_files, _scratch, _env
+import _page_files, _scratch, _env, _tracked
 tmp = _scratch.mkdtemp(prefix="locale-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 MINA, NOOR = "mina@example.org", "noor@example.org"
@@ -372,11 +372,20 @@ else:
 # ---- 3. the repository holds no Hangul, and every key a source asks for exists
 HANGUL = re.compile("[%s-%s%s-%s%s-%s]" % tuple(chr(c) for c in (0xAC00, 0xD7A3, 0x3131, 0x318E, 0x1100, 0x11FF)))      # built from code points: this file holds no Hangul itself
 bad = []
-for p in pathlib.Path(STACK).rglob("*"):
-    if p.is_file() and ".git" not in p.parts and p.suffix in {".py", ".md", ".toml", ".json", ".txt", ".yml", ".yaml", ".sh", ".html", ".js", ".css", ".svg"}:
+tracked = _tracked.files(STACK)      # the repository's files, not all that lies in the checkout folder
+check("git lists the repository's files for the Hangul check", bool(tracked), STACK)
+# an untracked file with a Hangul letter lies in the checkout while the check reads it, as a tool's own files can: it is no file of the repository
+planted = pathlib.Path(STACK, "untracked-hangul-%d.txt" % os.getpid())
+_scratch.track(str(planted))      # removed when the suite ends, however it ends
+if os.path.exists(os.path.join(STACK, ".git")):      # a copy without it cannot tell an untracked file apart
+    planted.write_text(chr(0xAC00), encoding="utf-8")
+for name in _tracked.files(STACK):      # listed again, with the planted file in place
+    p = pathlib.Path(STACK, name)
+    if p.suffix in {".py", ".md", ".toml", ".json", ".txt", ".yml", ".yaml", ".sh", ".html", ".js", ".css", ".svg"}:
         try: text = p.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError): continue
         if HANGUL.search(text): bad.append(str(p.relative_to(STACK)))
+planted.unlink(missing_ok=True)
 check("no file of the repository holds a Hangul letter", not bad, bad[:5])
 KEY_CALL = re.compile(r"""(?:\b_t|\b_i18n\.t|\bi18n\.t|\bSST)\(""")
 KEY_LIT = re.compile(r"""\s*['"]([a-z0-9_.-]+)['"]""")
