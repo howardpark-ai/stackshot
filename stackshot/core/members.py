@@ -25,6 +25,7 @@ class _LazyConfig:
         return getattr(config, name)
 
 
+# Stands in for the config module in this file: the import happens at the first attribute read.
 _cfg = _LazyConfig()
 
 PLACEHOLDER = "the owner"        # the name of the one person when the config names nobody
