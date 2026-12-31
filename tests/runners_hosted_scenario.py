@@ -115,12 +115,43 @@ for said, last in (("read", {"owner": "example-owner", "jobs": {"at": T0, "runni
         got = re.findall(r"<td>(.*?)</td>", H2.hosted_rows({"hosted": {"a-repo": many, "z-repo": last}}, T0))
     except TypeError as e:
         got = repr(e)
-    check(f"26 running and the last repo {said}: the row counts 26 of 60", got == ["26 / 60", "26", "–"], got)
+    want = ["26 / 60", "26", "–"] if said == "read" else ["at least 26 / 60", "at least 26", "–"]
+    check(f"26 running and the last repo {said}: the row counts 26 of 60, as at least when that repo is not read", got == want, got)
+
+# the row's two counts: whole, late (the last read failed), a repo not read yet, runs skipped
+def cells(view, now=None): return re.findall(r"<td>(.*?)</td>", html_of(view, now))
+def after(frag, earlier=True):                      # a refresh in which every call whose path holds `frag` fails, after a whole one or from the start
+    fresh()
+    if earlier:
+        H.refresh(); CLOCK[0] += H.CACHE_S + 1
+    FAIL[frag] = [RunnersError("GitHub answered 502", 502)] * 40
+    return cells(H.refresh(), CLOCK[0])
+fresh(); got = cells(H.refresh())
+check("whole and fresh: plain numbers", got == ["2 / 20", "2 · 1 waiting", "–"], got)
+got = after("actions/runs")
+check("every repo late: no old count, running or waiting", got == ["? / 20", "?", "–"], got)
+got = after("salamander/actions/runs")
+check("one repo late: the others' count, as at least", got == ["at least 2 / 20", "at least 2 · 1 waiting", "–"], got)
+got = after("stackshot/actions/runs")
+check("the repo with the jobs late: its old jobs are not counted", got == ["? / 20", "?", "–"], got)
+got = after("salamander/actions/runs", earlier=False)
+check("one repo not read yet: at least what the others run", got == ["at least 2 / 20", "at least 2 · 1 waiting", "–"], got)
+got = after("stackshot/actions/runs", earlier=False)
+check("…and with nothing counted a ?, never 0", got == ["? / 20", "?", "–"], got)
+got = after("actions/runs", earlier=False)
+check("no repo read yet: a ?", got == ["? / 20", "?", "–"], got)
+got = after("actions/runs/2/jobs", earlier=False)
+check("a run skipped: at least", got == ["at least 2 / 20", "at least 2", "–"], got)
+got = after("actions/runs/1/jobs", earlier=False)
+check("…and with nothing counted a ?", got == ["? / 20", "? · 1 waiting", "–"], got)
 
 # ---- 1b. a listed repo GitHub refuses is marked, one that is only slow is not
 fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub answered 404 for /repos/example-owner/salamander/actions/runs", 404)] * 8
 refused = H.refresh(); mark = R2.blind_html({"hosted": refused})
 check("a repo whose workflow runs GitHub refuses is named by the mark, the readable one is not", "Cannot read salamander:" in mark and "stackshot" not in mark, (mark, refused["salamander"]))
+h = html_of(refused)
+check("with one repo refused the GitHub-hosted row still draws, with the other repo's jobs and its count as at least", h.count('<tr class="rhrow">') == 1 and "web-shard 7 of 8" in h
+      and cells(refused) == ["at least 2 / 20", "at least 2 · 1 waiting", "–"], (cells(refused), text(h)[:300]))
 check("a repo whose runner list could not be read is marked too", "Cannot read stackshot:" in R2.blind_html({"failed": ["stackshot"]}), R2.blind_html({"failed": ["stackshot"]}))
 fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub not reachable (TimeoutError)")] * 8
 check("a slow GitHub is not a repo the page cannot read", R2.blind_html({"hosted": H.refresh()}) == "", None)

@@ -124,7 +124,9 @@ def machine_cell(key: str, name: str, body: str, dot: bool | None = None, cls: s
 
 def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool) -> str:
     """One account's row of the machines' table. Behind its name: running of the limit and each repo's minutes; then every repo's running jobs, the count of the queued ones, per repo
-    the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at), and what the row is."""
+    the quiet lines (nothing running, not read yet, from an earlier read, runs not looked at), and what the row is.
+    The row's two counts take only repos whose jobs the last refresh read (`late` is set by a failed one, after its retry, and lasts until a refresh reads them); with a repo
+    left out, or runs skipped, they say "at least", or "?" with nothing counted."""
     read = {repo: r for repo, r in rows.items() if r.get("jobs") is not None}
     first = next(iter(read.values()), next(iter(rows.values())))
     name = _i18n.t("runners.hosted.machine") + (f" ({owner})" if many and owner else "")
@@ -149,9 +151,14 @@ def _account(owner: str, rows: dict[str, dict[str, Any]], now: float, many: bool
     cell = (f'<ul class="rl">{"".join(lis)}</ul>' if lis else "") + waiting + "".join(f'<p class="sub rhnote" role="status">{_e(f"{repo}: {note}")}</p>' for repo, note in notes)
     state = "".join(f"<div>{line}</div>" for line in lines)
     limit = (first.get("limit") or {}).get("n")
-    used = f"{len(running)} / {limit}" if read and limit else "–"
-    ci = str(len(running)) if read else "–"
-    queued = sum(len(r["jobs"]["queued"]) for r in read.values())
+    now_read = [r["jobs"] for r in read.values() if not r["jobs"].get("late")]      # an old count is never drawn as a current one
+    n = sum(len(jobs["running"]) for jobs in now_read)
+    used, ci = f"{n} / {limit}", str(n)
+    if len(now_read) < len(rows) or any(jobs.get("skipped") for jobs in now_read):
+        used = _i18n.t("runners.slots.at_least", used=used) if n else f"? / {limit}"
+        ci = _i18n.t("runners.slots.at_least", used=ci) if n else "?"
+    used = used if limit else "–"
+    queued = sum(len(jobs["queued"]) for jobs in now_read)
     if queued:
         ci += " · " + _i18n.t("runners.hosted.waiting_n", n=queued)
     head = machine_cell("rh" + suffix, name, f'<div class="mstate">{state}</div>{cell}<p class="sub rhnote rhabout">{_e(_about(first))}</p>', cls="mname hosted")
