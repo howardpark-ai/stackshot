@@ -15,7 +15,7 @@ def _t(key: str, **fields: Any) -> str:
 
 
 def reading() -> tuple[dict[str, Any] | None, dict[str, list[tuple[str, dict[str, Any] | None]]]]:
-    """(the reading, or None when [runners] test_slots_dir is not set; machine -> [(host, the host's runs, or None when they are not read now)]). A host that [runners] test_vm_hosts names as a test-only
+    """(the reading, or None when neither [runners] test_slots_dir nor machine_readings_file is set; machine -> [(host, the host's runs, or None when they are not read now)]). A host that [runners] test_vm_hosts names as a test-only
     virtual machine is counted on the machine it runs on. The machine "" is the runs no machine is recorded for."""
     v = _slots.latest()
     if v is None:
@@ -33,22 +33,44 @@ def running(entries: list[tuple[str, dict[str, Any] | None]]) -> int:
 
 
 def unread(v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any] | None]]) -> bool:
-    """The test runs of this machine are not known now: the feature is on, and no reading that is not old read, or one of its hosts rests on an old one."""
-    return v is not None and (not v["ok"] or any(h is None for _host, h in entries))
+    """The test runs of this machine are not known now: the feature is on, and one of its hosts rests on an old reading, or no reading names any host, so which machines run tests is not known either."""
+    return v is not None and (not v["hosts"] or any(h is None for _host, h in entries))
+
+
+def _source(v: dict[str, Any], entries: list[tuple[str, dict[str, Any] | None]]) -> tuple[str | None, float] | None:
+    """(the machine that stopped reporting, or None for the readings file; when it was last read) for the runs that are not read; None when that is not known."""
+    olds = [v["old"][host] for host, h in entries if h is None]
+    return min(olds, key=lambda o: o[1]) if olds else v["last"]
 
 
 def why(v: dict[str, Any], entries: list[tuple[str, dict[str, Any] | None]]) -> str:
-    """Why a machine's test runs are not read, as markup: which machine stopped reporting and how long ago, when that is known."""
-    olds = [v["old"][host] for host, h in entries if h is None]
-    who = min(olds, key=lambda o: o[1]) if olds else v["last"]
+    """Why a machine's test runs are not read, as markup: which machine stopped reporting and how long ago, or when they were last read, when that is known."""
+    who = _source(v, entries)
     if who is None:
         return _t("not_read")
+    if who[0] is None:
+        return with_since("runners.slots.last_read", who[1], _slots.clock())
     return with_since("runners.slots.stopped", who[1], _slots.clock(), machine=who[0])
 
 
 def unsure(v: dict[str, Any] | None) -> bool:
-    """The record did not read, or not whole: a run of any machine may be missing."""
-    return v is not None and bool(not v["ok"] or v["bad"])
+    """A run of any machine may be missing: a record did not read, or no reading names any host."""
+    return v is not None and bool(not v["hosts"] or v["bad"])
+
+
+def note(v: dict[str, Any] | None) -> str:
+    """The one line in sight that says why the Tests column and the used places are unknown; "" when every host's runs are read."""
+    if v is None or (v["hosts"] and all(h is not None for h in v["hosts"].values())):
+        return ""
+    olds = list(v["old"].values())
+    who = min(olds, key=lambda o: o[1]) if olds else v["last"]
+    if who is None:
+        said = _t("why_not_read")
+    elif who[0] is None:
+        said = with_since("runners.slots.why_last_read", who[1], _slots.clock())
+    else:
+        said = with_since("runners.slots.why_stopped", who[1], _slots.clock(), machine=who[0])
+    return f'<p class="sub rwhyno" role="status">{said}</p>'
 
 
 def cell(v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any] | None]]) -> str:
@@ -100,5 +122,5 @@ def detail(v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any] | N
 
 
 def notes(v: dict[str, Any] | None) -> str:
-    """The warning above the table that a reading is short of records. An old or unreadable reading has none: its machines' lines say it (why)."""
-    return f'<p class="rstale" role="status">{_t("bad", n=v["bad"])}</p>' if v and v["ok"] and v["bad"] else ""
+    """The lines above the table: the warning that a reading is short of records, and why test runs are not read (note)."""
+    return (f'<p class="rstale" role="status">{_t("bad", n=v["bad"])}</p>' if v and v["ok"] and v["bad"] else "") + note(v)

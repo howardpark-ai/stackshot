@@ -86,6 +86,8 @@ with sync_playwright() as p:
             pg.goto((T / "old.html").as_uri()); table.wait_for()
             cells = row.locator("td").all_inner_texts()
             check(f"{at}: an old reading: a dash for the test runs, no old count", cells[-1] == "–" and "2 · 1" not in row.inner_text(), cells)
+            check(f"{at}: ...and one line in sight says why", "stopped reporting test runs 4m ago" in pg.locator("p.rwhyno").inner_text(), pg.locator("#rn-body").inner_text()[:600])
+            cell = row.locator("td").first      # not the last one: the line above the table moves a phone's last line down, where the floating button lies over its right end
             (cell.tap if width < 600 else cell.click)()
             check(f"{at}: ...and the opened line says who stopped reporting, with no run", opened.is_visible() and "Tests: not read since writer-box stopped reporting (4m ago)" in opened.inner_text() and opened.locator("li.rn").count() == 0, opened.inner_text() if opened.is_visible() else "")
             if shots: pg.screenshot(path=f"{shots}/slots-{width}-{scheme}-old-open.png", full_page=True); pg.keyboard.press("Escape"); pg.screenshot(path=f"{shots}/slots-{width}-{scheme}-old.png", full_page=True)
