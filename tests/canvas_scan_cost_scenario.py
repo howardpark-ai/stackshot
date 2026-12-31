@@ -164,6 +164,7 @@ for hidden in ("<code></i></code>", "<code><p></code>"):
 got = canvas_static.scan(HEAD + "<ul>" + "<li><p><i>words" * (DEPTH * 2) + "</ul>", BOARD)
 check("tags left open join no sentence, so they are no depth", got[0] == "", got)
 refused("a numeric character reference of thousands of digits in the text", "<p>&#" + "1" * 5000 + ";</p>")
+refused("a tag name run into quotes, to the page's size", "<a" + "'" * (5 * 1024 * 1024 - 2))
 
 print(("FAILED" if fails else "ok") + ": canvas scan cost scenario")
 sys.exit(1 if fails else 0)

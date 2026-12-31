@@ -164,9 +164,9 @@ def scan(page: str, board: str) -> "tuple[str, list[int | str]]":
     try:
         if _LONG_REF.search(page):
             raise _Fault("a number in it is too long to read")
-        if _nodes.markup_count(page, MAX_MARKUP) > MAX_MARKUP:      # first: it stops at the limit
+        _read(page, _Links(board), named)      # first: it refuses a quote in a tag's name, which the splitter would read again and again
+        if _nodes.markup_count(page, MAX_MARKUP) > MAX_MARKUP:
             raise _Fault(f"it holds more than {MAX_MARKUP} tags and comments")
-        _read(page, _Links(board), named)
         if _nodes.nesting(page) > MAX_DEPTH:
             raise _Fault(f"its inline tags stand more than {MAX_DEPTH} deep inside each other")
     except _Fault as e:
