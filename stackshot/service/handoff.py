@@ -32,6 +32,7 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index, _store_ref
 from stackshot.github import ghsync as _gh
 from stackshot.model import holders as _holders
@@ -92,6 +93,8 @@ def handoff_pane(who: str, idx: dict[str, Any] | None = None) -> str:
     The owner and a cloud session (cse_ …) have none to check."""
     w = str(who or "").strip()
     if not w or _members.is_member(w) or w.startswith("cse_"):
+        return ""
+    if _vm.stands(w):
         return ""
     idx = _sessions_index() if idx is None else idx
     names = {x for x in (w, _session_label(w)) if x}

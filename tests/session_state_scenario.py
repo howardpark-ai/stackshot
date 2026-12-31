@@ -7,7 +7,7 @@ Fixture sessions in a temporary folder, the real server's routes, keys issued by
   4  `window` "unknown", `since` null and `activity` "asleep" or "unknown" are taken and shown as they are
   5  a report older than ten minutes reads "no report since", never idle
  12  one row per session: none for a gone one beside a running or reported one; "no report" for one the newest report leaves out; a startup window is shown
-  6  no turn, notice or item move; nothing but the route and the tool imports the module
+  6  a push starts no turn, notice or item move; nothing but the route and the tool imports the module (fleet/vm_sessions.py reads the file, vm_sessions_scenario.py)
   7  only the owner's own sign-in reads it
   8  the VM's key opens this one call and no other; no other key or token posts here
   9  `client.py post session-state --file` sends the file with the key in $STACKSHOT_CLIENT_PASS, and prints the key nowhere
@@ -221,7 +221,7 @@ with TestClient(app) as c:
     post(ONE, report({"vm-front": entry(window="startup")}))
     check("12 a session held at a startup window shows as that", "window startup" in row(OWNER, "vm-front"), listing(OWNER))
 
-    # ------------------------------------------------------------ 6. it is read and nothing else
+    # ------------------------------------------------------------ 6. storing it does nothing else (what the file then decides is vm_sessions_scenario.py)
     check("6 no notice or message was sent, and no item moved", not sent and untouched() == before, sent)
     users = set()
     for p in pathlib.Path(STACK, "stackshot").rglob("*.py"):

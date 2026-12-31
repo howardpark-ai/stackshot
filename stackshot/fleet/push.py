@@ -20,6 +20,8 @@ anchor-hub flushes queues when a session comes back, and only to a pane on this 
 serves is not queued but answered `not delivered` (exit 4), which the sender records (telling.tell_woken → record_undelivered). What still queues: a paused or held source, a cloud
 send that failed, and a pane that may come up on this box (the CLI's registry or this box's fleet row lists it, or the session registry has it with no other machine to say).
 
+A session of a board's agents VM (vm_sessions.py) takes neither path: its line waits in the inbox of the board that VM asks.
+
 Where the server is. By default (`[client] push_mode = "local"`, or $ANCHOR_PUSH_MODE) this program runs on the server's own box and puts the line into the local inbox and queue
 folders. On a box that is not the server's, those folders are nobody's: with `push_mode = "server"` (or "auto" and a client URL that is not this box: [client] url, <secrets>/client.url or
 $STACKSHOT_URL) the line goes to the server through the client API's `message` call (client.py), with this box's token, and the server delivers it by its own rules (a message to a front agent
@@ -62,6 +64,7 @@ from stackshot.core import flock as _flock  # noqa: E402
 from stackshot.fleet import fleet as _fleet  # noqa: E402  — publisher(): the box that runs this server
 from stackshot.fleet import inbox as _inbox  # noqa: E402  — label(): the `from:` line
 from stackshot.fleet import stale_notice as _stale  # noqa: E402  — the screen a queued notice passes before delivery
+from stackshot.fleet import vm_sessions as _vm  # noqa: E402  — a session on a board's agents VM
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  — a permanent session id → the session's name now
 from stackshot.core import atomic as _atomic  # noqa: E402
 from stackshot.core import proc as _proc  # noqa: E402
@@ -367,6 +370,17 @@ def server_mode() -> bool:
     return False
 
 
+def deliver_vm(v: "_vm.Vm", name: str, text: str, sender: str) -> int:
+    """A VM session's line (fleet/vm_sessions.py): into the inbox of the board its VM asks, whatever a row or a retired mark says. exit 0 delivered · 1 waiting."""
+    iid = _vm.put(v, name, text, SRC, sender, kind=KIND, taker=os.environ.get("ANCHOR_PUSH_TAKER", ""))
+    t0 = time.time()
+    while time.time() - t0 < INBOX_WAIT:
+        if not _inbox.exists(iid, v.inbox):
+            _say(f"delivered → {name}"); return 0
+        time.sleep(0.2)
+    _say(f"inbox → {name}"); return 1
+
+
 def deliver_server(name: str, text: str, sender: str = "") -> int:
     """The line goes to the server (client.py's message call) → the exit code in the header. The server's answer is printed as the other paths print theirs."""
     if not sender and _cfg.get("anchor_hub", "require_sender"):
@@ -414,6 +428,9 @@ def deliver(name: str, text: str, sender: str = "") -> int:
         print("refused: no sender — pass --from <your name> (or set PUSH_FROM); every drop names who sent it", file=sys.stderr); return 2
     if not sender:
         sender = caller(); note_fallback(name, sender)
+    v = _vm.of(name)
+    if v and v.state != "gone":
+        return deliver_vm(v, v.name, text, sender)
     if not CSE.match(name) and inbox_serves(name):
         return deliver_inbox(name, text, sender, ref)
     if CSE.match(name) and _ab.withheld():      # before the queue: a line queued here could never be sent

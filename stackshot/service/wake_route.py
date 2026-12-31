@@ -10,7 +10,11 @@ from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Callable
 from typing import NamedTuple
+
+from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 
 WAKE_TAGS = ("stall", "handoff", "hold_pr", "green_pr")
 ROUTED_GAP = 600.0      # the hand-off's one retry meets the same sleeping pane within seconds: the taker is not sent the same line twice
@@ -21,6 +25,18 @@ class Route(NamedTuple):
     to: str                 # the session that has the line: `owner` itself when it takes a wake, "" when none does
     tried: list[str]        # the rungs passed over, "<rung> <name>: <why>"
     fresh: bool             # False when the same line went to `to` within ROUTED_GAP: send nothing again
+
+
+def vm_taker(gid: str, to: str, tag: str, project: Callable[[], str]) -> str:
+    """Who has a wake for the VM session `to` today, were it not there: push.py lists the line with it (fleet/vm_sessions.py). "" for any other line."""
+    try:
+        if tag not in WAKE_TAGS or _vm.of(to) is None:
+            return ""
+        from stackshot.service import fleet_events as _fe  # noqa: PLC0415 — as in `route`
+        return _fe.wake_taker(project(), to, skip=lambda w: "the session itself" if w == to or _sr.same(w, to) else "")[0]
+    except Exception as e:  # noqa: BLE001  — without a name the copy goes the way a message would
+        print(f"{tag}: {gid} the taker of {to} not read ({e.__class__.__name__}: {e})", file=sys.stderr, flush=True)
+        return ""
 
 
 def route(gid: str, owner: str, tag: str, project: str) -> Route:
