@@ -12,7 +12,7 @@ from stackshot.core.instance import NAME
 from stackshot.core.lines import MSG_MAX      # re-exported: server.py and the tools read it from here
 from stackshot.model import timeline as _timeline
 from stackshot.web import render as _rmod
-from stackshot.model.field_gates import _close_reason_max, _subject_max
+from stackshot.model.field_gates import _close_reason_max
 from stackshot.web.tools import textfile as _tf
 
 # What each tool registration tells a client about the call (MCP tool annotations). destructiveHint is said outright because the spec reads a missing one as true:
@@ -32,8 +32,7 @@ ZONE = _cfg.tz()
 
 _DESC_MAX_LINES = int(_cfg.CFG["description"].get("max_lines", 8))        # the limits the tool texts state; the gates read the config live
 _DESC_LINE_MAX = int(_cfg.CFG["description"].get("line_max", 120))
-_SUBJECT_MAX = _subject_max()                  # the subject and close-reason limits the tool texts state; the gates read the config live
-_CLOSE_REASON_MAX = _close_reason_max()
+_CLOSE_REASON_MAX = _close_reason_max()      # the close-reason limit the tool texts state; the gates read the config live
 _NEXT_LINE_MAX = int(_cfg.CFG.get("metadata", {}).get("next", {}).get("line_max", 200))
 
 # The words are in text/shared.md (the pieces and parameter texts more than one tool uses) and in one text/<tool>.md per tool; a {{NAME}} in them is filled
@@ -43,7 +42,6 @@ VALUES = {
     "BOARD_WORD": _BOARD,
     "NAME": NAME,
     "FOR_OWNER": _FOR_OWNER,
-    "SUBJECT_MAX": str(_SUBJECT_MAX),
     "DESC_MAX_LINES": str(_DESC_MAX_LINES),
     "DESC_LINE_MAX": str(_DESC_LINE_MAX),
     "NEXT_LINE_MAX": str(_NEXT_LINE_MAX),

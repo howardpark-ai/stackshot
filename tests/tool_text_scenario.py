@@ -764,11 +764,13 @@ def part_examples():
     check("route: the example is written as route(...)", 'route(notice="a1b2c3d4e5f6", ruling="passed", to="my-x", reason="belongs to the export work", sender="my-x")' in SNAP["route"]["description"][:CLI_CUT])
     check("route: the reply names the ruling", bool(out) and "ruled" in out and "passed" in out, out)
 
-    # ---- the check= example: it sits in the parameter text of create and update (and in the update description after the first characters), so it is called here with the whole text searched
+    # ---- the check= example: no text of create or update spells the form, so a wrong one is refused with it
     item(10)
     CHK = 'next="other-x: build the export", check="pr_merged acme/widgets#12"'
-    check("update: the check form is in the parameter text", '"pr_merged <owner>/<repo>#<n>"' in SNAP["update"]["parameters"]["check"]["description"],
-          SNAP["update"]["parameters"]["check"]["description"][:300])
+    def refused_with_form(name, call):
+        try: got = call(); check(name, False, got)
+        except ToolError as e: check(name, "pr_merged <owner>/<repo>#<n>" in str(e), str(e))
+    refused_with_form("update: a wrong check is refused with the form", lambda: _wt_update.stackshot_update("a10", sender="home-agent", check="when merged"))
     try:
         out = _wt_update.stackshot_update("a10", sender="home-agent", **kwargs_of(CHK, swap=[("other-x", "home-builder")])); check("update a10: the server takes the check example", True)
         check("update a10: the check is stored", "pr_merged" in json.dumps(mt(10)), mt(10))
@@ -779,7 +781,7 @@ def part_examples():
         out = _wt_create.stackshot_create(sender="home-agent", mover="home-agent", **kwargs_of(P, SUBJ, DESC_X, CHK, swap=[("other-x", "home-builder")])); check("create: the server takes the check example", bool(out) and "created" in out, out)
     except ToolError as e:
         check("create: the server takes the check example", False, str(e))
-    check("create: the check form is in the parameter text", '"pr_merged <owner>/<repo>#<n>"' in SNAP["create"]["parameters"]["check"]["description"])
+    refused_with_form("create: a wrong check is refused with the form", lambda: _wt_create.stackshot_create(sender="home-agent", mover="home-agent", **kwargs_of(P, SUBJ, DESC_X, 'next="other-x: build the export"', swap=[("other-x", "home-builder")]), check="when merged"))
 
     return ran, fails
 
