@@ -44,7 +44,7 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "page-ts"),               # whether a project page is owed a write
     ("GET", "inbox-waiting"),         # whether a line waits for a session it takes lines for, yes or no (service/client_reads.py refuses any other key)
 })
-# What the page token ([web] page_token) may read besides, only on a call that came in at the board's own name. Its two other calls are not client routes of a token:
+# All the page token ([web] page_token) may call of /client on a call that came in at the board's own name: these reads, and none of VM_TOKEN_ROUTES. Its two other calls are not client routes of a token:
 # `POST /keys/pass` (web/app.py BoardAddress), whose pass opens `POST /client/answer` alone (web/client_answer.py).
 PAGE_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "your-move"),             # the first member's rows only (service/client_reads.py)

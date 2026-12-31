@@ -167,11 +167,24 @@ try:
         check("the item read holds no address", "example.net" not in get(f"/bd/client/{READS[2]}").text)
 
         VERBS = {"GET": set(_reach.CLIENT_READS) | set(_outside.READS), "POST": set(_capi._VERBS) | set(_reach.CLIENT_WRITES)}
-        open_to_it = {("GET", "your-move"), ("GET", "requests")} | {r for r in _reach.VM_TOKEN_ROUTES}
+        open_to_it = {("GET", "your-move"), ("GET", "requests")}
         for method, whats in VERBS.items():
             for what in sorted(whats - {w for m, w in open_to_it if m == method}):
                 r = c.request(method, f"/bd/client/{what}", headers=bearer(TOKEN), **({"json": {}} if method == "POST" else {}))
                 check(f"the page token is refused {method} {what}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200]))
+        # what a VM's board token reads by the name would show another member's item: the page token has none of it
+        for path, what in (("item-record?key=a2", "item-record"), ("item-facts?key=member-b&ids=a2", "item-facts"), ("items?key=alpha-main", "items")):
+            seen = len(logged.getvalue())
+            r = get(f"/bd/client/{path}")
+            check(f"the page token is refused {path}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text and "GIRAFFEWORD" not in r.text, (r.status_code, r.text[:300]))
+            check(f"…and the refusal of {what} leaves a line", f"'{what}' by 'machine:{PAGE}'" in logged.getvalue()[seen:], logged.getvalue()[seen:])
+            r = get(f"/bd/client/{path}", TOKEN_W)
+            check(f"control: another token still reads {what} by the name", r.status_code == 200, (r.status_code, r.text[:300]))
+            r = c.get(f"/client/{path}", headers=bearer(TOKEN))
+            check(f"control: at the root the page token reads {what} as any token does", r.status_code == 200, (r.status_code, r.text[:300]))
+        for what in ("poll", "job-ok"):
+            r = c.post(f"/bd/client/{what}", headers=bearer(TOKEN), json={"wait": 0})
+            check(f"the page token is refused the write {what}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200]))
         r = get(f"/bd/client/items/{_gh.shown('a1').replace('#', '%23')}/files/x/y")
         check("…and an item's file", r.status_code == 403, (r.status_code, r.text[:200]))
 

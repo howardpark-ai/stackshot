@@ -297,7 +297,7 @@ def _vm_token_refusal(request, route: str):
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method
-    if (method, what) in _reach.VM_TOKEN_ROUTES or (method, what) in _reach.PAGE_TOKEN_ROUTES and _routes_client_api._page_token(machine):
+    if (method, what) in (_reach.PAGE_TOKEN_ROUTES if _routes_client_api._page_token(machine) else _reach.VM_TOKEN_ROUTES):      # the page token gets its own list in place of a VM's, never both
         return None
     said = what if route != "/client/{what}" or what in _reach.CLIENT_READS | _reach.CLIENT_WRITES else "{other}"      # a guessed name is the caller's words
     _reach.log_client_refusal(_scope.MACHINE + machine, method.lower(), said)
