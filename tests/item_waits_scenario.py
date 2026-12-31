@@ -54,7 +54,8 @@ def passes(name, f, *want):
 def refused_nw(name, i, f, *want, none=()):
     was = raw(i); refused(name, f, *want, none=none); check(name + " (nothing written)", raw(i) == was, None)
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
-from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model_guards as mg
+from stackshot.web import server  # noqa: F401 (imported for what it sets up)
+from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model_guards as mg
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import update as _update_svc
 from stackshot.router import router_live as _router_live
