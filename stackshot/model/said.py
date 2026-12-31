@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import functools
+import hashlib
 import json
 import os
 import re
@@ -46,6 +47,20 @@ FORM = ("said=[{tag: Acked-by | Suggested-by | Reported-by, quote: his sentences
 JSON_EXAMPLE = ('said=[{"tag": "Acked-by", "quote": "<his sentences, cut verbatim>", "msg": "00000000-0000-4000-8000-000000000000"}] '
                 '(the zero uuid stands for the uuid of his message)')
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
+# conversations that are never read, kept as hashes so that the id is not published (SHA-256 of the lower-case id)
+HIDDEN = {"b19ec1d38c6d66d4989a4e0ffb5500d1a9d50d3b7851ec54357acdbc7c9b65b7"}
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _id_hash(conversation: str) -> str:
+    return hashlib.sha256(conversation.lower().encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def hidden(conversation: str) -> bool:
+    """Whether no program here takes words out of this conversation's files; its state, times, ids and counts are read as any other's."""
+    return _id_hash(conversation) in HIDDEN
 
 
 def norm_ws(text: Any) -> str:
@@ -240,12 +255,13 @@ def is_uuid(value: Any) -> bool:
     return bool(_UUID.match(str(value or "").strip()))
 
 
-def find_transcript(session: str, roots: Any) -> Path | None:
+def find_transcript(session: str, roots: Any, *, states_only: bool = False) -> Path | None:
     """The transcript of a session on this box: <root>/*/<uuid>.jsonl under any of `roots` (one path or several; Claude Code
     keeps one directory per working directory, and each config dir its own projects/); the newest found. None when the
-    session is not a transcript uuid or no file carries it."""
+    session is not a transcript uuid or no file carries it, and for a conversation that is never read (`hidden`): only a
+    caller that takes no words out of the file passes `states_only` to get its path."""
     s = str(session or "").strip().lower()
-    if not is_uuid(s) or _ab.withheld():      # the server's own transcripts are the owner's
+    if not is_uuid(s) or (hidden(s) and not states_only) or _ab.withheld():      # the server's own transcripts are the owner's
         return None
     hits: list[tuple[float, Path]] = []
     for root in ([roots] if isinstance(roots, (str, Path)) else list(roots or ())):
@@ -262,7 +278,7 @@ def locate(session: str, roots: Any) -> "Path | _ab.RemoteFile | None":
     if not _ab.enabled():
         return find_transcript(session, roots)
     s = str(session or "").strip().lower()
-    if not is_uuid(s):
+    if not is_uuid(s) or hidden(s):
         return None
     hits: list[tuple[float, str]] = []
     import glob as _glob  # noqa: PLC0415
@@ -310,13 +326,17 @@ def text_of(entry: dict[str, Any]) -> tuple[str, bool]:
 TAIL = 512 * 1024    # bytes read from the end of a transcript to find its last turn
 
 
+_STOP_KINDS = {"rate_limit": "a usage limit", "billing_error": "a credit limit"}   # an error record's `error` → the stop, in our words
+
+
 def transcript_error(path: Any, tail: int = TAIL, clip: int = 160) -> str:
     """The error the last turn in this transcript ended in, as Claude Code wrote it (an assistant entry with isApiErrorMessage:
     "Credit balance is too low", "You've hit your weekly limit · resets …", "API Error: 400 You have reached your specified
     workspace API usage limits …"), "" when that turn ended well, when a prompt came after the error (the pane is trying again)
     or when the tail holds no turn at all. Reads the last `tail` bytes only; a tool's result or injected context (isMeta) is
     part of a turn, not a new one; the CLI's other records (system, attachment, mode …) are passed over. The server reads the
-    transcripts on its own box with it, and the puller reads the ones on its machine and reports the result."""
+    transcripts on its own box with it, and the puller reads the ones on its machine and reports the result. Of a
+    conversation that is never read (`hidden`) only the kind of the stop is told, from the record's `error` field."""
     import os
     try:
         with open(path, "rb") as f:
@@ -337,6 +357,8 @@ def transcript_error(path: Any, tail: int = TAIL, clip: int = 160) -> str:
         if e.get("type") == "assistant":
             if not e.get("isApiErrorMessage"):
                 return ""
+            if hidden(os.path.splitext(os.path.basename(str(path)))[0]):
+                return _STOP_KINDS.get(str(e.get("error")), "an API error")
             text = one_line(text_of(e)[0])
             if len(text) > clip:
                 cut = text[:clip].rsplit(" ", 1)[0] if " " in text[:clip] else text[:clip]

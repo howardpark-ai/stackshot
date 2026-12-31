@@ -2124,6 +2124,8 @@ def _said_verify(sess: str, spec: dict[str, str], root: Any, prefixes: Any, phra
     fn = _said.verify_acted if spec.get("kind") == _said.ACTED else _said.verify
     sid, cands = _said_candidates(sess)
     for c in cands:
+        if _said.hidden(c):      # never read: not readable here, and nothing older is searched in its place
+            return c, fn(c, spec["msg"], spec["quote"], root, prefixes, phrases, marker)
         if _said.locate(c, root) is not None:
             return c, fn(c, spec["msg"], spec["quote"], root, prefixes, phrases, marker)
     _clients.require_links_copy(answering=True)       # [agents_box] ssh set and no transcript found: only a box that answers now makes that "no transcript"; a silent box (a copy that may lack the session) is a refusal, not an unchecked entry
@@ -2192,6 +2194,8 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
     msg = ""
     seen = False
     for c in cands:
+        if _said.hidden(c):      # never read: not readable here, and nothing older is searched in its place
+            break
         try:
             path = _said.locate(c, root)
         except _ab.BoxError as e:

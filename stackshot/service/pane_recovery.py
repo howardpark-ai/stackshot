@@ -75,7 +75,8 @@ def _pane_stuck(who: str, nm: dict[str, str] | None = None, idx: dict[str, dict[
     try:
         roots = _cfg.SAID_TRANSCRIPTS.value()
         # a permanent id has no transcript of its own: the session's latest transcript on this box (step B), else the id as given
-        path = next((x for x in (_said.find_transcript(t, roots) for t in [*reversed(_sr.transcripts(sid)), sid]) if x is not None), None)
+        found = (_said.find_transcript(t, roots, states_only=True) for t in [*reversed(_sr.transcripts(sid)), sid])
+        path = next((x for x in found if x is not None), None)
         if path is None:
             rec = (idx or {}).get(sid.lower()) or (idx or {}).get(sid) or {}
             return str(rec.get("stopped") or "") if _lv.running(rec) else ""
