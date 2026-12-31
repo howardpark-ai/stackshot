@@ -6,6 +6,60 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.27 - 2026-12-31
+
+### Features
+
+- feat(job-alert): open a waiting-question or overdue-promise alert at once (#2306)
+- feat(runners): fold runners switched off on purpose into one line (#2309)
+- feat(vm): give GitHub tokens to the listed VMs alone (#2345)
+- feat(review): take release verdicts from a reviewer's own key (#2351)
+- feat(vm): let a VM's delivery key read whether release is auto (#2352)
+- feat(deploy): let the server deploy merged main by itself (#2353)
+- feat(release): refuse a release without the server's review verdict where it is switched on (#2358)
+- feat(vm-github): workflows write for one pinned group; a bad group refuses its own machines (#2363)
+
+### Fixes
+
+- fix(web): send one answer per request on the HTTP app (#2300)
+- fix(vm): read a data disk's listing so that no file name can change it (#2301)
+- fix(vm): tell a member's machine who is signed in under the header it reads (#2302)
+- fix(messaging): send a VM alert to a session that is awake (#2304)
+- fix(step): count a link by its text when deciding to split a step (#2305)
+- fix(pages): read a Board line that names items by their board's name (#2307)
+- fix(client): answer the consents read for the caller's own member (#2310)
+- fix(model-calls): pass no file attachments (#2312)
+- fix(deploy): read main's run with the server's GitHub token (#2316)
+- fix(health): keep work with sessions that are still working (#2317)
+- fix(app): a Shell link in the app opens on the app's own address (#2322)
+- fix(inbox): accept only well-formed entry ids (#2324)
+- fix(audit): read each agent from the snapshot of its own machine (#2335)
+- fix(asks): remove a withdrawn question's text from its item (#2337)
+- fix(vm): give a guest a third DNS resolver by default (#2339)
+- fix(sessions): show a session by its live name (#2341)
+- fix(slack): catch up after a reconnect (#2342)
+- fix(client): leave out a name held elsewhere instead of refusing the report (#2349)
+- fix(client): give the session-state report a switch of its own (#2350)
+- fix(client): name the VM of a VM-held key from the server's table (#2354)
+- fix(deploy-timer): run on a server with no GitHub token (#2355)
+- fix(deploy-timer): take each PR's reader from the person allowing (#2357)
+- fix(sessions): keep the listing as before for an answer without reports (#2359)
+- fix(deploy-timer): need the server's review verdict where the server lists the repository (#2362)
+
+### Other
+
+- docs(changelog): v0.1.26 (#2308)
+- perf(client-api): take from the inbox in a held poll only when something changed (#2311)
+- refactor(store): read the wake scan, held names and started counts through the cache (#2313)
+- docs(router): move the router and fleet modules' notes into docs pages (#2315)
+- perf(board): get and brief no longer wait for git history (#2321)
+- perf(board): no request waits long for the history walk (#2323)
+- perf: build the config and roster once per file change (#2325)
+- ci: run a builder VM's changed tests on a test branch, before its pull request (#2340)
+- ci: declare contents: read on the six jobs that had no permissions (#2347)
+- test(client): mixed callers read at once and each gets only its own rows (#2348)
+- Merge remote-tracking branch 'origin/main' into fix/verdict-rows-bx-4zne3kz7 (#2356)
+
 ## v0.1.26 - 2026-12-30
 
 ### Features
