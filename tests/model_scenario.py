@@ -73,7 +73,6 @@ from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import notes as _wt_notes
-from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read

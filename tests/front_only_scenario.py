@@ -342,7 +342,6 @@ def part_ladder():
     from stackshot.service import handoff as handoff_svc
     from stackshot.service import handoff_cold as hcold_svc
     from stackshot.service import stall as stall_svc, stall_tick as stalltick_svc
-    from stackshot.web.tools import get as _wt_get
     _env.no_publish()
     # the record follows the mover (handoff.stale): checked after every save of the run, the stall pass's moves and raises included
     _real_save = writes.save

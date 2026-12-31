@@ -11,7 +11,7 @@ from pydantic import Field
 from stackshot.model import model as _model
 from stackshot.service import create as _create_svc, gates as _gates, job_alert as _job_alert, released_live as _rlive, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.create_args import CreateArgs
-from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw, waiting as _wt
+from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note, _owner_param

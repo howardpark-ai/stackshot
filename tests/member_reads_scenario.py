@@ -47,7 +47,7 @@ A board of one member reads as before: tools/tool_text.py check (the snapshot is
 
     from stackshot.core import members as _members
     from stackshot.web import server
-    from stackshot.web.tools import rules as _rules, text as _text, update as _update
+    from stackshot.web.tools import rules as _rules, text as _text
 
     check("the fixture is a board of two members", [p.name for p in _members.members()] == ["Alder", "Birch"], [p.name for p in _members.members()])
 

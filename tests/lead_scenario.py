@@ -26,7 +26,6 @@ from stackshot.web import server
 from stackshot.core import instance as _core_instance
 from stackshot.core import members as _own_members
 from stackshot.github import ghsync as _gh
-from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import text as _wt_text
 from fastmcp import Client
 LEAD = "Without "   # only a session without the rulebook (cloud, Cowork) is told to call rules

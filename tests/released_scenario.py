@@ -119,7 +119,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.service import proofs as proofs_svc, released as released_svc, released_live as rlive_svc, writes
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
 _env.no_publish()
 rlive_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository

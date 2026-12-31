@@ -121,8 +121,6 @@ def part_close():
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import complete as _wt_complete
     from stackshot.web.tools import get as _wt_get
-    from stackshot.web.tools import text as _wt_text
-    from stackshot.web.tools import update as _wt_update
     from stackshot.web.ui import render as ui_render
     _env.no_publish()
     _env.no_owing_note()        # the page rule is not under test here
@@ -313,7 +311,8 @@ def part_marks():
     def sts(i): return [(x["status"], x.get("by") or "") for x in rd(i)["metadata"].get("steps") or []]
     def kinds(i): return [k for k, _ in sts(i)]
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
-    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import steps as S
+    from stackshot.web import server  # noqa: F401 (imported for what it registers)
+    from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import steps as S
     from stackshot.web.tools import get as _get_tool
     from stackshot.service import migrations as migsvc
     from stackshot.service import wait_gates as wait_gates_svc

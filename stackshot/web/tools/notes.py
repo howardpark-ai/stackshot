@@ -42,7 +42,7 @@ from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _session_id
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _MODEL_PAGE, _T
+from stackshot.web.tools.text import _MODEL_PAGE
 from stackshot.model.item import is_open, meta_of
 
 _main_agent = None      # set by register: the server's own, looked up at each call

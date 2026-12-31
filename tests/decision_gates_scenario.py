@@ -199,7 +199,6 @@ def part_lettered_alternatives():
     from stackshot.web.tools import anchors as _wt_anchors
     from stackshot.web.tools import route as _wt_route
     from stackshot.web.tools import create as _wt_create
-    from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
     DESC = "- Goal: The side panel's left line\n- It lives in the board's stylesheet\n- Done when the line is picked"
@@ -372,10 +371,6 @@ def part_option_label_letter():
     check("Recommend names the recommended label exactly: no note from the write path", _dg._options_note(meta) == "", _dg._options_note(meta))
     check("…and a Recommend that names the other option speaks (the match is live, not skipped)", _dg._options_note({"ask": ASK.replace("Recommend: A one-line strip", "Recommend: Full panel"), "options": stored}) != "", _dg._options_note({"ask": ASK.replace("Recommend: A one-line strip", "Recommend: Full panel"), "options": stored}))
 
-    # ---- 6. the tool text teaches the rule
-    from stackshot.web.tools import text as _wt_text
-    OPT_TEXT = _wt_text._T.param("OPTIONS")
-
     # ---- 7. the helper itself
     check("lone_letter_lead returns the opening it found, stripped", _ol.lone_letter_lead("B: full panel") == "B:" and _ol.lone_letter_lead("Option C") == "Option C" and _ol.lone_letter_lead("Approve") == "", (_ol.lone_letter_lead("B: full panel"), _ol.lone_letter_lead("Option C")))
     check("…and an empty or missing label has none", _ol.lone_letter_lead("") == "" and _ol.lone_letter_lead(None) == "")
@@ -406,7 +401,7 @@ def part_option_label_letter():
 
 # ================================================================ part decision_stance
 def part_decision_stance():
-    import os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(prefix="stance-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -546,9 +541,6 @@ def part_decision_stance():
               ar.recommend_not_stance({"ask": ASK(GUEST, "Elena")}) == "Elena" and ar.recommend_not_stance({"ask": ASK(GUEST, "Elena"), "options": OPTS}) == ""
               and ar.recommend_not_stance({"ask": ASK(GUEST, "yes")}) == "" and ar.recommend_not_stance({"ask": "which guest? Elena"}) == "" and ar.recommend_not_stance({}) == "", "")
 
-        # ================================================================ 7. the tool text
-        from stackshot.web import snapshot_dir
-        snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     finally:
         kw_off()
     return ran, fails
@@ -557,7 +549,7 @@ def part_decision_stance():
 
 # ================================================================ part open_question_ask
 def part_open_question_ask():
-    import os, re, sys, pathlib, time, logging, datetime as dt
+    import os, re, sys, time, logging, datetime as dt
     tmp, T, U, now0, H = _alpha(hub=True, prefix="openq-")
     DESC = "- Which layout the settings page gets\n- Done when the layout is picked"
     tail = " · Stakes: low · By: Fri"
@@ -712,9 +704,6 @@ def part_open_question_ask():
     check("4 question route: …it is stored", bool(re.match(r"created \w\d+", out or "")), out)
     refused_nc("4 question route: …while the same ask through the create tool is refused", lambda: mk(ask=OPEN("which layout to ship", "none, your call")), *OQ)
 
-    # ================================================================ 5. the tool text
-    from stackshot.web import snapshot_dir
-    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     return ran, fails
 
 
@@ -735,7 +724,6 @@ def part_own_step_decision():
     from stackshot.web import publish as _web_publish
     from stackshot.model import decision_gates as _dg
     from stackshot.web.tools import create as _wt_create
-    from stackshot.web.tools import text as _wt_text
     from stackshot.web.tools import update as _wt_update
     _env.no_publish()
     O = _own_members.first_name()
@@ -891,7 +879,7 @@ def part_own_step_decision():
 
 # ================================================================ part decision_mockup
 def part_decision_mockup():
-    import json, os, re, sys, pathlib, time, logging
+    import json, os, re, sys, time, logging
     tmp, T, U, now0, H = _alpha(hub=True, prefix="mockup-")
     ART = "https://claude.ai/artifact/00000000-0000-4000-8000-000000000053"         # a made-up artifact id
     ART2 = "https://claude.ai/code/artifact/00000000-0000-4000-8000-000000000054"
@@ -1133,9 +1121,6 @@ def part_decision_mockup():
         if had_key: cfgc["mockup_hosts"] = was_key
         else: cfgc.pop("mockup_hosts", None)
 
-    # ================================================================ 3. the tool text
-    from stackshot.web import snapshot_dir
-    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     return ran, fails
 
 

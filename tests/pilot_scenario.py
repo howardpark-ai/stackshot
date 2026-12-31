@@ -123,7 +123,6 @@ from stackshot.web.tools import brief as _wt_brief
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
-from stackshot.web.tools import message as _wt_message
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update

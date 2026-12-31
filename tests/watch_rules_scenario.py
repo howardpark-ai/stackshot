@@ -69,7 +69,7 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
         except Exception as e:
             check(name, all(w in str(e) for w in want), str(e))
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
-    from stackshot.service import gates; from stackshot.service import checks as checks_svc; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import text as _wt_text; from stackshot.web.tools import update as _wt_update; from stackshot.github import ghsync; from stackshot.model import model
+    from stackshot.service import gates; from stackshot.service import checks as checks_svc; from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.web.tools import create as _wt_create; from stackshot.web.tools import update as _wt_update; from stackshot.github import ghsync; from stackshot.model import model
     from stackshot.service import update as _update_svc
     from stackshot.anchors import anchors as _anc
     from stackshot.service import store as _service_store

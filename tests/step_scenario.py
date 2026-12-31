@@ -861,7 +861,6 @@ check("15 text: the client's usage no longer teaches a step's command place in a
       and "sala's Shell" not in named15["usage"] and "Shift+Insert" not in named15["usage"], named15["usage"][named15["usage"].find("post state"):][:400])
 
 # ---- stage 5: a one-member board's tool text carries no word of members (the note appears only with several; tests/members_rules_scenario.py checks it with two)
-from stackshot.web.tools import text as _wt_text
 check("stage 5 text: with one member no placeholder is left in the tools' text and no members note",
       "MEMBERS_NOTE" not in json.dumps(named15["tools"]) and "several members" not in json.dumps(named15["tools"]), None)
 

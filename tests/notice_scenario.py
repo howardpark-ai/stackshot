@@ -54,7 +54,7 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
 
 from stackshot.core import config as _cfg, datewords as _datewords; from stackshot.router import routing; from stackshot.router import router; from stackshot.router import router_live as live
-from stackshot.web import server
+from stackshot.web import server  # noqa: F401 (imported for what it registers)
 from stackshot.service import client_reads as client_reads_svc
 from stackshot.service import messaging as _messaging
 from stackshot.web import render as _rmod

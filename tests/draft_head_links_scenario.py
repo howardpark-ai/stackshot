@@ -368,10 +368,6 @@ a website line in the signature at the end, an unchanged old draft and a changed
     upd(7, clear_draft=True)
     check("3 update: clear_draft needs no check", "draft" not in mt(7), mt(7))
 
-    # ================================================================ 4. the tool text
-    from stackshot.web import snapshot_dir
-    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
     print(("ok" if not fails else "FAILED") + f": draft link lines scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 

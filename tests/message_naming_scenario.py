@@ -59,7 +59,6 @@ from stackshot.service import update as _update_svc
 import subprocess
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
-from stackshot.web.tools import message as _wt_message
 _env.no_publish()
 pushed = []                           # every push to a session the server would make: [to, note]
 _orig_run = subprocess.run

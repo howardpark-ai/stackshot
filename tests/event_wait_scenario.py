@@ -71,7 +71,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.service import checks as checks_svc, proofs as proofs_svc, released as released_svc, released_live as rlive_svc
 from stackshot.service import handoff as handoff_svc
 from stackshot.service import watching as watching_svc, event_waits as evwaits_svc
-from stackshot.web.tools import text as _wt_text
 REAL_MERGED_PRS, REAL_GIT_COMMIT = rlive_svc.merged_prs, rlive_svc.git_commit      # before the checks below swap them for tables
 _env.no_publish()
 _env.no_owing_note()

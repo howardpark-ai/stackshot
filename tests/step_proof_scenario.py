@@ -115,7 +115,6 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
-from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
 OWNER = _own_members.first_name()
 OTHER = "other-owner/other"
