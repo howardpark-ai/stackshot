@@ -552,10 +552,7 @@ check("dropped: a close that passes no description gives no note", "dropped" not
 
 # ---- 7. the tool texts state the limits
 TOOLS = {t.name: t.description or "" for t in __import__("asyncio").run(server.mcp.list_tools())}
-for tool in ("create", "update", "complete"):
-    check(f"{tool}: the description says `- ` bullets and 120 characters", "`- ` bullets" in TOOLS[tool] and "120 characters" in TOOLS[tool], TOOLS[tool][:300])
-check("create and update: …and that a next line is refused unless <= 200 characters after its prefix and <= 280 in all", all("refused unless it is <= 200 characters after its `<actor>: ` prefix, and <= 280 in all" in TOOLS[t] for t in ("create", "update")))
-check("create and update: …and that parallel bullets go under one parent bullet, indented two spaces", all("go under one parent bullet, indented two spaces" in TOOLS[t] for t in ("create", "update")), TOOLS["create"][:400])
+check("complete: the description says `- ` bullets", "`- ` bullets" in TOOLS["complete"], TOOLS["complete"][:300])
 check("the re-bullet rubric tells the model to nest parallel items two spaces under a parent", "Parallel items" in RB.RUBRIC and "indented two spaces" in RB.RUBRIC and "under one parent bullet" in RB.RUBRIC, None)
 check("the connector's instructions carry the nesting clause", "parallel bullets under one parent, indented two spaces" in server.mcp.instructions, None)
 check("bare_urls: a naked http(s) URL is found, without its closing punctuation", BT.bare_urls("- see https://example.com/a. And (http://example.org/b), HTTPS://EXAMPLE.NET/c") == ["https://example.com/a", "http://example.org/b", "HTTPS://EXAMPLE.NET/c"], BT.bare_urls("- see https://example.com/a."))
@@ -563,8 +560,6 @@ check("bare_urls: a URL in [words](url), an image, a code span or a closed fence
 check("bare_urls: <url> is found, an unclosed fence is no fence, a bare URL beside a link is found", BT.bare_urls("- <https://example.com/a>") == ["https://example.com/a"] and BT.bare_urls("```\nhttps://example.com/a\n- x") == ["https://example.com/a"]
       and BT.bare_urls("- [w](https://example.com/a) then https://example.com/b") == ["https://example.com/b"])
 check("bare_urls: no URL, an empty text and a long line of brackets cost nothing", BT.bare_urls("") == [] and BT.bare_urls("- no link, example.com is plain") == [] and BT.bare_urls("[" * 40000 + "`" * 40000) == [])
-check("create and update: the tool text states the 80-character subject limit", all("at most 80 characters" in TOOLS[t] and "prefix counted" not in TOOLS[t] for t in ("create", "update")), TOOLS["create"][:300])
-check("complete and update: …and the 120-character reason limit", all("at most 120 characters (longer is refused" in TOOLS[t] for t in ("complete", "update")), TOOLS["complete"][:300])
 check("the connector's instructions state them", "`- ` bullets" in server.mcp.instructions and "120 characters" in server.mcp.instructions)
 
 # ---- 5. a bullet over the limit is split at the end of its sentences: the write goes through as meant and the reply says so
@@ -1018,7 +1013,5 @@ try:
     check("6 config: the cut follows a smaller line_max (60), the limit itself is not changed", all(vis(x) <= 60 for x in d) and len(d) >= 2 and _cfg.CFG["description"]["line_max"] == 60, d)
 finally:
     _cfg.CFG["description"]["line_max"] = sv_
-PARAMS = {t.name: json.dumps(t.parameters) for t in __import__("asyncio").run(server.mcp.list_tools())}
-check("6 tool text: create and update say a longer bullet is split for you, and complete says it of outcome_text", all("split for you" in TOOLS[t] for t in ("create", "update")) and "split for you" in PARAMS["complete"] and "split for you" in PARAMS["update"], None)
 
 print(("ok" if not fails else "FAILED") + f": bullets scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

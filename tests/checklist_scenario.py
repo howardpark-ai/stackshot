@@ -92,7 +92,6 @@ from stackshot.core import config as _cfg
 from fastmcp.exceptions import ToolError
 from stackshot.web import publish as _web_publish
 from stackshot.web.tools import complete as _wt_complete
-from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
 from stackshot.web.ui import render as ui_render
@@ -836,11 +835,7 @@ check("…and dropped=[n] on it removes it for good: the same step= again does n
 
 # ---- 15. the tools' text
 sig = __import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update)
-check("update takes done and dropped; its description teaches the checklist", {"done", "dropped"} <= set(sig.parameters) and "next is a checklist" in _wt_text._lead(_wt_update._UPDATE_DESC + _wt_update._CHECKLIST_FORM)
-      and "done=[…]" in _wt_update._CHECKLIST_FORM and "dropped=[…]" in _wt_update._CHECKLIST_FORM and "step done: …" in _wt_update._CHECKLIST_FORM, list(sig.parameters)[-4:])
-check("update takes reword; the parameter's description, the checklist text and the refusals' text teach it and the retry call",
-      "reword" in sig.parameters and "Parameter reword" in _wt_update._CHECKLIST_FORM and "end it with done=[n] or dropped=[n]" in _wt_update._CHECKLIST_FORM and "reword={n:" in _wt_text._NEXT_REFUSALS
-      and "keeps its number" in _wt_update._REWORD_PARAM.__metadata__[0].description and "same action in other words" in _wt_update._CHECKLIST_FORM and "after its `<actor>: ` prefix" in _wt_text._ITEM_FORM,
-      _wt_update._REWORD_PARAM.__metadata__[0].description[:300])
+check("update takes done and dropped", {"done", "dropped"} <= set(sig.parameters), list(sig.parameters)[-4:])
+check("update takes reword", "reword" in sig.parameters, list(sig.parameters)[-4:])
 
 print(("ok" if not fails else "FAILED") + f": checklist scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

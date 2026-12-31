@@ -18,7 +18,7 @@ from stackshot.core import behind_door as _door, frontdoor_identity as _ident, t
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, review_verdicts as _review, vm_github as _vm_github
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, release_state as _release, review_verdicts as _review, vm_github as _vm_github
 from stackshot.web import client_answer as _client_answer
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
@@ -293,7 +293,7 @@ def _vm_token_refusal(request, route: str):
     if _caller_pass.by_name_pass(authorization) and not (_scope.BY_NAME.get() and request.method == "POST" and request.path_params.get("what") == _client_answer.VERB):      # the route's own 401 follows
         print(f"page pass refused: it opens /client/{_client_answer.VERB} at the board's name alone: {request.method} {route}", file=sys.stderr, flush=True)
     machine = _routes_client_api._client_machine(authorization, request)
-    if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
+    if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or _release.deployer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method
@@ -645,7 +645,6 @@ def build(
     busy_live,
     busy_read_at,
     fleet_names,
-    inbox_flag_minutes,
     message,
     anchor_release,
     watch_label,
@@ -712,7 +711,7 @@ def build(
     _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live, busy_read_at=busy_read_at)
     _tool_complete.register(mcp, sender_not_owner=sender_not_owner)
     _tool_sessions.register(mcp, fleet_names=fleet_names)
-    _tool_message.register(mcp, inbox_flag_minutes=inbox_flag_minutes, message=message)
+    _tool_message.register(mcp, message=message)
     _tool_route.register(mcp, anchor_release=anchor_release, watch_label=watch_label)
     _tool_anchors.register(mcp, evw_boxes=evw_boxes, machine_state=machine_state)
     _tool_rules.register(mcp)

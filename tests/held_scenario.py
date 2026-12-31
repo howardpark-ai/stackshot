@@ -465,8 +465,8 @@ if ln:
 check("6a: the message tool takes fyi (default false) and its text says what it does", "fyi" in inspect.signature(_wt_message.stackshot_message).parameters
       and inspect.signature(_wt_message.stackshot_message).parameters["fyi"].default is False)
 desc = next(t for t in asyncio.run(server.mcp.list_tools()) if t.name == "message").description or ""
-check("…and its first sentence about a front agent's mark names the fyi exception", "(except fyi=true, below)" in desc, desc[:1800])
-check("…the description names fyi and its effect on a background agent, a project and a front agent", bool(desc) and ("fyi=true" in desc and "next turn" in desc and "to a front agent it is held for that agent's next turn" in desc and "asks nothing of its recipient is sent with fyi" in desc), desc[-600:])
+check("…and it says an fyi needs no mark or item", "fyi=true when it asks nothing of the receiver: no mark or item" in desc, desc[:1800])
+check("…the description names fyi and when it is read", "fyi=true" in desc and "read at their next turn" in desc, desc[-600:])
 fresh(); n0 = len(pushes()); out = _messaging._message("work-osprey-x", "the PR is merged, nothing to do", "home-beta", fyi=True); settle()
 check("6b: an fyi to a background agent is held: the reply says so, nothing is pushed, the line waits", out.startswith("held for work-osprey-x's next turn") and reach(X, n0) == [] and held.count(X) == 1 and len(logged("fyi")) == 1, (out, pushes()[n0:]))
 check("…and the message log records it as an fyi that was not delivered", any(json.loads(l).get("fyi") and "held" in json.loads(l)["outcome"] for l in _messaging.MSG_LOG.read_text().splitlines()))

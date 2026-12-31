@@ -956,9 +956,8 @@ r_ = _update_svc._update("a11", clear_options=True, sender="home-here")
 check("update: clear_options=true clears them too", r_.startswith("updated a11") and "options" not in rd("a", 11)["metadata"] and rd("a", 11)["metadata"].get("ask") == ASK, r_)
 r_ = _wt_update.stackshot_update("a11", clear_ask=True, sender="home-here")
 check("update: clear_ask=true clears the ask", r_.startswith("updated a11") and "ask" not in rd("a", 11)["metadata"], r_)
-check("the update tool's description and parameters name the new flags",
-      "clear_options=true" in _wt_update._UPDATE_DESC and "clear_ask=true" in _wt_update._UPDATE_DESC
-      and {"clear_options", "clear_ask"} <= set(__import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update).parameters))
+check("the update tool's parameters name the new flags",
+      {"clear_options", "clear_ask"} <= set(__import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update).parameters))
 
 # ---- 12. the decision hand-over: a decision answer hands the item to its `then`, as a Done does on a step
 told.clear()

@@ -47,7 +47,7 @@ A board of one member reads as before: tools/tool_text.py check (the snapshot is
 
     from stackshot.core import members as _members
     from stackshot.web import server
-    from stackshot.web.tools import rules as _rules, text as _text, update as _update
+    from stackshot.web.tools import rules as _rules, text as _text
 
     check("the fixture is a board of two members", [p.name for p in _members.members()] == ["Alder", "Birch"], [p.name for p in _members.members()])
 
@@ -61,7 +61,7 @@ A board of one member reads as before: tools/tool_text.py check (the snapshot is
     for r in asyncio.run(server.mcp.list_resources()):
         parts[f"resource {r.uri}"] = r.description or ""
     whole = "\n".join(parts.values())
-    check("the tool and rules text was read", len(parts) > 40 and len(whole) > 50_000, (len(parts), len(whole)))
+    check("the tool and rules text was read", len(parts) > 40 and len(whole) > 15_000, (len(parts), len(whole)))
 
     # the two lists that name members: the member list and the mark list; blank them, then the first member's name is nowhere
     lists = re.compile(r"several members \(Alder, Birch\)|\(\[for Alder\], \[for Birch\]\)|\[for Alder\], \[for Birch\]")
@@ -69,22 +69,17 @@ A board of one member reads as before: tools/tool_text.py check (the snapshot is
     where = [k for k, v in parts.items() if lists.sub("", v).find("Alder") >= 0]
     check("(a) the first member's name appears only in the member list and the mark list", "Alder" not in rest and "alder" not in rest.lower(), (where, [m.start() for m in re.finditer("Alder", rest)][:3], rest[max(0, rest.find("Alder") - 80):rest.find("Alder") + 80]))
     check("(a) the second member's name appears only there too", "Birch" not in rest, rest[max(0, rest.find("Birch") - 80):rest.find("Birch") + 80])
-    check("(a) the lists are in the text", "several members (Alder, Birch)" in whole and "[for Alder]" in whole and "[for Birch]" in whole)
 
     # (b) the item's member, its definition, the mark example
     check("(b) the text says the item's member and its possessive", "the item's member" in whole and "the item's member's" in whole)
-    d = re.search(r"The item's member is ([^.]*)\.", whole)
-    check("(b) the definition is one line of three cases", bool(d) and "mover" in d.group(1) and "next" in d.group(1) and "ask" in d.group(1) and "first member" not in d.group(1), d and d.group(1))
     check("(b) the example mark reads [for <member>]", "[for <member>]" in whole and "[for <member>]" in parts["message description"], parts["message description"][:400])
-    check("(b) a next line starts with a member's name and a colon", "starts with a member's name and a colon" in whole and "starts `Alder:`" not in whole)
-    check("(b) a next that opens with a member's name or you", "a member's name: or you:" in whole and _update._OPEN_LIST == "a member's name: or you:", _update._OPEN_LIST)
 
     # (c) the gloss that made the first member's name stand for the member is gone
     check("(c) 'where this text says' is absent", "where this text says" not in whole and "it means the member the item is for" not in whole)
     check("(c) no placeholder is left", "{{" not in whole)
     check("the rulebook and the sessions are the board's", f"{_BOARDS} {_STANDING} rules" in parts["rules description"] and "the board's Claude sessions" in parts["sessions description"], (parts["rules description"][:80], parts["sessions description"][:80]))
     check("the Cowork header names the board, not a member", "Cowork profile of the board's standing rulebook" in parts["rules"] and "a decision the item's member must make" in parts["rules"], parts["rules"][:900])
-    check("the lead says the rulebook is the board's", "did not load the board's standing rulebook" in whole)
+    check("the lead says the rulebook is the board's", "Without the board's standing rulebook, call the rules tool first." in whole)
     check("the text module's values say the same", _text.VALUES["OWNER"] == "the item's member" and _text.VALUES["FOR_OWNER"] == "[for <member>]" and _text.VALUES["BOARD_WORD"] == "the board", (_text.VALUES["OWNER"], _text.VALUES["FOR_OWNER"]))
 
     print(("ok" if not fails else "FAILED") + f": member text scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

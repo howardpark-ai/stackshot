@@ -249,8 +249,6 @@ check("5b more than 50 ids are refused before any call", REAL_DELIVERED("home-fr
 del os.environ["STACKSHOT_SALA"]
 
 # ---- 6. the text
-ctext = (pathlib.Path(STACK) / "stackshot/web/tools/text/complete.md").read_text()
-check("6 complete.md says a request item stays open until the reply is drawn", "delivered" in ctext and "drawn" in ctext, ctext[:200])
 close(16)
 g = _wt_get.stackshot_get("a16")
 check("6 get shows the check and what the pass last read", "check: the reply that carried the result is shown on the screen" in g and "home-front" not in g.split("check:",1)[1].split("\n",1)[0] and "closes the item" in g, g)

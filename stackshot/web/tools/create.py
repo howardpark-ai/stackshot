@@ -9,35 +9,19 @@ from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from stackshot.model import model as _model
-from stackshot.model import step_split as _step_split
 from stackshot.service import create as _create_svc, gates as _gates, job_alert as _job_alert, released_live as _rlive, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.create_args import CreateArgs
-from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw, waiting as _wt
+from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note, _owner_param
-from stackshot.web.tools.text import _AFTER_PARAM, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MODEL_PAGE, _MOVER_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _HAPPENED_PARAM, _OPTIONS_PARAM, _SAID_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text, _ADDS
+from stackshot.web.tools.text import _CHECK_PARAM, _DESCRIPTION_PARAM, _MODEL_PAGE, _MOVER_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _HAPPENED_NEW_PARAM, _OPTIONS_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _NEXT_PARAM, _ASK_PARAM, _UNTIL_PARAM, _NEEDS_PARAM, _BRIEF_PARAM, _WAIT_ANCHOR_PARAM, _PRIORITY_PARAM, _DUE_PARAM, _lead, load_text, _ADDS
 
 _evwait_preread = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
 
 
-_T = load_text("create", {"DATED_WAIT_MIN_HOURS": f"{_wt.dated_wait_min_hours():g}", "STEP_SPLIT_OVER": str(_step_split.SPLIT_OVER), "STEP_SPLIT_MAX": str(_step_split.SPLIT_MAX), "STEP_SPLIT_ACTIONS": str(_step_split.MAX_ACTIONS)})
-
-
-_CAP_FORM = _T.piece("CAP_FORM")      # what an item waits on (read by the waiting scenario)
-
-
-_ASK_BY_PARAM_NEW = Annotated[str, Field(description=_T.param("ASK_BY_PARAM_NEW"))]      # create: nothing is stored yet to move later, and create has no wake
-
-
-_UNTIL_PARAM_NEW = Annotated[str, Field(description=_T.param("UNTIL_PARAM_NEW"))]
-
-
-_NEXT_CREATE_PARAM = Annotated[str, Field(description=_T.param("NEXT_CREATE"))]
-
-
-_ASK_PARAM_NEW = Annotated[str, Field(description=_T.param("ASK_PARAM_NEW"))]      # create: no ask exists yet to withdraw, and create has no clear_ask
+_T = load_text("create")
 
 
 _CREATE_DESC = (
@@ -46,42 +30,42 @@ _CREATE_DESC = (
 
 
 def stackshot_create(
-    subject: _SUBJECT_PARAM,
+    subject: str,
     description: _DESCRIPTION_PARAM,
     project: str,
     owner: str = "",
-    next: _NEXT_CREATE_PARAM = "",
-    needs: list[str] | str = "",
-    priority: str = "",
-    due: str = "",
+    next: _NEXT_PARAM = "",
+    needs: _NEEDS_PARAM = "",
+    priority: _PRIORITY_PARAM = "",
+    due: _DUE_PARAM = "",
     anchors: list[str] | None = None,
     request_id: str = "",
     owner_name: str = "",
-    ask: _ASK_PARAM_NEW = "",
+    ask: _ASK_PARAM = "",
     options: _OPTIONS_PARAM = None,
     agent: str = "",
     observers: list[str] | str = "",
-    after: Annotated[list[str] | str, Field(description=_AFTER_PARAM.__metadata__[0].description)] = "",
-    said: Annotated[list[dict[str, Any]] | str | None, Field(description=_SAID_PARAM)] = None,
+    after: list[str] | str = "",
+    said: list[dict[str, Any]] | str | None = None,
     check: _CHECK_PARAM = "",
     goal: str = "",
     mover: _MOVER_PARAM = "",
     then: _THEN_PARAM = "",
     wait_kind: _WAIT_KIND_PARAM = "",
-    wait_anchor: str = "",
+    wait_anchor: _WAIT_ANCHOR_PARAM = "",
     wait_event: _WAIT_EVENT_PARAM = "",
-    ask_by: _ASK_BY_PARAM_NEW = "",
-    until: _UNTIL_PARAM_NEW = "",
-    sender: str = "",
+    ask_by: str = "",
+    until: _UNTIL_PARAM = "",
+    sender: Annotated[str, Field(description=_T.param("sender"))] = "",
     draft: _DRAFT_PARAM = "",
     links: _LINKS_PARAM = None,
     canvas: _CANVAS_PARAM = None,
     draft_head: _DRAFT_HEAD_PARAM = None,
-    brief: Annotated[str, Field(description=_T.param("brief"))] = "",
-    happened: _HAPPENED_PARAM = "",
+    brief: _BRIEF_PARAM = "",
+    happened: _HAPPENED_NEW_PARAM = "",
     step_proof: _STEP_PROOF_PARAM = None,
-    wait_reason: Annotated[str, Field(description=_T.param("wait_reason"))] = "",
-    contact: _CONTACT_PARAM = "",
+    wait_reason: str = "",
+    contact: str = "",
     waits: _WAITS_PARAM = None,
     wait_mode: _WAIT_MODE_PARAM = "",
     test: Annotated[bool, Field(description=_T.param("test"))] = False,

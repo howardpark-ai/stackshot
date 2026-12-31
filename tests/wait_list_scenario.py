@@ -1581,9 +1581,7 @@ def part_write():
     tools_ = {t.name: t for t in __import__("asyncio").run(server.mcp.list_tools())}
     for name_ in ("create", "update"):
         t_ = tools_[name_]; props_ = t_.parameters["properties"]
-        check(f"5 {name_} takes waits and wait_mode, and says what they are", "waits" in props_ and "wait_mode" in props_ and "2 to 8 lines" in props_["waits"]["description"] and "backstop" in props_["waits"]["description"] and "all" in props_["wait_mode"]["description"], props_.get("waits"))
-        check(f"5 …the description has the list in one worked example, and the parameter names the refusals that matter", 'waits=[{"kind": "item", "after": "<board name>#N"}' in t_.description and "waits (2 to 8 lines)" in t_.description and "the backstop day" in props_["waits"]["description"] and "no wait_kind" in props_["waits"]["description"], t_.description[-600:])
-    check("5 …until says it is the list's backstop beside waits, on both", all("list's backstop day" in tools_[n].parameters["properties"]["until"]["description"] for n in ("create", "update")), None)
+        check(f"5 {name_} takes waits and wait_mode", "waits" in props_ and "wait_mode" in props_ and "all" in props_["wait_mode"]["description"], props_.get("waits"))
     check("5 the tool text names no person, machine or session", not re.search(r"(?i)box-[a-d]|salamander|\bsala\b|board#\d{3,}", tools_["update"].parameters["properties"]["waits"]["description"] + tools_["update"].parameters["properties"]["wait_mode"]["description"]), None)
     root_ = pathlib.Path(STACK)
     wd_ = (root_ / "docs" / "waiting-and-doing.md").read_text(encoding="utf-8"); im_ = (root_ / "docs" / "item-model.md").read_text(encoding="utf-8")
@@ -1737,10 +1735,6 @@ def part_write():
     check("7e event_phrases and judged_as read a list over the limit as one that does not parse, as before (no phrase, and judged as a list)", WLW.event_phrases([Ev("recycle")] * 9) == [] and WLW.judged_as([Tm(w(5))] * 9) == "list", None)
 
     # ---- 7f the waits parameter text names what the refusal names
-    for n_ in ("create", "update"):
-        d_ = tools_[n_].parameters["properties"]["waits"]["description"]
-        check(f"7f {n_}: the waits text names every parameter a list does not go with (clear_* for the clears), the stored backstop, and says until is not the only way to give it",
-              all(x in d_ or (x.startswith("clear_") and "clear_*" in d_) for x in WLW.SINGLE if x not in ("until", "wake", "ask_by", "hold")) and "wait_basis" in d_ and "Needs until, the backstop day (an update may omit it)" in d_ and "or the stored one" not in d_, d_)
 
 
     return ran, fails

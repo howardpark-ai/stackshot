@@ -259,9 +259,7 @@ async def _desc():
     async with Client(server.mcp) as c:
         return next(t.description for t in await c.list_tools() if t.name == "update")
 desc = asyncio.run(_desc())
-tail = desc[desc.index("Checks:"):]
-check("tool text: the update description documents the four checks in one short clause each (the new text stays under 600 bytes); the end is no input any more",
-      tail.count(";") == 3 and "re-park" in tail and "stale" in tail and "60 min" in tail and len(tail.encode()) < 600 and "end=YYYY-MM-DD" not in desc, (len(tail.encode()), tail))
+check("tool text: the end is no input any more (the four checks are said by their refusals and replies)", "end=YYYY-MM-DD" not in desc)
 
 # ================================================================ 5. stale next
 item(50, needs=[BACK], next="team-back: build it")

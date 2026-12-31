@@ -20,9 +20,6 @@ item(1, needs=["decision"], ask=ask_of("ship the fix"))
 out, e = attempt(lambda: upd(1, ask=NOASK))
 check("update: a misshaped ask is refused with the same teaching", RULE in e, e or out)
 
-for tool in ("create", "update"):
-    text = (pathlib.Path(STACK) / f"stackshot/web/tools/text/{tool}.md").read_text(encoding="utf-8")
-    check(f"{tool} tool text teaches By: no date", "never a buffer you made up" in text and 'By: no date' in text, None)
 shared = (pathlib.Path(STACK) / "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8")
-check("the shared ask text teaches By: no date", "never a buffer you made up" in shared and "no date" in shared, None)
+check("the shared ask text teaches By: no date", "no date" in shared, None)
 finish("create by no date scenario")

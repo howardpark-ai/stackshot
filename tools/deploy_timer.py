@@ -20,6 +20,7 @@ import fnmatch
 import functools
 import grp
 import hashlib
+import http.client
 import importlib.util
 import io
 import json
@@ -37,6 +38,7 @@ import tempfile
 import time
 import tomllib
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parent      # the installed copy: -I leaves it off sys.path, and nothing is imported from the checkout
@@ -68,6 +70,7 @@ SETTINGS_FILE = "/etc/stackshot-deploy/settings.toml"
 SETTINGS_ENV = "STACKSHOT_DEPLOY_SETTINGS"
 STANDIN = "STACKSHOT_DEPLOY_STANDIN"      # the suite's: no root, one account for both sides; never honored as root
 STATE_DIR = "/var/lib/stackshot-deploy"
+RECORD_KEY = "/etc/stackshot-deploy/record-key"      # the deployer's key: root's alone, so deployed code cannot write the release state with it
 ME = "tools/deploy_timer.py"
 REQUIRED_JOB = "suites"      # the required check of the merge queue (.github/workflows/tests.yml)
 DB_PATHS = ("stackshot/registry/migrations/*", "stackshot/service/migrations.py", "stackshot/service/canvas_migrate.py", "stackshot/registry/db.py")   # what a revert does not undo
@@ -105,7 +108,7 @@ def settings() -> dict:
            "state": Path(text("state_dir", STATE_DIR)), "token_file": text("token_file"), "alarm_to": words("alarm_to"), "alarm_cmd": text("alarm_cmd"),
            "db_paths": [*DB_PATHS, *words("db_paths")], "drill_allowed": raw.get("drill_allowed") is True,
            "url": f"{url.scheme}://{url.netloc.rsplit('@', 1)[-1]}" if url.scheme in ("http", "https") and named else "",
-           "auth_base": text("auth_base"), "ui_open": raw.get("ui_open") is True}
+           "auth_base": text("auth_base"), "ui_open": raw.get("ui_open") is True, "record_key_file": text("record_key_file", RECORD_KEY)}
     missing = [k for k in ("server_user", "checkout", "repo_url") if not cfg[k]]
     if missing:
         raise ValueError(f"{path} lacks {', '.join(missing)}")
@@ -167,15 +170,18 @@ def refusal(cfg: dict) -> str:
     paths = [cfg["file"], LIB, *(LIB / n for n in PROGRAM), state, state / "allow", *(state / "allow").glob("*"),
              *(p for p in (state / "stop", state / "live", state / "record.json", state / "mirror.git", state / "mirror.git/config", state / "mirror.git/hooks") if p.exists())]
     token = Path(cfg["token_file"]) if cfg["token_file"] else None
-    for path in [*paths, *([token] if token else [])]:
+    key = Path(cfg["record_key_file"])
+    key = key if key.exists() else None      # none: no deploy, as the record cannot be written
+    for path in [*paths, *([token] if token else []), *([key] if key else [])]:
         try:
             why = unsafe(path, owner)
         except OSError as e:
             why = f"{path} cannot be read ({type(e).__name__})"
         if why:
             return why
-    if token and token.stat().st_mode & 0o077:
-        return f"{token} is readable by others: chmod 600"
+    for secret in (token, key):
+        if secret and secret.stat().st_mode & 0o077:
+            return f"{secret} is readable by others: chmod 600"
     return ""
 
 
@@ -378,7 +384,7 @@ class Store:
     def __init__(self, folder: Path):
         self.folder, self.path = folder, folder / "record.json"
         self.stop, self.allow, self.live = folder / "stop", folder / "allow", folder / "live"
-        self.data = {"failed": [], "pending": None, "alarms": [], "told": []}
+        self.data = {"failed": [], "pending": None, "alarms": [], "told": [], "release": None, "result_sent": None, "sent": None, "held": ""}
         try:
             text = self.path.read_text()
         except FileNotFoundError:
@@ -445,6 +451,65 @@ def send(store: Store, cfg: dict) -> None:
         store.save()
 
 
+# ---------------------------------------------------------------- the server's release state record (stackshot/service/release_state.py), which a VM reads before it queues a change
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):      # the key goes to board_url and nowhere else
+        return None
+
+
+def write_state(cfg: dict, state: str, pr: int) -> str:
+    """One write of the record, by root itself with the deployer's key: why the server did not take it, "" when it did."""
+    url = urllib.parse.urlsplit(cfg["url"])
+    if url.scheme != "https" and url.hostname not in ("127.0.0.1", "localhost", "::1"):
+        return "board_url is not https"
+    try:
+        key = read(Path(cfg["record_key_file"])).strip()
+        if not key:
+            return f"{cfg['record_key_file']} holds no key"
+        ask = urllib.request.Request(f"{cfg['url']}/client/release-state", method="POST", data=json.dumps({"state": state, "pr": pr}).encode(),
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": SENDER})
+        with urllib.request.build_opener(NoRedirect).open(ask, timeout=30) as r:
+            return "" if r.status == 200 else f"the server answered {r.status}"
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        code = getattr(e, "code", None)
+        return f"the server answered {code}" if code else f"the server could not be asked ({type(e).__name__})"
+
+
+def say_state(store: Store, cfg: dict, state: str, pr: int) -> str:
+    """write_state, keeping what the server last took. After a write that failed nothing is taken for known, so the next report says it all again."""
+    why = write_state(cfg, state, pr)
+    store.data["sent"] = None if why else [state, pr]
+    store.save()
+    if why:
+        print(f"release state {state} not written: {why}", flush=True)
+    return why
+
+
+def report(store: Store, cfg: dict) -> None:
+    """Bring the server's record up to what the timer knows. While nothing may go on it (the stop switch, a release.sh hold or pause, a deploy not finished) that is `unclear` alone: a `good` or
+    `failed` reads as not paused, so no result is written until that is over. What is not taken is tried at the next tick; until then the record says what it said, which during a deploy is paused."""
+    result, sent = store.data["release"], store.data["sent"]
+    if store.stop.exists() or store.data["held"] or store.data["pending"]:
+        want = ["unclear", (result or sent or [None, 0])[1]]
+    else:
+        if result and result != store.data["result_sent"]:
+            if say_state(store, cfg, *result):
+                return
+            store.data["result_sent"] = result
+        want = result or (["unclear", sent[1]] if sent and sent[0] == "running" else None)
+    if want and want != store.data["sent"]:
+        say_state(store, cfg, *want)
+    else:
+        store.save()
+
+
+def pr_of(sha: str) -> int:
+    """The PR that the merge `sha` of main merged, 0 when it is none."""
+    m = re.match(r"Merge pull request #([0-9]+) ", du.git("log", "-1", "--format=%s", sha).stdout)
+    return int(m[1]) if m else 0
+
+
 def unreadable(folder: Path, cfg: dict, error: Exception) -> None:
     """The record cannot be trusted, so it is not written over: who has been told is a file of its own, gone once the record reads again."""
     text = f"[deploy-timer] {folder / 'record.json'} cannot be read ({type(error).__name__}): nothing is deployed until it is mended (or removed, which forgets the failed commits)."
@@ -455,6 +520,7 @@ def unreadable(folder: Path, cfg: dict, error: Exception) -> None:
         sent = []
     alarm = {"text": text, "sent": sent}
     deliver(alarm, cfg)
+    write_state(cfg, "unclear", 0)      # nothing is deployed, so nothing may be queued on the last result
     put(folder / "unreadable", json.dumps(alarm["sent"]))
 
 
@@ -858,7 +924,14 @@ def conclude(store: Store, cfg: dict, rc: int, said: str, at: str) -> str:
         put(store.live, (after if outcome == "live" else before) + "\n")
     if not keep:
         store.data["pending"] = None
+    if outcome == "live":
+        store.data["release"] = ["unclear" if state == "unknown" else "good", pr_of(after)]
+    elif state == "failed":
+        store.data["release"] = ["failed", pr_of(after)]
+    else:      # "stopped" with a live commit a board is not vouched for on
+        store.data["release"] = ["unclear", pr_of(after)]
     store.save()
+    report(store, cfg)
     du.record(store.folder, f"timer-{after[:12]}-{int(time.time())}", rc, said, {"by": SENDER, "from": before, "target": after, "db": db, "outcome": outcome, "to": at})
     print(f"{short}: {outcome}", flush=True)
     if outcome == "live" and state == "ok":
@@ -916,6 +989,7 @@ def interrupted(store: Store, cfg: dict, at: str, moves: str) -> None:
             store.alarm(key, f"{what}. The server is back at {before[:12]} and passed its checks.")
             store.data["pending"] = None
     unrecord(store, cfg, p)
+    store.data["release"] = ["failed", pr_of(after)]
     store.save()
     du.record(store.folder, f"timer-{after[:12]}-{int(time.time())}", 1, what, {"by": SENDER, "from": before, "target": after, "db": p["db"], "outcome": outcome, "to": at})
     print(f"{after[:12]}: {outcome}", flush=True)
@@ -963,6 +1037,7 @@ def step(store: Store, cfg: dict) -> str:
         return "the checkout cannot be looked at"
     store.data["told"] = [k for k in store.data["told"] if not k.startswith("look:")]      # a later failure is told again
     store.data["folder"] = look["folder"]
+    store.data["held"] = look["held"]
     store.save()
     if look["held"]:
         return look["held"]
@@ -1016,11 +1091,17 @@ def step(store: Store, cfg: dict) -> str:
         return why
     if store.stop.exists():
         return f"stopped: {read(store.stop).strip()}"
+    pr = pr_of(target)
+    why = say_state(store, cfg, "unclear", pr)      # before anything moves; the allow is kept when the server does not take it
+    if why:
+        store.alarm(f"record:{target}", f"{short} is not deployed: the release state record could not be written ({why}). Nothing moves until it can.")
+        return f"{short}: the release state record could not be written ({why})"
     drop_older(store, target)
     (store.allow / target).unlink()      # spent before anything moves: one allow, one try
     sync_folder(store.allow)
     store.data["pending"] = {"from": reported, "to": target, "db": bool(db), "folder": look["folder"], "moves": look["moves"]}
     store.save()
+    say_state(store, cfg, "running", pr)      # not taken: the record still says unclear
     r = server(cfg, "deploy", timeout=DEPLOY_TIMEOUT, folder=look["folder"], target=target, rollback="-" if db else reported, expect=reported, stop_file=str(store.stop))
     if "refused" in r:
         store.data["pending"] = None      # refused before anything moved
@@ -1050,6 +1131,8 @@ def tick() -> int:
         except (OSError, ValueError) as e:
             unreadable(folder, cfg, e)
             return 1
+        if (folder / "unreadable").exists():      # the server was told `unclear` meanwhile: say the last result again
+            store.data["sent"] = None
         (folder / "unreadable").unlink(missing_ok=True)
         send(store, cfg)
         try:
@@ -1058,6 +1141,7 @@ def tick() -> int:
             why = f"waiting: {e}"
             store.alarm(f"unread:{read(store.live).strip()}", f"GitHub cannot be read, so nothing is deployed until it can: {str(e)[:300]}")
         finally:
+            report(store, cfg)
             send(store, cfg)
     if why:
         print(printable(why))

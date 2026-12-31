@@ -405,10 +405,6 @@ upd(80, description="- A thing\n- 1. Open the page\n- Done when done")
 check("11 write: [model] guards = false skips it", "1. Open the page" in rd(80)["description"], None)
 GUARDS["guards"] = True
 SNAP11 = live_tools()
-check("11 text: update's and create's description call the description the item's background and send steps and commands to step",
-      all("the item's background" in SNAP11[k]["description"] and "never steps or commands for the owner" in SNAP11[k]["description"] for k in ("create", "update")), None)
-check("11 text: …update says which writes are refused and that the description is the background, never steps",
-      all(t_ in SNAP11["update"]["description"] for t_ in ("adds a numbered line (`1.`, `2)`) or a `! ` line outside a fenced block", "the description is the background, never steps", "him as mover, in his step, or with his decision in needs")), None)
 
 # ================================================================ 12. the owner's next lines pass the step's Windows-command check
 from stackshot.model import model_guards as mg
@@ -713,33 +709,14 @@ upd(16, step="In PowerShell: run the commands in your Next lines and say done", 
 upd(16, description="- A thing\n- It lives here\n- Done when done")
 check("14 legacy: …and rewriting the step lets the write through", rd(16)["description"].startswith("- A thing"), None)
 snap14 = live_tools()
-check("14 text: create's and update's description say a `! ` line in a Oliver: line of next is refused and give the ssh form; update's step text no longer teaches the pane form",
-      all("A `! ` line (a command typed into a pane) in a line that starts `the owner:`" in snap14[k]["description"] and "write it `In PowerShell: ssh -t box-a '<command>'`" in snap14[k]["description"] for k in ("create", "update"))
-      and "names the pane" not in snap14["update"]["description"] and "in ops-x's pane" not in snap14["update"]["description"] and "pane form" in snap14["update"]["description"], None)
+check("14 text: update's description no longer names a pane", "names the pane" not in snap14["update"]["description"] and "in ops-x's pane" not in snap14["update"]["description"], None)
 
 # ================================================================ 10. the tool text
 import inspect
 snap = live_tools()
 d = snap["update"]["description"]
-check("10 text: update's description says the step is a one-line summary with no command, where the commands go (a `Oliver:` line of next) and the refusals",
-      "step (update only; create sets no step): a ONE-LINE summary of what the person whose step it is does" in d and "never holds a command" in d and "next line that starts `the owner:`" in d and "Copy button" in d and "on a Windows machine, the default" in d and "ssh -t box-a '<command>'" in d
-      and "in ops-x's pane" not in d and "never a `! ` line, the pane form, which is refused in a step and in a next line that starts `the owner:`" in d and "the description holds a shell command" in d and "A step that carries a command" in d
-      and "points elsewhere" in d and "pointer_patterns" in d and "a step that names his Next line passes" in d and "[model] guards = false" in d, d[-2400:])
-check("10 text: …a backticked span with a space reads as a command, so a label goes in bold or quotes",
-      "a backticked span that reads as a shell command" in d and "A button or menu label is not a command: put it in bold or quotes, not backticks" in d, None)
-check("10 text: …a description write is judged only on the commands it adds, and a fence there counts only when tagged and is judged line by line",
-      "judged only on the commands it adds or changes" in d and "tagged sh, bash, shell, powershell, pwsh or console, and each command line of a tagged fence is judged" in d and "untagged fence holds pasted output" in d, None)
+check("10 text: update's description no longer teaches a pane", "in ops-x's pane" not in d, d[-2400:])
 check("10 text: create's description carries no step text (it sets no step)", "step (update only" not in snap["create"]["description"] and "Say where each command runs" not in snap["create"]["description"], None)
-check("10 text: …the description's own line sends a command to a `Oliver:` next line, and the step stays a summary", "never in the description or in the step" in snap["create"]["description"] and "see step below" in snap["create"]["description"] and "see step below" in snap["update"]["description"], None)
-check("12 text: create's and update's description say the Oliver next line gets the command check, naming `next line`",
-      "(or `AE:`, `オリバー:`) and asks him to run something" in snap["create"]["description"] and "gets the command check (where it runs, the ssh form) on create and update" in snap["create"]["description"]
-      and "only for the lines the call sets" in snap["create"]["description"] and "A line that only mentions a command" in snap["create"]["description"]
-      and "outside backticks or a fence after a run cue" in snap["update"]["description"], None)
-check("12 text: F2 and F7 are in the tool text: someone else running it is no cue, a bare command has a flag, path or quoted argument",
-      all("is not a cue" in snap[k]["description"] and "say go and I will run" in snap[k]["description"] for k in ("create", "update"))
-      and "A bare command with a flag, path or quoted argument" in snap["update"]["description"], None)
-check("10 text: …the description's own line sends a command to a `Oliver:` line of next, not to the step", "goes in a next line that starts `the owner:`, in backticks or a ``` block, never in the description or in the step" in snap["create"]["description"] and "see step below" in snap["update"]["description"], None)
-check("10 text: …and the your-step line of the states", "step=<one line, no command, of the single thing only" in snap["update"]["description"], None)
 
 # ================================================================ 15. [steps] owner_shell = "sala-shell": a command is bash as typed in sala's Shell, or ssh for another machine
 # The guards read the setting where they run, so the section flips it in the running config and puts it back; the tool text is built at import, so it is read from fresh processes on a config of each kind.
@@ -874,19 +851,18 @@ def text15(owner_shell, shell_name=None):
 named15, bare15, ps15, off15 = text15("sala-shell", "my-shell"), text15("sala-shell", ""), text15("powershell"), text15("")
 for k_ in ("create", "update"):
     dn_, db_ = named15["tools"][k_], bare15["tools"][k_]
-    check(f"15 text: {k_} says the command is as typed in sala's Shell, with its session's name from the config, the ssh form and no place line",
-          "as typed in sala's Shell (the session `my-shell`)" in dn_ and "`ssh <host> '<command>'`" in dn_ and "In PowerShell" not in dn_ and "Windows machine" not in dn_ and "where it runs, the ssh form" not in dn_ and ("never a `! ` line, the pane form" in dn_ or k_ == "create"), dn_[-1800:])
-    check(f"15 text: {k_} names no session when the config names none", "sala's Shell" in db_ and "(the session `" not in db_ and "my-shell" not in db_, db_[-1800:])
-    check(f"15 text: {k_} in the PowerShell and the default instance reads as before", "In PowerShell" in ps15["tools"][k_] and "sala's Shell" not in ps15["tools"][k_] and "sala's Shell" not in off15["tools"][k_], None)
-check("15 text: update carries the paste hint: Shift+Insert, not Ctrl+V", "Shift+Insert, not Ctrl+V" in named15["tools"]["update"] and "Shift+Insert" not in ps15["tools"]["update"] and "Shift+Insert" not in off15["tools"]["update"], None)
+    check(f"15 text: {k_} has no place line and names no other shell",
+          "In PowerShell" not in dn_ and "Windows machine" not in dn_ and "where it runs, the ssh form" not in dn_, dn_[-1800:])
+    check(f"15 text: {k_} names no session when the config names none", "(the session `" not in db_ and "my-shell" not in db_, db_[-1800:])
+    check(f"15 text: {k_} in the PowerShell and the default instance names no sala shell", "sala's Shell" not in ps15["tools"][k_] and "sala's Shell" not in off15["tools"][k_], None)
+check("15 text: the paste hint is in no PowerShell or default instance", "Shift+Insert" not in ps15["tools"]["update"] and "Shift+Insert" not in off15["tools"]["update"], None)
 check("15 text: the client's usage no longer teaches a step's command place in any mode (post state is retired: its line says so and has no @WHERE@), and leaves no placeholder behind",
       all("@WHERE@" not in u_ and "{OWNER}" not in u_ and "post state ...      retired:" in u_ and "--step" not in u_.split("post state ...")[1].split("\n  client.py ")[0] for u_ in (named15["usage"], bare15["usage"], ps15["usage"], off15["usage"]))
       and "sala's Shell" not in named15["usage"] and "Shift+Insert" not in named15["usage"], named15["usage"][named15["usage"].find("post state"):][:400])
 
 # ---- stage 5: a one-member board's tool text carries no word of members (the note appears only with several; tests/members_rules_scenario.py checks it with two)
-from stackshot.web.tools import text as _wt_text
-check("stage 5 text: with one member the members note is empty and no placeholder is left in the tools' text",
-      _wt_text._MEMBERS_NOTE == "" and "MEMBERS_NOTE" not in json.dumps(named15["tools"]) and "several members" not in json.dumps(named15["tools"]), None)
+check("stage 5 text: with one member no placeholder is left in the tools' text and no members note",
+      "MEMBERS_NOTE" not in json.dumps(named15["tools"]) and "several members" not in json.dumps(named15["tools"]), None)
 
 # ================================================================ 16. a value he pastes is a copy box, a name he clicks is no command
 from stackshot.web import home as _home16

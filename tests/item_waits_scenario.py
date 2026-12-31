@@ -54,7 +54,8 @@ def passes(name, f, *want):
 def refused_nw(name, i, f, *want, none=()):
     was = raw(i); refused(name, f, *want, none=none); check(name + " (nothing written)", raw(i) == was, None)
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
-from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model_guards as mg
+from stackshot.web import server  # noqa: F401 (imported for what it sets up)
+from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import model_guards as mg
 from stackshot.web.tools import get as _get_tool
 from stackshot.service import update as _update_svc
 from stackshot.router import router_live as _router_live
@@ -346,9 +347,9 @@ o_f = upd(9153, clear_after=True, wait_kind="relay", wait_event="news on board#6
 check("5 cleared: an id that moves from after to wait_event in one write is still waited on → no note", notes(o_f) == [] and "after" not in rd(9153)["metadata"] and rd(9153)["metadata"].get("wait_event") == "news on board#61 from the supplier", (notes(o_f), rd(9153)["metadata"]))
 
 # ================================================================ 6. the text agents learn it from
-desc_ = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
-check("text: update, create, get and complete teach the new rule", all(w in desc_["update"] for w in ("defers on another item in words", 'after=["<board name>#N"]', "Only the lines the call sets are checked"))
-      and "defers on another item in words" in desc_["create"] and "named in next:" in desc_["get"] and "names the closed item" in desc_["complete"], None)
+from stackshot.web.tools import get as _wt_get
+got_ = _wt_get.stackshot_get(BID(9153))
+check("text: get shows the live state of what next names", "named in next:" in got_, got_)
 
 
 # ================================================================ 7. a write that lifts a relay or cue wait names the mover's other items on one
@@ -382,8 +383,6 @@ n3 = cue_(o3)
 check("7 cue: at most 10 items are named, with the count of the rest", len(n3) == 1 and "has " + str(12) + " other open items" in n3[0] and n3[0].count(BID(92)) == 10 and "; 2 more" in n3[0], n3)
 item(9250, mover="home-stew", subject="[home] solo", needs=["external"], wait_kind="relay", wait_event="solo cue", until=FUT, next="home-stew: go")
 check("7 cue: no other item of the mover on a wait → no line", cue_(upd(9250, clear_wait=True, clear_needs=True, next="home-stew: go now")) == [], None)
-check("7 cue: the update text tells the caller to list all items on the cue first, then lift or rewrite each in the same turn",
-      "list every item of the same mover on that cue first, then lift or rewrite each one in the same turn" in desc_["update"].replace("\n", " "), None)
 
 
 print(("ok" if not fails else "FAILED") + f": item waits scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

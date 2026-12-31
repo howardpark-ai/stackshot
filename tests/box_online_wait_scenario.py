@@ -267,9 +267,8 @@ _cfg.CFG.pop("members")
 
 # ================================================================ the tool text
 tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
-check("tool text: create and update name box_online in the wait_event parameter and in the description (what it is for; an online or unknown machine is refused)",
-      all("box_online <machine>" in tools[n].parameters["properties"]["wait_event"]["description"] and "box_online <machine>" in tools[n].description for n in ("create", "update"))
-      and "unknown name is refused" in tools["update"].description, None)
+check("tool text: create and update name box_online in the wait_event parameter",
+      all("box_online <machine>" in tools[n].parameters["properties"]["wait_event"]["description"] for n in ("create", "update")), None)
 
 # ================================================================ a renamed machine
 # The table's id column (6th) and its other names (7th): box-b is now lab-b. The stored records, anchors and waits still say box-b.

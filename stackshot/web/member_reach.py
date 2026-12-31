@@ -56,17 +56,22 @@ PAGE_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
 VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 
 # All a VM's delivery key may call, each a POST of /client/<name> (web/delivery_gate.py refuses it everything else, and no other token is held by this list).
-DELIVERY_ROUTES: tuple[str, ...] = ("vm-github-tokens", "vm-release-autonomy", "review-verdicts")
+DELIVERY_ROUTES: tuple[str, ...] = ("vm-github-tokens", "vm-release-autonomy", "vm-release-state", "review-verdicts")
 DELIVERY_CLOSED = "Refused: this call is not open to a VM's delivery key."
 
 # All a reviewer's key may call (core/review_verdicts.py), held the same way.
 REVIEWER_ROUTES: tuple[str, ...] = ("review-verdict",)
 REVIEWER_CLOSED = "Refused: this call is not open to a reviewer's key."
 
+# All a deployer's key may call (service/release_state.py), held the same way.
+DEPLOYER_ROUTES: tuple[str, ...] = ("release-state",)
+DEPLOYER_CLOSED = "Refused: this call is not open to a deployer's key."
+
 # /client/vm-github-tokens and /client/vm-release-autonomy are not in VM_TOKEN_ROUTES: they are for a delivery key alone (service/vm_github.py).
 # Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App, and never to a member who is no admin,
 # so a key that names such a member is refused here even when it is the named one. /client/vm-release-autonomy, the same key's one read, is closed to such a member the same way.
 # Nor are /client/review-verdict and /client/review-verdicts: each is for one kind of key (service/review_verdicts.py). /review-verdicts/allow is listed: it answers the board's owner alone.
+# Nor are /client/release-state (the deployer's key alone) and /client/vm-release-state (a delivery key's read) (service/release_state.py).
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
     "/review-verdicts/allow",

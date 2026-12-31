@@ -762,16 +762,12 @@ check("8y: the router, an item of his named and no words: not held (to the build
 
 # ---- 6. the text
 docs = {p: (pathlib.Path(STACK) / "docs" / p).read_text() for p in ("router.md", "handoffs.md")}
-tt = (pathlib.Path(STACK) / "stackshot/web/tools/text/message.md").read_text()
 check("6a: docs/router.md says the router marks a pass only for a need of the person, and what goes where otherwise", "background agent" in docs["router.md"] and "_must_see" in docs["router.md"] and "is not marked" in docs["router.md"], "")
 check("6b: docs/handoffs.md says the router marks a pass to a front agent only for a real need of the person", "marked only for a real need" in docs["handoffs.md"], "")
-check("6d: the message tool's text says a marked message must name an open item of his and what happens when it names none", "an open item of his" in tt and "held for the agent's next turn and starts none" in tt, tt[:200])
 check("6e: docs/router.md says a session's message needs him only by naming an open item of his, by the message tool's reader", "names an open item of his" in docs["router.md"] and "`front_turn.his_items`" in docs["router.md"], "")
 check("6f: …that a notice that is no session's message keeps the decision-only reading, and that an item he asked the agent to tell him about counts", "does not widen to an item whose step is his" in docs["router.md"] and "(its `tell_him`)" in docs["router.md"]
       and "or whose step is his. An audit" not in docs["router.md"], "")
-check("6g: the docs and the message tool's text say both rules: the item must be named (an open item of his), and a sibling front agent's quoted words (Acked-by) hold it for the next turn", "The two rules compose" in docs["handoffs.md"] and "Acked-by" in docs["handoffs.md"]
-      and "an open item of his" in tt and "Acked-by" in tt and "has it held" in tt, "")
-check("6c: the message tool's text says what a front agent hears and where the rest goes", "background agent (none: held)" in tt and "marked or not, is held" in tt, tt[:200])
+check("6g: the docs say both rules compose: the item must be named, and a sibling front agent's quoted words (Acked-by) hold it for the next turn", "The two rules compose" in docs["handoffs.md"] and "Acked-by" in docs["handoffs.md"], "")
 
 # ---- 7. a refused message call is logged with its target, the refusal's kind and its text (service/messaging.py Refused, core/call_log.py, web/middleware.py _RefusalLog)
 import contextlib, io, types

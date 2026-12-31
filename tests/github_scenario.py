@@ -867,7 +867,6 @@ from stackshot.web import middleware as _wmw
 from stackshot.web.tools import complete as _wt_complete
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
-from stackshot.web.tools import notes as _wt_notes
 from stackshot.web.tools import text as _wt_text
 from stackshot.web.tools import update as _wt_update
 from stackshot.service import telling
@@ -1136,7 +1135,6 @@ refused("mirror on: a blank sender is no sender", lambda: _wt_update.stackshot_u
 refused("mirror on: a confirm without a sender is refused", lambda: _wt_complete.stackshot_confirm(g_ns), *HINT)
 refused("mirror on: a complete without a sender is refused", lambda: _wt_complete.stackshot_complete(g_ns, outcome="done", reason="it is in", description="- In"), *HINT)
 check("the refusals changed nothing: the file as it was, no job queued, nothing sent", f_ns.read_bytes() == before_ns and qlen() == 0 and len(F.log) == log_ns, (qlen(), F.log[log_ns:]))
-check("the tool descriptions say sender is required while the mirror is on", all(_wt_notes._SENDER_MIRROR.strip() in d for d in (_wt_update._UPDATE_DESC, _wt_complete._COMPLETE_DESC)))
 _wt_update.stackshot_update(g_ns, next="home-here: the sender's step", sender="home-here"); G.drain(GH, STORE, say=lambda s: None)
 check("with a sender the update goes through (a next line is not on the issue: no job, no call)", rd(g_ns[0], int(g_ns[1:]))["metadata"]["next"] == "home-here: the sender's step" and qlen() == 0 and len(F.log) == log_ns, (qlen(), F.log[log_ns:]))
 _wt_complete.stackshot_confirm(g_ns, sender="home-here")

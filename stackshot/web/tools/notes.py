@@ -42,7 +42,7 @@ from stackshot.waits import watchers as _watch
 from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _session_id
 from stackshot.web.tools import text as _wttext
-from stackshot.web.tools.text import _MODEL_PAGE, _T
+from stackshot.web.tools.text import _MODEL_PAGE
 from stackshot.model.item import is_open, meta_of
 
 _main_agent = None      # set by register: the server's own, looked up at each call
@@ -120,7 +120,6 @@ def _owner_param(tool: str, owner: str) -> str:
             + f"Say who moves the item with mover=, and who takes it after {_wttext._WHO}'s answer or step with then=. To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.)")
 
 
-_SENDER_MIRROR = _T.piece("SENDER_MIRROR")      # the sender rule's wording, read by the complete tool's text and a test
 
 
 def _sender_required(sender: str) -> None:

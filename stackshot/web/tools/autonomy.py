@@ -2,9 +2,7 @@
 There is no write tool: the file is edited by hand and committed in the data repo."""
 from __future__ import annotations
 
-from typing import Annotated
 
-from pydantic import Field
 
 from stackshot.core import autonomy as _autonomy
 from stackshot.web.auth import oauth as _oauth
@@ -13,8 +11,8 @@ from stackshot.web.tools.text import _lead, load_text, _READS
 _T = load_text("autonomy")
 
 
-def stackshot_autonomy(person: Annotated[str, Field(description=_T.param("person"))],
-                       kind: Annotated[str, Field(description=_T.param("kind"))] = "") -> str:
+def stackshot_autonomy(person: str,
+                       kind: str = "") -> str:
     _oauth._who()
     return answer(person, kind)
 

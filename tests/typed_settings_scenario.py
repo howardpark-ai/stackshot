@@ -301,6 +301,7 @@ COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios 
              ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"), ("web", "page_token"),   # optional, commented there
              ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch"),
              ("vm_github", "token_machines"), ("vm_github", "group"), ("vm_github", "delivery"),   # optional: with any of them left out, no VM is given a token
+             ("release_state", "key"),
              *(("review_verdicts", k) for k in ("key", "repos", "alert_to"))}   # optional: off until written
 for s in C.SETTINGS:
     if (s.table, s.key) not in COMMENTED:
