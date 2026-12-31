@@ -579,7 +579,7 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
     try:
         good = get("/").text; _wapp._board_home_drop(); r2.Board = _Boom
         rs = [get("/") for _ in range(5)]
-        check("a failed draw: one attempt for five requests, each served the last good copy (200)", _Boom.calls == 1 and all(x.status_code == 200 and x.text == good for x in rs), (_Boom.calls, [x.status_code for x in rs]))
+        check("a failed draw: one attempt for five requests, each served the last good copy (200), marked as not current", _Boom.calls == 1 and all(x.status_code == 200 and x.text == _rt_board._behind(good) for x in rs), (_Boom.calls, [x.status_code for x in rs]))
         _wapp._board_home_drop(); get("/")
         check("a drop (a write) during the back-off does not draw again", _Boom.calls == 1, _Boom.calls)
         _web_board_home._BOARD_HOME["failed"] -= _rt_board._BOARD_FAIL_BACKOFF_S + 1; get("/")
@@ -666,6 +666,74 @@ with _page_files.whole(TestClient(server.mcp.http_app(), base_url=BOARD)) as c:
             check("render-stamp while a draw holds the lock: answered at once, no second draw", r.status_code == 200 and time.time() - t0 < 5 and _Count.calls == n3, (r.status_code, _Count.calls, n3))
         finally:
             _rt_board._BOARD_HOME_LOCK.release()
+        def joined():
+            for t in threading.enumerate():
+                if t.name == "home-draw":
+                    t.join(10)
+        joined()
+        # a write by someone else: the held copy at once, marked, one draw behind it, then the new one unmarked; a person's own write and an old copy are drawn first
+        r2.Board = _Count; _web_board_home._BOARD_HOME.update(failed=0.0); _wapp._board_home_drop(); get("/"); joined()
+        n6 = _Count.calls; _wapp._board_home_drop(serve_behind=True); r2.Board = _Slow; gate.clear()
+        t0 = time.time(); rs = [get("/") for _ in range(3)]
+        check("after another's write the held copy is answered at once, marked as not current, and one draw starts", all(x.status_code == 200 and " data-behind class=\"old\" " in x.text for x in rs) and time.time() - t0 < 5 and _Count.calls == n6 + 1, (_Count.calls, n6))
+        gate.set(); joined(); r2.Board = _Count
+        r = get("/")
+        check("...and the next read takes the new draw, unmarked, with no other draw", " data-behind class=" not in r.text and _Count.calls == n6 + 1, _Count.calls)
+        _wapp._board_home_drop(serve_behind=True, writer=""); r = get("/")
+        check("after the reader's own write no copy from before it: drawn first", " data-behind class=" not in r.text and _Count.calls == n6 + 2, _Count.calls)
+        _web_board_home._BOARD_HOME.update(at=0.0, drawn=int(time.time() - _rt_board._BOARD_BEHIND_MAX_S - 5)); r = get("/")
+        check("a copy older than the limit is drawn first", " data-behind class=" not in r.text and _Count.calls == n6 + 3, _Count.calls)
+        # a server that keeps the homes ready: a copy is current while nothing changed, however old; a change marks it and draws it behind
+        from stackshot.web import home_inputs as _inputs_mod
+        try:
+            _rt_board._KEEPING.update(on=True, inputs=None); _rel2.keep_units()
+            _web_board_home._BOARD_HOME.update(failed=0.0); _wapp._board_home_drop(); get("/"); joined(); n7 = _Count.calls
+            check("two readings with nothing changed are the same value", _inputs_mod.signature() == _inputs_mod.signature())
+            _web_board_home._BOARD_HOME.update(at=time.time() - 250, drawn=int(time.time()) - 250, made=time.time() - 250)
+            r = get("/")
+            check("a quiet spell, nothing changed: the copy, unmarked, with no draw", " data-behind class=" not in r.text and _Count.calls == n7, (_Count.calls, n7))
+            item = next((T / "store/a").glob("*.json"))
+            os.utime(item, ns=(time.time_ns(), time.time_ns() + 1))
+            gate.clear(); r2.Board = _Slow
+            _rt_board._board_home_look()
+            r = get("/")
+            check("a file of the store written by another process: the held copy at once, marked, one draw queued", " data-behind class=\"old\" " in r.text and _Count.calls <= n7 + 1, (_Count.calls, n7))
+            gate.set(); joined(); r2.Board = _Count
+            r = get("/")
+            check("...and after that draw it is current again", " data-behind class=" not in r.text and _Count.calls == n7 + 1, (_Count.calls, n7))
+            # not every input is watched: a copy drawn longer ago than the limit is drawn again with no change seen
+            _web_board_home._BOARD_HOME["made"] = time.time() - _rt_board._REDRAW_S - 1
+            r = get("/"); joined()
+            check("a copy drawn longer ago than the limit: handed over marked, and drawn again behind", " data-behind class=" in r.text and " data-behind class=" not in get("/").text and _Count.calls == n7 + 2, (_Count.calls, n7))
+            # what one look costs: the CPU time of the reading on a store of 2,500 items and a page registry of the live size, printed for the CI log
+            from stackshot.core import store as _st
+            big = T / "look-cost"; (big / "a").mkdir(parents=True)
+            for i in range(2500):
+                (big / "a" / f"{i + 1}.json").write_text(json.dumps({"id": str(i + 1), "subject": "a made-up goal", "status": "open", "metadata": {"project": "projects/alpha"}}))
+            (big / "projects.json").write_text(json.dumps({"pages": {f"projects/made-up-{i}": {"name": f"made-up-{i}", "description": "x" * 450} for i in range(1000)}}))
+            was_store, _st.STORE = _st.STORE, big
+            try:
+                _inputs_mod.signature()
+                t0 = time.thread_time()
+                for _ in range(5):
+                    _inputs_mod.signature()
+                tick_ms = (time.thread_time() - t0) * 1000 / 5
+            finally:
+                _st.STORE = was_store
+            print(f"home look: {tick_ms:.1f} ms CPU a tick at 2500 items, {tick_ms / (_rt_board._LOOK_S * 10):.2f}% of a core at one tick each {_rt_board._LOOK_S:.0f} s", flush=True)
+        finally:
+            gate.set(); r2.Board = _Count
+            _rt_board._KEEPING.update(on=False, inputs=None); _rel2._KEEP.update(on=False, at=0.0, got=None)
+        check("a marked copy shows no answer form on its rows, its place kept", "body:has(#rendered[data-behind]) li.irow form.hanswer{visibility:hidden}" in get("/").text)
+        # the release units: a server that keeps them does not ask systemctl again inside a draw
+        asked, was = [], _rel2._run
+        _rel2._run = lambda argv: (asked.append(argv), "")[1]
+        try:
+            _rel2.keep_units(); _rel2._KEEP.update(at=0.0, got=None)
+            _rel2.release_starts(); _rel2.release_starts()
+            check("kept release units are asked for once, not by each draw", len(asked) == 1, asked)
+        finally:
+            _rel2._run = was; _rel2._KEEP.update(on=False, at=0.0, got=None)
         _web_board_home._BOARD_HOME["at"] = time.time()
         # a failing draw: polls within the back-off start no more than the one attempt
         _wapp._board_home_drop(); _web_board_home._BOARD_HOME["failed"] = 0.0; r2.Board = _Boom; _Boom.calls = 0

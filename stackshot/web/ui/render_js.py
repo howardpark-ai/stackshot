@@ -31,7 +31,7 @@ _AGE_FN = ("function fa(s,q){var m=Math.floor(Math.max(s,0)/60),k=m<60?'age.min'
 # The ages kept current in script: every [data-ts] (epoch seconds) is redrawn every 30 s, and the "rendered" line of the home page goes grey when its stamp is older than its limit. The home page and the all-boards page run it the same.
 _TICK_JS = ("function dur(s){var m=Math.floor(Math.max(s,0)/60);return m<60?m+'m':m<2880?Math.floor(m/60)+'h':Math.floor(m/1440)+'d'}" + _AGE_FN +
             "\nfunction tick(){var n=Date.now()/1000;document.querySelectorAll('[data-ts]').forEach(function(e){var s=n-(+e.getAttribute('data-ts'));var l=e.getAttribute('data-l');e.textContent=l?fl(l,s):fa(s,e.hasAttribute('data-q'))});\n\n"
-            "var g=document.getElementById('rendered'),gs=g&&g.querySelector('[data-ts]');if(gs)g.classList.toggle('old',n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))}\n"
+            "var g=document.getElementById('rendered'),gs=g&&g.querySelector('[data-ts]');if(gs)g.classList.toggle('old',g.hasAttribute('data-behind')||n-(+gs.getAttribute('data-ts'))>+g.getAttribute('data-stale'))}\n"
             "tick();setInterval(tick,30000);")
 _LACT_JS = ("function lact(){var n=Date.now()/1000;document.querySelectorAll('[data-at]').forEach(function(e){var s=n-(+e.getAttribute('data-at'));if(s<-%d)return;s=Math.max(s,0);var m=Math.floor(s/60),"
             "b=s>%d?'bad':s>=%d?'warn':'ok';e.setAttribute('data-b',b);"

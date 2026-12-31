@@ -725,7 +725,7 @@ def _publish() -> None:
     if PUBLISHER is not None:
         PUBLISHER()
         return
-    _board_home_drop()                         # the home is drawn per request: a write is on it at the next read, not at the publish
+    _board_home_drop(serve_behind=True)        # the home is drawn again: a held copy is handed over, marked, until the new one is ready
     if _ro.is_read_only():                  # no timer is started on a standby copy
         return
     with _PUB_LOCK:

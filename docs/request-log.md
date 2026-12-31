@@ -88,7 +88,7 @@ A page's answer to a signed-in GET or HEAD (2xx, HTML) carries a `Server-Timing`
 | `total` | The request inside the server, up to the start of the answer. |
 | `auth` | Reading and checking the sign-in and session cookies. |
 | `queue` | Waiting for a worker thread. |
-| `home` | The board home: the kept copy, the wait behind another draw of it, or a new draw. |
+| `home` | The board home: the kept copy (current, or marked as not current while it is drawn again behind), the wait behind a draw of the same copy, or a new draw. |
 | `load` | Reading the board from the store. |
 | `draw` | Drawing the page. |
 | `lists` | Sorting a board's open items into the home lists, for the all-boards page. Holds `classify`, `sort` and `stages`; `lists` less those three is time no part names. |

@@ -27,7 +27,7 @@ P.forEach(function(p){var k=p[0],o=p[1];if(V[k]===W[k])return;
 if(busy(o)){stuck=true;return}
 if(o.querySelector('details:not(.fold)[open]')){later=true;return}swap(o,p[2]);V[k]=W[k];did=true});
 if(!later&&!stuck){if(BM)BM.content=D.querySelector('meta[name="stackshot-blocks"]').content;var g=document.getElementById('rendered'),ng=D.getElementById('rendered'),c=B.querySelector('.c-down'),nc=D.querySelector('#conn .c-down');
-if(g&&ng)g.innerHTML=ng.innerHTML;if(c&&nc)c.textContent=nc.textContent;R=S;M.content=String(S)}
+if(g&&ng){g.innerHTML=ng.innerHTML;if(ng.hasAttribute('data-behind'))g.setAttribute('data-behind','');else g.removeAttribute('data-behind');g.classList.toggle('old',g.hasAttribute('data-behind'))}if(c&&nc)c.textContent=nc.textContent;R=S;M.content=String(S)}
 if(window.scrollY!==y)window.scrollTo(0,y);
 if(did)document.dispatchEvent(new Event('stackshot:swapped'));return stuck?'busy':later?'later':'done'}
 function update(ts){if(inflight)return inflight;
@@ -38,7 +38,7 @@ if(k==='fail')fallback(ts);else if(k==='old'){tried=ts;newer=true}else if(k==='b
 .then(function(){inflight=null},function(e){inflight=null;throw e});return inflight}
 function same(v){return typeof v==='string'&&!!SH&&!!BM&&v===SH.content+'|'+BM.content}
 function quiet(ts){var g=document.getElementById('rendered'),s=g&&g.querySelector('[data-ts]');R=ts;M.content=String(ts);newer=false;ss(KF,null);
-if(s){s.setAttribute('data-ts',String(ts));if(Date.now()/1000-ts<60)s.textContent=SST('age.now');g.className=g.className.replace(/(^|\s)old(?=\s|$)/g,'')}}
+if(s){g.removeAttribute('data-behind');s.setAttribute('data-ts',String(ts));if(Date.now()/1000-ts<60)s.textContent=SST('age.now');g.className=g.className.replace(/(^|\s)old(?=\s|$)/g,'')}}
 function seen(ts,v){if(!R||ts<=R){newer=false;ss(KF,null);return}
 if(same(v)){quiet(ts);return}
 document.dispatchEvent(new CustomEvent('stackshot:newer',{detail:ts}));

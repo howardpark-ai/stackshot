@@ -116,6 +116,18 @@ def _request_viewer(request) -> str:
         return ""
 
 
+def _writer(request) -> str:
+    """The viewer name a person's write is by, as `_request_viewer` names their reads: "" for one who reads the shared page."""
+    try:
+        if len(_members.members()) < 2:
+            return ""
+        p = _members.person_of_email(_signin._ui_email(request))
+        return p.name if p is not None else ""
+    except Exception as e:  # noqa: BLE001  — a writer that cannot be worked out: the shared page's readers wait for the draw
+        print(f"home writer not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 def _links_for(request) -> bool:
     """Whether this request is signed in as an admin of the instance whom its home viewer does not say so of (no viewer on a write, or an admin who is no member of this board): their session links stay."""
     try:
@@ -345,10 +357,9 @@ def _custom_route_ro(path, methods, **kw):
                     _i18n.reset_current(tok)
                     if persons:      # the person's next read of the rows shows it, so none drawn before is served (web/home_rows.py); however the handler ended
                         _home_rows.clear()
+                        _board_home_drop(serve_behind=True, writer=_writer(request))      # and their next read of the home waits for a draw of it; others get their copy marked meanwhile
                 with _timing.phase("post"):      # the rewrites of the drawn answer, gzip included
                     resp = _gzipped(request, _page_assets.externalize(request, _app_root.finish(_ui_renewed(request, _android_links(request, _member_menu(request, _panel_ordered(request, _fragment(request, _search_box(request, resp)))))), request, grant, cookie)))
-                if persons:      # the home is drawn again on its next read
-                    _board_home_drop()
                 return resp
             if request.method not in ("GET", "HEAD", "OPTIONS") or path in _RO_REFUSED_PATHS:
                 return PlainTextResponse(_ro.REFUSAL, status_code=503, headers={"Cache-Control": "no-store"})

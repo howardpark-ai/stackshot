@@ -39,8 +39,12 @@ from stackshot.web import app_root_session as _app_root_session
 from stackshot.web.routes import sessions_proxy as _sessions_proxy
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATHS, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
-from stackshot.web.board_home import _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, links_open as _links_open, use_links_open as _use_links_open, use_viewer as _use_viewer, viewer as _viewer
+from stackshot.web.ui import releasing as _releasing
+from stackshot.web.board_home import WAKE as _HOME_WAKE, slots as _home_slots, _BOARD_GEN_LOCK, _STREAMS, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, links_open as _links_open, use_links_open as _use_links_open, use_viewer as _use_viewer, viewer as _viewer
 from stackshot.core import timing as _timing
+from stackshot.core import members as _members
+from stackshot.model import model as _model
+from stackshot.web import home_inputs as _home_inputs, uiprefs as _uiprefs
 
 
 ZONE = _cfg.tz()
@@ -247,19 +251,28 @@ def _receivers_response():
 
 # ----------------------------------------------------------------------------- the board at the root
 # The board is drawn by the page renderers in ui/ (ui/render.py, ui/search.py, ui/runners.py), on request, from the store, behind the sign-in. The home is drawn on request and kept for
-# _BOARD_HOME_TTL_S, and dropped at once by a publish and by a write from a page of the board.
-_BOARD_HOME_LOCK = threading.Lock()         # one render at a time: a burst of requests after a drop makes one
+# _BOARD_HOME_TTL_S, or on a serving server until something it is drawn from changes (keep_ready; then handed over marked while it is drawn again: _board_home), and dropped at once by a publish and by a write from a page of the board.
+_BOARD_HOME_LOCK = threading.Lock()         # one draw behind the requests at a time
 _BOARD_HOME_TTL_S = 30.0
 _STAMP_HOLD_S = 25.0                        # how long /render-stamp?after= holds a request whose stamp has not moved
 _BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tried for this long: the last good copy (or the plain 503) is served meanwhile
+_BOARD_BEHIND_MAX_S = 300.0                # the oldest copy handed over while its new draw runs (from the start of its draw); an older one is drawn first
+_BEHIND_MARK = '<span id="rendered" data-behind class="old" '      # the "rendered ... ago" line of a copy that is not current: warn-coloured until the page takes a newer draw
+_KEEPING = {"on": False, "inputs": None}   # on: the server keeps the homes ready (keep_ready), and a copy is current while nothing it is drawn from changed. `inputs`: home_inputs.signature() as last read
+_LOOK_S = 5.0                              # how often what the home is drawn from is read; a write this server makes does not wait for it
+_KEEP_S = 12 * 3600.0                      # a home asked for this recently is drawn again at a change
+_KEEP_SLOTS = 8                            # and at most this many, the ones asked for last
+_RESTAMP_S = 60.0                          # a current copy older than this takes the time of this look as its "rendered" time
+_REDRAW_S = 300.0                          # the longest a copy counts as current on a server that keeps them: not every input is watched (home_inputs.py), so it is drawn again by then
+_REDRAW_AHEAD_S = 30.0                     # a kept copy is drawn again this long before that
 
 
 def _home_sig() -> tuple:
     """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited), the board's name in the header (a rename) and, for a Korean draw, the stored translations of item text; a change makes the held draws stale at once."""
-    return (_i18n.signature(), _bdm.site_title(), _translate.stamp(_i18n.current()))
+    return (_i18n.signature(), _bdm.site_title(), _translate.stamp(_i18n.current()), _links_open())
 
 
-def _board_home_draw_locked() -> dict[str, Any]:
+def _board_home_draw_locked(ahead: float = 0.0) -> dict[str, Any]:
     """Draw the root home if none is held or the held one is older than _BOARD_HOME_TTL_S, and no draw failed within _BOARD_FAIL_BACKOFF_S. The caller holds _BOARD_HOME_LOCK. Each language and viewer
     has its own kept draw (the request's: i18n.current() and board_home.viewer(); English with no viewer is _BOARD_HOME). → that draw's slot: the caller reads the page from it, never by a second look-up,
     since a viewer's slot can be dropped for room while the page is drawn."""
@@ -267,21 +280,35 @@ def _board_home_draw_locked() -> dict[str, Any]:
     who = _viewer()
     slot = _board_home_slot(_i18n.current(), who)
     sig = _home_sig()
-    if slot["html"] is not None and now - slot["at"] <= _BOARD_HOME_TTL_S and slot.get("sig") == sig:
+    if _board_home_current(slot, sig, ahead):
         return slot
     if now - slot["failed"] < _BOARD_FAIL_BACKOFF_S:
         return slot
     with _BOARD_GEN_LOCK:
         gen = slot["gen"]
+        seq = slot["seq"] = slot.get("seq", 0) + 1      # draws of one slot can overlap (a request's and the one behind): the one begun last is kept
     try:
         from stackshot.web.ui import render as r2
+        if _KEEPING["on"]:      # read before the draw: a change during it leaves the copy behind
+            _KEEPING["inputs"] = inputs = _home_inputs.signature()
+        else:
+            inputs = None
         page = _stamp_past(r2.Board(str(_store.STORE), **({"viewer": who} if who else {})).html(), slot["html"])
+        if seq < slot.get("kept", 0):
+            return slot
+        slot["kept"] = seq
         slot["drawn"] = int(now)
         slot["sig"] = sig
-        slot["html"] = page
+        slot["inputs"] = inputs
+        slot["made"] = now      # when it was drawn; `drawn` moves with a restamp
+        with _BOARD_GEN_LOCK:      # a restamp never writes the copy before over this one
+            slot["html"] = page
         slot["failed"] = 0.0
         with _BOARD_GEN_LOCK:                # a drop between the start of the draw and here is not overwritten: the next read draws again
             slot["at"] = now if slot["gen"] == gen else 0.0
+            if slot["gen"] == gen:
+                slot["hard"] = False
+                slot["changed"] = None
         _board_home_changed()                # the copy and its stamp are in the slot: a held /render-stamp reads them only now, never the stamp of the copy before
     except Exception as e:  # noqa: BLE001
         slot["failed"] = time.time()  # when it failed, not when it started: a slow failing draw still backs off
@@ -307,33 +334,162 @@ def _stamp_past(page: str, held: str | None) -> str:
 
 @_timing.timed("home")
 def _board_home() -> str | None:
-    """The root home page as HTML: the kept one while it is younger than _BOARD_HOME_TTL_S, else drawn now; the last good one if a draw fails (and for _BOARD_FAIL_BACKOFF_S after it, with no new draw); None before the first."""
-    with _BOARD_HOME_LOCK:
-        return _board_home_draw_locked()["html"]
+    """The root home page as HTML. A current copy is handed over as it is. One a write or its age has passed is handed over at once, marked as not current (_BEHIND_MARK), and drawn again behind: the open
+    page takes the new draw by itself. The request draws it itself when there is no copy to hand over: none yet, one older than _BOARD_BEHIND_MAX_S, one from before the reader's own write (or from before
+    a drop that asks for a draw), or one of other words or another board name. It waits then only for a request drawing the same copy, never for another viewer's or language's draw. The last good copy,
+    marked, if a draw fails (and for _BOARD_FAIL_BACKOFF_S after it, with no new draw); None before the first."""
+    slot = _board_home_slot(_i18n.current(), _viewer())
+    slot["ctx"], slot["used"] = (_i18n.current(), _viewer(), _links_open()), time.time()
+    sig, page = _home_sig(), slot["html"]
+    if _board_home_current(slot, sig):
+        return _board_home_restamped(slot)
+    if _board_home_behind_ok(slot, sig):
+        _board_home_kick()
+        return _behind(page)
+    with slot.setdefault("lock", threading.Lock()):
+        drawn = _board_home_draw_locked()
+    page = drawn["html"]
+    return page if page is None or _board_home_current(drawn, _home_sig()) else _behind(page)
 
 
-def _board_home_kick() -> None:
-    """Start one background draw of the root home when none is held or the held one is expired (and no draw failed within _BOARD_FAIL_BACKOFF_S). It never waits: with a draw already running (the
-    lock is taken) or nothing to draw it returns at once, so a burst of polls makes at most one thread."""
-    if not _BOARD_HOME_LOCK.acquire(blocking=False):
+def _board_home_current(slot: dict[str, Any], sig: tuple, ahead: float = 0.0) -> bool:
+    """Whether the slot's copy may be served as it is: drawn, not dropped by a write (`at` 0), under the same `sig`, and on a server that keeps the homes ready nothing it is
+    drawn from seen to change and drawn no longer ago than _REDRAW_S less `ahead`, or else no older than _BOARD_HOME_TTL_S."""
+    if slot["html"] is None or slot.get("sig") != sig or slot["at"] == 0.0:
+        return False
+    if _KEEPING["on"]:
+        return slot.get("inputs") == _KEEPING["inputs"] and time.time() - slot.get("made", 0.0) <= _REDRAW_S - ahead
+    return time.time() - slot["at"] <= _BOARD_HOME_TTL_S
+
+
+def _board_home_restamped(slot: dict[str, Any]) -> str:
+    """The current copy of `slot`, its "rendered" time brought to now once it is _RESTAMP_S old (a server that keeps the homes ready): it is what a draw now would show, and the page's own age rule would
+    otherwise show it as old. The stamp the poll reads moves with it, its version does not."""
+    page, now = slot["html"], int(time.time())
+    if not _KEEPING["on"] or now - slot["drawn"] <= _RESTAMP_S or (old := _stamp_in(page)) is None or old >= now:
+        return page
+    head, mark, tail = page.replace(f'<meta name="stackshot-rendered" content="{old}">', f'<meta name="stackshot-rendered" content="{now}">', 1).partition('<span id="rendered"')
+    stamped = head + mark + tail.replace(f'data-ts="{old}"', f'data-ts="{now}"', 1)
+    with _BOARD_GEN_LOCK:
+        if slot["html"] is not page:
+            return slot["html"]
+        slot["html"], slot["drawn"] = stamped, now
+    return stamped
+
+
+def _board_home_behind_ok(slot: dict[str, Any], sig: tuple) -> bool:
+    """Whether a copy that is not current may still be handed over, marked: behind for no longer than _BOARD_BEHIND_MAX_S (from the first change it lacks, else from its draw), not one a drop asks to be drawn first, and of the same words and board name (new translations of item text alone,
+    after a write that dropped it, do not hold a reader up)."""
+    kept, now = slot.get("sig"), time.time()
+    if slot["html"] is None or slot.get("hard") or kept is None:
+        return False
+    since = slot.get("changed") or (now if _KEEPING["on"] else slot["drawn"])      # with none noted yet on a server that keeps them, the change is younger than one look (_LOOK_S)
+    if now - since > _BOARD_BEHIND_MAX_S:
+        return False
+    return kept == sig or (slot["at"] == 0.0 and (kept[:2], kept[3:]) == (sig[:2], sig[3:]))
+
+
+def _behind(page: str) -> str:
+    """`page` with its "rendered ... ago" line marked: it is not current."""
+    return page.replace('<span id="rendered" ', _BEHIND_MARK, 1)
+
+
+def _board_home_kick(ahead: float = 0.0) -> None:
+    """Start one background draw of the root home when none is held or the held one is not current (and no draw failed within _BOARD_FAIL_BACKOFF_S). It never waits: one draw is queued for a slot at most,
+    and the queued draws run one at a time (_BOARD_HOME_LOCK), so a burst of polls makes at most one thread for each home."""
+    lang, who, links = _i18n.current(), _viewer(), _links_open()
+    slot = _board_home_slot(lang, who)
+    slot["ctx"], slot["used"] = (lang, who, links), time.time()
+    now = time.time()
+    if _board_home_current(slot, _home_sig(), ahead):
+        _board_home_restamped(slot)
         return
-    started = False
-    try:
-        now = time.time()
-        lang, who, links = _i18n.current(), _viewer(), _links_open()
-        slot = _board_home_slot(lang, who)
-        if (slot["html"] is None or now - slot["at"] > _BOARD_HOME_TTL_S or slot.get("sig") != _home_sig()) and now - slot["failed"] >= _BOARD_FAIL_BACKOFF_S:
-            def run() -> None:
-                try:
-                    with _i18n.use(lang), _use_viewer(who), _use_links_open(links):       # a new thread has no request language or viewer: the draw is the one asked for
-                        _board_home_draw_locked()
-                finally:
-                    _BOARD_HOME_LOCK.release()
-            threading.Thread(target=run, name="home-draw", daemon=True).start()
-            started = True
-    finally:
-        if not started:
+    if now - slot["failed"] < _BOARD_FAIL_BACKOFF_S:
+        return
+    with _BOARD_GEN_LOCK:
+        if slot.get("queued"):
+            return
+        slot["queued"] = True
+    held = _BOARD_HOME_LOCK.acquire(blocking=False)
+
+    def run() -> None:
+        if not held:
+            _BOARD_HOME_LOCK.acquire()
+        try:
+            with _i18n.use(lang), _use_viewer(who), _use_links_open(links):       # a new thread has no request language or viewer: the draw is the one asked for
+                _board_home_draw_locked(ahead)
+        finally:
+            slot["queued"] = False
             _BOARD_HOME_LOCK.release()
+            _board_home_changed()      # a drop during the draw: who waits looks again and may queue the next
+
+    try:
+        threading.Thread(target=run, name="home-draw", daemon=True).start()
+    except RuntimeError:      # no thread to be had: the next look tries again
+        slot["queued"] = False
+        if held:
+            _BOARD_HOME_LOCK.release()
+
+
+def _board_home_look() -> None:
+    """Read what the home is drawn from, and queue a draw of each home asked for lately that the reading leaves behind (one draw for a slot at most, one at a time over all: _board_home_kick)."""
+    inputs = _home_inputs.signature()
+    _KEEPING["inputs"] = inputs
+    now = time.time()
+    held = sorted((s for s in _home_slots() if s.get("ctx") and s["html"] is not None), key=lambda s: -s["used"])
+    kept = 0
+    for slot in held:      # every held copy notes its first change; the ones asked for lately are drawn
+        lang, who, links = slot["ctx"]
+        with _i18n.use(lang), _use_viewer(who), _use_links_open(links):
+            sig = _home_sig()
+            if _board_home_current(slot, sig, _REDRAW_AHEAD_S):
+                continue
+            if not _board_home_current(slot, sig):
+                slot["changed"] = slot.get("changed") or now
+            used = slot["used"]
+            if now - used > _KEEP_S or kept >= _KEEP_SLOTS:
+                continue
+            kept += 1
+            _board_home_kick(_REDRAW_AHEAD_S)
+            slot["used"] = used      # the server's own look is no reader's
+
+
+def _keep_looking() -> None:
+    while not _stopping.stopping():
+        _HOME_WAKE.wait(_LOOK_S)
+        time.sleep(0.5)      # writes close together cost one draw
+        _HOME_WAKE.clear()
+        try:
+            _board_home_look()
+        except Exception as e:  # noqa: BLE001  (a request still draws what it needs)
+            print(f"home not kept ready: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+
+def _first_copies() -> None:
+    """The shared page's copy, and on a board of several members each member's own, in the language they read."""
+    _board_home()
+    for p in _members.members():
+        who = _model.board_viewer(p.name)
+        if not who:
+            continue
+        with _i18n.use(_uiprefs.lang_of(p.emails[0] if p.emails else "")), _use_viewer(who), _use_links_open(False):
+            _board_home()
+
+
+def keep_ready() -> None:
+    """Called by the server before it serves, and returns at once: from here a copy is current while nothing it is drawn from is seen to change (at most _REDRAW_S), and a change is drawn behind the
+    readers. The first copies are drawn in a thread of their own; until a copy is there its request draws it (_board_home), and /healthz answers from the start."""
+    _KEEPING["on"] = True
+    _releasing.keep_units()
+
+    def first() -> None:
+        try:
+            _first_copies()
+        except Exception as e:  # noqa: BLE001
+            print(f"first copies: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+    threading.Thread(target=first, name="first-copies", daemon=True).start()
+    threading.Thread(target=_keep_looking, name="home-look", daemon=True).start()
 
 
 def _first_draw() -> None:
@@ -356,6 +512,7 @@ def _first_draw() -> None:
 
 def first_draw() -> None:
     """Start the first draw in a thread of its own and return at once: the server's start registers it in web/stopping.py AFTER_START, so it runs once the server answers."""
+    _releasing.keep_units()      # from here a draw does not wait for systemctl
     threading.Thread(target=_first_draw, name="first-draw", daemon=True).start()
 
 
@@ -477,8 +634,9 @@ def _home_stream(request: Request):
                 _board_home_kick()
             await _live.shared(("home-draw", _i18n.current(), _viewer(), _links_open()), 60.0, kick)
         ts, v = _board_home_stamp(), _board_home_version()
+        behind = not _board_home_current(_board_home_slot(_i18n.current(), _viewer()), _home_sig())      # a change of it is an event too: a page handed a marked copy clears its mark, the version unchanged or not
         key, extra = await panel_state(request)
-        return (v or ts, key), {**({"ts": ts, "v": v} if ts is not None else {}), **extra}
+        return (v or ts, key, behind), {**({"ts": ts, "v": v} if ts is not None else {}), **extra}
 
     return _live.stream(look, wake, lambda: _STREAMS.discard(mine))
 
