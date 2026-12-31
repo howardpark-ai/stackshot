@@ -1613,11 +1613,13 @@ with sync_playwright() as p:
         out.push({tag: el.tagName.toLowerCase(), id: el.id, cls: el.className, text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 20), vis: s.visibility === 'visible', inPanel: !!el.closest('#panel'),
           w: r.width, h: r.height, left: r.left, right: r.right, bw: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth], bs: [s.borderTopStyle, s.borderRightStyle, s.borderBottomStyle, s.borderLeftStyle],
           bc: s.borderTopColor, bg: s.backgroundColor, bgAlpha: alpha(s.backgroundColor), color: s.color, fs: s.fontSize, fw: s.fontWeight, radius: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius],
-          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), send: el.classList.contains('sendbtn'), attach: el.classList.contains('attach-btn'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
+          minh: s.minHeight, op: s.opacity, dis: el.disabled === true, ico: el.classList.contains('ico'), main: el.classList.contains('main'), done: el.classList.contains('done'), send: el.classList.contains('sendbtn'), attach: el.classList.contains('attach-btn'), pop: !!el.closest('.rpop'), on: el.classList.contains('on') || el.classList.contains('warn') || el.id === 'panel-open',
           sw: el.scrollWidth, cw: el.clientWidth, cardL: br ? br.left : null, cardR: br ? br.right : null, old: el.matches('.pri, .std, .qt, .sm, .xs')});
       }
       return {pOpen, vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, coarse: matchMedia('(pointer: coarse)').matches, line: col('var(--line)'), mut: col('var(--mut)'), fg: col('var(--fg)'), ibd: col('var(--ibd)'), accent: col('var(--acc)'), onAcc: col('var(--on-acc)'), btns: out};
     }"""
+    # a machine's Disable / Enable stand in what its line opens: each line with a button is opened, its buttons measured, and closed again
+    POPPED = "() => { const measure = " + BTNS.strip() + "; return [...document.querySelectorAll('.rtab tbody tr')].filter(tr => tr.querySelector('.rpop .b')).flatMap(tr => { const open = tr.querySelector('.rmb'); open.click(); const out = measure().btns.filter(b => b.pop); open.click(); return out; }); }"
     solid = lambda b: b["main"] or b["done"]      # the two accent-filled looks: the composer's Send (.b.main) and the Done chip (.b.done: a step's Done, a decision's Confirm)
     seen_btn = {"n": 0, "pages": set(), "states": set(), "labels": set(), "done_hover": 0, "send": 0, "clip_hover": 0}
     # the composer's Send arrow is drawn 30 px square; its press area is 44 px, so a tap 21.5 px from its middle, on all four sides, still lands on it
@@ -1635,6 +1637,7 @@ with sync_playwright() as p:
                 for step in (0, 1):
                     if step and pg.query_selector("#panel-open"): pg.click("#panel-open"); pg.mouse.move(w // 2, 400); pg.wait_for_timeout(450)
                     d = pg.evaluate(BTNS); st = "open" if d["pOpen"] else "closed"; tag = f"buttons {nm} {w} {scheme} panel {st}"
+                    d["btns"] += pg.evaluate(POPPED)
                     seen_btn["pages"].add(nm); seen_btn["states"].add((w, st)); seen_btn["labels"].update(b["text"] for b in d["btns"])
                     bt = d["btns"]; seen_btn["n"] += len(bt)
                     check(f"{tag}: the page has buttons and the pointer is {'coarse' if touch else 'fine'}", len(bt) >= 1 and d["coarse"] == touch, (len(bt), d["coarse"]))

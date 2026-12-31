@@ -65,6 +65,7 @@ def check(name, cond, got=None):
 
 try:
     from playwright.sync_api import sync_playwright
+    (T / "page.html").write_text(page, encoding="utf-8")
     with sync_playwright() as p:
         br = p.chromium.launch()
         for width in (1280, 390):
@@ -73,9 +74,15 @@ try:
             opacity = pg.evaluate("() => { let op = 1; for (let n = document.getElementById('rn-body'); n && n.nodeType === 1; n = n.parentElement) op *= parseFloat(getComputedStyle(n).opacity); return op; }")
             text = pg.inner_text("#rn-body")
             check(f"{width} px: the figures read five minutes ago are at full strength", opacity == 1, opacity)
-            check(f"{width} px: both runners are shown", "box-a-salamander" in text and "box-a-stackshot" in text, text)
             check(f"{width} px: no error's text on the page", "hourly cap (" not in text and "GitHub error" not in text and "read failed" not in text, text)
             pg.close()
+            # the runners of a machine are behind its line: a tap opens it (with the page's script, on a file of its own so that it has an address)
+            ctx = br.new_context(viewport={"width": width, "height": 900}, has_touch=True); pg = ctx.new_page(); pg.goto((T / "page.html").as_uri())
+            opened = pg.locator("#xp-rm-box-a")
+            was = opened.is_visible(); pg.locator("#xpb-rm-box-a").tap()
+            names = [n for n in ("box-a-salamander", "box-a-stackshot") if opened.get_by_text(n, exact=True).is_visible()]
+            check(f"{width} px: both runners are shown in what a tap on the machine's line opens", not was and names == ["box-a-salamander", "box-a-stackshot"], (was, names))
+            ctx.close()
         br.close()
 except ImportError:
     print("no playwright: run through tests/run-suite"); sys.exit(1)
