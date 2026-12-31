@@ -25,6 +25,10 @@ GitHub tests and merges; release.sh enqueues, deploys main and watches main's fu
 - `release.sh --merged N` releases a PR that is merged already and stops if it is not, so it never merges one.
 - Another repository: `release.sh --repo <dir> <command>` (--repo first) releases the checkout in \<dir> by its own release.toml, and stops, saying so in the PR's release log, when that file cannot be read or asks for a step the engine only does for its own repository (docs/development.md, Releases). Its unit runs a copy of this engine.
 
+## By hand
+
+`tools/deploy_by_hand.sh <ssh host> <40-hex commit>` deploys one commit on the server box. It refuses unless the `tests` run of the commit's push to main is green, and on the box it runs under the deploy lock: a commit of origin/main only, `DEPLOY_TO=<commit> ./deploy.sh`, then `/healthz`. When either fails and HEAD moved, it runs deploy.sh's rollback to the commit the box was on. The result and the live commit are one line, also added to `<state>/releases/deploy-by-hand.log`. A lost connection does not stop it.
+
 ## Commands
 
 ### `./release.sh <pr> [--recycle | --no-recycle]`
