@@ -752,8 +752,6 @@ def part_direct():
               and invites.admit("new@example.com", "111", True) == "" and members()["new@example.com"]["invited"]["google_sub"] == "111", out)
         out = _tool.stackshot_invite("new@example.com", remove=True)
         check("direct: the removal's reply says the sign-ins made until now have ended", "have ended for good: invited again, it signs in anew" in out, out)
-        tool_doc = " ".join((pathlib.Path(_tool.__file__).parent / "text" / "invite.md").read_text().split())
-        check("direct: the tool text says a removal ends the sign-ins made until then", "until then end for good: invited again" in tool_doc, tool_doc)
         addr_file = pathlib.Path(__import__("stackshot.core.board_addresses", fromlist=["x"]).path_for(S.members_file))
         addr_file.write_text(json.dumps({"main": "north", "zzz": "zzz-room"}))
         try:

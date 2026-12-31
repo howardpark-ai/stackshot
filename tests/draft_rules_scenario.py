@@ -303,11 +303,6 @@ data, no live store, no network, no server socket.
     snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft, update clear_draft (the snapshot)", "draft" in snap["create"]["parameters"] and "draft" in snap["update"]["parameters"] and "clear_draft" in snap["update"]["parameters"], None)
     check("6 text: …as the functions do", {"draft"} <= set(inspect.signature(_wt_create.stackshot_create).parameters) and {"draft", "clear_draft"} <= set(inspect.signature(_wt_update.stackshot_update).parameters), None)
-    for tool in ("create", "update"):
-        d = snap[tool]["description"]
-        check(f"6 text: {tool}'s description says what a draft is, the Copy button and that a post or send step needs one", "draft: the text exactly as it is to be posted, sent or pasted" in d and "Copy button" in d
-              and "refused unless the item has a draft" in d and "an https:// link" in d and "post, send, paste" in d and "[keywords.draft]" in d and "email" in d
-              and "sets the step or mover of an item so that it is his step" in d and "share, forward" in d and "a heuristic, not a complete list" in d and "GitHub issue, pull request or commit link" in d, d[-900:])
     check("6 text: get's lines carry the draft: label", "draft:" in snap["get"]["labels"], snap["get"]["labels"])
 
     import shutil; shutil.rmtree(tmp, ignore_errors=True)

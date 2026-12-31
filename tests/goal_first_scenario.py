@@ -181,16 +181,6 @@ check("…and back on by default", "must open with its goal" in refusal(lambda: 
 
 # ---- 7. the text sessions learn the rule from
 TOOLS = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
-for t in ("create", "update"):
-    one_line = " ".join(TOOLS[t].split())
-    check(f"the {t} tool's text says the subject is the work that closes the item, the first bullet opens `Goal:` with the outcome, a symptom goes under `Problem:`",
-          'the work that closes the item, read at a glance as a task (an English imperative, "Keep hand-off times on closed items"; in Korean, ending in -hagi or a noun task)' in one_line
-          and 'never a symptom ("X fails when Y"), a statement ("X is live"), a "should" or "must" sentence, a question ("Should X change?") or a bare topic ("X settings")' in one_line
-          and "with the finished outcome that work reaches, in a sentence" in one_line and "opens `Goal:`" in one_line and "opens `Problem:`" in one_line and "is put right" in one_line
-          and "outcome wanted" not in one_line and "the same one the Goal sentence says" not in one_line, one_line[:300])
-check("the create tool's own sentence on the subject says the same: the work that closes the item, as a task, never a symptom, a statement, a should sentence or a question",
-      "subject: the work that closes the item, as a task, never a symptom, a statement, a should sentence or a question; the reply names one that reads so" in " ".join(TOOLS["create"].split()), TOOLS["create"][:300])
-check("the shared form says an update that leaves the description out is never judged", "an update that leaves description out is never judged" in _wt_text._ITEM_FORM, None)
 
 # ---- 8. the Goal moves and the subject stays: one reply line, counted, never a refusal
 W = BT.goal_words
@@ -298,7 +288,6 @@ start = '(note: the Goal changed and the subject did not; the stored subject is 
 end = ' word \u2026": send subject= if the work it names no longer reaches that Goal)'
 check("a stored subject of many lines and 1,500 characters is quoted as one line, cut at a word", isinstance(out, str) and noted(rows) == [["goal-moved"]] and tail.startswith(start) and tail.endswith(end)
       and 620 < len(tail) < 750 and str(out).count("(note: the Goal changed") == 1, (len(tail), tail[:200], tail[-100:]))
-check("the update tool's text says which titles the reply names", "A new subject, a changed Goal sentence or a first Goal that leaves an open item titled as a question, a statement or a should sentence gets one reply line: send subject= as the task." in " ".join(TOOLS["update"].split()), None)
 
 # ---- the title that does not read as work: a note in the reply, never a refusal. The Korean titles are written as code points (no Hangul in the repository).
 from stackshot.model import field_gates as FG

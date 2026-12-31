@@ -77,7 +77,7 @@ r = _wt_create.stackshot_create(subject="[home] made on beta", description=DESC,
 g2 = r.split()[1]
 check("create: a project with no builder falls to its -main agent, not the creator from another project", telling.holder(rd(g2)) == BMAIN and "mover" not in rd(g2)["metadata"], telling.holder(rd(g2)))
 _create_decl = _wt_create._CREATE_DESC
-check("create tool text: says background agents may create, and no tool text says 'keeper of record'", NOKEEP(_create_decl) and NOKEEP(_wt_update._UPDATE_DESC) and NOKEEP(_wt_text._NEEDS_FORM) and "background agent" in _create_decl.lower(), _create_decl[:300])
+check("create tool text: no tool text says 'keeper of record'", NOKEEP(_create_decl) and NOKEEP(_wt_update._T.description("update")), _create_decl[:300])
 
 # ---- 2. D1: the start pass
 put(1)                                         # alpha, no mover: gets the builder

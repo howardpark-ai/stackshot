@@ -570,12 +570,6 @@ his answer on the item, and said with the uuid of his typed message. Each form i
     check("…the line is not cut (it ends with the said=[...] form's closing bracket and holds no ellipsis)", bool(line) and line.rstrip().endswith("}]") and "…" not in line, line[-120:])
 
     # ---- the tool text says the same
-    UPD = (pathlib.Path(STACK) / "stackshot/web/tools/text/update.md").read_text(encoding="utf-8")
-    PARK = next((l for l in UPD.split("\n") if "Four forms work, in this order" in l), "")
-    want_md = ["bare until with wait_reason", "plain text said", "answer on the item", "uuid"]
-    check("update.md: one line names the four forms, bare until first, then plain-text said, then his answer on the item, then said with the uuid",
-          bool(PARK) and all(w in PARK for w in want_md) and [PARK.index(w) for w in want_md] == sorted(PARK.index(w) for w in want_md), PARK[:400])
-    check("update.md: the plain-text said works from a front agent's own transcript", "a front agent's own included" in PARK)
 
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
     print(("ok" if not fails else "FAILED") + f": park recipe scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

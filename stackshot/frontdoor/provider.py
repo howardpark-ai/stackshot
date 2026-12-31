@@ -36,7 +36,7 @@ MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing di
 _ASKED = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a board name: the only text of a call's `board` that a log line keeps
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
-               "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too. An item id written <board>#N of another of your boards wins over this on get and get_file; a write is refused."}
+               "description": "Only on several boards, when the call names none."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 

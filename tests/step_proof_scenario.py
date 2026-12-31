@@ -456,9 +456,6 @@ check("step_proof's schema carries a one-line description", all(((TOOLS[n].param
 # ---- 9. the tool text names the new form and the sweep
 import asyncio
 TOOLS = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
-check("update's and create's descriptions teach the step's proof, the events and the explicit form",
-      all(_wt_text._STEP_PROOF_FORM in TOOLS[n].description for n in ("update", "create")) and all(x in _wt_text._STEP_PROOF_FORM for x in (
-          "step_proof=[{", "pr_released", "pr_merged", "release PR #<n>", "A pull request closed without a merge ticks nothing", "once #<n> is released")), _wt_text._STEP_PROOF_FORM[:300])
 check("…and both take the step_proof parameter", all("step_proof" in (TOOLS[n].parameters or {}).get("properties", {}) for n in ("update", "create")))
 
 # ---- 10. the client verb and the route

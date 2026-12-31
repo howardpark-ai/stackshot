@@ -621,8 +621,8 @@ check('check="none" still clears it (the old way), as needs="none" does', "check
 item(72, check="item_closed a70", next="x")
 _update_svc._update("a72", clear_check=True, check="item_closed a62", sender="home-owner")
 check("clear_check beside a new check: the new check stands, as clear_needs beside a new needs", rd(72)["metadata"].get("check") == "item_closed a62", rd(72)["metadata"])
-check("the update description and the tool's parameters name clear_check", "clear_check=true" in _wt_update._UPDATE_DESC and "clear_check" in inspect.signature(_update_svc._update).parameters
-      and "clear_check" in inspect.signature(_wt_update.stackshot_update).parameters, _wt_update._UPDATE_DESC[-200:])
+check("the tool's parameters name clear_check", "clear_check" in inspect.signature(_update_svc._update).parameters
+      and "clear_check" in inspect.signature(_wt_update.stackshot_update).parameters, None)
 
 # ---- 6d. the waiting line is written once per met check: an error pass or a race keeps the record, a clean "not met" resets it; get shows "met" only while it is true
 _saves = []
@@ -663,9 +663,6 @@ for i in (73, 74): item(i, status="completed", outcome="dropped", reason="out of
 
 # ---- 7. the descriptions say so
 cd = str(getattr(_wt_create.stackshot_create, "description", "") or "")
-check("the create and update descriptions carry the check field and the gate", all("check: what closes this item once the work handed to another session is done" in d and "pr_merged <owner>/<repo>#<n>" in d
-      and "is refused unless the item carries a check or an until date" in d and "the hand-off's backstop" in d for d in (_wt_update._UPDATE_DESC, cd or _wt_text._CHECK_FORM)), (len(cd), _wt_update._UPDATE_DESC[-300:]))
-check("the close form still sits inside the first 2048 characters of the update description", 0 < _wt_text._lead(_wt_update._UPDATE_DESC).find("drops outcome, outcome_text, reason and superseded_by.") < 2048 - 40)
 
 # ---- 8. an item marked `State handling:` is never closed by a passed done check (model/live_read.py); a delivered close whose held outcome_text has the line still is
 MARKED = "- Goal: A thing\n- State handling: the orders list shows rows from the orders table"

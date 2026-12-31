@@ -12,12 +12,11 @@ shrunk when it must be), the overview is made to fit, tiles follow only while th
 from __future__ import annotations
 
 import shlex
-from typing import Annotated, Any
+from typing import Any
 from urllib.parse import quote
 
 from fastmcp.exceptions import ToolError
 from fastmcp.utilities.types import Image
-from pydantic import Field
 
 from stackshot.core import imagetiles as _it
 from stackshot.core import instance as _inst
@@ -271,8 +270,8 @@ def read_file(item_id: str, file_id: str, region: str | None = None, overview_on
     return _note(name, size, kind, addr, f"over the {_memo.size_words(TEXT_MAX)} a session is given" if kind == "text" else "not text, so not shown")
 
 
-def stackshot_get_file(item_id: Annotated[str, Field(description=_T.param("item_id"))], file_id: Annotated[str, Field(description=_T.param("file_id"))],
-                       region: Annotated[str | None, Field(description=_T.param("region"))] = None, overview_only: Annotated[bool, Field(description=_T.param("overview_only"))] = False):
+def stackshot_get_file(item_id: str, file_id: str,
+                       region: str | None = None, overview_only: bool = False):
     _oauth._who()
     return read_file(item_id, file_id, region, overview_only)
 

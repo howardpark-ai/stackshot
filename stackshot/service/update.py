@@ -165,7 +165,7 @@ def _only_drops_sessions(was: dict[str, Any], after: dict[str, Any], after_open:
 @_faults.collected
 @_shell_links.on_write
 def update_unlocked(call: UpdateArgs) -> str:
-    """The update tool; its description is _UPDATE_DESC (+ _WAIT_FORM). The caller checks the identity (_who): the update and
+    """The update tool; its description is text/update.md. The caller checks the identity (_who): the update and
     complete tools do, the client API's recycle-due write is proved by its machine token instead."""
     inp = _update_input.read(call)      # the arguments as the write takes them; a value this write may change before it saves is a local from here on, everything else is read off `call`, which nothing changes
     call, given, close_extra, happened = inp.call, inp.given, inp.close_extra, inp.happened

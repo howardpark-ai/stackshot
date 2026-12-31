@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Annotated, Any
+from typing import Any
 
 from fastmcp.exceptions import ToolError
-from pydantic import Field
 
 from stackshot.anchors import anchors as _anc, machine_anchor as _ma
 from stackshot.core import access_log as _access, config as _cfg
@@ -34,10 +33,10 @@ _ANCHORS_DESC = (
 )
 
 
-def stackshot_anchors(project: Annotated[str, Field(description=_T.param("project"))],
-                      add: Annotated[list[str] | None, Field(description=_T.param("add"))] = None,
-                      items: Annotated[list[str] | None, Field(description=_T.param("items"))] = None,
-                      remove: Annotated[list[str] | None, Field(description=_T.param("remove"))] = None) -> str:
+def stackshot_anchors(project: str,
+                      add: list[str] | None = None,
+                      items: list[str] | None = None,
+                      remove: list[str] | None = None) -> str:
     return _anchors(project, add, items, remove, _oauth._who())
 
 

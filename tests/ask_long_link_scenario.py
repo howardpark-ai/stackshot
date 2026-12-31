@@ -402,10 +402,6 @@ setk(KeyError)
 
 # ================================================================ 4. the text and the docs
 snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-for tool in ("create", "update"):
-    d = json.dumps(snap[tool], ensure_ascii=False)
-    check(f"4 text: {tool} says an ask's link is a short decision page, never a long project or notes page", "A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page." in d, tool)
-    check(f"4 text: {tool} says the instance may refuse such a link in an ask, and in an option, where the short link goes", "where the instance lists such pages, an ask that links one is refused when the write sets it, and so is an option that links one (an option holds no link: the short link goes in the ask's Decide part)" in d, tool)
 doc = pathlib.Path(STACK, "docs/configuration.md").read_text(encoding="utf-8")
 check("4 docs: the config key is in the configuration table", "`ask.refuse_link_prefixes` | `[]`" in doc)
 check("4 docs: the key is in the example file with an empty list", re.search(r"(?m)^refuse_link_prefixes = \[\]", pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")) is not None)

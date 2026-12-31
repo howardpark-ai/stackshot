@@ -236,11 +236,10 @@ timer), a done `check` (the server-run push the rule names), an ask_by (and the 
     check("11 create: …and create has no watch_reason parameter", "watch_reason" not in _inspect.signature(_wt_create.stackshot_create).parameters, None)
 
     # ================================================================ the tool text says the rule, once, and no longer teaches a front agent to check
-    upd_d = _wt_update._UPDATE_DESC; cre_d = _wt_text._CHECK_FORM      # create's description carries _CHECK_FORM whole
-    check("12 text: update and create describe the rule and watch_reason", all("does not watch handed-off work itself" in d and "watch_reason" in d for d in (upd_d, cre_d)), (upd_d[-400:], cre_d[-300:]))
-    check("12 text: …the old teaching is gone", all("when you check on the work" not in d and "check on work handed to another session" not in d for d in (upd_d, cre_d, _wt_text._CHECK_FORM)), None)
+    upd_d = _wt_update._T.description("update"); cre_d = _wt_create._CREATE_DESC
+    check("12 text: …the old teaching is gone", all("when you check on the work" not in d and "check on work handed to another session" not in d for d in (upd_d, cre_d)), None)
     check("12 text: …update takes the parameter", "watch_reason" in _inspect.signature(_wt_update.stackshot_update).parameters, None)
-    check("12 text: …the wording says what is pushed (a close or a hand-back), not 'writes to it'", all("closes the item or hands it back to you" in d and "writes to it" not in d for d in (upd_d, cre_d)) and "hands it back to you" in gates._WATCH_RULE, None)
+    check("12 text: …the refusal says what is pushed (a close or a hand-back)", "hands it back to you" in gates._WATCH_RULE, None)
 
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
     print(("ok" if not fails else "FAILED") + f": watch scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -628,7 +628,6 @@ def build(
     busy_live,
     busy_read_at,
     fleet_names,
-    inbox_flag_minutes,
     message,
     anchor_release,
     watch_label,
@@ -695,7 +694,7 @@ def build(
     _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live, busy_read_at=busy_read_at)
     _tool_complete.register(mcp, sender_not_owner=sender_not_owner)
     _tool_sessions.register(mcp, fleet_names=fleet_names)
-    _tool_message.register(mcp, inbox_flag_minutes=inbox_flag_minutes, message=message)
+    _tool_message.register(mcp, message=message)
     _tool_route.register(mcp, anchor_release=anchor_release, watch_label=watch_label)
     _tool_anchors.register(mcp, evw_boxes=evw_boxes, machine_state=machine_state)
     _tool_rules.register(mcp)

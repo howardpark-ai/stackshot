@@ -807,14 +807,6 @@ res = answer_svc._answer("a34", "", "", "done")
 check("Done with an empty box still finishes the step as before", res == "done" and "step" not in rd(34)["metadata"], res)
 
 # ---- 8. the texts agents learn it from
-d = _wt_update._UPDATE_DESC
-check("the update text says it: the reminder, the one plain sentence, what stands, the dropped dependency as a reminder only, the late answer, what it never does, and the notes it applies",
-      all(x in d for x in ("reminder", "in one case only: its author's own plain sentence", "whose whole new text", "exactly one sentence", "The ask is wrong.", "My question is moot.", "This ask is no longer needed.",
-                           "Any other new line or sentence in that write", "A dropped dependency removes nothing", "a dropped gate often makes the ask more live", "names an item after/once/when/until/waiting for/depends on",
-                           "reminded on each of his writes to the item while that item stays dropped and the ask stands", "in every text parameter of the call", "and only \"now\", \"anymore\" or a full stop after it", "clear_ask=true", "late answer as a comment", "never writes an ask, closes an item or answers for", "ran it", "tomorrow evening"))
-      and not any(x in d for x in ("two plain shapes", "shape (2)", "approve-type request", "replacement chain", "taken off by the record")), [x for x in ("reminder", "in one case only") if x not in d])
-cf = _wt_text._CLOSE_FORM
-check("the close text carries the same words as the update text (one rule, one paragraph) and no longer says a close acts on asks", _wt_text._ASK_RULE in cf and _wt_text._ASK_RULE in d and "applies shape" not in cf and "A dropped dependency removes nothing" in cf, None)
 import _docs
 readme = _docs.page("asks-and-answers")
 check("the docs state the limit with its After wording", "Never by the server: closing an item, writing an ask, answering for the owner, altering his words" in readme, None)

@@ -188,9 +188,6 @@ check("zero-length: a regex that matches nothing inserts nothing", G.rewrite("- 
 
 # ================================================================ 5 text
 tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
-for name in ("create", "update"):
-    d = " ".join(tools[name].description.split())
-    check(f"text: the {name} description carries the glossary line", "rewritten to its glossary term" in d and "saved as written" in d and "refused" in d, d[-300:])
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": glossary words scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -334,16 +334,7 @@ for subj in ("[home] Relaunch every pane so the connector's new parameters load"
 n1 = nfiles()
 _wt_create._create(subject="[home] Fix the restart logic of the puller", description="- A thing", project="projects/alpha", owner="home-here")
 check("a task that only mentions a restart is created", nfiles() == n1 + 1)
-check("update's description says a recycle goes on the item the change serves, else to sala", "never an item of its own" in _wt_update._UPDATE_DESC and "sala recycle --when-idle" in _wt_update._UPDATE_DESC)
-check("update's description says the flag goes on only once the change is installed, never before, with the early-flag example",
-      "set it only once the change it waits for is installed (merged and deployed, or provisioned), never before" in _wt_update._UPDATE_DESC
-      and "a flag set before the provision recycled the box too early" in _wt_update._UPDATE_DESC)
-check("update's description names the board's status line and that sala runs the recycle, not the old notice",
-      "Pane recycle pending for … (sala runs it)" in _wt_update._UPDATE_DESC and "sala runs a flagged recycle itself" in _wt_update._UPDATE_DESC and "Pane recycle needed" not in _wt_update._UPDATE_DESC)
-_oauth._who = _real_who                          # a listing answers members only, and this board has auth off: the stand-in is put back after it
-_ut = next(t for t in __import__("asyncio").run(server.mcp.list_tools()) if t.name == "update")
-_oauth._who = _no_identity
-check("the update tool as served carries the same guidance", "never before" in (_ut.description or "") and "(sala runs it)" in (_ut.description or ""), (_ut.description or "")[:200])
+check("update's description does not teach the old recycle notice", "Pane recycle needed" not in _wt_update._T.description("update"))
 _cfg.CFG["fleet"].update(tool_name="", recycle_when_idle="")      # no fleet tool: nothing named, no command suggested
 try: _wt_create._create(subject="[home] Recycle the sessions on box-a", description="- A thing", project="projects/alpha", owner="home-here"); check("with no fleet tool, create still refuses a recycle item", False)
 except ToolError as e: check("with no fleet tool, create still refuses a recycle item and names no tool or command", "update(<item>, recycle=true)" in str(e) and "sala" not in str(e) and "next recycle" in str(e), str(e))

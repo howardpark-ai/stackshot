@@ -120,7 +120,6 @@ def _owner_param(tool: str, owner: str) -> str:
             + f"Say who moves the item with mover=, and who takes it after {_wttext._WHO}'s answer or step with then=. To name the front agent the item page leads with, use contact=<a front agent of the project>. The item model: {_MODEL_PAGE}.)")
 
 
-_SENDER_MIRROR = _T.piece("SENDER_MIRROR")      # the sender rule's wording, read by the complete tool's text and a test
 
 
 def _sender_required(sender: str) -> None:

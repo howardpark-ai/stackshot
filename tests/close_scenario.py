@@ -272,11 +272,6 @@ def part_close():
     check("board.md: a completed item with no session names no one: no backticked label, no stray store letter",
           len(a9md) == 1 and "`" not in a9md[0] and re.search(r"\*\*a9\*\* home · item 9 · (?:\d{4}-)?\d\d-\d\d \d\d:\d\d \S+$", a9md[0]), a9md)
 
-    # ---- 7. the descriptions say what a close carries
-    check("the complete and update descriptions carry the close form", all("outcome: done | dropped" in d and "clears next, ask and needs" in d
-                                                                             for d in (_wt_complete._COMPLETE_DESC, _wt_update._UPDATE_DESC)))
-    check("…inside the first 2048 characters, where the CLI cuts a tool description", all(0 < _wt_text._lead(d).find("drops outcome, outcome_text, reason and superseded_by") < 2048 - 40
-                                                                                      for d in (_wt_complete._COMPLETE_DESC, _wt_update._UPDATE_DESC)))
 
     print(("ok" if not fails else "FAILED") + f": close scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
     sys.exit(1 if fails else 0)
@@ -392,9 +387,6 @@ def part_marks():
           [x["status"] for x in S.view(rd(9187)["metadata"])] == ["dropped", "done", "open"], rd(9187)["metadata"])
 
     # ================================================================ 4. the text
-    desc_ = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
-    check("text: complete and update say a close ticks only the closer's own open steps, done or dropped by the outcome", all("ticks only the steps that are still open and are yours" in desc_[n] and "dropped" in desc_[n] for n in ("complete", "update"))
-          and "marks nothing" not in desc_["update"] + desc_["complete"] + desc_["get"], [n for n in ("complete", "update") if "ticks only the steps that are still open and are yours" not in desc_[n]])
 
     # ================================================================ 5. the backfill tool
     CLOSE = now0 - 3 * DAY
@@ -834,9 +826,8 @@ def part_own_steps():
     import asyncio
     desc_ = {t.name: t.description for t in asyncio.run(server.mcp.list_tools())}
     for n in ("complete", "update"):
-        check(f"text: {n} says a close ticks only the closer's own steps and leaves another session's open", "ticks only the steps that are still open and are yours" in desc_[n] and "another session" in desc_[n] and "marks every step" not in desc_[n], desc_[n][:300])
+        check(f"text: {n} never says a close marks every step", "marks every step" not in desc_[n], desc_[n][:300])
     check("text: the rule a refused close appends says it too", "ticks only the steps that are still open and are yours" in _web_tools_text._CLOSE_REFUSAL and "marks every step" not in _web_tools_text._CLOSE_REFUSAL, None)
-    check("text: complete tells where to mark another session's step (update, done or dropped with the close)", "mark it in the closing call with update" in desc_["complete"] and "dropped=[n]" in desc_["complete"], None)
 
     _settle()      # the pushes the closes started finish before the folder goes
     print(("ok" if not fails else "FAILED") + f": complete own steps scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

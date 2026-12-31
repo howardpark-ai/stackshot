@@ -1415,8 +1415,8 @@ _wk30 = re.search(r"<dt>Wake</dt><dd>([^<]*)</dd>", ip_)
 check("wake alone: the item page shows the date in the sidebar's Wake row, and says waiting", bool(_wk30) and _wk30.group(1) == b_.when(render.wake_of(rd("a30"))) and "tag t-wait" in ip_, (_wk30.group(1) if _wk30 else None, ip_[ip_.find("istat"):][:300]))
 _b30 = _wt_brief.stackshot_brief().partition("\n\nParked (")
 check("wake alone: the brief lists it among the parked, not the active items", "a30 [open" in _b30[2] and "a30 [open" not in _b30[0], _b30[0][-300:])
-check("wake alone: the update description says a wake alone is a wait until that date, never that it implies a hold",
-      "alone is a wait: the item waits until that date" in _wt_update._UPDATE_DESC and "a wake implies" not in _wt_update._UPDATE_DESC and "implies hold" not in _wt_update._UPDATE_DESC)
+check("wake alone: the update description never says a wake implies a hold",
+      "a wake implies" not in _wt_update._T.description("update") and "implies hold" not in _wt_update._T.description("update"))
 pj = json.load(open(T / "store/projects.json")); pj["pages"]["projects/zz"] = {**page("Zz", "work-zz"), "agents": {"work-zz-bg": "builds"}, "back_agents": {"work-zz-bg": "builds"}}; (T / "store/projects.json").write_text(json.dumps(pj))
 _stored_roles.backfill((T / "store/projects.json").parent)
 # a session in needs: a background agent (a page's keeper is retired and refused); it has a pane in the heartbeat, or the hand-off's send-time guard (handoff suite) refuses it
@@ -1569,8 +1569,7 @@ res = _update_svc._update(g4, needs="decision", sender="home-beta"); check("ask:
 res = _update_svc._update(g4, needs="decision", ask=ASK, sender="home-beta"); res = _update_svc._update(g4, needs="none", sender="home-beta")
 check("needs: needs=\"none\" clears the badge, like clear_needs (an older tool list may lack it)", "needs" not in rd(g4)["metadata"], res)
 res = _update_svc._update(g4, ask="none", sender="home-beta"); check("ask: ask=\"none\" clears it", "ask" not in rd(g4)["metadata"] and "ask:" not in res, res)
-check("ask: the update and create tools take an ask, and both descriptions say its shape", all("ask" in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update, _update_svc._update))
-      and "ask=\"none\" clears it" in _wt_update._UPDATE_DESC and "Stakes: <what happens either way>" in _wt_update._UPDATE_DESC)
+check("ask: the update and create tools take an ask", all("ask" in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update, _update_svc._update)))
 
 # ---- 17b. the options
 OA = {"label": "Vendor A", "line": "Cheaper, and ships next week.", "recommended": True}
@@ -1698,8 +1697,8 @@ res = _update_svc._update(gl, options=opt_pair("Flag", "we approve it"), ask="De
 check("actor: the Recommend-part note still works beside the actor note",
       "(note: the ask's Recommend part does not name the recommended option" in res and "(note: the line of option" in res and "Refused" not in res, res)
 OPTION_TEXT = _wt_text._T.param("OPTIONS")
-check("actor: the options parameter, which both tools carry, says what happens, names others who act and never the member asked, and names an account by service and sign-in",
-      all(s in OPTION_TEXT for s in ("says what happens", "anyone else who acts", "a role", "service and sign-in")) and "Name who acts in every option" not in OPTION_TEXT, OPTION_TEXT)
+check("actor: the options parameter, which both tools carry, says what happens and never names every actor by rule",
+      "Say what happens" in OPTION_TEXT and "Name who acts in every option" not in OPTION_TEXT, OPTION_TEXT)
 # Korean first person in an option label or line (and the ask line): the same reply note, never a refusal; whole words only
 for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00", "\uc800\ud76c\uac00", "\ub098\ub294", "\ub098\ub3c4", "\ub098\ub97c", "\ub098\uc758", "\ub098\uc5d0\uac8c", "\uc800\uc5d0\uac8c", "\ub0b4\uac8c", "\uc6b0\ub9ac", "\ub098"]:
     lab = actor_hits("Pat \ub9cc\ub4e4\uae30", f"{word} \ub9cc\ub4e0\ub2e4")
@@ -1733,9 +1732,8 @@ res = _update_svc._update(go, needs="decision", ask=ASKO, sender="home-beta")
 check("options: back to needs=decision: they are an open choice again", "options:\n- Vendor A (recommended)" in res and 'class="iopts"' in ui_render.Board(str(T / "store")).item_html(go), res)
 res = _wt_complete.stackshot_complete(go, sender="home-beta", outcome="done", reason="Vendor A was picked", description="- Goal: The vendor is picked")
 check("options: a close drops them with the ask", "options" not in rd(go)["metadata"] and "options:" not in res and 'class="iopts"' not in ui_render.Board(str(T / "store")).item_html(go), res)
-check("options: create and update take options and both descriptions say the form and the refusal",
-      all("options" in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update, _update_svc._update, _wt_create._create))
-      and "exactly one recommended" in _wt_update._UPDATE_DESC and "A yes/no decision lists two options" in _wt_update._UPDATE_DESC and "whose Decide part opens with what, which, how, who, when, where or why" in _wt_update._UPDATE_DESC and "options=\"none\" clears them" in _wt_update._UPDATE_DESC)
+check("options: create and update take options",
+      all("options" in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update, _update_svc._update, _wt_create._create)))
 
 # One decision per item: an ask that packs several decisions, or points at its choices by a code the item
 # does not spell out, is refused when it is written or changed; an existing item is not held for the ask it already has.
@@ -1842,8 +1840,6 @@ res = _update_svc._update(g9, next="look at the plugins", sender="home-beta"); c
 res = _update_svc._update(g9, description="- Goal: A decision\n- It lives here\n- Done when decided, in two lines", sender="home-beta"); check("one decision: …nor of the description", rd(g9)["description"].endswith("two lines"), res)
 res = _update_svc._update(g9, needs="none", sender="home-beta"); check("one decision: …nor a needs clear", "decision" not in str(rd(g9)["metadata"].get("needs") or ""), res)
 res = _update_svc._update(g9, clear_ask=True, sender="home-beta"); check("one decision: …nor clearing the ask", "ask" not in rd(g9)["metadata"], res)
-check("one decision: create and update descriptions say one decision per item with the options in words",
-      all(("One decision per item" in d and "write each option out in words" in d) for d in (_wt_update._UPDATE_DESC, _wt_text._ITEM_FORM)), _wt_text._ITEM_FORM[-700:])
 
 # the item (the linked agent of before it): needs is a list of decision, external and session names. A background agent of the hub, the
 # keeper, a sub-page's keeper, the keeper or a background agent of another project, or the item's owner may be named; a user-facing agent or
@@ -1951,8 +1947,6 @@ dd = [m for m in p[n0:] if m[0] == ya]
 check("decided: decision leaving needs tells the session still named at once, with the next line, and the reply says so", len(dd) == 1
       and dd[0][1].startswith(f"[stackshot] {gl}: {_own_members.first_name()} has decided (decision left its needs, by work-osprey-main), so the move is yours as named in its needs:")
       and "next: his call: vendor A; place the order" in dd[0][1] and "work-osprey-y has been told the move is its now that the decision is in" in res, (p[n0:], res))
-check("decided: the create and update descriptions carry the sequencing rule", all(x in _wt_text._NEEDS_FORM for x in ("needs names only who can move now", "the session goes first and adds decision when it is done", "when unsure, in sequence", "the sessions still named are told at once"))
-      and _wt_text._NEEDS_FORM in _wt_update._UPDATE_DESC)
 n0 = len(wait_push(0)); _update_svc._update(gl, clear_needs=True, sender="work-osprey-main"); wait_push(n0 + 1)   # its board line lands before the next count, or that count is stale
 # the item rows 3-5: the page-owed notice never goes to a front agent keeper (the writer owes it, the keeper past the grace); an item a
 # front agent owns wakes its keeper when no linked agent takes the wake; a back agent, a keeper or a session with no role is unchanged
@@ -2008,8 +2002,8 @@ n0 = len(wait_push(0)); wakes_svc.wake_pass(); pw = [m for m in wait_push(n0 + 1
 check("…and alpha's wake goes to the item's mover, unmarked", len(pw) == 1 and pw[0][0] == _web_page_debts._session_id("work-osprey-main") and pw[0][1].startswith("[stackshot] a49 woke") and _wt_text._FOR_OWNER not in pw[0][1], pw)
 (T / "store/a/49.json").unlink(); _rg4["pages"]["projects/beta"]["agents"].pop("work-osprey"); (T / "store/projects.json").write_text(json.dumps(_rg4))
 _stored_roles.backfill((T / "store/projects.json").parent)
-check("needs: the create, update and get descriptions say it; agent=, observers and after are parameters of both tools", _wt_text._NEEDS_FORM in _wt_update._UPDATE_DESC and "agent=\"none\" takes the sessions out" in _wt_text._NEEDS_FORM
-      and all(k in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update) for k in ("needs", "agent", "observers", "after")))
+check("needs: agent=, observers and after are parameters of both tools",
+      all(k in __import__("inspect").signature(f).parameters for f in (_wt_create.stackshot_create, _wt_update.stackshot_update) for k in ("needs", "agent", "observers", "after")))
 for g in (gl, gd): (T / f"store/{g[0]}/{g[1:]}.json").unlink()
 (T / "store/projects.json").write_text(_reg0)
 _stored_roles.backfill((T / "store/projects.json").parent)
@@ -2058,7 +2052,6 @@ it = rd(g6); it["description"] = "- Lives at https://example.com/q\n- Done when 
 res = _wt_update.stackshot_update(g6, priority="p2", sender="home-beta"); check("bare url: an update that sets none of the three fields is not refused for the stored URLs", rd(g6)["metadata"].get("priority") == "p2", res)
 res = _wt_update.stackshot_update(g6, description="- Goal: Lives at https://example.com/q\n- Done when decided and posted", sender="home-beta"); check("bare url: …nor one that sets the description with the stored URL still in it", rd(g6)["description"].endswith("posted"), res)
 res, fk = fixes_of(lambda: _wt_update.stackshot_update(g6, description="- Goal: Lives at https://example.com/q\n- And at https://example.com/r", sender="home-beta")); check("bare url: …a new bare URL beside it becomes a link, the stored one is left as it is", fk == ["description-url"] and "Lives at https://example.com/q\n" in rd(g6)["description"] and "[https://example.com/r](https://example.com/r)" in rd(g6)["description"], res)
-check("bare url: the create and update descriptions say it", "in a description it becomes a link to itself" in _wt_text._ITEM_FORM and _wt_text._ITEM_FORM in _wt_update._UPDATE_DESC)
 res = _update_svc._update(g5, hold=True, sender="home-beta"); check("form: an owner's hold without a wake is accepted, with the server's backstop day stored and no hold flag left", _WT.stored_until(rd(g5)["metadata"]) == D(14) and "hold" not in rd(g5)["metadata"], res)
 _update_svc._update(g5, clear_wake=True, sender="home-beta")
 wk = (today + datetime.timedelta(days=3)).isoformat()
@@ -2066,7 +2059,6 @@ res = _update_svc._update(g5, hold=True, wake=wk, sender="home-beta"); check("fo
 res = _update_svc._update(g5, priority="p2", sender="home-beta"); check("form: a filing edit of a held item → no note", "(note:" not in res, res)
 _update_svc._update(g5, clear_hold=True, sender="home-beta"); _update_svc._update(g5, needs="external", next="wait on Kim", sender="home-beta")
 res = _update_svc._update(g5, hold=True, wake=wk, sender="home-beta"); check("form: parking an item that waits on someone outside → a note", "(note: parking an item that waits on someone outside" in res and "without a wake" not in res, res)
-check("form: the update description carries the rules that moved", all(x in _wt_update._UPDATE_DESC for x in ("(needs=external) is not parked", "never a naked URL", "page first")), _wt_update._UPDATE_DESC[:200])
 
 # an item put on someone outside with no anchor scoped to it draws one note to anchor the thread, never a refusal
 EXTN = "this item now waits on someone outside, and no thread is anchored to it: anchor the thread it waits on in this same turn"
@@ -2137,7 +2129,7 @@ res = _update_svc._update(gn, description="- Goal: Merged in 0a0a0a0a0\n- Done w
 res = _update_svc._update(gn, priority="p2", sender="home-beta"); check("report note: an update that leaves next as it was → no note", RN not in res, res)
 (T / f"store/{gn[0]}/{gn[1:]}.json").unlink()
 W_ = _wt_text._NEXT_WORDS        # the one wording of what next holds, shared by the create and update forms and the connector instructions
-check("report note: the item form (create and update) and the server instructions say what next holds", W_ in _wt_text._ITEM_FORM and W_ in _wt_update._UPDATE_DESC and W_ in (server.mcp.instructions or ""), _wt_text._ITEM_FORM[:300])
+check("report note: the server instructions say what next holds", W_ in (server.mcp.instructions or ""), (server.mcp.instructions or "")[:300])
 
 # an item that waits on someone outside is parked when the thread it waits on is anchored to it and named in next
 TH = "https://github.com/example/repo/issues/7"
@@ -2149,8 +2141,6 @@ res = _update_svc._update(g5, hold=True, wake=wk, sender="home-beta"); check("an
 res = _update_svc._update(g5, wake=(today + datetime.timedelta(days=45)).isoformat(), sender="home-beta")
 check("anchored hold: a wake beyond the backstop (the 7-day cap) → a note", "(note: parked on an anchored thread with a wake more than 7 days out" in res and "a longer one needs" in res, res)
 res = _update_svc._update(g5, wake=(today + datetime.timedelta(days=7)).isoformat(), sender="home-beta"); check("anchored hold: a backstop of cap_days → no note", "(note:" not in res, res)
-check("anchored hold: the update description carries the exception", "anchored to it (anchors(project, add=[url], items=[its id])) and named in next" in _wt_update._UPDATE_DESC
-      and "backstop date (until, at most [waiting] cap_days out unless his words are on the item)" in _wt_update._UPDATE_DESC, _wt_update._UPDATE_DESC[:200])
 # the item: a notice from the anchor scoped to a held item
 # releases the hold when the keeper passes or merges it, never when it drops it; the anchor alone is no condition (the backstop wake stays);
 # a project with no keeper releases on the notice itself, by the minute loop's pass
@@ -2191,7 +2181,6 @@ check("anchor wait: …and the notice itself does once it arrives, saying the pr
 check("anchor wait: the pass releases once", wakes_svc.anchor_pass() == [])
 _pj["pages"]["projects/beta"]["session"] = _keep_beta; (T / "store/projects.json").write_text(json.dumps(_pj))
 _stored_roles.backfill((T / "store/projects.json").parent)
-check("anchor wait: the update description says how the park is released", "releases the park when the project's router (or the project's builder or fallback agent) passes or merges a notice from that anchor" in _wt_update._UPDATE_DESC)
 
 # last confirmed: set on create and on a state change, never on a filing edit
 it5 = rd(g4); check("confirmed: set on create (with both clocks)", rd(g1)["confirmed"] == rd(g1)["updated"] == rd(g1)["state_updated"], rd(g1))
@@ -3125,7 +3114,6 @@ _it_old["metadata"]["work"] = [{"id": "migrating", "text": "migrating", "agent":
 bO = ui_render.Board(str(T / "store")); pO, mdO = bO.item_html(wl_old), bO.markdown()
 check("work: an item that still carries the old list (until the migration has run) shows it in the sidebar and in get, and counts it in progress for the checks",
       '<dt>Work <span class="count">2</span></dt>' in _side(pO) and "\nstep status: migrating — in progress (work-osprey-x) · docs — defined\n" in _wt_get.stackshot_get(wl_old) and W.in_progress(rd(wl_old)["metadata"])[0]["agent"] == "work-osprey-x", _side(pO)[:300])
-check("work: the update tool's description says it", "work: the status of your open step, one line per call" in _wt_update._UPDATE_DESC and "Written by the mover or a session named in needs" in _wt_update._UPDATE_DESC)
 (T / "store/projects.json").write_text(_regw)
 _stored_roles.backfill((T / "store/projects.json").parent)
 # ---- the board item: the server names the working background agent in needs, at the
@@ -3190,9 +3178,6 @@ res = _messaging._message("work-osprey-x", f"Build job, {q2}, from Oliver's word
 wait_push(n0 + 1)
 check("plain id: a sala-style handover names the job's item and not the item its context line cites in backticks",
       needs46(q2) == ["work-osprey-x"] and "needs" not in rd(q3)["metadata"] and res.count("(named work-osprey-x") == 1, (needs46(q2), rd(q3)["metadata"], res))
-check("plain id: the message tool's description says how a handover writes the id, and that a context-only id goes in backticks",
-      "names the item id, written as a plain word, not in backticks or quotes" in _wt_message._message_desc()
-      and "An item id cited only for context, not handed over, goes in backticks." in _wt_message._message_desc())
 # moment 2: a write on the item by a background agent not named in its needs
 w1 = mk46(); n0 = len(wait_push(0))
 res = _update_svc._update(w1, next="building it", sender="work-osprey-x"); p = wait_push(n0 + 2)

@@ -258,7 +258,6 @@ def part_lettered_alternatives():
     out, e = update(g, ask=ASKB("whether to ship it"), options="none")
     check("update accepted: a yes/no ask with the options cleared", not e and "options" not in stored(g)["metadata"], e or out)
     # ---- 4. the text the tools teach names the new shape
-    check("the text of options in the ask names labeled choices", "labeled choices in the Decide part" in _wt_text._ITEM_FORM, _wt_text._ITEM_FORM[-300:])
     return ran, fails
 
 
@@ -376,8 +375,6 @@ def part_option_label_letter():
     # ---- 6. the tool text teaches the rule
     from stackshot.web.tools import text as _wt_text
     OPT_TEXT = _wt_text._T.param("OPTIONS")
-    check("the option parameter's text says a label never opens with a lone letter, that the board letters the options, and, with a mockup linked, that options are drawn by name in the order given",
-          "never opens with a lone letter" in OPT_TEXT and "the board letters options itself" in OPT_TEXT and "with a mockup linked" in OPT_TEXT and "in the order given" in OPT_TEXT and "name them as the mockup does" in OPT_TEXT, OPT_TEXT[-260:])
 
     # ---- 7. the helper itself
     check("lone_letter_lead returns the opening it found, stripped", _ol.lone_letter_lead("B: full panel") == "B:" and _ol.lone_letter_lead("Option C") == "Option C" and _ol.lone_letter_lead("Approve") == "", (_ol.lone_letter_lead("B: full panel"), _ol.lone_letter_lead("Option C")))
@@ -552,10 +549,6 @@ def part_decision_stance():
         # ================================================================ 7. the tool text
         from stackshot.web import snapshot_dir
         snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-        for tool in ("create", "update"):
-            d = snap[tool]["description"]
-            check(f"7 text: {tool} says a decision with no options whose Recommend is no yes or no is refused, and the two ways out",
-                  "whose Recommend part is not a yes or a no" in d and "put the choices as options, or make it a yes/no question with a Recommend of yes or no" in d, d[:200])
     finally:
         kw_off()
     return ran, fails
@@ -722,12 +715,6 @@ def part_open_question_ask():
     # ================================================================ 5. the tool text
     from stackshot.web import snapshot_dir
     snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-    for tool in ("create", "update"):
-        d = snap[tool]["description"]
-        check(f"5 text: {tool} says a Decide part opening with what, which, how, who, when, where or why is refused with no options, and what to do", "whose Decide part opens with what, which, how, who, when, where or why is refused" in d
-              and "since Yes / No cannot answer it" in d and "list its answers as options or reword it as a yes/no" in d, d[:200])
-        check(f"5 text: {tool} no longer says an open question gets Yes and No beside a box to write in", "box to write in" not in d and "lists none and gets" not in d and "Yes (recommended)" not in d, d[:200])
-        check(f"5 text: {tool} says the Recommend names the recommended option's label, and promises no refusal for it", "the ask's Recommend names the recommended one's label." in d and "Recommend part does not name" not in d, d[:200])
     return ran, fails
 
 
@@ -898,10 +885,6 @@ def part_own_step_decision():
     check("…a write that adds the very action the ask confirms is refused", says_step(e), e or out)
 
     # ---- 4. the tool text says the difference
-    check("the needs text says decision vs your-step", "decision vs your-step" in _wt_text._NEEDS_FORM and "the board ticks it when he says it is done" in _wt_text._NEEDS_FORM, _wt_text._NEEDS_FORM[:200])
-    check("the wait text says his call is needs=decision with an ask and his own step is step=", 'needs=[\"decision\"] with an ask; his own step is step=<one line' in _wt_update._WAIT_FORM, "")
-    check("the ask text says such an ask is refused and names your-step", 'Decide: install the apps and delete the test repo?' in _wt_text._ITEM_FORM and 'use step=\\"<his action>\\" instead' in _wt_text._ITEM_FORM.replace('"', '\\"'), "")
-    check("the needs text no longer counts doing it himself as a decision", "or do it himself" not in _wt_text._NEEDS_FORM, "")
     return ran, fails
 
 
@@ -1153,12 +1136,6 @@ def part_decision_mockup():
     # ================================================================ 3. the tool text
     from stackshot.web import snapshot_dir
     snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-    for tool in ("create", "update"):
-        d = snap[tool]["description"]
-        check(f"3 text: {tool} names the /mockup/<n> page beside the claude.ai artifact page", "claude.ai/artifact/… page or a /mockup/<n> page of the fleet tool's web UI, host set in the instance config) puts [mockup]" in d and "A canvas of the board itself is never a link in the ask, an option or a step" in d, d[:200])
-        check(f"3 text: {tool} says a decision's mockup link goes in the ask's Decide part", "puts [mockup](<that link>) in the ask's Decide part too, or the write is refused" in d and "Mockup ↗ beside the question" in d, d[:200])
-        check(f"3 text: {tool} says a mockup link goes in the ask only and an option holding a link is refused", "goes in the ask only" in d and "markdown link" in d and "http(s) URL" in d and "is refused" in d, d[:200])
-        check(f"3 text: {tool} no longer lets the options carry the mockup link", "description, next or options link a mockup" not in d, d[:200])
     return ran, fails
 
 

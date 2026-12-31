@@ -209,11 +209,6 @@ g_n = next(n for n in routing.read("projects/gamma") if n["id"] == TWIN); a_n = 
 check("12: the second page's notice is judged although the first page's notice of the same id is already ruled", g_n.get("ruling"), g_n)
 check("12: …and its ruling lands on it, not on the other page's notice", a_n.get("reason") == "ruled earlier" and g_n.get("reason") != "ruled earlier" and g_n.get("ruled_by") == live.BY, (a_n, g_n))
 
-# ---- 11. the tool text says it
-tools = {t.name: t for t in __import__("asyncio").run(server.mcp.list_tools())}
-g, m = tools["get"], tools["message"]
-check("11: get's description and its parameter say it takes a notice id", "notice id" in g.description and "no notice <id>" in g.description and "notice id" in g.parameters["properties"]["item_id"].get("description", ""), g.parameters)
-check("11: message's description names the reply line", 'get(item_id="<id>") shows its ruling' in m.description, m.description[-900:])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

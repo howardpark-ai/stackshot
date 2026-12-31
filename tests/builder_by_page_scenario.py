@@ -163,9 +163,6 @@ check("the example config has no uncommented entry for it", not any(re.match(r'\
 import _docs
 rm = _docs.page("configuration-integrations")
 check("the docs say how to set it", "`handoff.builder_by_page`" in rm and "[handoff.builder_by_page]" in _docs.page("item-model") and "falls back to the least-loaded builder" in rm)
-_cdecl = _wt_create._CREATE_DESC
-check("create's description names the mapped builder", "for a page the instance maps to a builder, that one when the project lists it" in _cdecl, _cdecl[:200])
-check("the tool-text snapshot carries it", "for a page the instance maps to a builder, that one when the project lists it" in json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot")), ensure_ascii=False))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

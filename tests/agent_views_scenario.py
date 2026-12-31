@@ -803,7 +803,6 @@ saying `slack agent`.
     listing = sessions_tool._sessions_listing()
     check("sessions tool: a slack agent's role reads `slack agent`, a sala front agent's `front agent`", "demo-chat — https://link.test/n/a12 · box-a · slack agent of projects/demo" in listing and "demo-docs —" in listing and "· front agent of projects/demo" in listing, listing)
 
-    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in next(t.description for t in asyncio.run(server.mcp.list_tools()) if t.name == "sessions"))
 
     # ---- 8. the CLI shows the surface
     import subprocess

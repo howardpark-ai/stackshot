@@ -17,7 +17,7 @@ _fleet_names = None      # set by register: the server's own, looked up at each 
 
 
 OPERATOR = str(_cfg.get("fleet", "operator_label") or "operator session")
-_T = load_text("sessions", {"OPERATOR": OPERATOR})
+_T = load_text("sessions")
 
 
 def _machine_states() -> dict[str, str]:

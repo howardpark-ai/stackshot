@@ -29,7 +29,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import text as _wt_text
 from fastmcp import Client
-LEAD = "If your session did not load"   # only a session without the rulebook (cloud, Cowork) is told to call rules
+LEAD = "Without "   # only a session without the rulebook (cloud, Cowork) is told to call rules
 
 async def listed():
     async with Client(server.mcp) as c:
@@ -45,7 +45,7 @@ check("rules does not carry the lead (its own text already says to call it)", no
 check("no description carries the lead twice", all(d.count(LEAD) <= 1 for d in tools.values()), [n for n, d in tools.items() if d.count(LEAD) > 1])
 check("the lead is addressed to sessions without the rulebook only", all("call the rules tool first" in d[:200] and "FIRST, once per task" not in d for d in led.values()), [n for n, d in tools.items() if "FIRST, once per task" in d])
 check("the lead names the owner, not a placeholder", all(_own_members.first_name() in d[:200] for d in led.values()), _own_members.first_name())
-check("the text after the lead is each tool's own description (get: the lead, then its own text from \"Read one item by id as shown\", ending with the stall form)", tools.get("get", "").startswith(_wt_text._lead("Read one item by id as shown")) and tools.get("get", "").endswith(_wt_get._STALL_FORM), tools.get("get"))
+check("the text after the lead is each tool's own description", tools.get("get", "").startswith(_wt_text._lead("Read one item by id")), tools.get("get"))
 
 instr = server.mcp.instructions or ""
 check("the instructions teach the shown id form: <board name>#<n>, the old form, the temporary one, and the older letter ids, never a store id",

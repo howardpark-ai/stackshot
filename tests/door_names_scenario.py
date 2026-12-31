@@ -501,7 +501,7 @@ naming the choices and the one-line fix; a board that does not answer claims not
 
     # texts
     check("the refusal names the one-line fix", prov.board_required(["a", "b"]) == 'board required: you are on 2 boards (a, b); pass board="a" or "b" on this call.', prov.board_required(["a", "b"]))
-    check("the board parameter's text says what decides it", "<board>#N" in prov.BOARD_PARAM["description"] and "`to`" in prov.BOARD_PARAM["description"])
+    check("the board parameter's text says when it is needed", prov.BOARD_PARAM["description"] == "Only on several boards, when the call names none.")
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

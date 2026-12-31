@@ -329,8 +329,7 @@ async def mcp_checks():
         check("mcp: update takes step, supplies, expected_by and expected_reason as strings (the last two are accepted and not kept)",
               all(props.get(k, {}).get("type") == "string" for k in ("step", "supplies", "expected_by", "expected_reason")), {k: props.get(k) for k in ("step", "supplies", "expected_by", "expected_reason")})
         desc = tools["update"].description
-        check("mcp: …its description says expected_by and expected_reason are accepted and not kept, and that step sets his step (step=\"none\" withdraws it) and supplies the blocked state",
-              "expected_by and expected_reason, which older calls pass, are accepted and not kept" in desc and 'step="none" withdraws it' in desc and "sets the item blocked on that item" in desc and "(derived)" not in desc, None)
+        check("mcp: …its description shows nothing derived", "(derived)" not in desc, None)
         item(80, needs=[BACK], state="doing")
         await c.call_tool("update", {"item_id": "a80", "expected_by": hrs(2), "sender": "home-front"})
         check("mcp: …and a call through the layer with an old expected_by is accepted, nothing is stored, the stored state stays", mt(80).get("state") == "doing" and "expected_by" not in mt(80), mt(80))

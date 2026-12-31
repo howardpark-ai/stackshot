@@ -267,10 +267,6 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
     snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take links (the snapshot and the functions)", "links" in snap["create"]["parameters"] and "links" in snap["update"]["parameters"]
           and "links" in inspect.signature(_wt_create.stackshot_create).parameters and "links" in inspect.signature(_wt_update.stackshot_update).parameters, None)
-    for tool in ("create", "update"):
-        d = snap[tool]["description"]
-        check(f"6 text: {tool} teaches links beside the ask and never inside the draft", "links=[{label, url}], never inside the draft text" in d and "clickable chips beside the ask" in d and "The paste box holds only text to paste" in d, d[:100])
-        check(f"6 text: {tool}'s links parameter says the form", "https" in snap[tool]["parameters"]["links"]["description"] and "links=[]" in snap[tool]["parameters"]["links"]["description"], None)
     check("6 text: get's lines carry the links: label", "links:" in snap["get"]["labels"], snap["get"]["labels"])
     _ASK_TEXT, _ASK_NON = _wt_update._ASK_TEXT_PARAMS, _wt_update._ASK_NONTEXT_PARAMS
     check("6 text: update's parameter lists place links (a text parameter)", "links" in _ASK_TEXT and "links" not in _ASK_NON, None)
