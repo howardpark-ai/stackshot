@@ -21,6 +21,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.notify import slack as _slack
 from stackshot.service import foryou as _fysvc
+from stackshot.service import slack_post as _slack_post
 
 # The Slack post never runs on a thread that does other work (the runner, the /client/message pool): _foryou_slack only queues the
 # row, and a worker thread of its own posts it. A post that failed or timed out is tried again by the due-date pass (_foryou_tick), at most
@@ -30,6 +31,7 @@ _FORYOU_INFLIGHT: set[int] = set()       # row ids queued or being posted: a row
 _FORYOU_WLOCK = threading.Lock()
 _FORYOU_WORKER: list[threading.Thread] = []
 _FORYOU_SLACK_TIMEOUT = 30.0             # seconds a Slack command may run before its whole process group is killed
+_SERVER_POST = "slack_post"              # a slack_command of exactly this word runs nothing: the server posts, through [slack_post]
 
 
 def _for_you_slack_on() -> bool:
@@ -89,14 +91,20 @@ def _foryou_slack_one(rid: int) -> None:
 
 
 def _for_you_slack_post(text: str, command: str = "") -> str:
-    """THE SLACK HOOK of the For you list. stackshot has no Slack posting path of its own (the Slack receiver only receives Slack, and holds no
-    posting credential), and this adds no credential: `[for_you] slack_command` names an argv (a script that already posts, such as the
+    """THE SLACK HOOK of the For you list. It holds no posting credential of its own: the word `slack_post` sends through service/slack_post.py
+    (the `[slack_post]` table's direct message and token), and otherwise `[for_you] slack_command` names an argv (a script that already posts, such as the
     one a briefing already uses) that gets the text on its standard input; empty (the default) = no Slack path, the row is on the list only.
     `command` is a member's own `[[members]] slack_command`, which a row of that member posts through instead of the shared one (the caller passes it only when the member has one).
     The command runs in a session of its own and its output goes to a file, so a child it leaves behind holds no pipe of ours; past
     _FORYOU_SLACK_TIMEOUT the whole process group is killed. → "" when posted, else why not. The scenario suite replaces this function."""
     import shlex
     cmd = command.strip() or _cfg.FOR_YOU_SLACK_COMMAND.value()
+    if cmd == _SERVER_POST:      # before the agents-machine check: nothing runs there
+        # An unknown outcome is a failed try like a command killed at its timeout: retried, so it can post twice, never more than SLACK_TRIES times.
+        outcome, reason = _slack_post.post_from_server("for-you", text)
+        if outcome == "ok":
+            return ""
+        return f"slack_post: {'no clear answer, it may have posted' if outcome == 'unknown' else 'not posted'} ({reason})"
     if not cmd or _ab.closed():      # the command would run on a machine that is not this board's
         return _slack.NO_PATH
     with tempfile.TemporaryFile() as err:
