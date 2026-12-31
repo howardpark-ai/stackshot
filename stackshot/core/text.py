@@ -9,6 +9,11 @@ def one_line(v: Any) -> str:
     return " ".join(str(v or "").split())
 
 
+def first_line(v: Any) -> str:
+    """The first line of `v` that is not blank, its ends trimmed; "" when there is none. Any false value reads as ""."""
+    return str(v or "").split("\n")[0].strip()
+
+
 def text_or_empty(v: Any) -> str:
     """A string with its ends trimmed; "" for anything that is not a string (a number too)."""
     return v.strip() if isinstance(v, str) else ""
