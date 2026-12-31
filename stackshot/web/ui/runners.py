@@ -254,20 +254,22 @@ _HOSTED_LABEL = re.compile(r"(?:ubuntu|windows|macos)-[a-z0-9.-]+")      # GitHu
 
 def _all_hosted(snap: dict[str, Any]) -> bool:
     """No recent job ran on a local runner because the router variables point at GitHub's runners: said only when the stored data shows both. Every repo's recent jobs read whole, with
-    none local, and every variable of that repo read now, with at least one set and each set one naming GitHub's runners only."""
+    none local, and every variable of every repo read now and none marked failed. Each set one names GitHub's runners only, and at least one is set in some repo. A repo with all of them unset
+    runs its jobs on GitHub's runners, so it does not block; a repo with no variables read yet does."""
     recent = snap.get("recent") or {}
-    jobs = 0
+    jobs, pointed = 0, False
     for repo, r in recent.items():
         if not r.get("ok") or r.get("late") or r.get("skipped") or (r.get("runs") and r["local"]["jobs"]):
             return False
         jobs += r["hosted"]["jobs"] if r.get("runs") else 0
         row = (snap.get("vars") or {}).get(repo) or {}
-        if not all(a.get("ok") and not a.get("failed") for a in row.values()):
+        if not row or not all(a.get("ok") and not a.get("failed") for a in row.values()):
             return False
         named = [str(a.get("value") or "") for a in row.values() if a.get("set")]
-        if not named or not all(_HOSTED_LABEL.fullmatch(x.lower()) for value in named for x in value.split(", ")):
+        if not all(_HOSTED_LABEL.fullmatch(x.lower()) for value in named for x in value.split(", ")):
             return False
-    return jobs > 0
+        pointed = pointed or bool(named)
+    return pointed and jobs > 0
 
 
 def recent_html(snap: dict[str, Any], now: float | None = None) -> str:

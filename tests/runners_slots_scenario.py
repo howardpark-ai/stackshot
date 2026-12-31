@@ -332,7 +332,7 @@ check("old: a dash on every line, no old count, waiting count or run", unread(pa
       and line(page, "box-a")[2] == "–" and words(page, "box-a") == "Tests: not run here" and "waiting" not in page and "pytest" not in page and "slots in use" not in page and "?</td>" not in page, page)
 check("...and the places claim no test run and no empty place on the unread machine", "? / 4" in line(page, "test-host-a")[0] and not squares(line(page, "test-host-a")[0]), line(page, "test-host-a"))
 check("...while a machine that runs no tests keeps its own count", "0 / 2" in line(page, "box-a")[0] and squares(line(page, "box-a")[0]) == ["", ""], line(page, "box-a"))
-check("...and one line in sight says why: who stopped reporting, how long ago", note(page) == "Tests and used places may show – or ?: old-sender stopped reporting test runs 3m ago.", note(page))
+check("...and one line in sight says why: who stopped reporting, how long ago", note(page) == "old-sender stopped reporting test runs 3m ago, so a cell with – or ? is not known now.", note(page))
 check("...and no warning stands above the table", 'class="rstale"' not in page, page)
 sends("new-sender", "test-host-b"); page = table()
 check("one old and one fresh sender: only the old one's host is dashed", unread(page, "test-host-a", "Tests: not read since old-sender stopped reporting (3m ago)") and "? / 4" in line(page, "test-host-a")[0]
@@ -355,7 +355,7 @@ check("...and goes with the reading", "could not be read" not in table())
 S.reset(); sends("old-sender", "test-host-a")
 check("every host read: no line about unknown counts", note(table()) is None, note(table()))
 S.reset(); sends("old-sender", ok=False); page = table()
-check("unreadable: a dash and \"not read\"", unread(page, "box-a") and "? / 2" in line(page, "box-a")[0] and note(page) == "Tests and used places may show – or ?: test runs could not be read.", page)
+check("unreadable: a dash and \"not read\"", unread(page, "box-a") and "? / 2" in line(page, "box-a")[0] and note(page) == "Test runs could not be read, so a cell with – or ? is not known now.", page)
 sends("old-sender", "test-host-a"); CLOCK[0] += S.FORGET_S + 1; page = table()
 check("dropped after a day: a dash and \"not read\", no machine named", unread(page, "box-a") and "old-sender" not in page and "stopped reporting" not in page and unread(page, "test-host-a"), page)
 del conf["places"]; conf.update(boxes=[], repos=[], panel=False)
@@ -378,7 +378,7 @@ RUN = {"session": "made-up-builder", "label": "pytest", "since": 0}
 
 S.reset(); FILE.unlink(missing_ok=True); page = table()
 check("no file yet: the feature is on, a dash and \"not read\", no 0 and no square for the tests", S.latest() is not None and unread(page, "box-a") and "? / 2" in line(page, "box-a")[0] and "slots in use" not in page
-      and note(page) == "Tests and used places may show – or ?: test runs could not be read.", page)
+      and note(page) == "Test runs could not be read, so a cell with – or ? is not known now.", page)
 page = filed(rows(running=[RUN]))
 check("a fresh file: the counts, a square per place, no line about unknown counts", line(page, "test-host-a")[2] == "1" and squares(line(page, "test-host-a")[0]) == ["t", "", "", ""] and words(page, "test-host-a") == "Tests: pytest"
       and "1 of 7 slots in use" in page and note(page) is None and SECRET not in page and "made-up-box" not in page, page)
@@ -400,7 +400,7 @@ good_at = CLOCK[0]
 def lost(page):
     """The counts of the last good reading are not shown as current, and the reason names its time and no machine."""
     return (unread(page, "test-host-a", "Tests: not read, last read 30s ago") and "? / 4" in line(page, "test-host-a")[0] and not squares(line(page, "test-host-a")[0]) and "slots in use" not in page
-            and "pytest" not in page and note(page) == "Tests and used places may show – or ?: test runs were last read 30s ago." and "stopped reporting" not in page and "0 / 2" in line(page, "box-a")[0])
+            and "pytest" not in page and note(page) == "Test runs were last read 30s ago, so a cell with – or ? is not known now." and "stopped reporting" not in page and "0 / 2" in line(page, "box-a")[0])
 def doc(**change):
     return json.dumps({"schema": 1, "test_slots": rows(running=[RUN]), **change})
 for said, break_it in (
@@ -451,7 +451,7 @@ def var(value):
 def told(local=0, hosted=3, heavy="ubuntu-latest", light="ubuntu-24.04-arm", other=None, **rec):
     s = {"ts": CLOCK[0], "recent": {"example": {"ok": True, "runs": 2, "at": CLOCK[0], "skipped": 0, "local": side(local), "hosted": side(hosted), **rec}},
          "vars": {"example": {"HEAVY_RUNNER": var(heavy), "LIGHT_RUNNER": var(light), "QUEUE_RUNNER": other or var(None)}}}
-    return "All of these jobs went to GitHub" in R2.recent_html(s, CLOCK[0])
+    return "None of these jobs ran on our own runners" in R2.recent_html(s, CLOCK[0])
 check("no local job and the variables name GitHub's runners: said", told())
 for said, shown in (("a job ran locally", told(local=1)), ("a variable names local runners", told(heavy="self-hosted, heavy")), ("a label that is not GitHub's", told(light="heavy")),
                     ("a variable that was not read", told(other={"ok": False, "error": "HTTP 403"})), ("a kept answer whose latest read failed", told(other={**var("ubuntu-latest"), "failed": "HTTP 500"})),
@@ -459,7 +459,11 @@ for said, shown in (("a job ran locally", told(local=1)), ("a variable names loc
     check(f"...not said with {said}", shown is False)
 two = {"ts": CLOCK[0], "recent": {"example": {"ok": True, "runs": 2, "at": CLOCK[0], "local": side(0), "hosted": side(3)}, "second": {"ok": False, "soft": True}},
        "vars": {"example": {"HEAVY_RUNNER": var("ubuntu-latest")}}}
-check("...nor with a repository whose recent jobs were not read", "All of these jobs went" not in R2.recent_html(two, CLOCK[0]))
+check("...nor with a repository whose recent jobs were not read", "None of these jobs ran" not in R2.recent_html(two, CLOCK[0]))
+two["recent"]["second"] = dict(two["recent"]["example"])
+check("...nor with a repository whose variables were not read yet", "None of these jobs ran" not in R2.recent_html(two, CLOCK[0]))
+two["vars"]["second"] = {v: var(None) for v in ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")}
+check("said when another repository has all four variables unset: its jobs run on GitHub's runners", "None of these jobs ran" in R2.recent_html(two, CLOCK[0]))
 
 # ---- over the server's routes: the poll brings it, a held token's is not taken, and only who opens the page reads it -----
 from stackshot.web import server
