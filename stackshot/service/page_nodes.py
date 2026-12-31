@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import bisect
 import html as _html
+import itertools
 import re
 import unicodedata
 from typing import Callable, Iterator, NamedTuple
@@ -208,6 +209,22 @@ def _segments(text: str) -> list[tuple[int, int]]:
     if len(text) > at and not depth and not kept and text[at:].strip():
         out.append((at, len(text)))
     return out
+
+
+def markup_count(text: str, most: int) -> int:
+    """How many tags, comments and declarations the splitter finds in a page, counted no further than one past `most`."""
+    return sum(1 for _ in itertools.islice(_markup(text), most + 1))
+
+
+def nesting(text: str) -> int:
+    """How deep the tags of one sentence stand inside each other, as `units` reads them: it goes down a page's runs level by level, so this and the count of markup bound what splitting it costs."""
+    deepest = 0
+    for run in _runs(text):
+        depth = 0
+        for kind, *_ in run:
+            depth += {"open": 1, "close": -1}.get(kind, 0)
+            deepest = max(deepest, depth)
+    return deepest
 
 
 def collapse(raw: str) -> str:

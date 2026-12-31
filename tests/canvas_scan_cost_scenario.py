@@ -5,6 +5,7 @@ A VM-held key writes pages the server reads while it holds the item lock, and Py
   1  cost      each hostile page is read by every reader under a time limit that a pattern starting again at each character of a long run would pass many times over
   2  as before what the one-pass readings take out of a page, and which item a `data-for` names
   3  refused   what the strict form refuses so that the readers after it see the page a browser sees
+  4  limits    how much markup a page holds and how deep it nests, which is what splitting it for translation costs
 
     tests/run-suite canvas_scan_cost     → exit 0 / 1"""
 import os, signal, sys
@@ -97,10 +98,13 @@ READERS = (
     ("the old id form", bare_board_id.found),
 )
 
+# these hold more markup, or nest deeper, than a page may: the rules refuse them, and the readers read them all the same, as on another writer's page
+OVER = {"body tags", "heads never closed", "open elements and ends that close none", "elements nested deep", "a long text deep inside elements", "comments before the doctype"}
+
 # ---- 1: cost
 for label, page in PAGES.items():
     got = timed(f"{label}: the rules", lambda: canvas_static.scan(page, BOARD))
-    check(f"{label}: the page fits the rules", got is not None and got[0] == "", got and got[0])
+    check(f"{label}: the page {'is refused' if label in OVER else 'fits the rules'}", got is not None and (got[0] != "") == (label in OVER), got and got[0])
     for reader, fn in READERS:
         timed(f"{label}: {reader}", lambda: fn(page))
 
@@ -130,6 +134,36 @@ for body in ('<p data-for="61\x1c">a</p>', '<p data-decision="61\x0b">a</p>', f'
              '<p data-x="<head>">a</p>', "<!-- <p> -->", "<!-- </head> -->"):
     check(f"the rules refuse {body[:40]!r}", canvas_static.scan(HEAD + body, BOARD)[0] != "", body[:80])
 check("the rules collect a data-for as the option marks read it", canvas_static.scan(HEAD + '<p data-for="widgets#61 ">a</p>', BOARD) == ("", [1, 61]), canvas_static.scan(HEAD + '<p data-for="widgets#61 ">a</p>', BOARD))
+
+# ---- 4: limits
+MARKUP, DEPTH = canvas_static.MAX_MARKUP, canvas_static.MAX_DEPTH
+
+
+def nest(depth, inner):
+    return "<i>я" * depth + inner + "</i>" * depth
+
+
+def refused(label, body):
+    got = timed(f"{label}: the rules", lambda: canvas_static.scan(HEAD + body, BOARD))
+    check(f"{label}: refused", got is not None and got[0] != "", got)
+
+
+room = MARKUP - page_nodes.markup_count(HEAD, MARKUP) - 2      # what is left inside one <p>
+for label, inner in (("a bracket", "⟦"), ("a bracket as a reference", "&#10214;"), ("no bracket", "")):
+    page = HEAD + "<p>" + nest(DEPTH, inner) * (room // (2 * DEPTH)) + "<!---->" * (room % (2 * DEPTH)) + "</p>"
+    got = timed(f"at the limits, {label}: the rules", lambda: canvas_static.scan(page, BOARD))
+    check(f"at the limits, {label}: fits", got is not None and got[0] == "" and page_nodes.markup_count(page, MARKUP) == MARKUP and page_nodes.nesting(page) == DEPTH, got)
+    timed(f"at the limits, {label}: the translation", lambda: page_nodes.localize(page, lambda s: s))
+    check(f"one tag over the count, {label}: refused", canvas_static.scan(page + "<br>", BOARD)[0] != "")
+    refused(f"one level over the depth, {label}", "<p>" + nest(DEPTH + 1, inner) + "</p>")
+    refused(f"deep nests repeated, {label}", "<p>" + nest(440, inner) * 20 + "</p>")
+refused("flat tags", "<p>" + many("<i>x</i>") + "</p>")
+# an element kept as written hides its tags from the splitter, so an end tag or a block inside it takes no level away
+for hidden in ("<code></i></code>", "<code><p></code>"):
+    refused(f"nesting around {hidden}", "<p>" + f"<i>x{hidden}" * (DEPTH + 1) + "</i>" * (DEPTH + 1) + "</p>")
+got = canvas_static.scan(HEAD + "<ul>" + "<li><p><i>words" * (DEPTH * 2) + "</ul>", BOARD)
+check("tags left open join no sentence, so they are no depth", got[0] == "", got)
+refused("a numeric character reference of thousands of digits in the text", "<p>&#" + "1" * 5000 + ";</p>")
 
 print(("FAILED" if fails else "ok") + ": canvas scan cost scenario")
 sys.exit(1 if fails else 0)

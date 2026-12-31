@@ -7,7 +7,8 @@
 It is an allowlist, never a list of bad words, and it reads only a strict form of HTML: every `<` opens a comment, the doctype at the very start, or a tag written whole (quoted or plain attribute values), and no
 comment, attribute value, style or title holds another. In that form this reading and a browser's agree on where each tag begins and ends, so nothing can hide from it in text a browser would read as markup. Anything else is refused.
 The response headers block the same things again, so this is one of two walls, and the only one for a link a reader taps (no header stops that).
-The scan reads a page in one pass and runs before any other parser sees it (service/vm_canvas.py): whatever a page holds, it costs time in proportion to its length (tests/canvas_scan_cost_scenario.py)."""
+The scan reads a page in one pass and runs before any other parser sees it (service/vm_canvas.py): whatever a page holds, it costs time in proportion to its length (tests/canvas_scan_cost_scenario.py).
+Splitting a page for translation costs its markup times its nesting (service/page_nodes.py), and the server waits on it, so a page holds at most MAX_MARKUP tags and comments and nests at most MAX_DEPTH deep, both read by the splitter itself."""
 from __future__ import annotations
 
 import html
@@ -16,10 +17,15 @@ import re
 from stackshot.model.ids import item_head
 from stackshot.service import canvas as _c
 from stackshot.service import canvas_page as _page
+from stackshot.service import page_nodes as _nodes
 
 _POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 CSP = f"sandbox; {_POLICY}; frame-ancestors 'self'"      # no allow-scripts and no script-src: default-src 'none' is what a script falls to
 META = f'<meta http-equiv="Content-Security-Policy" content="{_POLICY}">'
+
+MAX_MARKUP = 20_000      # tags, comments and the doctype of one page
+MAX_DEPTH = 64           # inline tags of one sentence, one inside the other
+_LONG_REF = re.compile(r"&#[0-9]{32}")      # html.unescape refuses a numeric character reference of thousands of digits, in a page's text as in an attribute
 
 _WS = r"[ \t\n\r\f]"      # the white space of HTML; Python's \s holds more, which a browser reads as part of a name or a value
 _PREFIX = re.compile(rf"\ufeff?(?:{_WS}|<!--(?!-?>)(?:(?!--!>|-->).)*+-->)*+(?:<!doctype{_WS}+html{_WS}*>)?", re.I | re.A | re.S)
@@ -156,11 +162,15 @@ def scan(page: str, board: str) -> "tuple[str, list[int | str]]":
     """(the first fault, "" for none; the item keys the page links or marks, in the order met). `board`: the board's own address; with none, no link but a #place fits."""
     named: list[int | str] = []
     try:
+        if _LONG_REF.search(page):
+            raise _Fault("a number in it is too long to read")
+        if _nodes.markup_count(page, MAX_MARKUP) > MAX_MARKUP:      # first: it stops at the limit
+            raise _Fault(f"it holds more than {MAX_MARKUP} tags and comments")
         _read(page, _Links(board), named)
+        if _nodes.nesting(page) > MAX_DEPTH:
+            raise _Fault(f"its inline tags stand more than {MAX_DEPTH} deep inside each other")
     except _Fault as e:
         return str(e), list(dict.fromkeys(named))
-    except ValueError:      # html.unescape refuses a numeric character reference of thousands of digits
-        return "a number in it is too long to read", list(dict.fromkeys(named))
     return "", list(dict.fromkeys(named))
 
 
