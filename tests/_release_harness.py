@@ -480,7 +480,7 @@ CONFIG = ('import os, sys\nif sys.argv[1:] == ["state", "releases"]: print(os.en
           ' def release_codex_review():\n  if os.environ.get("RT_CODEX_CFG") == "crash": raise RuntimeError("config unreadable")\n  return os.environ.get("RT_CODEX_CFG") != "off"\n'
           'if os.environ.get("RT_DEPLOY_SSH_CFG") != "missing":\n'                  # [release] deploy_ssh: RT_DEPLOY_SSH (unset = ""); RT_DEPLOY_SSH_CFG = missing (a config.py that predates the key)
           ' def release_deploy_ssh():\n  return os.environ.get("RT_DEPLOY_SSH", "")\n'
-          'def release_review_verdicts(): return os.environ.get("RT_VERDICTS") == "on"\n'   # [release] review_verdicts: RT_VERDICTS = on; unset = off
+          'def release_review_verdicts():\n if os.environ.get("RT_VERDICTS") == "crash": raise RuntimeError("config unreadable")\n return os.environ.get("RT_VERDICTS") == "on"\n'   # [release] review_verdicts: RT_VERDICTS = on | crash (the call raises); unset = off
           'def release_deploy_request(): return os.environ.get("RT_DEPLOY_REQUEST") == "on"\n'   # [release] deploy_request: RT_DEPLOY_REQUEST = on; unset = off
           'def release_deploy_units(): return (os.environ.get("RT_REQUEST_UNIT", ""), os.environ.get("RT_CHECKOUT_UNIT", ""))\n'   # [release] deploy_request_unit, deploy_checkout_unit; unset = ""
           'if os.environ.get("RT_WARM_CFG") != "missing":\n'                        # [release] suitemap_warm_cmd, as words: RT_WARM (unset = none); RT_WARM_CFG = crash (the call raises) | missing (a config.py that predates the key)
