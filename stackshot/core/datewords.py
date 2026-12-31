@@ -22,6 +22,7 @@ def other_year(d: dt.date, today: dt.date | None = None) -> bool:
 
 
 def ordinal(n: int) -> str:
+    """The suffix of a day number: "st", "nd", "rd" or "th" (11, 12 and 13 take "th")."""
     return "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
 
 
