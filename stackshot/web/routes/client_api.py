@@ -708,6 +708,7 @@ _VERBS: dict[str, _Verb] = {
     _sign_in_check.VERB: _Verb(lambda m, b: _sign_in_check.check(m, b), pass_ok=True),    # the web server asks whether an address may sign in (its own key's pass only)
 }
 _PASS_VERBS = tuple(name for name, v in _VERBS.items() if v.pass_ok)
+_BY_NAME_VERBS = (_client_answer.VERB, _said_vouch.VERB)      # all a pass minted at the board's own name opens, there alone
 _PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
@@ -826,9 +827,9 @@ async def client_write(request: Request):
     what = str(request.path_params.get("what", ""))
     if what == _session_state.VERB and _session_state.offered(key := _presented(request.headers.get("authorization", ""))):      # the one /client call a VM's agent key opens
         return await _session_state_write(request, key)
-    signed_in = None      # the addresses of a tap made at the board's own name (web/client_answer.py); None for every other call
+    signed_in = None      # the addresses of a call made with a pass minted at the board's own name (web/client_answer.py); None for every other call
     tap = _caller_pass.by_name_pass(request.headers.get("authorization", "")) if _scope.BY_NAME.get() else ""
-    if tap and what == _client_answer.VERB:
+    if tap and what in _BY_NAME_VERBS:
         machine, refused, signed_in = tap, "", request.headers.getlist(_client_answer.SIGNED_IN)
         _requestlog.note(request, caller="key " + tap[len(_caller_pass.MACHINE_PREFIX):][:16])
     else:
@@ -914,6 +915,8 @@ async def client_write(request: Request):
         return JSONResponse({"deliveries": deliveries, "machine": machine, "current": current}, headers=nocache)
     if signed_in is None:
         status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
+    elif what == _said_vouch.VERB:
+        status, out = await run_in_threadpool(_client_answer.vouch, machine, body, signed_in)
     else:      # as sala's pass at the root: the write is the member's own, so no caller is set for the write gates to hold
         status, out = await run_in_threadpool(_client_answer.post, machine, body, signed_in)
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
@@ -1265,7 +1268,7 @@ async def keys_enroll(request: Request):
 
 async def keys_pass(request: Request):
     """`POST /keys/pass` {claim}, no token: trade a claim signed with an approved key for a pass. See caller_pass.claim_pass. At the board's own name (BoardAddress has asked for the page token there) the pass
-    opens `POST /client/answer` alone."""
+    opens `POST /client/answer` and `POST /client/said-vouch` there, nothing else."""
     return await _keys_call(request, functools.partial(_caller_pass.claim_pass, by_name=_scope.BY_NAME.get()))
 
 

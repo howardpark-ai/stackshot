@@ -9,6 +9,9 @@ sala says so over its own key's pass (service/caller_pass.py), with no signature
       text    the human-typed message, whole (at most core.vouches.TEXT_MAX characters); a quote the agent relays may be any part of it
       ts      the message's clock, epoch seconds (not in the future; absent = now). The `said` entry carries it, and a long wait counts only words as recent as [waiting] cap_days
   → 200 {ok, agent, id, life_seconds}; 403 for a machine token, a pass whose key is not sala's, or a sender the key does not cover; 400 for a body that is not well formed or an agent no page lists as front.
+**At the board's own name** (`/<name>/client/said-vouch`, only where [web] page_token is set) the server that serves the member's own page confirms each message it was typed: the pass is one minted there
+(`POST /<name>/keys/pass`, the same one `/client/answer` takes) and the call carries one `X-Sala-Signed-In`, the address the page verified, of the member `/client/answer` would record (web/client_answer.py `vouch`);
+else 403 with `code` `not_signed_in`. Body, sender rule and answers are the root call's.
 A 400 or 403 also carries `code`, a fixed word for the check that failed; the route writes it as the request log line's `reason`.
 
 The check a vouch feeds is `entry` below, called by gates.gate_said for a `said` sent as plain text: the writer is the vouched agent itself, the quote lies in the text of a live vouch of that agent (core/vouches.py), and the
@@ -29,6 +32,7 @@ VERB = "said-vouch"
 KEY_LABEL = "sala"          # the label of the key sala enrolled: `sala` itself or `sala-<more>`
 NOT_SALA = ("refused: only sala's own key may vouch: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`, "
             "and `sender` must be that key's label or start with it and a `-`; a machine token or a plain connector vouches for nothing")
+NOT_SIGNED_IN = "refused: the call must say, in one X-Sala-Signed-In header, an address of the member whose answer the board would record: nothing was kept"
 
 
 def sala_key(machine: str, by_name: bool = False) -> bool:
@@ -55,13 +59,18 @@ def front_key(name: str) -> str:
     return key if key and (roles.get(key) or {}).get("role") == "front" else ""
 
 
-def vouch(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """`POST /client/said-vouch` → (status, JSON); see the module text."""
+def vouch(machine: str, body: dict[str, Any], by_name: str | None = None) -> tuple[int, dict[str, Any]]:
+    """`POST /client/said-vouch` → (status, JSON); see the module text. `by_name` is None for a call at the root; for one at the board's own name it is the code its caller and address
+    were refused with (web/client_answer.py `vouch`: "not_sala", "not_signed_in"), "" when both pass."""
+    from stackshot.service import caller_pass as _caller_pass
     sender = body.get("sender")
     if not isinstance(sender, str) or not sender.strip() or len(sender.strip()) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender.strip()):
         return 400, {"error": "sender = the caller's own label: one line of at most 80 characters", "code": "sender"}
-    if not _sala_pass(machine, sender.strip()):
+    admitted = _sala_pass(machine, sender.strip()) if by_name is None else by_name != "not_sala" and _caller_pass.label_covers(machine, sender.strip())
+    if not admitted:
         return 403, {"error": NOT_SALA, "code": "not_sala"}
+    if by_name:
+        return 403, {"error": NOT_SIGNED_IN, "code": by_name}
     agent, text = body.get("agent"), body.get("text")
     if not isinstance(agent, str) or not agent.strip() or len(agent.strip()) > 80:
         return 400, {"error": "agent = the front agent's name: one line of at most 80 characters", "code": "agent"}
@@ -74,7 +83,7 @@ def vouch(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     key = front_key(agent.strip())
     if not key:
         return 400, {"error": f"{agent.strip()!r} is not a front agent any project page lists; only a listed front agent's relay can be vouched for", "code": "not_front"}
-    row = _vouches.put(key, text, None if ts is None else min(float(ts), now), now)      # the id names the message: the same message vouched again is the same id, its life renewed
+    row = _vouches.put(key, text, None if ts is None else min(float(ts), now) if by_name is None else float(ts), now)      # the id names the message: vouched again, the same id, its life renewed. By name it is of the ts as sent, so a retry from a clock a little ahead keeps it
     return 200, {"ok": True, "agent": key, "id": row["id"], "life_seconds": int(_vouches.LIFE)}
 
 

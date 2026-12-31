@@ -5,7 +5,7 @@ One item or canvas that is only the other member's is answered as one that is no
 
 Covers: with the setting unset, naming another token, or with the client API not served by name, the token is refused as any other; with it, that token alone (found by its own hash) reads your-move,
 requests, one item, one canvas and four item-facts fields of one item, the lists hold no row that is only the other member's, and every other client route stays closed; `POST /bd/keys/pass` is open to that token alone and takes the
-address with the name as its only `aud`; the pass it gives opens `POST /bd/client/answer` alone, only with one X-Sala-Signed-In header of the member the tap is recorded as; a pass minted at the root
+address with the name as its only `aud`; the pass it gives opens `POST /bd/client/answer` and `POST /bd/client/said-vouch` and no other route, each only with one X-Sala-Signed-In header of the member a tap is recorded as; a vouch by name takes a listed front agent only, gives the same id for the same ts and text and writes one log line with no text or address; a pass minted at the root
 does not answer by name and the reverse; the address is written nowhere; a board with two admins refuses every tap; the API mint refuses the name.
 
     tests/run-suite page_token        -> exit 0 / 1"""
@@ -95,7 +95,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import _form_pass
 from stackshot.web import member_reach as _reach, server
 from stackshot.web.routes import client_api as _capi
+from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import vouches as _vouches
 from stackshot.fleet import caller_keys as _keys
 from stackshot.github import ghsync as _gh
 from stackshot.service import outside_reads as _outside, telling
@@ -114,10 +116,10 @@ from starlette.testclient import TestClient
 def b64(b): return base64.urlsafe_b64encode(b).decode().rstrip("=")
 
 
-def enroll(sender):
+def enroll(sender, member=""):
     key = Ed25519PrivateKey.generate()
     state, fp, _ = _keys.enroll(b64(key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)), "a key", sender)
-    assert state == "pending" and _keys.approve(fp[:16])[0] == fp
+    assert state == "pending" and _keys.approve(fp[:16], member=member)[0] == fp
     return key, fp
 
 
@@ -245,14 +247,14 @@ try:
         check("the page token trades a claim by the name", r.status_code == 200 and r.json()["sender"] == "sala", (r.status_code, r.text))
         PASS = r.json()["pass"]
 
-        # ---- the pass opens the answer alone
+        # ---- the pass opens the answer and the vouch alone
         for path in ("/bd/client/your-move", f"/bd/client/{READS[2]}", "/bd/client/canvases/1", "/client/your-move", f"/client/{READS[2]}"):
             seen = len(logged.getvalue())
             r = get(path, PASS)
             check(f"the by-name pass does not read {path}", r.status_code == 401, (r.status_code, r.text[:200]))
             check(f"…and {path} leaves a line", logged.getvalue()[seen:].count("page pass refused") == 1, logged.getvalue()[seen:])
         r = c.post("/bd/client/message", json={}, headers=bearer(PASS))
-        check("…nor write another verb", r.status_code == 401 and "page pass refused: it opens /client/answer at the board's name alone: POST" in logged.getvalue(), (r.status_code, r.text))
+        check("…nor write another verb", r.status_code == 401 and "page pass refused: it opens /client/answer and /client/said-vouch at the board's name alone: POST" in logged.getvalue(), (r.status_code, r.text))
 
         # ---- the tap
         before = raw(1)
@@ -278,6 +280,77 @@ try:
         check("the member's own tap is recorded", r.status_code == 200 and r.json() == {"sent": "decision"}, (r.status_code, r.text))
         check("…as their answer", [a.get("kind") for a in rd(1)["metadata"].get("answers") or []] == ["decision"], rd(1)["metadata"].get("answers"))
 
+        # ---- the vouch for a member's typed words, by name
+        WORDS, VPATH = "HERONWORD please ship it", "/bd/client/said-vouch"
+
+        def vouch(pas, address=ADA, path=VPATH, **fields):
+            headers = [("Authorization", "Bearer " + pas)] + [("X-Sala-Signed-In", a) for a in ([address] if isinstance(address, str) else address or [])]
+            return c.post(path, json={"sender": "sala", "agent": "alpha-main", "text": WORDS, "ts": int(now) - 5, **fields}, headers=headers, follow_redirects=False)
+
+        def refused(r, status, code):
+            return r.status_code == status and r.json().get("code") == code and not _vouches._ROWS
+
+        _vouches.reset()
+        real_roles = _anc.session_roles
+        _anc.session_roles = lambda *a, **k: {"alpha-main": {"role": "front", "project": "projects/alpha"}, "alpha-build": {"role": "back", "project": "projects/alpha"}}
+        for label, address in (("no header", None), ("the other member's address", BEA), ("an address of nobody", "x@example.org"), ("two headers", [ADA, ADA]), ("an empty header", "")):
+            r = vouch(PASS, address)
+            check(f"a vouch with {label} is refused", refused(r, 403, "not_signed_in"), (r.status_code, r.text))
+        _cfg.CFG["members"] = [{**p, "admin": True} for p in TWO]
+        r = vouch(PASS)
+        check("a board that can name no member refuses every vouch", refused(r, 403, "not_signed_in"), (r.status_code, r.text))
+        _cfg.CFG["members"] = TWO
+        for label, pas, more in (("a key that is not sala's", mint(TOOL).json()["pass"], {}), ("the sala-web key", mint(enroll("sala-web")).json()["pass"], {}),
+                                 ("a member's key", mint(enroll("sala-laptop", member="member-b")).json()["pass"], {"sender": "sala-laptop"}),
+                                 ("a sender the key does not cover", PASS, {"sender": "other-tool"})):
+            r = vouch(pas, **more)
+            check(f"a vouch by {label} is refused", refused(r, 403, "not_sala"), (r.status_code, r.text))
+        for label, pas in (("a pass minted at the root", minted_root), ("the page token", TOKEN), ("another machine token", TOKEN_W), ("no token", "")):
+            r = vouch(pas)
+            check(f"{label} does not vouch by the name", r.status_code in (401, 403) and not _vouches._ROWS, (r.status_code, r.text))
+        r = vouch(PASS, path="/client/said-vouch")
+        check("a by-name pass does not vouch at the root", r.status_code == 401 and not _vouches._ROWS, (r.status_code, r.text))
+        for agent in ("alpha-build", "nobody-main"):
+            r = vouch(PASS, agent=agent)
+            check(f"a vouch of {agent}, no listed front agent, is refused", refused(r, 400, "not_front"), (r.status_code, r.text))
+
+        def lines():
+            return [x for f in sorted((T / "state/requests").glob("requests-*.jsonl")) for x in map(json.loads, f.read_text().splitlines()) if x.get("kind") == "vouch"]
+
+        seen = len(lines())
+        r = vouch(PASS, ADA.upper())
+        got = r.json()
+        check("the member's own typed message is vouched for", r.status_code == 200 and set(got) == {"ok", "agent", "id", "life_seconds"} and got["ok"] is True and got["agent"] == "alpha-main", (r.status_code, r.text))
+        new = lines()[seen:]
+        check("…with one log line: time, agent, id, status", len(new) == 1 and set(new[0]) == {"ts", "kind", "agent", "id", "status"} and (new[0]["agent"], new[0]["id"], new[0]["status"]) == ("alpha-main", got["id"], 200), new)
+        check("a retry of the same ts and text gives the same id", vouch(PASS).json().get("id") == got["id"] and len(_vouches._ROWS) == 1, _vouches._ROWS)
+        ahead = int(now) + 45      # a caller's clock a little ahead of the server's
+        ids = []
+        for _ in range(2):
+            ids.append(vouch(PASS, ts=ahead).json().get("id"))
+            time.sleep(0.02)
+        check("…also when the caller's clock is ahead", ids[0] and ids[0] == ids[1], ids)
+        r = vouch(ROOT_SALA := _form_pass.issue("sala", "root vouch")[0], None, path="/client/said-vouch")
+        check("control: the call at the root takes no header and gives the same id", r.status_code == 200 and r.json()["id"] == got["id"], (r.status_code, r.text))
+        seen = len(lines())
+        vouch(PASS, None)
+        new = lines()[seen:]
+        check("a refused vouch leaves one line with its status alone", len(new) == 1 and set(new[0]) == {"ts", "kind", "status"} and new[0]["status"] == 403, new)
+        whole = "".join(f.read_text() for f in (T / "state/requests").glob("requests-*.jsonl"))
+        check("the request log holds neither the text nor the address", "HERONWORD" not in whole and ADA not in whole.lower() and "HERONWORD" not in logged.getvalue(), whole[-900:])
+
+        _anc.session_roles = real_roles
+
+        # every other route by the name refuses the pass
+        others = [(m, f"/bd/client/{w}") for m, whats in VERBS.items() for w in sorted(whats) if not (m == "POST" and w in ("answer", "said-vouch"))]
+        for route in server.mcp._additional_http_routes:
+            if route.path.startswith("/client/") and route.path != "/client/{what}":
+                others += [(m, "/bd" + re.sub(r"\{[^}]+\}", "1", route.path)) for m in sorted(route.methods - {"HEAD"})]
+        check("control: the list of other routes holds the declared ones", ("POST", "/bd/client/for-you/seen") in others and len(others) > 40, others)
+        opened = [(m, path, r.status_code) for m, path in others if (r := c.request(m, path, headers={**bearer(PASS), "X-Sala-Signed-In": ADA}, **({"json": {"sender": "sala"}} if m == "POST" else {}))).status_code != 401
+                  and not (r.status_code == 404 and path.startswith("/bd/client/vm-"))]      # a VM delivery key's routes are not there on a board without it
+        check("the by-name pass opens no other route", not opened, opened)
+
         # ---- unset, or naming another token: as any other
         for label, key, value in (("unset", "page_token", ""), ("naming another token", "page_token", "someone-else")):
             _cfg.CFG["web"][key] = value
@@ -291,6 +364,8 @@ try:
         _cfg.CFG["web"]["page_token"] = ""
         r = tap(4, PASS)
         check("unset: a by-name pass already given answers nothing", r.status_code == 401 and not rd(4)["metadata"].get("answers"), (r.status_code, r.text))
+        r = vouch(PASS)
+        check("…and vouches for nothing", r.status_code == 401, (r.status_code, r.text))
         _cfg.CFG["web"]["page_token"] = PAGE
         _cfg.CFG["web"]["client_api_under_name"] = False
         r = get("/bd/client/your-move")

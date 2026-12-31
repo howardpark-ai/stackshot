@@ -11,7 +11,7 @@ Whose answer it is (`_answerer`): the one member of a board of one. On a board o
 whose Approve counts for a sala key on the board (the first, member_gates.owners), and only on an item that member may answer (member_gates.may_answer): the pass says the call is sala's, not who tapped, so no other member's question is answered here.
 
 **At the board's own name** (`/<name>/client/answer`, only where [web] page_token is set) the pass is one minted there (`POST /<name>/keys/pass`) and the call also carries `X-Sala-Signed-In`, the address the
-page verified: 403 unless it is an address of the member the answer is recorded as. A pass minted at the root is refused there, and a pass minted there opens nothing but this.
+page verified: 403 unless it is an address of the member the answer is recorded as. A pass minted at the root is refused there, and a pass minted there opens this and `/<name>/client/said-vouch` (`vouch` below), nothing else.
 
 Body `{"key": "<board name>#<n>", "choice": "<an option's label, "" for none>", "text": "<free text, "" for none>", "ref": "<the ask reference the card was drawn from>"}`
 (`ref` is the `ask_ref` of `GET /client/items/{key}`, sent back unchanged). Answers:
@@ -88,6 +88,15 @@ def line(machine: str, item: str, status: int, code: str) -> None:
     """The call's one log line (never raises): the caller, item, status, code. A key is named as the request log names it (`key <fingerprint start>`), a machine by its name."""
     who = "key " + machine[len(_caller_pass.MACHINE_PREFIX):][:16] if _caller_pass.is_pass(machine) else machine
     _sendlog.client_line(who, item, status, code)
+
+
+def vouch(machine: str, body: dict[str, Any], signed_in: list[str]) -> tuple[int, dict[str, Any]]:
+    """`POST /<name>/client/said-vouch` (service/said_vouch.py) → (status, JSON): the caller and address rules of a tap (`refusal`), then the vouch; one log line whatever the answer."""
+    no = refusal(machine, signed_in)
+    code = "" if no is None else "not_sala" if no[1]["error"] == NOT_SALA else "not_signed_in"
+    status, out = _said_vouch.vouch(machine, body, code)
+    _sendlog.vouch_line(out.get("agent", ""), out.get("id", ""), status)
+    return status, out
 
 
 def _text(body: dict[str, Any], name: str) -> str | None:

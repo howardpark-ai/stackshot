@@ -86,6 +86,15 @@ def client_line(machine: str, item: str, status: int, code: str) -> None:
         pass
 
 
+def vouch_line(agent: str, vouch_id: str, status: int) -> None:
+    """The line of one `POST /<name>/client/said-vouch`: the front agent and the vouch's id ("" when refused) and the status, never the text or the address."""
+    try:
+        rec = {"kind": "vouch", "agent": agent, "id": vouch_id, "status": status}
+        _requestlog.log().write({k: v for k, v in rec.items() if v != ""})
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _server_line(request: Request, status: int, error: str) -> None:
     from stackshot.web.ui.render_parts import _SENT_KEYS, _SENT_SHARED      # at the call: a page module bakes ui.PREFIX into its scripts when first imported, and a route module is no reason to import it
     seen = request.scope.get("stackshot.send", {})
