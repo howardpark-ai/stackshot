@@ -216,7 +216,10 @@ check("6 it is woken once it reads", woke == ["a2"] and told_to() == ["vm-unknow
 
 wipe(); put(1, "vm-idle", act=5)
 for i, who in ((2, "vm-unknown"), (3, "home-build")): put(i, who, act=5, next=f"{who}: do the thing, folded into {NR.shown('a1')}")
+was_letter = _cfg.CFG["github"]["issues_letter"]
+_cfg.CFG["github"]["issues_letter"] = "a"      # an id a line names is read in the issues letter's ids, and this fixture's items are a<n>
 told, err = quiet(lambda: at._folded_tell_tick(now0))
+_cfg.CFG["github"]["issues_letter"] = was_letter
 check("6 the folded tell skips an unread VM mover", told == ["a3"] and told_to() == ["home-build"] and "folded_tell" not in meta_(2), (told, sent, err))
 
 from stackshot.health import stale_wait_wake as SW

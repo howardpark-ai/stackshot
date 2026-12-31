@@ -123,7 +123,7 @@ def _check(moment: str, now: float) -> list[str]:
     for gid in found.keys() - reach.keys():
         print(f"health: {gid} stale wait found at {moment}: no mover to wake: {found[gid]}", file=sys.stderr, flush=True)
     woke: list[str] = []
-    for gid in _state.stale_swap(reach, keep=unread):
+    for gid in _state.stale_swap(reach, **({"keep": unread} if unread else {})):      # `keep` only when a mover is unread: with none the call is `stale_swap(found)`
         mover = movers[gid]
         text = _notice.message("wake", _notice.lead(gid, items[gid]), gid, mover, found[gid], f"{found[gid]}. {_PICK_UP}")
         ok, bad = _seams.tell(gid, mover, text, wait=False)
