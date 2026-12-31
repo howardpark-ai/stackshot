@@ -57,9 +57,9 @@ def render_all(data_dir: str) -> dict:
     return Board(data_dir).render({"brief", "full"})
 
 
-def your_move(data_dir: str) -> list:
+def your_move(data_dir: str, viewer: str = "") -> list:
     """The owner's whole Your move group, one dict per item (Board.your_move), for the client read `your-move`."""
-    return Board(data_dir).your_move()
+    return Board(data_dir).your_move(viewer)
 
 
 def your_move_group() -> dict:
@@ -542,13 +542,15 @@ class Board(HistoryViews, TextViews, SharedLookups):
                 _home.AGENTS: _home.sort_agents(lists[_home.AGENTS], sort_key, same_ref),
                 _home.WAITING: _home.sort_waiting(lists[_home.WAITING], sort_key)}
 
-    def your_move(self) -> list:
+    def your_move(self, viewer: str = "") -> list:
         """The whole Your move group as the client read `your-move` serves it: one dict per item, in the group's own order (`home_pairs`, the call the home page's group, board.md and the brief draw from; the brief
         shows its first five, this shows all), {shown: the id as a person reads it, subject, url: the item's page (the path alone when the instance has no board address), ask: the open ask line or "", updated: epoch seconds of the
-        item's last write (the file's time for an item that stores none), scope: the group the home page lists it under (item_scope)}. No cap: the group is as long as the owner's queue."""
+        item's last write (the file's time for an item that stores none), scope: the group the home page lists it under (item_scope)}. No cap: the group is as long as the owner's queue. With a `viewer` (a member's name) only the rows the home page drawn for them has in this group."""
         out = []
         base = _inst.BOARD_URL.rstrip("/")
-        for r, _m in self.home_pairs()[_home.YOUR_MOVE]:
+        for r, m in self.home_pairs()[_home.YOUR_MOVE]:
+            if viewer and _home.list_of(m, viewer, r.get("metadata")) != _home.YOUR_MOVE:
+                continue
             if isinstance((r.get("metadata") or {}).get("owner_ok"), dict):      # sala rings for every new ask this read carries; a held change is a card on the board alone
                 continue
             try: upd = float(r.get("updated") or 0) or r["_updated"].timestamp()

@@ -36,6 +36,7 @@ from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as
 from stackshot.fleet.client import TOKEN_SHAPE as _TOKEN_SHAPE
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
+from stackshot.model import member_gates as _mgates
 from stackshot.model.ids import _norm_id
 from stackshot.projects import brains as _brains
 from stackshot.router import page_debt as _page_debt
@@ -49,6 +50,7 @@ from stackshot.service import sign_in_check as _sign_in_check
 from stackshot.service import stale_wait_close as _stale_wait_close
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import client_words as _client_words
+from stackshot.service import client_reads as _client_reads
 from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
 from stackshot.service import consent_end as _consent_end
@@ -156,6 +158,16 @@ def _token_gone(authorization: str) -> bool:
         return all(v["sha256"] != h for v in json.loads(Path(_CLIENTS).read_text(encoding="utf-8")).values())
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
+
+
+def _page_token(machine: str) -> bool:
+    """Whether `machine`, the name the presented token's own hash is filed under, is the page token on a call that came in at the board's own name. Nothing the caller sends names it."""
+    return _scope.BY_NAME.get() and bool(machine) and machine == _cfg.web_page_token()
+
+
+def _page_viewer(machine: str) -> str:
+    """The member whose items and canvases alone the page token reads: the first one, on a board of several; "" for every other caller, who is not narrowed."""
+    return _members.first_name() if _page_token(machine) and _mgates.many() else ""
 
 
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
@@ -813,7 +825,13 @@ async def client_write(request: Request):
     what = str(request.path_params.get("what", ""))
     if what == _session_state.VERB and _session_state.offered(key := _presented(request.headers.get("authorization", ""))):      # the one /client call a VM's agent key opens
         return await _session_state_write(request, key)
-    machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
+    signed_in = None      # the addresses of a tap made at the board's own name (web/client_answer.py); None for every other call
+    tap = _caller_pass.by_name_pass(request.headers.get("authorization", "")) if _scope.BY_NAME.get() else ""
+    if tap and what == _client_answer.VERB:
+        machine, refused, signed_in = tap, "", request.headers.getlist(_client_answer.SIGNED_IN)
+        _requestlog.note(request, caller="key " + tap[len(_caller_pass.MACHINE_PREFIX):][:16])
+    else:
+        machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
     if refused:
         if what in _outside.ACCESS:
             _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
@@ -822,7 +840,7 @@ async def client_write(request: Request):
         return _sign_in_refused() if refused == "sign_in" else JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
-    if what == _client_answer.VERB and (no := _client_answer.refusal(machine)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
+    if what == _client_answer.VERB and (no := _client_answer.refusal(machine, signed_in)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
         _client_answer.line(machine, "", no[0], "refused")
         return JSONResponse(no[1], status_code=no[0], headers={"Cache-Control": "no-store"})
     capped = _VERBS[what].capped if what in _VERBS else None     # a whole fleet's report or a whole page in one body
@@ -893,7 +911,10 @@ async def client_write(request: Request):
         except asyncio.CancelledError:      # the server is stopping while it holds this poll: answer empty, no traceback, no 500;
             deliveries = []                 # a line taken in that moment is leased, and returns to the inbox when its lease runs out
         return JSONResponse({"deliveries": deliveries, "machine": machine, "current": current}, headers=nocache)
-    status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
+    if signed_in is None:
+        status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
+    else:      # as sala's pass at the root: the write is the member's own, so no caller is set for the write gates to hold
+        status, out = await run_in_threadpool(_client_answer.post, machine, body, signed_in)
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
         _requestlog.note(request, route="/client/" + what)          # a verb the table took is a route of its own; a guess stays `/client/{other}` in the request log
     if what in (_said_vouch.VERB, _sign_in_check.VERB):
@@ -970,7 +991,9 @@ async def client_item(request: Request):
     locale = _client_words.asked(request.query_params)
     if locale is None:
         return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
-    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")), locale)
+    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")), locale, _page_viewer(machine))
+    if _page_token(machine):
+        out = _vm_reads.clean(out)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
@@ -985,7 +1008,9 @@ async def client_canvas(request: Request):
     locale = _client_words.asked(request.query_params)
     if locale is None:
         return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
-    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")), locale)
+    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")), locale, _page_viewer(machine))
+    if _page_token(machine):
+        out = _vm_reads.clean(out)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
@@ -1068,6 +1093,11 @@ async def _client_api_read(request: Request, machine: str, what: str):
         except _project_activity.Unreadable as e:   # a record it needs cannot be read: an error with the reason, never a smaller answer
             return PlainTextResponse(str(e), status_code=503, headers={"Cache-Control": "no-store"})
     from starlette.concurrency import run_in_threadpool
+    if what == "item-facts" and _page_token(machine):      # one item, four fields, the first member's own or shared (service/client_reads.py)
+        status, out = await run_in_threadpool(_client_reads._page_item_facts, request.query_params.getlist("ids"), _page_viewer(machine))
+        if status != 200:
+            return PlainTextResponse(str(out), status_code=status, headers={"Cache-Control": "no-store"})
+        return JSONResponse(_vm_reads.clean(out), headers={"Cache-Control": "no-store"})
     # every one of these off the event loop: each reads files, several parse a large one, take a file lock or start a process (`agent-name` for another board), and on the loop one such read holds every other reply
     status, ctype, body = await run_in_threadpool(_client_read, what, dict(request.query_params))
     if _scope.board_held():      # a board-held token's answer is narrowed to named fields, with no address and no key (service/vm_reads.py)
@@ -1172,8 +1202,9 @@ async def keys_enroll(request: Request):
 
 
 async def keys_pass(request: Request):
-    """`POST /keys/pass` {claim}, no token: trade a claim signed with an approved key for a pass. See caller_pass.claim_pass."""
-    return await _keys_call(request, _caller_pass.claim_pass)
+    """`POST /keys/pass` {claim}, no token: trade a claim signed with an approved key for a pass. See caller_pass.claim_pass. At the board's own name (BoardAddress has asked for the page token there) the pass
+    opens `POST /client/answer` alone."""
+    return await _keys_call(request, functools.partial(_caller_pass.claim_pass, by_name=_scope.BY_NAME.get()))
 
 
 def register(mcp, *, client_get, recycle_wanted_tokens) -> None:

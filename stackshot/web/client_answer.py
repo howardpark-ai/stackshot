@@ -10,6 +10,9 @@ It owns no second answer path: what the board records, refuses or keeps as a com
 Whose answer it is (`_answerer`): the one member of a board of one. On a board of several members it is the one member of it who runs the instance (members.is_instance_admin_email), when that member is also the one
 whose Approve counts for a sala key on the board (the first, member_gates.owners), and only on an item that member may answer (member_gates.may_answer): the pass says the call is sala's, not who tapped, so no other member's question is answered here.
 
+**At the board's own name** (`/<name>/client/answer`, only where [web] page_token is set) the pass is one minted there (`POST /<name>/keys/pass`) and the call also carries `X-Sala-Signed-In`, the address the
+page verified: 403 unless it is an address of the member the answer is recorded as. A pass minted at the root is refused there, and a pass minted there opens nothing but this.
+
 Body `{"key": "<board name>#<n>", "choice": "<an option's label, "" for none>", "text": "<free text, "" for none>", "ref": "<the ask reference the card was drawn from>"}`
 (`ref` is the `ask_ref` of `GET /client/items/{key}`, sent back unchanged). Answers:
 
@@ -46,11 +49,13 @@ from stackshot.web.answers import _ANSWER_BODY_MAX
 
 VERB = "answer"
 VIA = "app"
+SIGNED_IN = "x-sala-signed-in"      # the address the page verified, on a tap at the board's own name
 _STALE = (AnswerCode.STALE, AnswerCode.STALENOTE)
 _KEY_MAX = 80
 NOT_SALA = ("refused: only sala's own key may answer: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`; "
             "a machine token or a plain connector answers nothing")
 _SEVERAL = "refused: this board has several members, so no single member can be named to record the answer under"
+_NOT_SIGNED_IN = "refused: the tap must say, in one X-Sala-Signed-In header, an address of the member the answer is recorded under: nothing was recorded"
 _ANOTHERS = "refused: the question is asked of another member, and only they can answer it: nothing was recorded"
 
 
@@ -63,9 +68,20 @@ def too_large(size: Any) -> str:
     return "refused: the answer is too long" if n > _ANSWER_BODY_MAX else ""
 
 
-def refusal(machine: str) -> tuple[int, dict[str, Any]] | None:
-    """The refusal (403) of a caller that does not carry the pass of sala's key, else None: the first check of the verb, made before the body is read."""
-    return None if _said_vouch.sala_key(machine) else (403, {"error": NOT_SALA})
+def refusal(machine: str, signed_in: list[str] | None = None) -> tuple[int, dict[str, Any]] | None:
+    """The refusal (403) of a caller that does not carry the pass of sala's key, else None: the first check of the verb, made before the body is read.
+    `signed_in` is None for a call at the root; for a tap at the board's own name it is every `X-Sala-Signed-In` header the call carried, and there must be one, an address of the member the answer is
+    recorded as. The address is compared and nothing else: it is never written, logged or sent back."""
+    if not _said_vouch.sala_key(machine, by_name=signed_in is not None):
+        return 403, {"error": NOT_SALA}
+    if signed_in is None:
+        return None
+    member = _answerer()
+    if not member:
+        return 403, {"error": _SEVERAL}
+    address = signed_in[0].strip().casefold() if len(signed_in) == 1 else ""
+    mine = {e.strip().casefold() for p in _members.members() if p.name == member for e in p.emails}
+    return None if address and address in mine else (403, {"error": _NOT_SIGNED_IN})
 
 
 def line(machine: str, item: str, status: int, code: str) -> None:
@@ -87,9 +103,9 @@ def _answerer() -> str:
     return runs[0] if runs == [_members.first_name()] else ""
 
 
-def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], str, str]:
+def _answered(machine: str, body: dict[str, Any], signed_in: list[str] | None) -> tuple[int, dict[str, Any], str, str]:
     """(status, JSON, the item as shown or "", the code to log) of one call."""
-    if (no := refusal(machine)) is not None:
+    if (no := refusal(machine, signed_in)) is not None:
         return no[0], no[1], "", "refused"
     key = body.get("key")
     if not isinstance(key, str) or not key.strip() or len(key.strip()) > _KEY_MAX or any(c.isspace() or ord(c) < 32 for c in key.strip()):
@@ -138,8 +154,8 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
     return (409 if code in _STALE else 200), {"sent": code}, shown, code
 
 
-def post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def post(machine: str, body: dict[str, Any], signed_in: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     """`POST /client/answer` → (status, JSON); one log line whatever the answer."""
-    status, out, shown, code = _answered(machine, body)
+    status, out, shown, code = _answered(machine, body, signed_in)
     line(machine, shown, status, code)
     return status, out
