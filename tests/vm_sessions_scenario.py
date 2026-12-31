@@ -184,7 +184,8 @@ clear(); send("vm-quiet", "from a neighbour", "vm-up")
 check("4: …so is a sender there, and the line stays listed until someone outside can take it", sweep(vm.COPY_AFTER + 1) == [] and got == []
       and len(json.loads((T / "state" / vm.COPIES_FILE).read_text())["lines"]) == 1, got)
 _cfg.CFG.setdefault("fleet", {})["operator_session"] = "vm-up"
-taker_now, tried = fleet_events.wake_taker("", "work-nobody")
+reports(T / "state", {"vm-one": []})      # the VM reports, and lists neither: vm-done is gone, vm-up says nothing
+taker_now, tried = fleet_events.wake_taker("", "vm-done")
 check("5: a silent VM's session is no fallback for another's wake", taker_now != "vm-up" and any("no report" in t for t in tried), (taker_now, tried))
 _cfg.CFG["fleet"].pop("operator_session")
 reports(T / "state", HERE); clear()
