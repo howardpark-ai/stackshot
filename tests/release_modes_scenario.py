@@ -567,9 +567,14 @@ done"""
     s = fast("repo-merge-only", other=SALA, merge="ok", merge_only="on", files=held)
     check("merge-only, salamander: ends at the merge: no deploy, no after_cmd, the deploy pause neither stops it nor is touched, no wait for main", s["rc"] == 0 and not s["deploys"] and not s["sysrun"] and "run list" not in s["gh"]
           and "done: merged, not deployed from here: this repository's merged, green main goes live by itself from the operations side" in s["log"] and "--merged" not in s["log"] + s["msg"] and exists(s, "releases/deploy.paused") and not exists(s, "releases/queue.paused") and "FAILED" not in s["log"], (s["rc"], s["out"], s["log"][-900:]))
-    for name, kw in (("path", dict(pickfiles="lib/x.py,web/Migrations/001.py")), ("sql-file", dict(pickfiles="schema.sql")), ("schema-line", dict(extra={"RT_PRDIFF": "+CREATE TABLE IF NOT EXISTS t (k);"}))):
+    for name, kw in (("path", dict(pickfiles="lib/x.py,web/Migrations/001.py")), ("sql-file", dict(pickfiles="schema.sql")), ("schema-line", dict(extra={"RT_PRDIFF": "+CREATE TABLE IF NOT EXISTS t (k);"})), ("schema-line-after-escapes", dict(extra={"RT_PRDIFF": "+screen = '\x1b[2J'\n+\x1b[1m CREATE TABLE t (k);"}))):
         s = fast("repo-merge-only-db-" + name, other=SALA, merge="ok", merge_only="on", **kw)
         check(f"merge-only, salamander: a database change ({name}) is refused before the merge", s["rc"] != 0 and "FAILED at database" in s["log"] and "enqueued" not in s["log"] and "pr merge" not in s["gh"] and not s["deploys"], (s["rc"], s["log"][-900:]))
+    s = fast("repo-merge-only-escapes", other=SALA, merge="ok", merge_only="on", files=held, extra={"RT_PRDIFF": "+screen = '\x1b[2J'"})
+    check("merge-only, salamander: a diff that holds escape sequences is read and merged, and none of it reaches the log or the output", s["rc"] == 0 and "done: merged" in s["log"] and "\x1b[2J" not in s["log"] + s["out"] + s["msg"], (s["rc"], s["log"][-900:]))
+    for name, extra in (("empty", {"RT_PRDIFF": ""}), ("cut-off", {"RT_PRDIFF_FAIL": "1"})):
+        s = fast("repo-merge-only-unread-" + name, other=SALA, merge="ok", merge_only="on", extra=extra)
+        check(f"merge-only, salamander: a diff that cannot be read ({name}) stops the release", s["rc"] != 0 and "the PR's diff cannot be read" in s["log"] and "pr merge" not in s["gh"] and "enqueue" not in s["gh"] and not s["deploys"], (s["rc"], s["log"][-900:]))
     for slug in ("example-owner/other", "someone-else/salamander"):
         s = fast("repo-merge-only-refused-" + slug.split("/")[0], other=SALA, merge="ok", merge_only="on", other_slug=slug)
         check(f"merge-only: --repo {slug} is refused and nothing is merged", s["rc"] != 0 and "merges salamander only" in s["out"] and "pr merge" not in s["gh"] and "enqueue" not in s["gh"] and not s["deploys"], (s["rc"], s["out"], s["gh"]))
