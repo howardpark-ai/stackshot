@@ -99,13 +99,23 @@ own_state() {   # $1 = a folder: 0 when it is a state folder of the engine's own
 # THE MERGE-ONLY MODE (docs/release.md): on a machine that cannot deploy, a release ends at its confirmed merge. Only root's file switches it; both values are set here, so no variable of a session does
 MERGE_ONLY_FILE=/etc/vm-bot-box; MERGE_ONLY_OWNER=0
 merge_only() { [ "$(stat -c %u "$MERGE_ONLY_FILE" 2>/dev/null)" = "$MERGE_ONLY_OWNER" ] && [ "$(cat "$MERGE_ONLY_FILE" 2>/dev/null)" = on ]; }
-db_refusal() {   # merge-only: $1 = the PR. Prints why it cannot be merged from here: it changes a database (tools/deploy_timer.py DB_PATHS), or its files cannot be read; nothing otherwise
+merge_only_repo() {   # merge-only with --repo: 0 for the one other repository this mode knows a database rule for, salamander of the engine's own owner
+    local own; own="$(cd "$LIVE_ENGINE" && git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
+    [ -n "$own" ] && [ "$REPO" = "${own%/*}/salamander" ]
+}
+db_refusal() {   # merge-only: $1 = the PR. Prints why it cannot be merged from here: it changes a database, or what it changes cannot be read; nothing otherwise. The engine's own: tools/deploy_timer.py DB_PATHS. salamander: a migration, backfill or .sql path, or an added or removed schema statement
     trace "fn db_refusal"
     local files f
     files="$(gh api "repos/$REPO/pulls/$1/files?per_page=100" --paginate --jq '.[] | .filename, .previous_filename // empty')" && [ -n "$files" ] || { echo "the PR's changed files cannot be read, so a database change cannot be ruled out"; return 0; }
     while IFS= read -r f; do
-        case "$f" in stackshot/registry/migrations/*|stackshot/service/migrations.py|stackshot/service/canvas_migrate.py|stackshot/registry/db.py) echo "the PR changes a database ($f), which is not merged from a machine that cannot deploy"; return 0 ;; esac
+        if [ -n "$OTHER" ]; then case "${f,,}" in *migrat*|*backfill*|*.sql*) ;; *) continue ;; esac
+        else case "$f" in stackshot/registry/migrations/*|stackshot/service/migrations.py|stackshot/service/canvas_migrate.py|stackshot/registry/db.py) ;; *) continue ;; esac; fi
+        echo "the PR changes a database ($f), which is not merged from a machine that cannot deploy"; return 0
     done <<< "$files"
+    [ -n "$OTHER" ] || return 0
+    files="$(gh pr diff "$1" --repo "$REPO")" && [ -n "$files" ] || { echo "the PR's diff cannot be read, so a database change cannot be ruled out"; return 0; }
+    ! grep -qiE '^[+-].*\b((create|alter|drop)[[:space:]]+((virtual|temp|temporary|unique)[[:space:]]+)?(table|index|view|trigger)\b|pragma[[:space:]]+user_version)' <<<"$files" ||
+        echo "the PR adds or removes a database schema statement, which is not merged from a machine that cannot deploy"
 }
 cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it
 repo_config() {   # --repo, another repository: every setting is its release.toml's (a RELEASE_* variable still wins), and nothing falls back to what is right for the engine's own repository: a file that cannot be read stops here, and so does one that asks for a step the engine can only do for its own
@@ -136,7 +146,7 @@ repo_config() {   # --repo, another repository: every setting is its release.tom
     RELEASE_LIVE_CHECK=off   # the live check asks the board's own server whether a change is live
 }
 if [ -n "$OTHER" ]; then repo_config "$@"
-! merge_only || repo_stop "this machine cannot deploy, and only the engine's own repository has a deploy timer: nothing was released" "$LOGDIR" "$@"
+! merge_only || merge_only_repo || repo_stop "this machine cannot deploy, and with --repo it merges salamander only, the one other repository it has a database rule for: nothing was released" "$LOGDIR" "$@"
 else
 LOGDIR="$(python3 "$ENGINE/stackshot/core/config.py" state releases)"; mkdir -p "$LOGDIR"
 REPORT_TO="$(engine_py -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
@@ -3382,9 +3392,11 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     retarget_and_delete_branch "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefName") or "")')" \
         "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("isCrossRepository") is True)')"
     if merge_only; then   # the release ends here: no deploy, no wait for main's run, nothing claimed live, no pause. "done: merged, " is not the "done: <sha>, " of a deploy, which the stage and speed readers take as live
-        say "done: merged, not deployed from here: the server's deploy timer deploys ${mergeoid:0:7} once a person allows that commit (docs/deploy-timer.md)$merge_note"
+        local who="the server's deploy timer deploys ${mergeoid:0:7} once a person allows that commit (docs/deploy-timer.md)"
+        [ -z "$OTHER" ] || who="no timer deploys this repository: ./release.sh --merged $pr on a machine that deploys finishes ${mergeoid:0:7}"
+        say "done: merged, not deployed from here: $who$merge_note"
         stage_event merged_not_deployed "" "$mergeoid"
-        tell "[release] PR #$pr merged as ${mergeoid:0:7}, not deployed and not live: the server's deploy timer deploys it once a person allows $mergeoid; main's run is not watched from here · log $log"
+        tell "[release] PR #$pr merged as ${mergeoid:0:7}, not deployed and not live: $who; main's run is not watched from here · log $log"
         exit 0
     fi
     fetch_retry || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but main cannot be fetched from origin to deploy it (merged, not deployed; $(deploy_by_hand "by hand"))"
