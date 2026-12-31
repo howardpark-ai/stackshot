@@ -629,7 +629,8 @@ def stale_in(top, skip_self=True):
 stale = stale_in(STACK)
 probe = T / "stale_probe"; (probe / ".suitemap").mkdir(parents=True); (probe / "src").mkdir()
 (probe / ".suitemap" / "map.json").write_text('{"m": ["retiredsample", "strip_sample_button"]}', encoding="utf-8"); (probe / "src" / "old.py").write_text("import retiredsample\n", encoding="utf-8"); (probe / "src" / "new.py").write_text("import colortool\n", encoding="utf-8")
-for a in (["init", "-q"], ["add", "-A", "-f"]): subprocess.run(["git", "-C", str(probe), *a], check=True, capture_output=True)      # the scan reads tracked files
+own = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}      # the probe's repository, not one the caller's variables name
+for a in (["init", "-q"], ["add", "-A", "-f"]): subprocess.run(["git", "-C", str(probe), *a], env=own, check=True, capture_output=True)      # the scan reads tracked files
 check("the scan walks real sources only: a dot-folder such as a CI run's .suitemap that holds the old module names is skipped, a source file that names them is found, one that does not is not", [x[0] for x in stale_in(probe)] == [os.path.join("src", "old.py")], stale_in(probe))
 check("no source, test or document names the retired temporary feature (its markers, its module, its global, its ids and classes, its removal notes)", not stale, stale[:6])
 
