@@ -394,7 +394,7 @@ _cfg.CFG["client"]["session_view"] = ""; _cfg.CFG["fleet"]["tool_name"] = ""
 # ---- the tool text says it
 snap_s = json.dumps(snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot")))
 check("tool text: create and update carry the contact parameter (snapshot)", snap_s.count('"contact": {') >= 2, snap_s[:200])
-check("tool text: get names the contact line", "`contact:`" in snap_s)
+check("tool text: get names the contact line", "contact:" in snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))["tools"]["get"]["labels"])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

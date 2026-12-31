@@ -450,7 +450,7 @@ check("tool text: no fleet tool is named in any tool text",
 
 _params = {t.name: t.parameters.get("properties", {}) for t in __import__("asyncio").run(server.mcp.list_tools())}
 check("tool text: create and update describe the wait_kind and wait_event parameters themselves, the event kind and its phrases included",
-      all("time | anchor | item | relay | event" in _params[n]["wait_kind"].get("description", "") and EW.FORMS in _params[n]["wait_event"].get("description", "") for n in ("create", "update")), {n: _params[n].get("wait_kind") for n in ("create", "update")})
+      all("time | anchor | item | relay | event" in _params[n]["wait_kind"].get("description", "") and "a refusal lists all" in _params[n]["wait_event"].get("description", "") for n in ("create", "update")) and EW.FORMS in EW.problem("when it is done"), {n: _params[n].get("wait_kind") for n in ("create", "update")})
 
 # ================================================================ review fixes: an event is matched again under the lock; one notice per session
 item(65, wait_kind="event", wait_event="recycle testbox", ask_by=day(5), mover=BACK, needs=[], subject="[home] re-matched under the lock", su=now0 + 60.0)

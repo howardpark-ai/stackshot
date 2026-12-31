@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. Read one item by id (<board name>#N; N alone is read as it), or a routed notice by its notice id (the hex id a project message returns). Read-only. `checklist:` numbers are what update takes in done, dropped and reword. A reply beginning `moved to` names the item's new id. Read a note's file with get_file.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. Read one item by id (<board name>#N; N alone is read as it), or a routed notice by its notice id (the hex id a project message returns). Read-only. `checklist:` numbers are what update takes in done, dropped and reword. Read a note's file with get_file.",
   "labels": [
     "after:",
     "ask:",

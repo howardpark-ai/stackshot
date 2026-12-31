@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. How far a session may act alone for a person, by kind of action: auto, when-told, ask-first (propose it as a board step and wait) or hand-on (pass it on as that person's step; anything unknown reads this). Empty kind lists the kinds.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. How far a session may act alone for a person, by kind of action: auto, when-told, ask-first (propose it as a board step and wait) or hand-on (pass it on as that person's step; anything unknown reads this). Empty kind lists the kinds.",
   "parameters": {
     "kind": {
       "default": "",

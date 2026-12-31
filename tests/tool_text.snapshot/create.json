@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. New item: a deliverable a session owns, a decision the owner owes, or a blocker outside; never a working step. Check brief for a duplicate first. Right call: create(project=\"projects/x\", sender=\"my-x\", mover=\"my-x\", subject=\"Make the export finish in a minute\", description=\"- Goal: the export finishes in under a minute\", next=\"my-x: profile the run\") For a decision: no mover; needs=\"decision\", then=\"my-x\", ask, options, brief, happened. subject is a task, not a symptom or a question. next needs an open step. With no mover the project's builder moves it. Waiting on an item: after=[\"<board>#N\"], until=\"YYYY-MM-DD\". Every other rule is in the refusal that names it.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. New item: a deliverable a session owns, a decision needed from the owner, or a blocker outside; never a working step. Check brief for a duplicate first. Right call: create(project=\"projects/x\", sender=\"my-x\", mover=\"my-x\", subject=\"Make the export finish in a minute\", description=\"- Goal: the export finishes in under a minute\", next=\"my-x: profile the run\") For a decision: no mover; needs=\"decision\", then=\"my-x\", ask, options, brief, happened. subject is a task, not a symptom or a question. next needs an open step. With no mover the project's builder moves it. Waiting on an item: after=[\"<board>#N\"], until=\"YYYY-MM-DD\".",
   "labels": [
     "after:",
     "ask:",
@@ -118,7 +118,7 @@
     },
     "draft": {
       "default": "",
-      "description": "The exact text the owner posts or sends; links go in `links`.",
+      "description": "The exact text to post or send; links go in `links`.",
       "required": false,
       "type": "string"
     },
@@ -154,13 +154,13 @@
     },
     "mover": {
       "default": "",
-      "description": "Session name, project lead or the owner.",
+      "description": "the owner, a session name or project lead.",
       "required": false,
       "type": "string"
     },
     "needs": {
       "default": "",
-      "description": "[\"decision\" (the owner), \"external\", \"<background session>\"]; one of the sessions moves it. \"none\" empties.",
+      "description": "[\"decision\" (needed from the owner), \"external\", \"<background session>\"]; one of the sessions moves it. \"none\" empties.",
       "required": false,
       "type": "array<string> | string"
     },
@@ -178,7 +178,7 @@
     },
     "options": {
       "default": null,
-      "description": "2-6 of {\"label\",\"line\" (160),\"recommended\"}, one recommended. Say what happens; never \"I\", \"you\", \"we\" or the owner as actor.",
+      "description": "2-6 of {\"label\",\"line\" (160),\"recommended\"}, one recommended. Say what happens; never \"I\", \"you\", \"we\" or \"the owner to …\".",
       "required": false,
       "type": "array<object> | string | null"
     },
@@ -225,7 +225,7 @@
     },
     "step_proof": {
       "default": null,
-      "description": "",
+      "description": "The event that finishes a step: [{\"step\": 1, \"proof\": \"pr_merged #5\"}]",
       "required": false,
       "type": "array<object> | string | null"
     },
@@ -242,7 +242,7 @@
     },
     "then": {
       "default": "",
-      "description": "Who takes it after the owner answers.",
+      "description": "Who takes it after the answer.",
       "required": false,
       "type": "string"
     },
@@ -272,7 +272,7 @@
     },
     "wait_mode": {
       "default": "",
-      "description": "",
+      "description": "all | any",
       "required": false,
       "type": "string"
     },
@@ -284,7 +284,7 @@
     },
     "waits": {
       "default": null,
-      "description": "",
+      "description": "2-8 lines {\"kind\", its fields}, with until; replaces the stored list, [] ends it.",
       "required": false,
       "type": "array<object> | string | null"
     }

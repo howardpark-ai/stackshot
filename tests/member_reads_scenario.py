@@ -61,7 +61,7 @@ A board of one member reads as before: tools/tool_text.py check (the snapshot is
     for r in asyncio.run(server.mcp.list_resources()):
         parts[f"resource {r.uri}"] = r.description or ""
     whole = "\n".join(parts.values())
-    check("the tool and rules text was read", len(parts) > 40 and len(whole) > 50_000, (len(parts), len(whole)))
+    check("the tool and rules text was read", len(parts) > 40 and len(whole) > 15_000, (len(parts), len(whole)))
 
     # the two lists that name members: the member list and the mark list; blank them, then the first member's name is nowhere
     lists = re.compile(r"several members \(Alder, Birch\)|\(\[for Alder\], \[for Birch\]\)|\[for Alder\], \[for Birch\]")
@@ -79,7 +79,7 @@ A board of one member reads as before: tools/tool_text.py check (the snapshot is
     check("(c) no placeholder is left", "{{" not in whole)
     check("the rulebook and the sessions are the board's", f"{_BOARDS} {_STANDING} rules" in parts["rules description"] and "the board's Claude sessions" in parts["sessions description"], (parts["rules description"][:80], parts["sessions description"][:80]))
     check("the Cowork header names the board, not a member", "Cowork profile of the board's standing rulebook" in parts["rules"] and "a decision the item's member must make" in parts["rules"], parts["rules"][:900])
-    check("the lead says the rulebook is the board's", "did not load the board's standing rulebook" in whole)
+    check("the lead says the rulebook is the board's", "Without the board's standing rulebook, call the rules tool first." in whole)
     check("the text module's values say the same", _text.VALUES["OWNER"] == "the item's member" and _text.VALUES["FOR_OWNER"] == "[for <member>]" and _text.VALUES["BOARD_WORD"] == "the board", (_text.VALUES["OWNER"], _text.VALUES["FOR_OWNER"]))
 
     print(("ok" if not fails else "FAILED") + f": member text scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -257,14 +257,7 @@ check("withdraw: step=none alone is accepted and changes nothing: need and ask s
 msg = refusal(lambda: _wt_update.stackshot_update(item_id="a1", sender=REVIEW, needs=[MAIN]))
 check("needs: a user-facing agent is still refused there", "is a user-facing agent of" in msg and BUILD in msg, msg)
 
-# ---- the tool text says it
-
-from stackshot.web import snapshot_dir
-snap = snapshot_dir.read(pathlib.Path(SCR, "tool_text.snapshot"))
-snap_s = json.dumps(snap)
-check("tool text: the mover and then parameters of create and update carry the fix (snapshot)", snap_s.count("from another session that sets mover=<front agent> gets the project's builder instead") >= 2
-      and snap_s.count("from another session that sets then=<front agent> gets the project's builder instead") >= 2, snap_s[:300])
-
+# ---- the tool text (the swap and how to keep it are said by the reply, checked by fixed() above)
 
 from stackshot.web import snapshot_dir
 check("tool text: the snapshot of create and update has no post_wake_mover parameter",

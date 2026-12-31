@@ -4,7 +4,7 @@ merge-queue order; drop rank and clear_rank from the call (an item handed to a b
 a next).
 
 ## param step
-One line, no command: what {{OWNER}} does.
+One line, no command: what {{OWNER}} has to do.
 
 ## param DONE
 Step numbers from get, or their first lines. dropped likewise.
@@ -45,9 +45,9 @@ Right call: update(item_id="<board>#N", sender="my-x", done=[1], next="my-x: ope
 Changes that bite without a refusal:
 - next replaces your own lines only; one left out unmarked stays open. Mark done=[n] or dropped=[n] (n from get).
 - description and needs replace the whole value: get first, resend what stays.
-- A new draft, changed links, options or ask, or work "in progress", takes an open decision off {{OWNER}}'s queue unless the same
+- A new draft, changed links, options or ask, or work "in progress", takes an ask off {{OWNER}}'s move unless the same
 call writes ask and options.
 - A date is a wait: the item stops reading as work in hand.
 To park: until="YYYY-MM-DD" plus wait_reason. On another item: after=["<board>#N"]. To unpark: clear_wait=true alone.
-To give {{OWNER}} a step or decision: step= or needs="decision" with ask and options, plus brief and happened.
-Close with complete. Every other rule is in the refusal that names it.
+For a step or decision needed from {{OWNER}}: step= or needs="decision" with ask and options, plus brief and happened.
+Close with complete.

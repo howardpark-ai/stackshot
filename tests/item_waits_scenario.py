@@ -346,8 +346,9 @@ o_f = upd(9153, clear_after=True, wait_kind="relay", wait_event="news on board#6
 check("5 cleared: an id that moves from after to wait_event in one write is still waited on → no note", notes(o_f) == [] and "after" not in rd(9153)["metadata"] and rd(9153)["metadata"].get("wait_event") == "news on board#61 from the supplier", (notes(o_f), rd(9153)["metadata"]))
 
 # ================================================================ 6. the text agents learn it from
-desc_ = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
-check("text: get teaches the new rule", "named in next:" in desc_["get"], None)
+from stackshot.web.tools import get as _wt_get
+got_ = _wt_get.stackshot_get(BID(9153))
+check("text: get shows the live state of what next names", "named in next:" in got_, got_)
 
 
 # ================================================================ 7. a write that lifts a relay or cue wait names the mover's other items on one

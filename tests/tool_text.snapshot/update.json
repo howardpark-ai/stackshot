@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. Change an item; only what you pass changes. item_id=\"<board>#N\", sender=your session. Right call: update(item_id=\"<board>#N\", sender=\"my-x\", done=[1], next=\"my-x: open the PR\", happened=\"Tests pass\") Changes that bite without a refusal: - next replaces your own lines only; one left out unmarked stays open. Mark done=[n] or dropped=[n] (n from get). - description and needs replace the whole value: get first, resend what stays. - A new draft, changed links, options or ask, or work \"in progress\", takes an open decision off the owner's queue unless the same call writes ask and options. - A date is a wait: the item stops reading as work in hand. To park: until=\"YYYY-MM-DD\" plus wait_reason. On another item: after=[\"<board>#N\"]. To unpark: clear_wait=true alone. To give the owner a step or decision: step= or needs=\"decision\" with ask and options, plus brief and happened. Close with complete. Every other rule is in the refusal that names it.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. Change an item; only what you pass changes. item_id=\"<board>#N\", sender=your session. Right call: update(item_id=\"<board>#N\", sender=\"my-x\", done=[1], next=\"my-x: open the PR\", happened=\"Tests pass\") Changes that bite without a refusal: - next replaces your own lines only; one left out unmarked stays open. Mark done=[n] or dropped=[n] (n from get). - description and needs replace the whole value: get first, resend what stays. - A new draft, changed links, options or ask, or work \"in progress\", takes an ask off the owner's move unless the same call writes ask and options. - A date is a wait: the item stops reading as work in hand. To park: until=\"YYYY-MM-DD\" plus wait_reason. On another item: after=[\"<board>#N\"]. To unpark: clear_wait=true alone. For a step or decision needed from the owner: step= or needs=\"decision\" with ask and options, plus brief and happened. Close with complete.",
   "labels": [
     "after:",
     "ask:",
@@ -242,7 +242,7 @@
     },
     "draft": {
       "default": "",
-      "description": "The exact text the owner posts or sends; links go in `links`.",
+      "description": "The exact text to post or send; links go in `links`.",
       "required": false,
       "type": "string"
     },
@@ -307,13 +307,13 @@
     },
     "mover": {
       "default": "",
-      "description": "Session name, project lead or the owner.",
+      "description": "the owner, a session name or project lead.",
       "required": false,
       "type": "string"
     },
     "needs": {
       "default": "",
-      "description": "[\"decision\" (the owner), \"external\", \"<background session>\"]; one of the sessions moves it. \"none\" empties.",
+      "description": "[\"decision\" (needed from the owner), \"external\", \"<background session>\"]; one of the sessions moves it. \"none\" empties.",
       "required": false,
       "type": "array<string> | string"
     },
@@ -331,7 +331,7 @@
     },
     "options": {
       "default": null,
-      "description": "2-6 of {\"label\",\"line\" (160),\"recommended\"}, one recommended. Say what happens; never \"I\", \"you\", \"we\" or the owner as actor.",
+      "description": "2-6 of {\"label\",\"line\" (160),\"recommended\"}, one recommended. Say what happens; never \"I\", \"you\", \"we\" or \"the owner to …\".",
       "required": false,
       "type": "array<object> | string | null"
     },
@@ -415,13 +415,13 @@
     },
     "step": {
       "default": "",
-      "description": "One line, no command: what the owner does.",
+      "description": "One line, no command: what the owner has to do.",
       "required": false,
       "type": "string"
     },
     "step_proof": {
       "default": null,
-      "description": "",
+      "description": "The event that finishes a step: [{\"step\": 1, \"proof\": \"pr_merged #5\"}]",
       "required": false,
       "type": "array<object> | string | null"
     },
@@ -451,7 +451,7 @@
     },
     "then": {
       "default": "",
-      "description": "Who takes it after the owner answers.",
+      "description": "Who takes it after the answer.",
       "required": false,
       "type": "string"
     },
@@ -487,7 +487,7 @@
     },
     "wait_mode": {
       "default": "",
-      "description": "",
+      "description": "all | any",
       "required": false,
       "type": "string"
     },
@@ -499,7 +499,7 @@
     },
     "waits": {
       "default": null,
-      "description": "",
+      "description": "2-8 lines {\"kind\", its fields}, with until; replaces the stored list, [] ends it.",
       "required": false,
       "type": "array<object> | string | null"
     },

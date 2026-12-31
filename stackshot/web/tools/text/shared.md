@@ -19,11 +19,11 @@ The whole background: `- ` bullets, at most {{DESC_MAX_LINES}} lines of {{DESC_L
 outcome>`; no steps or commands.
 
 ## param DRAFT
-The exact text {{OWNER}} posts or sends; links go in `links`.
+The exact text to post or send; links go in `links`.
 
 ## param OPTIONS
 {{OPTIONS_MIN}}-{{OPTIONS_MAX}} of {"label","line" ({{OPTION_LINE_MAX}}),"recommended"}, one recommended. Say what happens; never "I", "you",
-"we" or {{OWNER}} as actor.
+"we" or "{{OWNER}} to …".
 
 ## param WAIT_KIND
 time | anchor | item | relay | event
@@ -31,11 +31,20 @@ time | anchor | item | relay | event
 ## param WAIT_EVENT
 relay: who. anchor: what you expect. event: such as box_online <machine>; a refusal lists all.
 
+## param WAITS
+2-8 lines {"kind", its fields}, with until; replaces the stored list, [] ends it.
+
+## param WAIT_MODE
+all | any
+
+## param STEP_PROOF
+The event that finishes a step: [{"step": 1, "proof": "pr_merged #5"}]
+
 ## param MOVER
-Session name, project lead or {{OWNER}}.
+{{OWNER}}, a session name or project lead.
 
 ## param THEN
-Who takes it after {{OWNER}} answers.
+Who takes it after the answer.
 
 ## text ASK_RULE trail
 The server takes an ask off {{OWNER}}'s move on an author's word in one case only: its author's own plain sentence. A write by the ask's
@@ -87,7 +96,7 @@ Terms are from:, to:, cc:, subject: and person: (or plain text, a subject term),
 quotation marks
 
 ## text LEAD trail
-Without {{BOARD_WORD}}'s rulebook, call the rules tool first.
+Without {{BOARD_WORD}}'s standing rulebook, call the rules tool first.
 
 ## param NEXT
 One string, one `<who>: <action>` per line, at most {{NEXT_LINE_MAX}} characters each. "none" removes your lines.
@@ -100,7 +109,7 @@ One line, at most 240 characters: "Decide: <one question> · Recommend: <label o
 YYYY-MM-DD[THH:MM]
 
 ## param needs
-["decision" ({{OWNER}}), "external", "<background session>"]; one of the sessions moves it. "none" empties.
+["decision" (needed from {{OWNER}}), "external", "<background session>"]; one of the sessions moves it. "none" empties.
 
 ## param brief
 Lines "Question:", "Recommendation:", "Next:", "Risk:" (if real), "Searched:". "Answer:" your reply to a question asked on the item.

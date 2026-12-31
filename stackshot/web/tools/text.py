@@ -88,10 +88,10 @@ _CANVAS_PARAM = int | str | None
 _DRAFT_PARAM = Annotated[str, Field(description=_T.param("DRAFT"))]
 _DRAFT_HEAD_PARAM = dict[str, Any] | str | None
 _CHECK_PARAM = str
-_STEP_PROOF_PARAM = list[dict[str, Any]] | str | None
+_STEP_PROOF_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("STEP_PROOF"))]
 _WAIT_KIND_PARAM = Annotated[str, Field(description=_T.param("WAIT_KIND"))]
-_WAITS_PARAM = list[dict[str, Any]] | str | None
-_WAIT_MODE_PARAM = str
+_WAITS_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("WAITS"))]
+_WAIT_MODE_PARAM = Annotated[str, Field(description=_T.param("WAIT_MODE"))]
 _WAIT_EVENT_PARAM = Annotated[str, Field(description=_T.param("WAIT_EVENT"))]
 _MOVER_PARAM = Annotated[str, Field(description=_T.param("MOVER"))]
 _THEN_PARAM = Annotated[str, Field(description=_T.param("THEN"))]

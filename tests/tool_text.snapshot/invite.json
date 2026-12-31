@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. Let a person into this board by their Google address, or take that back. Admins only. Registering returns a setup link and an invite mail to draft and not send, and says when the invitation expires. invite(address=\"name@example.com\") registers; with remove=true it takes the registration back; with no address it lists the invitations nobody has signed in with. remove=true also ends their sign-ins and revokes their machine tokens.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. Let a person into this board by their Google address, or take that back. Admins only. Registering returns a setup link and an invite mail to draft and not send, and says when the invitation expires. invite(address=\"name@example.com\") registers; with remove=true it takes the registration back; with no address it lists the invitations nobody has signed in with. remove=true also ends their sign-ins and revokes their machine tokens.",
   "parameters": {
     "address": {
       "default": "",

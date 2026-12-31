@@ -36,7 +36,7 @@ MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing di
 _ASKED = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a board name: the only text of a call's `board` that a log line keeps
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
-               "description": "Only on several boards, when the call names none."}
+               "description": "Board name; only if on several."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 

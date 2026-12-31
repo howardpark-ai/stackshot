@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. Post one message, as written, to the Slack direct message the board allows; only the agent its [slack_post] names may. `Unknown:` means it may have posted: look there before sending again.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. Post one message, as written, to the Slack direct message the board allows; only the agent its [slack_post] names may. `Unknown:` means it may have posted: look there before sending again.",
   "parameters": {
     "channel": {
       "description": "Its name in the board's list, not a Slack id.",

@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. Refresh the latest available CLI and gbrain versions and republish the board.",
+  "description": "Without the owner's standing rulebook, call the rules tool first. Refresh the latest available CLI and gbrain versions and republish the board.",
   "parameters": {
     "host": {
       "default": "",

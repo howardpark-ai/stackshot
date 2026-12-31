@@ -1,5 +1,5 @@
 {
-  "description": "Without the owner's rulebook, call the rules tool first. Mark an item still true as it stands, so it reads fresh again; nothing else changes. Re-read it first. confirm(item_id=\"<board name>#N\", sender=\"my-x\")",
+  "description": "Without the owner's standing rulebook, call the rules tool first. Mark an item still true as it stands, so it reads fresh again; nothing else changes. Re-read it first. confirm(item_id=\"<board name>#N\", sender=\"my-x\")",
   "parameters": {
     "item_id": {
       "description": "",
