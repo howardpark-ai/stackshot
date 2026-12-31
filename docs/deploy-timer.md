@@ -137,7 +137,7 @@ To set it up, the server must already run a version with the route. On the serve
 | nothing moved (`deploy.sh` refused, or never started) | the last result again |
 | the stop switch, a `release.sh` hold or deploy pause on this box, a way back not done, a timer state file that does not read | `unclear` |
 
-`good` and `failed` read as not paused; a `failed` commit is in `last`, and the queue's reader decides what it means. `unclear`, `running`, a missing or unreadable record read as paused, so nothing may be queued until the first deploy by the timer. A write that is not taken is tried again at the next tick. A `running` older than 2 hours raises the server's job alert `release-state`.
+`good` and `failed` read as not paused; a `failed` commit is in `last`, and the queue's reader decides what it means. `unclear`, `running`, a missing or unreadable record read as paused, so nothing may be queued until the first deploy by the timer. While the stop switch, a hold or pause, or an unfinished deploy stands, the timer writes `unclear` alone: a `good` or `failed` from then, or one not yet taken, is written once that is over. A write that is not taken is tried again at the next tick. A `running` older than 2 hours raises the server's job alert `release-state`.
 
 A disabled timer writes nothing: run `stop`, let one tick pass, then disable it.
 

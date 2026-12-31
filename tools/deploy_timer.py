@@ -487,20 +487,18 @@ def say_state(store: Store, cfg: dict, state: str, pr: int) -> str:
 
 
 def report(store: Store, cfg: dict) -> None:
-    """Bring the server's record up to what the timer knows: the last deploy's result, then `unclear` while nothing may go on it (the stop switch, a release.sh hold or pause, a deploy not
-    finished). What is not taken is tried at the next tick; until then the record says what it said, which during a deploy is paused."""
-    result = store.data["release"]
-    if result and result != store.data["result_sent"]:
-        if say_state(store, cfg, *result):
-            return
-        store.data["result_sent"] = result
-    sent = store.data["sent"]
+    """Bring the server's record up to what the timer knows. While nothing may go on it (the stop switch, a release.sh hold or pause, a deploy not finished) that is `unclear` alone: a `good` or
+    `failed` reads as not paused, so no result is written until that is over. What is not taken is tried at the next tick; until then the record says what it said, which during a deploy is paused."""
+    result, sent = store.data["release"], store.data["sent"]
     if store.stop.exists() or store.data["held"] or store.data["pending"]:
-        known_pr = (result or sent or [None, 0])[1]
-        want = ["unclear", known_pr]
+        want = ["unclear", (result or sent or [None, 0])[1]]
     else:
+        if result and result != store.data["result_sent"]:
+            if say_state(store, cfg, *result):
+                return
+            store.data["result_sent"] = result
         want = result or (["unclear", sent[1]] if sent and sent[0] == "running" else None)
-    if want and want != sent:
+    if want and want != store.data["sent"]:
         say_state(store, cfg, *want)
     else:
         store.save()
