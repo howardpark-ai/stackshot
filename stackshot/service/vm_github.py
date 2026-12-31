@@ -11,8 +11,8 @@
 A delivery key is a client token under a name of its own that ends `-deliver`, which `delivery` gives to one VM. Every session of a VM can use the VM's machine token, so that one is given nothing; the delivery key is held where no session reads it. web/delivery_gate.py refuses it everywhere but a POST of one of its routes (web/member_reach.py `DELIVERY_ROUTES`).
 
 [vm_github] machine, token_machines, delivery, group (docs/client-contract.md). `machine` names the VMs (service/member_scope.py holds them); `token_machines`, the ones among them that are given a token; `delivery`, `{ <VM> = "<its delivery key's name>" }`: none is given while either is not written. Tokens come from the
-[vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` holds `contents = "write"`, and may hold `pull_requests = "write"`, `metadata = "read"` and `workflows = "write"`, nothing else; a token is asked with the first three whatever is written. `read` is left out or empty. A wider or
-misspelt value refuses the machines of that group alone, every other one is served as written, and `alert_tick` raises the service's job alert for the group; nothing is widened or passed over. `workflows` is asked only for a call of the delivery key the pin file `PIN` names, while it also names the group's one machine and exactly its two `write` repositories (`_pinned`): a file of root's that the server cannot write, which no config or environment setting moves. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
+[vm_github.group.<name>] tables alone, each with `machines`, `app_dir`, `permissions` and `write`: `permissions` holds `contents = "write"`, and may hold `pull_requests = "write"`, `metadata = "read"`, `workflows = "write"`, `actions = "write"` and `checks = "read"`, nothing else; a token is asked with the first three whatever is written. `read` is left out or empty. A wider or
+misspelt value refuses the machines of that group alone, every other one is served as written, and `alert_tick` raises the service's job alert for the group; nothing is widened or passed over. `workflows`, `actions` and `checks` are each asked only where the group names it, and only for a group an entry of the pin file `PIN` names: its one machine, exactly its two or three `write` repositories and the delivery key that calls (`_pinned`). The file holds one entry a VM, and one bad or doubled entry refuses it whole (`_pins`). It is a file of root's that the server cannot write, which no config or environment setting moves. `app_dir` holds app.json ({"app_id" or "client_id", "installations": {login: installation id}, "key": <file name, optional>}) and the App's private key (the one *.pem there unless
 `key` names it). One token per owner, since an installation belongs to one account.
 
 Each token is asked of GitHub with the repositories and the permissions said here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
@@ -39,8 +39,8 @@ from typing import Any, NamedTuple
 from stackshot.core import autonomy as _autonomy, config as _cfg
 
 PERMISSIONS = {"contents": "write", "pull_requests": "write", "metadata": "read"}     # what every token is asked for, whatever a group says
-WORKFLOWS = {"workflows": "write"}     # added to them for the one group the pin file names
-PIN = Path("/etc/stackshot-vm-github/workflows-pin.toml")     # `machine = "<VM>"`, `delivery = "<its delivery key's client name>"` and `write = ["owner/name", "owner/name"]`; these three are set by tests alone
+PINNED_ONLY = {"workflows": "write", "actions": "write", "checks": "read"}     # each added to them where a group the pin file names asks for it
+PIN = Path("/etc/stackshot-vm-github/workflows-pin.toml")     # `machine = "<VM>"`, `delivery = "<its delivery key's client name>"` and `write = ["owner/name", …]` of two or three, once at the top or in one [[pin]] table a VM; PIN, PIN_OWNER and PIN_TOP are set by tests alone
 PIN_OWNER = 0          # who must own the file and every folder above it
 PIN_TOP = Path("/")    # where the walk down to the file starts
 _TOLD: dict[str, bool] = {}     # {alert unit: whether its last report was a failure}, so `alert_tick` reports a change once
@@ -115,7 +115,10 @@ def _pin_bytes() -> bytes:
                 raise Failed("the pin file or a folder above it is not root's, or is writable by group or others")
         if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o644:
             raise Failed("the pin file is no regular file of mode 644")
-        return os.read(fds[-1], 4096)
+        data = os.read(fds[-1], 4097)
+        if len(data) > 4096:     # a cut file could still parse, with an entry lost
+            raise Failed("the pin file is over 4096 bytes")
+        return data
     except (OSError, ValueError) as e:
         raise Failed(f"the pin file cannot be read ({type(e).__name__})") from None
     finally:
@@ -123,18 +126,28 @@ def _pin_bytes() -> bytes:
             os.close(fd)
 
 
-def _pinned(mine: list[str], repos: list[str], client: str) -> None:
-    """Failed unless the pin file names exactly the one machine of `mine`, exactly the calling client `client` and exactly the two repositories of `repos` (the repositories' case aside)."""
+def _pins() -> list[dict[str, Any]]:
+    """The pin file's entries: its own `machine`, `delivery` and `write`, or its [[pin]] tables of those three. Failed, for the whole file, on any other shape, on one entry that is not exactly those, and on a machine or a delivery key named twice."""
     try:
         pin = tomllib.loads(_pin_bytes().decode("utf-8"))
     except ValueError:
         raise Failed("the pin file is no TOML text") from None
-    named = pin.get("write")
-    if set(pin) != {"machine", "delivery", "write"} or not isinstance(named, list) or not all(isinstance(r, str) for r in named):
-        raise Failed("the pin file holds machine, delivery and write, nothing else")
-    both = sorted(r.lower() for r in repos)
-    if mine != [pin["machine"]] or len(set(both)) != 2 or len(both) != 2 or sorted(r.lower() for r in named) != both:
-        raise Failed("the pin file does not name this group's one machine and its two write repositories")
+    entries = pin["pin"] if set(pin) == {"pin"} else [pin]
+    if not isinstance(entries, list) or not entries or not all(
+            isinstance(e, dict) and set(e) == {"machine", "delivery", "write"} and isinstance(e["machine"], str) and isinstance(e["delivery"], str)
+            and isinstance(e["write"], list) and all(isinstance(r, str) for r in e["write"]) for e in entries):
+        raise Failed("the pin file holds machine, delivery and write, or [[pin]] tables of those three, nothing else")
+    if any(len({e[k] for e in entries}) != len(entries) for k in ("machine", "delivery")):
+        raise Failed("the pin file names a machine or a delivery key twice")
+    return entries
+
+
+def _pinned(mine: list[str], repos: list[str], client: str) -> None:
+    """Failed unless the pin file's entry for the one machine of `mine` names exactly the calling client `client` and exactly the two or three repositories of `repos` (the repositories' case aside). No other entry counts."""
+    pin = next((e for e in _pins() if mine == [e["machine"]]), None)
+    want = sorted(r.lower() for r in repos)
+    if pin is None or len(set(want)) != len(want) or len(want) not in (2, 3) or sorted(r.lower() for r in pin["write"]) != want:
+        raise Failed("the pin file does not name this group's one machine and its two or three write repositories")
     if pin["delivery"] != client:
         raise Failed("the pin file does not name the calling client")
 
@@ -149,19 +162,20 @@ def _group(what: str, g: Any, listed: tuple[str, ...], vm: str, client: str) -> 
     if not isinstance(folder, str) or not folder.strip():
         raise Failed(f"{what} needs app_dir")
     perms = g.get("permissions")
-    if not isinstance(perms, dict) or perms.get("contents") != "write" or not perms.items() <= {**PERMISSIONS, **WORKFLOWS}.items():
-        raise Failed(f'{what} permissions is {{ contents = "write", pull_requests = "write" }} or contents alone, with workflows = "write" for a pinned group, nothing wider or else')
+    if not isinstance(perms, dict) or perms.get("contents") != "write" or not perms.items() <= {**PERMISSIONS, **PINNED_ONLY}.items():
+        raise Failed(f'{what} permissions is {{ contents = "write", pull_requests = "write" }} or contents alone, with workflows = "write", actions = "write" and checks = "read" for a pinned group, nothing wider or else')
     if g.get("read", []) != []:
         raise Failed(f"{what} read is left out or empty: a token is given for write repositories alone")
     if not isinstance(repos, list) or not repos or not all(isinstance(r, str) and REPO.fullmatch(r) for r in repos):
         raise Failed(f"{what} write is a list of owner/name")
     asked = PERMISSIONS
-    if "workflows" in perms and vm in mine:
+    extra = {k: v for k, v in PINNED_ONLY.items() if k in perms}
+    if extra and vm in mine:
         try:
             _pinned(mine, repos, client)
-            asked = {**PERMISSIONS, **WORKFLOWS}
+            asked = {**PERMISSIONS, **extra}
         except Failed as e:
-            print(f"vm-github: {what}: workflows refused: {e}", file=sys.stderr, flush=True)
+            print(f"vm-github: {what}: {', '.join(extra)} refused: {e}", file=sys.stderr, flush=True)
     grants: dict[str, Grant] = {}
     for repo in repos:
         owner, name = repo.split("/")
