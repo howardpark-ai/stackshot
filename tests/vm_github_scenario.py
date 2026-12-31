@@ -7,7 +7,7 @@ group's `write` repositories and nothing else, and a wider or misspelt group is 
 permissions, one per owner; `workflows` is added only for the group a pin file of the server names (its one machine and two repositories; a missing, writable, linked, wrongly owned or malformed file
 refuses it alone); a group that cannot be used refuses its own machines alone and is reported as a job alert; and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
-A job account's key gets, by job name, exactly what the job table (a file of root's, held to the pin file's rules) gives that job, for at most an hour: another key, VM or job name, a right or repository no job may have, a table that cannot be used and a token GitHub gives wider or longer are refused, and a job taken out is off at once.
+A job account's key gets, by job name, exactly what the job table (a file of root's, held to the pin file's rules) gives that job, for at most an hour: another key, VM or job name, a right or repository no job may have, a call from another address, a row without its VM kind, its private-repository statement or its addresses, a table that cannot be used and a token GitHub gives wider or longer are refused, and a job taken out is off at once.
 
     tests/run-suite vm_github       -> exit 0 / 1"""
 import contextlib, http.client, io, json, os, pathlib, re, subprocess, sys, threading, time, urllib.error, urllib.request
@@ -590,7 +590,8 @@ JOBDIR = T / "jobs-etc"; JOBDIR.mkdir(); JOBDIR.chmod(0o755)
 real_jobs = (_svc.JOBS, _svc.PIN_OWNER, _svc.PIN_TOP)
 check("the job table's place is fixed", str(_svc.JOBS) == "/etc/stackshot-vm-github/jobs.toml", _svc.JOBS)
 _svc.JOBS, _svc.PIN_OWNER, _svc.PIN_TOP = JOBDIR / "jobs.toml", os.getuid(), T
-ENTRY = {"vm": "builder-vm", "key": "check-vmjob", "app_dir": str(APP), "repos": ["acme-org/site"], "permissions": {"contents": "read", "statuses": "write"}}
+HOME_ADDR = "192.0.2.10"      # the address the rows name; the test connects from loopback and says it as the proxy in front would, in X-Forwarded-For
+ENTRY = {"vm": "builder-vm", "vm_kind": "review", "private_rules_or_skills": "none", "key": "check-vmjob", "addresses": [HOME_ADDR], "app_dir": str(APP), "repos": ["acme-org/site"], "permissions": {"contents": "read", "statuses": "write"}}
 RIGHTS = {"contents": "read", "statuses": "write", "metadata": "read"}
 JOBCONF = {"machine": two, "token_machines": two}      # no group and no delivery: a job needs neither
 
@@ -604,12 +605,12 @@ def table(jobs=None, top=None, mode=0o644):
     _svc.JOBS.unlink(missing_ok=True); _svc.JOBS.write_text(text); _svc.JOBS.chmod(mode)
 
 
-def ask(token=JOB, job="example-job", body=None, lives=3600):
+def ask(token=JOB, job="example-job", body=None, lives=3600, sent=None):
     """(status, text, the server's lines, what was asked of GitHub)."""
     MODE["expires"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + lives))
     lines(); before = len(ASKED)
     try:
-        st, text, _h = call(token, body=json.dumps({"job": job}).encode() if body is None else body)
+        st, text, _h = call(token, body=json.dumps({"job": job}).encode() if body is None else body, headers={"X-Forwarded-For": HOME_ADDR} if sent is None else sent)
     finally:
         MODE["expires"] = ""
     return st, text, lines(), ASKED[before:]
@@ -629,6 +630,10 @@ check("job: GitHub is asked exactly the job's repositories and rights", [b for m
 check("job: one line naming job, account, repositories and rights, no token", said == ["vm-github: job=example-job account=check-vmjob granted: repos=acme-org/site rights=contents:read,metadata:read,statuses:write"], said)
 
 refused_job("another account's key", 403, token=JOB2)
+refused_job("the right key from another address", 403, sent={"X-Forwarded-For": "192.0.2.11"})
+refused_job("the job's address written by the caller before the one the proxy saw", 403, sent={"X-Forwarded-For": f"{HOME_ADDR}, 192.0.2.11"})
+refused_job("the job's address in another header", 403, sent={"X-Real-IP": HOME_ADDR, "Forwarded": f"for={HOME_ADDR}"})
+refused_job("no address but loopback", 403, sent={})
 refused_job("a job the table does not have", 403, job="nothing")
 refused_job("a body with no job", 400, body=b"{}")
 refused_job("a body with more than the job", 400, body=json.dumps({"job": "example-job", "repos": ["acme/notes"]}).encode())
@@ -667,9 +672,16 @@ for label, change, want in (("workflows", {"permissions": {"workflows": "write"}
                             ("checks write", {"permissions": {"checks": "write"}}, 503), ("statuses read", {"permissions": {"statuses": "read"}}, 503),
                             ("statuses on another VM", {"vm": "other-box"}, 503), ("a level that is neither", {"permissions": {"contents": "admin"}}, 503),
                             ("no rights", {"permissions": {}}, 503), ("a withheld repository", {"repos": ["acme-org/site", "Acme/Rules"]}, 503),
-                            ("a repository that is no owner/name", {"repos": ["site"]}, 503), ("an unknown key", {"also": "x"}, 503)):
+                            ("a repository that is no owner/name", {"repos": ["site"]}, 503), ("an unknown key", {"also": "x"}, 503),
+                            ("a kind that is neither", {"vm_kind": "other"}, 503), ("statuses for the writing kind", {"vm_kind": "writing"}, 503),
+                            ("a private statement that is not none", {"private_rules_or_skills": "some"}, 503),
+                            ("a loopback address", {"addresses": ["127.0.0.1"]}, 503), ("a mapped loopback address", {"addresses": ["::ffff:127.0.0.1"]}, 503),
+                            ("an address range", {"addresses": ["192.0.2.0/24"]}, 503), ("no address", {"addresses": []}, 503)):
     table({"example-job": {**ENTRY, **change}})
     refused_job(label, want)
+for mark in ("vm_kind", "private_rules_or_skills", "addresses"):
+    table({"example-job": {k: v for k, v in ENTRY.items() if k != mark}})
+    refused_job(f"a row without {mark}", 503)
 table({"example-job": ENTRY, "second": {**ENTRY, "vm": "other-box", "permissions": {"contents": "read"}}})
 refused_job("one key written for two VMs", 503)
 

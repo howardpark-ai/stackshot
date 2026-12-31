@@ -4,9 +4,9 @@
   → 200 {"tokens": {"<owner, lower case>": {"token", "expires_at" (epoch seconds), "repositories": ["owner/name"], "permissions": {…}}}}
   404 while the route is off; 401 for no client token (a pass, a session's key, a sign-in and no header alike); 403 for a token that is no VM's delivery key (the VM's own machine token included), for the key of a VM token_machines does not name and for one that is given no repository; 503 for a config that cannot be used; 502 when GitHub did not give what was asked for.
 
-  `POST /client/vm-github-tokens`  `Authorization: Bearer <the key of a job account, a client name ending -vmjob>`, body {"job": "<name>"}
+  `POST /client/vm-github-tokens`  `Authorization: Bearer <the key of a job account, a client name ending -vmjob>`, body {"job": "<name>"}, from one of the addresses the job's row names
   → 200 the same shape, with exactly the rights and repositories the job table gives that job, each token for at most an hour
-  404 with no token_machines; 400 for a body that names no job; 403 for a job the table does not give this key on a token machine; 503 for a table that cannot be used; 502 as above.
+  404 with no token_machines; 400 for a body that names no job; 403 for a job the table does not give this key on a token machine, and for a call from another address; 503 for a table that cannot be used; 502 as above.
 
   `POST /client/vm-release-autonomy`  the same key, and nothing else is read
   → 200 {"release_auto": true | false}: whether the `release` level of the person the VM works for is `auto`. That person is the member the key or the VM's machine token records, else the instance's owner.
@@ -20,8 +20,10 @@ misspelt value refuses the machines of that group alone, every other one is serv
 `key` names it). One token per owner, since an installation belongs to one account.
 
 A job key is held like a delivery key, to the token route alone. What it may get is in the job table `JOBS`, a file of root's held to the pin file's rules and read at every call, so a job taken out of it is off at once; `[vm_github]` gives it only `token_machines`.
-The table holds `withheld = ["owner/name"]` (repositories no job gets: the private rule and skill repositories), `review_vm = "<VM>"` (the one VM whose jobs may hold `statuses`; optional) and one `[job.<name>]` table a job with `vm`, `key`, `app_dir`, `repos` and `permissions`, nothing else.
-Whatever the table says, no job gets workflows, administration, a secrets or organization right or `checks: write`, and `statuses` is `write` on `review_vm` alone.
+The table holds `withheld = ["owner/name"]` (repositories no job gets: the private rule and skill repositories), `review_vm = "<VM>"` (the one VM whose jobs may hold `statuses`; optional) and one `[job.<name>]` table a job with `vm`, `vm_kind`, `private_rules_or_skills`, `key`, `addresses`, `app_dir`, `repos` and `permissions`, all of them and nothing else.
+`vm_kind` is `"writing"` or `"review"` (the review VM) and `private_rules_or_skills` is `"none"`, the row's statement that no repository of it is a private rule or skill repository; `withheld` still refuses the ones it lists.
+`addresses` are the single IP addresses the call may come from, never loopback: it is the address `web/routes/client_api.py` `_peer` gives, so behind a proxy that names no caller every job is refused.
+Whatever the table says, no job gets workflows, administration, a secrets or organization right or `checks: write`, and `statuses` is `write` for a row of `vm_kind` review on `review_vm` alone.
 
 Each token is asked of GitHub with the repositories and the permissions said here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
 error text holds a token, the key or a text GitHub sent."""
@@ -30,6 +32,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -56,7 +59,8 @@ JOBS_MAX = 65536
 JOB_SUFFIX = "-vmjob"     # the end of a job account's client name
 JOB_SECONDS = 3600 + 300     # the longest a job's token may still live when it arrives: an hour, and the two clocks' difference
 _JOB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-_JOB_KEYS = frozenset({"vm", "key", "app_dir", "repos", "permissions"})
+_JOB_KEYS = frozenset({"vm", "vm_kind", "private_rules_or_skills", "key", "addresses", "app_dir", "repos", "permissions"})
+_VM_KINDS = ("writing", "review")
 _TOLD: dict[str, bool] = {}     # {alert unit: whether its last report was a failure}, so `alert_tick` reports a change once
 _GROUP_KEYS = frozenset({"machines", "app_dir", "permissions", "write", "read"})
 REPO = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*)/((?!\.{1,2}$)[A-Za-z0-9._-]+)")
@@ -246,22 +250,42 @@ def _job_table() -> dict[str, Any]:
     return doc
 
 
-def _job_grants(doc: dict[str, Any], job: str, who: str, listed: tuple[str, ...]) -> dict[str, Grant]:
-    """{owner: the grant} of the job `job` for the key `who`, `listed` being the token machines. Denied when the job is not this caller's; Failed when its entry gives what no job may have or cannot be read."""
+def _address(said: Any) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The one IP address `said` is, an IPv4-mapped IPv6 address as the IPv4 address it carries; None for anything else."""
+    try:
+        ip = ipaddress.ip_address(said) if isinstance(said, str) else None
+    except ValueError:
+        return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
+def _job_grants(doc: dict[str, Any], job: str, who: str, listed: tuple[str, ...], peer: str) -> dict[str, Grant]:
+    """{owner: the grant} of the job `job` for the key `who` calling from the address `peer`, `listed` being the token machines. Denied when the job is not this caller's; Failed when its entry gives what no job may have or cannot be read."""
     jobs = doc.get("job", {})
     g = jobs.get(job)
     if g is None:
         raise Denied("the job table has no such job")
     what = f"the job table's job {job!r}"
     if not isinstance(g, dict) or set(g) != _JOB_KEYS:
-        raise Failed(f"{what} holds vm, key, app_dir, repos and permissions, all of them and nothing else")
+        raise Failed(f"{what} holds vm, vm_kind, private_rules_or_skills, key, addresses, app_dir, repos and permissions, all of them and nothing else")
     vm, key, folder, repos, perms = g["vm"], g["key"], g["app_dir"], g["repos"], g["permissions"]
+    kind, addresses = g["vm_kind"], g["addresses"]
     if key != who:
         raise Denied("the job names another account")
     if vm not in listed:
         raise Denied("the job's VM is not in token_machines")
     if any(isinstance(o, dict) and o.get("key") == who and o.get("vm") != vm for o in jobs.values()):
         raise Failed(f"{what}: its key is also written for another VM, and a key is one account's")
+    if kind not in _VM_KINDS:
+        raise Failed(f'{what} vm_kind is "writing" or "review"')
+    if g["private_rules_or_skills"] != "none":
+        raise Failed(f'{what} private_rules_or_skills is "none": no job gets a private rule or skill repository')
+    allowed = [_address(a) for a in addresses] if isinstance(addresses, list) else []
+    if not allowed or any(a is None or a.is_loopback or a.is_unspecified for a in allowed):
+        raise Failed(f"{what} addresses is a list of IP addresses, none of them loopback or unspecified")
+    caller = _address(peer)
+    if caller not in allowed:
+        raise Denied(f"the call is from {caller or 'no address'}, which the job does not name")
     if not isinstance(folder, str) or not folder.strip():
         raise Failed(f"{what} needs app_dir")
     if not isinstance(repos, list) or not repos or not all(isinstance(r, str) and REPO.fullmatch(r) for r in repos):
@@ -273,8 +297,8 @@ def _job_grants(doc: dict[str, Any], job: str, who: str, listed: tuple[str, ...]
     for right, level in perms.items():
         if right in ("workflows", "administration", "members") or right.startswith("organization_") or "secret" in right or (right, level) in (("checks", "write"), ("metadata", "write")):
             raise Failed(f"{what} asks for a right no job may have")
-        if right == "statuses" and (level != "write" or vm != doc.get("review_vm")):
-            raise Failed(f"{what}: statuses is write alone, for a job of review_vm alone")
+        if right == "statuses" and (level != "write" or kind != "review" or vm != doc.get("review_vm")):
+            raise Failed(f"{what}: statuses is write alone, for a job of vm_kind review on review_vm alone")
     asked = {**perms, "metadata": "read"}     # GitHub gives it with any repository right, so the answer holds it
     grants: dict[str, Grant] = {}
     for repo in repos:
@@ -283,8 +307,8 @@ def _job_grants(doc: dict[str, Any], job: str, who: str, listed: tuple[str, ...]
     return grants
 
 
-def _job_answer(who: str, body: Any) -> tuple[int, dict[str, Any]]:
-    """(status, JSON) for the job key `who` asking with `body`, and the call's one log line."""
+def _job_answer(who: str, body: Any, peer: str) -> tuple[int, dict[str, Any]]:
+    """(status, JSON) for the job key `who` asking with `body` from the address `peer`, and the call's one log line."""
     job = body.get("job") if isinstance(body, dict) and set(body) == {"job"} else None
     job = job if isinstance(job, str) and _JOB_NAME.fullmatch(job) else ""
     status, out, said = 500, {"error": "the tokens could not be minted"}, "failed"
@@ -295,7 +319,7 @@ def _job_answer(who: str, body: Any) -> tuple[int, dict[str, Any]]:
         elif not job:
             status, out, said = 400, {"error": 'the body is {"job": "<name>"}'}, "refused: the body names no job"
         else:
-            grants = _job_grants(_job_table(), job, who, token_machines(t))
+            grants = _job_grants(_job_table(), job, who, token_machines(t), peer)
             tokens = mint(grants, JOB_SECONDS)
             rights = next(iter(grants.values())).permissions
             status, out = 200, {"tokens": tokens}
@@ -443,10 +467,10 @@ def mint(grants: dict[str, Grant], longest: int = 0) -> dict[str, dict[str, Any]
     return out
 
 
-def answer(who: str, body: Any = None) -> tuple[int, dict[str, Any]]:
-    """(status, JSON) for the client name `who` whose token the request proved ("" = none), and the call's one log line. `body` is read for a job key alone. While the route is off a call with no client token writes no line here, so a stranger cannot fill the log; the request log still has the request."""
+def answer(who: str, body: Any = None, peer: str = "") -> tuple[int, dict[str, Any]]:
+    """(status, JSON) for the client name `who` whose token the request proved ("" = none), and the call's one log line. `body` and `peer`, the address the call comes from, are read for a job key alone. While the route is off a call with no client token writes no line here, so a stranger cannot fill the log; the request log still has the request."""
     if job_key(who):
-        return _job_answer(who, body)
+        return _job_answer(who, body, peer)
     allowed = machines()
     if not allowed:
         if who:

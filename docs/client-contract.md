@@ -674,15 +674,26 @@ review_vm = "vm-c"                           # the one VM whose jobs may hold st
 
 [job.example-job]
 vm = "vm-c"                                  # a VM of token_machines
+vm_kind = "review"                           # "writing" (the writing VM) or "review" (the review VM)
+private_rules_or_skills = "none"             # no repository below is a private rule or skill repository; no other value is taken
 key = "example-job-vmjob"                  # the account's client name
+addresses = ["192.0.2.10"]                   # where its calls come from, as the server sees it
 app_dir = "/path/to/app"                     # app.json and the App's private key
 repos = ["owner/name"]
 permissions = { contents = "read", statuses = "write" }
 ```
 
-`permissions` are GitHub's names for the App's rights, each `read` or `write`; `metadata: read` is added. A token is served only when GitHub gives exactly those rights and repositories and it lives at most an hour (five minutes are allowed for the clocks); otherwise it is revoked. Whatever the table says, no job gets `workflows`, `administration`, `members`, a secrets or `organization_` right or `checks: write`, and `statuses` is `write`, for a job of `review_vm`, alone.
+`permissions` are GitHub's names for the App's rights, each `read` or `write`; `metadata: read` is added. A token is served only when GitHub gives exactly those rights and repositories and it lives at most an hour (five minutes are allowed for the clocks); otherwise it is revoked. Whatever the table says, no job gets `workflows`, `administration`, `members`, a secrets or `organization_` right or `checks: write`, and `statuses` is `write`, for a job of `vm_kind` `review` on `review_vm`, alone.
 
-The table is read at every call: a job taken out of it gets nothing from then on, while a token already served lives until it expires. The route needs `[vm_github] token_machines` and, for a job, no group and no `delivery`. A call with no `token_machines` is 404; a body that names no job is 400; a job this key and a token machine are not given is 403; a table or `app_dir` that cannot be used is 503; 502 is as above. Each call writes one line in the server's log: the job, the account (its client name), and either the repositories and rights granted or why it was refused.
+Every row holds all eight keys. A row without `vm_kind` or `private_rules_or_skills`, or with another value for either, is refused (503). `private_rules_or_skills` is the statement of whoever writes the row; `withheld` still refuses every repository it lists.
+
+**The caller's address.** `addresses` lists single IP addresses (no ranges, no names), never loopback or unspecified; a right key from any other address is 403, and the log line says which address the server saw. That is the address of the connection as the server reads it: the peer, or, when the peer is a proxy on the server's own machine, the client that proxy names in `X-Forwarded-For`. No other header is read, and what a remote caller writes in `X-Forwarded-For` itself is not taken as long as each proxy appends the address it saw. It is not always the job's own machine:
+
+- Behind a NAT it is the address in front of the NAT. A VM made as [user-vm.md](user-vm.md) says reaches another machine under its host's address, which every account of that VM, of the host and of the host's other VMs shares. So the check says which host a key is used from, not which VM or account.
+- Behind a proxy or a tunnel that names no caller, the server sees loopback and every job is refused.
+- A process on the server's own machine that connects over loopback can name any address in `X-Forwarded-For`.
+
+The table is read at every call: a job taken out of it gets nothing from then on, while a token already served lives until it expires. The route needs `[vm_github] token_machines` and, for a job, no group and no `delivery`. A call with no `token_machines` is 404; a body that names no job is 400; a job this key and a token machine are not given, or a call from another address, is 403; a table or `app_dir` that cannot be used is 503; 502 is as above. Each call writes one line in the server's log: the job, the account (its client name), and either the repositories and rights granted or why it was refused.
 
 ## Review verdicts
 
