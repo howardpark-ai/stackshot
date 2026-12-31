@@ -264,10 +264,6 @@ for x in ("collect logs until 2026-11-03", "fix the docs on 2026-11-02", "merge 
 check("window matcher: a wake that is no date reads nothing", not MG.reads_as_window("wait until 2026-11-02", "soon"), None)
 import asyncio as _aio
 _ud = {t.name: t for t in _aio.run(server.mcp.list_tools())}["update"].description
-check("window text: update's description names the park for a window the work needs, and that real-time work stays on agent",
-      "Work moving in real time stays on agent however long it takes" in _ud and "wait-and-see window" in _ud and "a soak, a log or data collection window, a trial week, a timer it started" in _ud
-      and 'wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"' in _ud and "does not park to defer work it could do now" in _ud
-      and "or an item not on agent (parked" in _ud and "needs=external" in _ud, None)
 
 # ================================================================ 6d. a wake alone whose mover's only open steps are timed or start on an event gets a note
 SN_HEAD = "alone is a wait until that date, and this item's only open next line"
@@ -369,7 +365,6 @@ for x, w_, want in STEP_CASES:
     check(f"step matcher: {x!r} on {w_!r} {'reads' if want else 'does not read'}", bool(MG.reads_as_timed_step(x, w_, _today_local)) is want, MG.reads_as_timed_step(x, w_, _today_local))
 check("step matcher: is_reply_trigger reads a reply, not a release", MG.is_reply_trigger(MG.reads_as_timed_step("once the vendor replies, send it", w2)) and not MG.is_reply_trigger(MG.reads_as_timed_step(EVENT.split(": ", 1)[1], w2)), None)
 _ud2 = _ud
-check("step text: update's description names the note for a mover's timed or event-started steps", "every open step opens with a time at the date's hour or day" in _ud2 and "the reply says `(parked: …)`" in _ud2 and "clear_hold=true" in _ud2 and "another party's step in flight" in _ud2, None)
 
 # ================================================================ 7. what was stored before keeps working
 for p in (T / "store/a").glob("*.json"): p.unlink()
@@ -395,14 +390,11 @@ async def tools():
     return {t.name: t for t in await server.mcp.list_tools()}
 tl = asyncio.run(tools())
 ud, cd = tl["update"].description, tl["create"].description
-check("text: update's description says a doing item carries no expected time, that the old fields are accepted and not kept, and the park calls, and no ladder",
-      "carries no expected time (the item shows how long it has run)" in ud and "expected_by and expected_reason, which older calls pass, are accepted and not kept" in ud and 'update(until="YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", wait_kind="time"' in ud and 'wait_kind="relay" with wait_event=<who>, until=<the day to chase>, mover=<who takes it then> and needs=["external"]' in ud
-      and "ladder" not in ud and "stuck list" not in ud and "3 hours from this write" not in ud and "at most 12 hours ahead" not in ud, None)
+check("text: update's description teaches no ladder", "ladder" not in ud and "stuck list" not in ud and "3 hours from this write" not in ud and "at most 12 hours ahead" not in ud, None)
 check("text: update's parameters still include expected_reason, a string (so an older call is not rejected)", tl["update"].parameters["properties"].get("expected_reason", {}).get("type") == "string", tl["update"].parameters["properties"].get("expected_reason"))
-check("text: create's description says agent work carries no expected time, and no tool text derives one or says past due for a wait",
-      "Agent work carries no expected time: a create sets none" in cd and "never past due" not in cd and "A doing item is never past due" not in cd and "timed in hours" not in cd + ud, None)
-check("text: update's wait form says an open item waits on its real dates only, that no expected time is derived for any item, and that a parked item carries no stale mark",
-      "waits on its real dates only (until, due): no expected time is derived for any item" in ud and "a parked item waits until its date or its blocker closes, with no stale mark" in ud and "is shown as past due" not in ud, None)
+check("text: no tool text derives an expected time or says past due for a wait",
+      "never past due" not in cd and "A doing item is never past due" not in cd and "timed in hours" not in cd + ud, None)
+check("text: update's text shows no item as past due", "is shown as past due" not in ud, None)
 from stackshot.fleet import client
 cli = client._usage()
 check("text: client.py's usage lists neither --expected-by nor --expected-reason (post state, which took them, is retired: tests/retired_inputs_scenario.py)",

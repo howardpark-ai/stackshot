@@ -177,7 +177,6 @@ def build() -> Any:
         busy_live=lambda *a, **k: _busy_live(*a, **k),
         busy_read_at=lambda *a, **k: _busy_read_at(*a, **k),
         fleet_names=lambda *a, **k: _fleetev.fleet_names(*a, **k),
-        inbox_flag_minutes=lambda *a, **k: _fleetev.inbox_flag_minutes(*a, **k),
         message=lambda *a, **k: _messaging._message(*a, **k),
         anchor_release=lambda *a, **k: _wakes.anchor_release(*a, **k),
         watch_label=lambda *a, **k: _watching.watch_label(*a, **k),

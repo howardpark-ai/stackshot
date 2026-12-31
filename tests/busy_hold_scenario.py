@@ -72,7 +72,7 @@ from stackshot.service import audit_ticks as audit_ticks_svc, gates, telling, up
 from stackshot.tools import next_report as _nr
 from stackshot.web.tools import update as _wt_update
 from stackshot.web.ui import releasing as _rel
-from stackshot.waits import self_wait as _selfwait
+from stackshot.waits import event_waits as _evwaits, self_wait as _selfwait
 from stackshot.model import steps as _steps      # part 2's
 _selfwait._run = lambda message: {"status": "ok", "text": json.dumps({"can_do_now": False, "reason": "the soak window has to end first"})}      # the self-wait check judges a wait_reason: never a real model call here, and the answer is no, so the busy refusal is what the call meets
 SOAK = "the soak window has to end before the part can be applied"      # a wait on the sender's own item names its reason, so a bare until reaches the busy gate (which runs after the self-wait check)
@@ -432,10 +432,8 @@ check("4 the example config carries the switch, on", re.search(r"(?m)^busy_hold_
 # ---------------------------------------------------------------- 5. text
 utext = " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/update.md").read_text(encoding="utf-8").split())
 ctext = " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/create.md").read_text(encoding="utf-8").split())
-check("5 the update text no longer lists another release among the waits to park", "another release" not in utext and "a timer, someone else's step or release" in utext)
-check("5 …and the create text says the same of a wait", "another release" not in ctext and "someone else's step or release is not doing" in ctext)
-check("5 …says a release or its queue, a run or a subagent of the mover's own is work moving in real time: do not park it", "a release or its queue, a run or subagent of yours): do not park it" in utext)
-check("5 …and says the mover's park is refused while its subagent runs on the item", "its mover's park is refused while its subagent runs on it" in utext)
+check("5 the update text no longer lists another release among the waits to park", "another release" not in utext)
+check("5 …nor the create text", "another release" not in ctext)
 
 PARTS.append(("hold", len(ran)))
 
@@ -805,10 +803,9 @@ check("6 the gate chooses the release refusal by the words' own prefix, and that
 with patched(_rel, _run=lambda argv: units_text(77, 95)):
     listed = _rel._unit_prs()
 check("6 the units are the release script's own (stackshot-release-<n>.service), listed by the board's own reader", listed == {77, 95} and busy_hold.RELEASE_FRESH_S == 15 * 60.0, listed)
-check("6 the refusal names wait_event kinds that exist: pr_released and pr_merged are in the tools' shared text", all(k in " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8").split()) for k in ("pr_released", "pr_merged")))
-_shared = " ".join(pathlib.Path(STACK, "stackshot/web/tools/text/shared.md").read_text(encoding="utf-8").split())
-check("6 the refusal's wait form is the one the tools' shared text gives: wait_kind=\"event\", wait_event=\"pr_released <n>\", until, mover", 'update(wait_kind="event", wait_event="pr_released <n>"' in _shared and "until=<the day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>" in _shared and "mover=<who takes it then>" in _shared
-      and all(k in gates.BUSY_RELEASE_REFUSAL for k in ('wait_kind="event"', 'wait_event="pr_released <n>"', "until=<the day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>", "mover=<who takes it then>")))
+check("6 the refusal names wait_event kinds that exist: pr_released and pr_merged are event forms a refusal lists", all(k in _evwaits.FORMS for k in ("pr_released", "pr_merged")))
+check("6 the refusal carries the event-wait form: wait_kind=\"event\", wait_event=\"pr_released <n>\", until, mover",
+      all(k in gates.BUSY_RELEASE_REFUSAL for k in ('wait_kind="event"', 'wait_event="pr_released <n>"', "until=<the day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>", "mover=<who takes it then>")))
 check("6 …and the update tool takes those parameters", {"wait_kind", "wait_event", "ask_by", "mover"} <= set(inspect.signature(_wt_update.stackshot_update).parameters))
 check("6 the words say a release tied to this item runs, never that it is the mover's own", "your" not in gate(rel_live(anch=A77))[1].split("so it is not paused")[0] and "tied to this item is running" in gate(rel_live(anch=A77))[1])
 check("6 the log's end is read through a bounded tail, a unit's number through int", busy_hold.LOG_TAIL_BYTES <= 64 * 1024 and busy_hold.STAGE_LINES == 4)

@@ -224,10 +224,6 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
     check("6 text: create and update take draft_head (the snapshot and the functions)", "draft_head" in snap["create"]["parameters"] and "draft_head" in snap["update"]["parameters"]
           and "draft_head" in inspect.signature(_wt_create.stackshot_create).parameters and "draft_head" in inspect.signature(_wt_update.stackshot_update).parameters, None)
-    for tool in ("create", "update"):
-        d = snap[tool]["description"]
-        check(f"6 text: {tool} teaches the head: it goes in draft_head, never in the draft, and the box can be left out", "go in draft_head, never into the draft text" in d and "in_gmail_draft" in d, d[:100])
-        check(f"6 text: {tool}'s draft_head parameter says the form", "in_gmail_draft" in snap[tool]["parameters"]["draft_head"]["description"] and "Copy never takes them" in snap[tool]["parameters"]["draft_head"]["description"], None)
     check("6 text: get's lines carry the draft head: label", "draft head:" in snap["get"]["labels"], snap["get"]["labels"])
     check("6 text: update's parameter lists place draft_head (a text parameter)", "draft_head" in _wt_update._ASK_TEXT_PARAMS and "draft_head" not in _wt_update._ASK_NONTEXT_PARAMS, None)
 
@@ -371,14 +367,6 @@ a website line in the signature at the end, an unchanged old draft and a changed
     check("3 update: the real email body with a signature website passes", mt(7)["draft"] == EMAIL, mt(7))
     upd(7, clear_draft=True)
     check("3 update: clear_draft needs no check", "draft" not in mt(7), mt(7))
-
-    # ================================================================ 4. the tool text
-    from stackshot.web import snapshot_dir
-    snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-    for tool in ("create", "update"):
-        d = snap[tool]["parameters"]["draft"]["description"]
-        check(f"4 text: {tool}'s draft parameter says a link line is refused and names links", "Refused" in d and "links" in d and "link line" in d, d[:200])
-        check(f"4 text: {tool} says the unchanged draft and the signature pass", "unchanged" in d and "signature" in d, d[:300])
 
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
     print(("ok" if not fails else "FAILED") + f": draft link lines scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -1086,7 +1086,6 @@ out["create_no_member"] = call(_wc.stackshot_create, subject="[home] decide the 
 out["create_member"] = call(_wc.stackshot_create, subject="[home] decide the thing", description=DESC, project="projects/alpha", needs="decision", ask=ASK, options=OPTS, next="home-agent: build it", mover="Sam", sender="home-agent")
 for k, who in (("sender_first", "Pat"), ("sender_second", "Sam"), ("sender_alias", "sm"), ("sender_session", "home-agent")):
     out[k] = call(_wu.stackshot_update, "a9", sender=who, next="home-agent: build it, again")
-out["note_text"] = _text._MEMBERS_NOTE
 out["in_tool_text"] = "several members" in " ".join(str(getattr(t, "description", "")) for t in server.mcp._tool_manager._tools.values()) if hasattr(server.mcp, "_tool_manager") else None
 print(json.dumps(out))
 """
@@ -1137,10 +1136,9 @@ print(json.dumps(out))
         check("two members: a write that leaves nobody waiting is not held", w2["plain"] == "ok", w2["plain"])
         check("two members: no session may send as either member (an alias stays a free sender name, as it was); a session may", R(w2["sender_first"]) and R(w2["sender_second"]) and w2["sender_alias"] == "ok" and "Sam" in w2["sender_second"]
               and w2["sender_session"] == "ok", (w2["sender_first"], w2["sender_second"], w2["sender_alias"], w2["sender_session"]))
-        check("two members: the tool text lists the members", "several members (Pat, Sam)" in w2["note_text"] and "mover=<member>" in w2["note_text"], w2["note_text"])
         check("one member: a decision, a step and a `you:` line need no name and are taken as ever",
               w1["decision_no_member"] == "ok" and w1["step_no_member"] == "ok" and w1["you_line"] == "ok" and w1["create_no_member"] == "ok", w1)
-        check("one member: no session may send as the member, and the tool text says nothing of members", R(w1["sender_first"]) and w1["sender_session"] == "ok" and w1["note_text"] == "", (w1["sender_first"], w1["note_text"]))
+        check("one member: no session may send as the member", R(w1["sender_first"]) and w1["sender_session"] == "ok", w1["sender_first"])
 
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

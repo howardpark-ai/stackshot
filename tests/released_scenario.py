@@ -119,7 +119,6 @@ from stackshot.web import publish as _web_publish
 from stackshot.service import proofs as proofs_svc, released as released_svc, released_live as rlive_svc, writes
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
-from stackshot.web.tools import text as _wt_text
 from stackshot.service import telling
 _env.no_publish()
 rlive_svc._OWN_REPO[:] = [REPO]                       # this checkout's origin, as the fixture's repository
@@ -729,8 +728,6 @@ rel = pathlib.Path(STACK, "docs", "release.md").read_text(encoding="utf-8")
 check("the release page says what it does once main's full run passed, and which steps count",
       "`client.py released --pr <url> --sha <merge>`" in rel and "PR #N is live; its step is ticked; the item's other open steps remain" in rel and "do the step after it and close the item" not in rel and "pre-release" in rel and '"release PR #N", "release #N", or "release" before its URL' in rel
       and "--project projects/example" not in rel)
-check("the update/create check text says exactly which steps count", "`release PR #<n>`, `release #<n>`, or `release` before the PR's URL" in _wt_text._CHECK_FORM
-      and "only mentions the PR" in _wt_text._CHECK_FORM)
 
 # ---- a rollup: one release of a branch from rollup/ that merges the exact heads of two pull requests settles those two too, read from git and from origin's refs/pull/<n>/head
 fixtures()

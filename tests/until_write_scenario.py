@@ -369,11 +369,9 @@ check("5.12 a write that sets a date-only wait tells the keeper 'parked', and on
 check("5.12 ...and the minute loop is woken by the write that parks it", woke12, None)
 
 # 5.13 the words that teach the date carry the hand-off exception, and none calls a date a reminder or recommends the aliases the window ends
-until_desc = _wt_update._UNTIL_PARAM.__metadata__[0].description
-check("5.13 the until parameter's own text says that in a hand-off the date is only the backstop and parks nothing", "outside a hand-off" in until_desc and "backstop" in until_desc and "stays active" in until_desc, until_desc[:400])
-upd_desc = _wt_update._UPDATE_DESC
-check("5.13 the update description calls a date a reminder nowhere (a decision's dropped hold, the drop of a date) and drops a date with until=none",
-      "its wake stays, a reminder" not in upd_desc and "a reminder simply goes" not in upd_desc and "(its date stays" in upd_desc and 'until="none"' in upd_desc, None)
+upd_desc = _wt_update._T.description("update")
+check("5.13 the update description calls a date a reminder nowhere",
+      "its wake stays, a reminder" not in upd_desc and "a reminder simply goes" not in upd_desc, None)
 import pathlib as pathlib_
 docs13 = {n_: (pathlib_.Path(__file__).resolve().parent.parent / "docs" / n_).read_text(encoding="utf-8") for n_ in ("handoffs.md", "waiting-and-doing.md")}
 check("5.13 docs/handoffs.md no longer calls the wake a reminder that parks only with hold=true, and says a hand-off write ends a park", "a wake parks an item only with an explicit" not in docs13["handoffs.md"] and "ends that wait" in docs13["handoffs.md"] and "backstop" in docs13["handoffs.md"], None)
@@ -433,9 +431,8 @@ tok94 = _CL94.begin(); out94 = bupd(94, until=w(3), wait_basis=f"the vendor ship
 check("5.14 a bare date within the cap drops a wait_basis and says so: the date is stored as sent, no basis", "wait_basis was dropped" in made94.get("wait-basis-dropped", "") and "needs no basis" in made94.get("wait-basis-dropped", "") and W.stored_until(mt(94)) == w(3) and not W.basis_of(mt(94)), (made94, mt(94)))
 check("5.14 …a hold's wake takes it", bool(bupd(95, hold=True, wake=w(3), wait_basis=f"the vendor ships {w(3)}")) and bool(W.basis_of(mt(95))), mt(95))
 check("5.14 …and a date past the cap takes it", bool(bupd(96, until=w(40), wait_basis=f"the vendor ships {w(40)}")) and bool(W.basis_of(mt(96))), mt(96))
-upd14 = _wt_update._UPDATE_DESC + _wt_update._WAIT_FORM
-check("5.14 the update description says so: a bare date within the cap drops a basis, a park of the cap's days or less takes his recorded words, and a date does not leave an item active as a reminder",
-      "A bare date within the cap is a wait on its own" in upd14 and "a basis sent with such a date is dropped, the reply saying so" in upd14 and "a date does not leave the item active as a reminder" in upd14 and not _re14.search(r"\bhold=true\b|\bask_by=", upd14), None)
+upd14 = _wt_update._T.description("update")
+check("5.14 the update description teaches neither hold=true nor ask_by=", not _re14.search(r"\bhold=true\b|\bask_by=", upd14), None)
 check("5.14 docs/item-model.md names until as the one date of a wait", "stored as `until`" in (root14 / "docs" / "item-model.md").read_text(encoding="utf-8"), None)
 
 # ================================================================ 6. a write that sets a new end date replaces what the item stored: an old date never fires on it

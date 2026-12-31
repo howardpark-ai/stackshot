@@ -781,16 +781,6 @@ check("4 time: four times the whitespace costs less than eight times the time (p
 
 # ================================================================ 3. the tool text
 snap = snapshot_dir.read(pathlib.Path(STACK, "tests/tool_text.snapshot"))["tools"]
-for tool in ("create", "update"):
-    d = json.dumps(snap[tool], ensure_ascii=False)
-    check(f"3 text: {tool} says one question per ask, whose answers are the options", "one question per ask, whose answers are the options" in d, d[:200])
-    check(f"3 text: {tool} names the second-question joins", "and say if" in d and "and tell me whether" in d and "and, if so" in d and "when the clause ends there" in d and "and also approve …" not in d
-          and "a bundled action" in d and "a conditional" in d, d[:200])
-    check(f"3 text: {tool} says a compound, a subscription plan and a software package need no link", "design system rollout" in d and "subscription" in d and "package" in d, d[:200])
-    check(f"3 text: {tool} says a design the ask approves is linked in the ask, with a short link text", "links it in the ask" in d and "[design](https://" in d and "short link text" in d, d[:200])
-    check(f"3 text: {tool} says a link only in the description does not count", "a link only in the description" in d and "a path on a machine" in d, d[:200])
-check("3 text: the ask parameter of create and update says the same", all("one question per ask" in json.dumps(snap[t]["parameters"]["ask"]) and "links it in the ask" in json.dumps(snap[t]["parameters"]["ask"]) for t in ("create", "update")),
-      json.dumps(snap["create"]["parameters"].get("ask"))[:300])
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": decision ask form scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

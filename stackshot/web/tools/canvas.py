@@ -2,19 +2,15 @@
 from __future__ import annotations
 
 import time
-from typing import Annotated
 
 from fastmcp.exceptions import ToolError
-from pydantic import Field
 
-from stackshot.service import canvas as _store
-from stackshot.service import canvas_page as _page
 from stackshot.service import canvas_write as _w
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _sender_required
 from stackshot.web.tools.text import _lead, load_text, _CHANGES
 
-_T = load_text("canvas", {"CAP_MIB": str(_store.MAX_BYTES // (1024 * 1024)), "TITLE_MAX": str(_store.TITLE_MAX), "SCREEN_CHARS": str(_page.SCREEN_CHARS), "READ_KB": str(_w.READ_CAP // 1000)})
+_T = load_text("canvas")
 ACTIONS = ("add", "update", "history", "undo", "list", "read")
 
 
@@ -31,12 +27,12 @@ def _saved(number: int, result: str, notices: list[str]) -> str:
     return "\n".join([_w.address(number), f"result: {result}", *(f"notice: {n}" for n in notices)])
 
 
-def stackshot_canvas(action: Annotated[str, Field(description=_T.param("action"))],
-                     number: Annotated[int, Field(description=_T.param("number"))] = 0,
-                     page: Annotated[str, Field(description=_T.param("page"))] = "",
-                     title: Annotated[str, Field(description=_T.param("title"))] = "",
-                     sender: Annotated[str, Field(description=_T.param("sender"))] = "",
-                     version: Annotated[str, Field(description=_T.param("version"))] = "") -> str:
+def stackshot_canvas(action: str,
+                     number: int = 0,
+                     page: str = "",
+                     title: str = "",
+                     sender: str = "",
+                     version: str = "") -> str:
     _oauth._who()
     action = str(action or "").strip().lower()
     if action not in ACTIONS:

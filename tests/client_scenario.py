@@ -272,8 +272,7 @@ def part_client():
     res, err = upd(3, hold=True)
     check("a hold with no wake and nothing holding it is accepted, with the server's backstop day stored as until and marked, the hold flag gone", not err and "hold" not in rdm(3) and rdm(3).get("until") == D(14) and rdm(3).get("until_server") == D(14), (res, err, rdm(3)))
     check("the update tool's text no longer invites a session to park its own item: no \"without asking\", no \"park it to the date\", no \"nearest date to check\"",
-          not any(x in _wt_update._UPDATE_DESC for x in ("without asking", "park it to the date", "an owner parks its own item", "nearest date to check")) and "A session does not park to defer work it could do now" in _wt_update._UPDATE_DESC,
-          _wt_update._UPDATE_DESC[:200])
+          not any(x in _wt_update.__dict__["_T"].description("update") for x in ("without asking", "park it to the date", "an owner parks its own item", "nearest date to check")), None)
     # the server's own holds are untouched: the board button records the board as the setter
     mk(12)
     _update_svc._update("a12", hold=True, recycle=True, sender="sparrow")

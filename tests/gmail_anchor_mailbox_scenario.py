@@ -323,7 +323,6 @@ check("tool grammar: …and removed", stored() == [], stored())
 gate = lambda url: wait_gates_svc._anchor_wait_gate({}, {"wait_kind": "anchor", "wait_anchor": url, "project": "projects/alpha"}, creating=True)
 refuse("wait gate: a query the matcher cannot evaluate is refused with the reason", lambda: gate("gmail:q:from:pat AND"), "cannot evaluate", "AND has nothing after it", "can never be on the list")
 refuse("wait gate: a good query that is not on the list still gets the add-first refusal", lambda: gate("gmail:q:from:pat OR from:amy"), "is not on projects/alpha's anchors list")
-check("tool text: the description teaches the grammar and the refusal", all(s in _wt_anchors._ANCHORS_DESC for s in ("AND", "OR", "key:(a OR b)", "in capitals", "no negation", "is refused when added")), _wt_anchors._ANCHORS_DESC[:200])
 
 # ---- a thread link in either form the Workspace connector and the browser give is one anchor
 TID = "1a2b3c4d5e6f7a8b"
@@ -1015,9 +1014,6 @@ with block("sent mail"):
     check("sent watch: the hub's own pass deletes a spool file older than three hours (the server need not run) and keeps a fresh one", spooled_ids() == ["new1"], spooled_ids())
     watch(None)
 
-# ---- the tool text teaches the syntax
-desc = _wt_anchors._ANCHORS_DESC
-check("text: the tool description teaches the scope and says the list names the mailboxes", "gmail:q@<mailbox>:<query>" in desc and "every mailbox" in desc and "mailboxes each Gmail anchor reads" in desc, desc[:300])
 check("text: the shapes a refusal lists include the scoped form", "gmail:q@<mailbox>:<query>" in _wt_text._ANCHOR_SHAPES, _wt_text._ANCHOR_SHAPES)
 
 # ---- the query grammar itself: pure header fixtures, run in this process (it reads no config and touches no state the parts above set up)

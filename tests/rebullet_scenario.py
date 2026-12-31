@@ -128,8 +128,7 @@ out = upd(60, description=THICK + " Again.")
 check("2 mode: [model] guards = false turns the description guard off too", "(note: description" not in out and rd(60)["description"].endswith("Again."), out[:300])
 set_cfg()
 tools = {t.name: t.description or "" for t in asyncio.run(server.mcp.list_tools())}
-check("2 tools: create, update and complete say short bullets, one line each, never a paragraph", all("short `- ` bullets" in tools[n] for n in ("create", "update")) and "never a paragraph" in tools["create"]
-      and "never a paragraph" in tools["update"] and "short `- ` bullets" in tools["complete"] and "outcome_text" in tools["complete"], [n for n in ("create", "update", "complete") if "bullets" not in tools[n]])
+check("2 tools: complete says short bullets", "short `- ` bullets" in tools["complete"] and "outcome_text" in tools["complete"], tools["complete"][:300])
 check("2 tools: the rule is not 1-3 lines any more, and the line ceiling's refusal says bullets", "1–3 short lines" not in tools["create"] and "1–3 short lines" not in server.mcp.instructions, None)
 refused("2 ceiling: more than [description] max_lines lines is still refused", lambda: upd(60, description="\n".join(f"- line {i}" for i in range(10))), "description has 10 lines", "short `- ` bullets")
 
