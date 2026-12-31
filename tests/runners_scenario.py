@@ -130,7 +130,7 @@ def plain(h):                                        # the drawn text without th
     return re.sub(r'<span class="since" data-since="\d+">([^<]*)</span>', r"\1", re.sub(r'<span class="rago">(.*?</span>[^<]*)</span>', r"\1", h))
 def row(html, box):                                  # one machine's row: its name cell (state, buttons) and its runner list
     html = plain(html)
-    return re.search(rf'<tr class="[^"]*"><th scope="row"><div class="mname">{box}</div>(.*?)</tr>', html, re.S).group(1)
+    return re.search(rf'<tr class="[^"]*"><th scope="row">(?:(?!</th>).)*?<span class="mname">{box}</span>(.*?)</tr>', html, re.S).group(1)
 def tcard(html, label):                              # the number on one count card
     m = re.search(rf'<div class="rcard[^"]*"><b>(\d+)</b><span>{label}</span>', html); return int(m.group(1)) if m else None
 def heads(snap): return [R2._tag(c) for c in R._columns(snap)]
@@ -155,7 +155,7 @@ check("the same box's other repo is not held: its offline runner has no reason, 
 check("offline on box-a with the switch on, no hold and no gate entry: a fault", x["box-a-stackshot"]["kind"] == "fault" and "did not disable it" in x["box-a-stackshot"]["reason"], x["box-a-stackshot"])
 check("the ssh read happened once per box with an offline runner, and only for those", sorted(SSH) == ["box-b", "box-c"], SSH)
 html = R2.table_html(snap, T0)
-check("the table: a row per machine in order, one heading per repo (the runner lists are per machine)", re.findall(r'<div class="mname">([\w-]+)</div>', html) == ["box-a", "box-b", "box-c"]
+check("the table: a row per machine in order, one heading per repo (the runner lists are per machine)", re.findall(r'<span class="mname">([\w-]+)</span>', html) == ["box-a", "box-b", "box-c"]
       and heads(snap) == ["salamander", "stackshot"] and "<thead>" in html, html[:400])
 c = row(html, "box-a")
 check("a machine's runners are listed in natural order (…-2 before …-10)", c.index("box-a-salamander</b>") < c.index("box-a-salamander-2</b>") < c.index("box-a-salamander-10</b>"), c)
@@ -164,7 +164,7 @@ check("a running runner with a branch only: the branch, linked to the run, with 
 check("a disabled runner says 'disabled' (no reason tail: the machine's state line says it once), a held one says which repo holds it",
       '<span class="rst">disabled</span>' in row(html, "box-b") and "disabled on box-b" not in row(html, "box-b") and "held for salamander on box-c" in row(html, "box-c"), row(html, "box-b"))
 check("the machine's state line: disabled (dim row) for box-b, 'disabling' with the job count while one runs, 'on · X of Y busy' otherwise",
-      '<div class="mstate disabled"><span class="offw">disabled</span>' in html and '<tr class="isoff"><th scope="row"><div class="mname">box-b</div>' in html
+      '<div class="mstate disabled"><span class="offw">disabled</span>' in html and re.search(r'<tr class="isoff"><th scope="row">(?:(?!</th>).)*?<span class="mname">box-b</span>', html) is not None
       and "on</span> · 2 of 4 busy" in row(html, "box-a"), row(html, "box-a")[:300])
 check("a fault is marked apart (class fault, a warning sign) and a disabled one is not", '<li class="rn fault">' in c and "⚠" in c and '<li class="rn off">' in row(html, "box-b")
       and "⚠" not in row(html, "box-b"), c)
@@ -532,7 +532,7 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
     check("GET /runners.json: JSON, not cached, from the cached snapshot (no new GitHub call)", r2.status_code == 200 and r2.headers["content-type"].startswith("application/json")
           and r2.headers.get("cache-control") == "no-store" and len(CALLS) == n, (r2.status_code, len(CALLS), n))
     check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "vars", "recent", "v", "html"} and len(d["runners"]) == 10
-          and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].startswith('<p class="sub rasof"') and "<table" in d["html"], d.keys())
+          and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].count('<em class="sub rasof">') == 1 and "<table" in d["html"], d.keys())
     run = next(x for x in d["runners"] if x["name"] == "box-a-salamander-2")
     check("…a running runner carries its job (repo, PR, elapsed seconds), an offline one its reason", run["job"]["pr"] == 17 and run["job"]["elapsed_s"] == 300
           and next(x for x in d["runners"] if x["name"] == "box-b-stackshot")["reason"] == "disabled on box-b", run)
@@ -554,7 +554,7 @@ with _page_files.whole(TestClient(server.mcp.http_app())) as c:
 # ---- 7b. the machine comes from the runner's name; the labels are only the fallback
 def rl(name, *labels, online=True): return {"id": sum(map(ord, name)), "name": name, "status": "online" if online else "offline", "busy": False,
                                             "labels": [{"name": x} for x in ("self-hosted", "pool", "heavy") + labels]}
-def rows_of(h): return {b: len(re.findall(r'<li class="rn ', rw)) for b, rw in re.findall(r'<tr class="[^"]*"><th scope="row"><div class="mname">([\w-]+)</div>(.*?)</tr>', h, re.S)}
+def rows_of(h): return {b: len(re.findall(r'<li class="rn ', rw)) for b, rw in re.findall(r'<tr class="[^"]*"><th scope="row">(?:(?!</th>).)*?<span class="mname">([\w-]+)</span>(.*?)</tr>', h, re.S)}
 SAVED_RUNNERS = dict(RUNNERS)
 try:
     RUNNERS["salamander"] = [rl("box-a-salamander", "box-a"), rl("box-b-salamander-3", "box-a", "box-b"), rl("box-b-salamander-4", "box-b"),
@@ -614,14 +614,14 @@ try:      # the warning stays for a runner that stops by itself: its registratio
 finally:
     RUNNERS.clear(); RUNNERS.update(SAVED_RUNNERS); R.reset(); CALLS.clear()
 
-# ---- 7c. the Runners column (ui/runners.py .rl) lists its runners in up to two columns, read down the first then the second (CSS columns, so a narrow window keeps one; tests/account_pages_check.py draws both)
+# ---- 7c. a machine's runners (ui/runners.py .rl) are one plain list in what its line opens, a popup too narrow for two columns
 def rl_rule(css):
     m = re.search(r"(?m)^\.rl\{([^}]*)\}", css); return m.group(1) if m else ""
 SIX = {"ts": T0, "errors": {}, "runners": [{"box": "box-a", "repo": "salamander", "state": st, "name": f"box-a-salamander-{i}", "kind": "", "reason": "", "job": None}
                                           for i, st in enumerate(("idle", "running", "idle", "offline", "idle", "running"))]}
 for label, mod in (("ui/runners.py", R2),):
     rule = rl_rule(mod._CSS)
-    check(f"{label}: the runner list (.rl) is at most two columns of a least width, never a row-by-row grid", re.search(r"(?:^|;)columns:2 \d+px(?:;|$)", rule) is not None and "grid" not in rule, rule)
+    check(f"{label}: the runner list (.rl) is a plain list, never a row-by-row grid", rule != "" and "grid" not in rule, rule)
     check(f"{label}: a runner is never split between the two columns", "break-inside:avoid" in mod._CSS, None)
     h = mod.table_html(SIX, T0)
     lists = re.findall(r'<ul class="rl">(.*?)</ul>', h, re.S)
@@ -1127,7 +1127,7 @@ FLEET = [orn(1, "box-a-1", "box-a"), orn(2, "box-a-light-1", "box-a", labels=("s
 def world(owners=None, org=None, repo=None):
     W["owners"], W["org"], W["repo"] = owners or {}, org or {}, repo or {}
     fresh(); WCALLS.clear(); R._get = world_get
-def rows_of2(html): return {m.group(1): m.group(2) for m in re.finditer(r'<tr class="[^"]*"><th scope="row"><div class="mname">([^<]+)</div>(.*?)</tr>', html, re.S)}
+def rows_of2(html): return {m.group(1): m.group(2) for m in re.finditer(r'<tr class="[^"]*"><th scope="row">(?:(?!</th>).)*?<span class="mname">([^<]+)</span>(.*?)</tr>', html, re.S)}
 SSH_OUT.update({"box-b": wsl("on"), "box-c": wsl("on")})
 
 # 10a. an organization owns both repos and every runner is an org runner: the repo-level lists are empty, the page lists the org's runners
@@ -1197,6 +1197,48 @@ check("org runners answered 502: the line says it could not be read and why, and
 world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": RunnersError("GitHub answered 403 for /orgs/example-org/actions/runners", 403)})
 snap = R.snapshot(); R.reset(); R._CACHE["snap"] = snap; cl = card_lines(runners_section(board_html()))
 check("the side panel reads 'unknown' for the org's runners it could not read, not 'no runners'", all(v == ["unknown"] for v in cl.values()) and len(cl) == 3, cl)
+
+# 10e2. one listed repo the token cannot read (403 or 404), first in the list so the others are read after it: all of it, only its runs, or only its runs' jobs.
+# Every other repo keeps its runners, jobs and side panel lines, and the one error line names the unreadable repo.
+def deny(pattern, code):
+    def get(path, timeout=8):
+        if re.match(pattern, path): raise RunnersError(f"GitHub answered {code} for {path.split('?')[0]}", code)
+        return world_get(path, timeout)
+    R._get = get
+def others(snap):
+    return {n: (x["repo"], x["box"], x["state"], x["kind"], *((x["job"] or {}).get(k) for k in ("pr", "branch", "phase"))) for n, x in by(snap).items() if x["repo"] != "newt"}
+def other_lines(snap): return {c["box"]: [ln for ln in c["lines"] if ln["repo"] != "newt"] for c in R.counts(snap)}
+TWO = {r: RUNNERS[r] for r in ("salamander", "stackshot")}
+THREE = {**TWO, "newt": [rn("box-a-newt", "box-a"), rn("box-b-newt", "box-b", busy=True)]}
+REPOS_SAVE = R._cfg.CFG["runners"]["repos"]
+try:
+    world(repo=TWO); base = R.snapshot()
+    check("two readable repos: no error, and each one's busy runner has its job", base["errors"] == {} and by(base)["box-a-salamander-2"]["job"]["pr"] == 17
+          and by(base)["box-a-stackshot-2"]["job"]["branch"] == "nightly-fix", (base["errors"], others(base)))
+    R._cfg.CFG["runners"]["repos"] = ["newt", *REPOS_SAVE]
+    RUNS["newt"] = [{"id": 31, "head_branch": "newt-branch", "html_url": "https://github.com/example-owner/newt/actions/runs/31", "pull_requests": [], "run_started_at": iso(T0 - 20)}]
+    for what, pattern, key in (("nothing of it", r"/repos/example-owner/newt(/|$)", "newt"),
+                               ("its runs", r"/repos/example-owner/newt/actions/runs\?", "jobs:newt"),
+                               ("its runs' jobs", r"/repos/example-owner/newt/actions/runs/\d+/jobs", "jobs:newt")):
+        for code in (403, 404):
+            world(repo=THREE); deny(pattern, code); snap = R.snapshot(); html = R2.table_html(snap, T0)
+            said = re.findall(r'<p class="rerr".*?</p>', html)
+            check(f"one repo, {what} answered {code}: every other repo's runners and jobs are as without it", others(snap) == others(base)
+                  and all(f">{n}</b>" in html for n in others(base)) and "salamander · PR 17" in html, (others(snap), others(base)))
+            check(f"…{what} answered {code}: the side panel's lines of the other repos are unchanged", other_lines(snap) == other_lines(base), (other_lines(snap), other_lines(base)))
+            check(f"…{what} answered {code}: the one error line names that repo and no other", list(snap["errors"]) == [key] and len(said) == 1 and "newt: " in said[0]
+                  and "salamander" not in said[0] and "stackshot" not in said[0], (snap["errors"], said))
+    JOBS_22 = JOBS[22]
+    JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "box-b-2", "started_at": iso(T0 - 70)}]
+    try:
+        world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET}); deny(r"/repos/example-owner/newt(/|$)", 404); snap = R.snapshot()
+        check("an unreadable repo beside an organization's shared runners: they are all there, the busy one with its job", len(snap["runners"]) == len(FLEET)
+              and (by(snap)["box-b-2"]["job"] or {}).get("pr") == 7 and list(snap["errors"]) == ["newt"], (snap["errors"], by(snap).get("box-b-2")))
+    finally:
+        JOBS[22] = JOBS_22
+finally:
+    R._cfg.CFG["runners"]["repos"] = REPOS_SAVE
+    RUNS.pop("newt", None)
 
 # 10f. a machine label nobody configured: a row of its own, no config key needed; the label rules
 def box(name, *labels): return R._box_of({"name": name, "labels": [{"name": x} for x in labels]})
@@ -1386,7 +1428,7 @@ for L, nm in (("a", "box-a"), ("b", "box-c"), ("d", "box-b"), ("e", "box-d"), ("
     (T / f"fleet/{L}/machine.json").write_text(json.dumps({"letter": L, "fleet": nm, "claude": "1.0.0"}))
 MP = R._cfg.CFG.setdefault("machines_panel", {}); ssh_save = MP.get("ssh_hosts"); MP["ssh_hosts"] = ["box-d", "box-g"]      # a config that still holds the retired key: nothing reads it
 boxes_save = list(R._cfg.CFG["runners"]["boxes"]); SAVE = {k: list(v) for k, v in RUNNERS.items()}
-def page_rows(snap): return re.findall(r'<div class="mname">([\w-]+)</div>', R2.table_html(snap, T0))
+def page_rows(snap): return re.findall(r'<span class="mname">([\w-]+)</span>', R2.table_html(snap, T0))
 try:
     check("the Machines order: the publisher, then the fleet by letter; the retired ssh_hosts key adds no name (box-g)",
           _fl.machines_order() == ["box-a", "box-c", "box-b", "box-d", "box-e"] and not hasattr(_fl, "ssh_host_names"), _fl.machines_order())
@@ -1724,7 +1766,7 @@ check("a stale snapshot, slow GitHub: the old path took the whole rebuild (3 cal
 check("…serve() answers at once with the last snapshot, 40 s old, a rebuild running, and not 'stale' (a rebuild is on its way)", after_s < 0.15 and sv["ts"] == T0 and sv["age_s"] == 40
       and sv["refreshing"] is True and sv["stale"] is False and len(sv["runners"]) == 10, (after_s, sv.get("age_s"), sv.get("refreshing"), sv.get("stale")))
 h = plain(R2.table_html(sv, CLOCK[0]))
-check("…its page says how old it is and that it is refreshing, and has no 'not refreshed since' line", f"Updated {CLK}:00 {ABBR} · 40s ago · refreshing now</p>" in h and "not refreshed since" not in h, h[:200])
+check("…its page says how old it is and that it is refreshing, and has no 'not refreshed since' line", f"Updated {CLK}:00 {ABBR} · 40s ago · refreshing now</em></div>" in h and "not refreshed since" not in h, h[:200])
 check("…and in the JSON (refreshing, not pending)", R2.data(sv, CLOCK[0])["refreshing"] is True and R2.data(sv, CLOCK[0])["pending"] is False)
 check("…the rebuild lands in the background: the next answer is the new snapshot, not refreshing", settle() and view()["ts"] == T0 + 40 and view()["refreshing"] is False and lists_asked() == 2, (lists_asked(),))
 

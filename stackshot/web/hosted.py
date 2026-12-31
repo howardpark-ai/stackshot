@@ -189,7 +189,7 @@ def _one(repo: str) -> dict[str, Any]:
     if jobs["val"] is not None:
         out["jobs"] = {**jobs["val"], "at": jobs["at"], "late": bool(jobs["err"])}
     else:
-        out["jobs_error"] = jobs["err"]
+        out["jobs_error"], out["jobs_code"] = jobs["err"], jobs.get("code")
     if me:
         login, typ = me["login"], me["type"]
         out["plan"] = str(_cfg.get("runners", "hosted_plan") or "").strip().lower() or str((_part("plan", login, REPO_S, lambda: _read_plan(login, typ))["val"] or {}).get("name") or "")

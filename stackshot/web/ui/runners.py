@@ -20,12 +20,12 @@ from stackshot.core.machine_names import renamed as _renamed
 from stackshot.service import decision_figure as _figure
 from stackshot.service.decision_time import PAGE_HOURS, duration, quantile
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, retired, shown_names, since, split_off, switch_boxes, switch_enabled, unused, with_since
+from stackshot.web.runners import LOST_WARN_S, ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, conf, enabled, pending_html, places, read_html, retired, shown_names, since, split_off, stale_html, switch_boxes, switch_enabled, unused, with_since
 from stackshot.web import live as _live
 from stackshot.web.ui import asset, explain as _xp
 from stackshot.web.ui import hosted as _hosted      # the GitHub-hosted row (ui/hosted.py), one more machine under ours
-from stackshot.web.ui import slots as _slots        # the test hosts' slots, their own table under the runners' (ui/slots.py)
-from stackshot.web.ui.hosted import _ref_name
+from stackshot.web.ui import slots as _slots        # the test hosts' slots: the test column of the machines' table (ui/slots.py)
+from stackshot.web.ui.hosted import _ref_name, machine_cell
 
 # ----------------------------------------------------------------------------- the page
 def _e(s: Any) -> str:
@@ -423,7 +423,7 @@ def figure_html(viewer: str, now: float) -> str:
 
 
 def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None, viewer: str | None = None) -> str:
-    """Everything the page swaps when it changes: the decision-to-live cards, the as-of line, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
+    """Everything the page swaps when it changes: the decision-to-live cards, the errors, the count cards, the machines' table. `token` (server.py) makes a box's form token; None draws no button.
     `viewer` is the sign-in address the cards are drawn for; None draws no cards. Escapes everything it draws."""
     now = _now() if now is None else now
     top = "" if viewer is None else figure_html(viewer, now) + pace_html(viewer, now)
@@ -433,45 +433,151 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     if snap.get("pending"):
         return top + pending_html()
     cols = _columns(snap)
-    boxes = _machines(snap["runners"])
-    swm = snap.get("switch") or {}
-    out = [top, asof_html(snap, now)]
+    out = [top, stale_html(snap)]
     for key, msg in snap["errors"].items():
         if key == "held":
             out.append(f'<p class="rhold rstale" role="status">{_e(_i18n.t("runners.held"))}</p>')
             continue
         said = _HELD_AGE.sub(lambda m: since(snap["ts"], now), _e(msg))      # how old the runners shown are (runners.py _keep_last) counts on in the open page
         out.append(f'<p class="rerr" role="alert">{said if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=said)}</p>')
+    out.append(blind_html(snap))
     out.append(jobs_note(snap, now))
     out.append(_cards(tally(snap)))
     out.append(route_html(snap, now) + vars_html(snap, now) + recent_html(snap, now))
+    out.append(_machines_table(snap, now, token, cols))
+    return "".join(out)
+
+
+def blind_html(snap: dict[str, Any]) -> str:
+    """The mark for a listed repo the page cannot read (its runner list could not be read, or GitHub refused its workflow runs), so that it is not silently missing from
+    the machines' table. With nothing at all read the error line says so already."""
+    if "all" in (snap.get("errors") or {}):
+        return ""
+    failed, hosted = snap.get("failed") or [], snap.get("hosted") or {}
+    refused = {r for r, row in hosted.items() if row.get("jobs") is None and row.get("jobs_code") in (403, 404)}
+    names = [str(r) for r in conf("repos") if str(r) in failed or str(r) in refused]
+    return f'<p class="rstale rblind" role="status">⚠ {_e(_i18n.t("runners.blind", repos=", ".join(names)))}</p>' if names else ""
+
+
+def _squares(ci: int, test: int, total: int) -> str:
+    """One small square per place: CI, then tests, then empty."""
+    empty = max(0, total - ci - test)
+    marks = ('<i class="c"></i>' * ci + '<i class="t"></i>' * test + "<i></i>" * empty)
+    return f'<span class="rsq" role="img" aria-label="{_e(_i18n.t("runners.places.aria", ci=ci, test=test, empty=empty))}">{marks}</span>'
+
+
+def _legend(counted: bool, read: str) -> str:
+    """The one legend above the table, ending in when the table was read (`read`, markup). The unit and the squares' colours only where [runners] places gives squares to read."""
+    items = []
+    if counted:
+        items.append(_e(_i18n.t("runners.places.unit")))
+        items += [f'<i class="c" aria-hidden="true"></i>{_e(_i18n.t("runners.col.ci"))}', f'<i class="t" aria-hidden="true"></i>{_e(_i18n.t("runners.col.test"))}',
+                  f'<i aria-hidden="true"></i>{_e(_i18n.t("runners.places.empty"))}']
+    items += [f'<span class="mdot up" aria-hidden="true"></span>{_e(_i18n.t("runners.m.on"))}', f'<span class="mdot" aria-hidden="true"></span>{_e(_i18n.t("runners.m.off"))}']
+    return f'<div class="rkey">{"".join(f"<span>{x}</span>" for x in items)}{read}</div>'
+
+
+def _said(names: list[str], unsure: bool, none: str) -> str:
+    """What one of the popup's two lines says: what runs, with " ?" when something may be missing; with nothing, "not known" when something may be, else the words of `none`."""
+    if names:
+        return ", ".join(names) + (" ?" if unsure else "")
+    return _i18n.t("runners.pop.unknown" if unsure else none)
+
+
+def _lead(name: str, mine: list[dict[str, Any]], shown_as: dict[str, str], folded: int, v: dict[str, Any] | None, entries: list[tuple[str, dict[str, Any] | None]], ci_unsure: bool, neither: bool) -> str:
+    """The first words of what a machine's line opens: its name, then what it runs for CI and what it runs for tests (the second only where test runs are read), or one line that it runs neither."""
+    if neither:
+        lines = [_e(_i18n.t("runners.pop.neither"))]
+    else:
+        jobs = []
+        for x in mine:
+            if x["state"] == "running":
+                j = x["job"] or {}
+                repo = j.get("repo") or ("" if x["repo"].endswith(ORG_MARK) else x["repo"])
+                jobs.append(job_name(repo, j) or shown_as.get(x["name"], x["name"]))      # an org runner whose job was not found: the runner
+        lines = [_e(_i18n.t("runners.pop.ci", what=_said(jobs, ci_unsure, "runners.pop.no_job" if mine or folded else "runners.pop.not_here")))]
+        if v is not None and _slots.unread(v, entries):      # the reason is markup: its age counts on in the open page
+            lines.append(_e(_i18n.t("runners.pop.test", what="\x01")).replace("\x01", _slots.why(v, entries)))
+        elif v is not None:
+            labels = [r["label"] or _i18n.t("runners.slots.no_label") for _host, h in entries if h for r in h["running"]]
+            lines.append(_e(_i18n.t("runners.pop.test", what=_said(labels, _slots.unsure(v), "runners.pop.no_run" if entries else "runners.pop.not_here"))))
+    return f'<div class="rlead"><b>{_e(name)}</b>' + "".join(f"<div>{x}</div>" for x in lines) + "</div>"
+
+
+def _places_cell(total: int, later: bool, ci: int, test: int, unsure: bool) -> str:
+    """Used places of the total, one square each. When a count may be short the figure says "at least" (or "?" with nothing counted) and no square is drawn, as none is known to be empty."""
+    if unsure:
+        used = _i18n.t("runners.slots.at_least", used=f"{ci + test} / {total}") if ci + test else f"? / {total}"
+        out = f'<span class="rused">{_e(used)}</span>'
+    else:
+        out = f'<span class="rused">{ci + test} / {total}</span>{_squares(ci, test, total)}'
+    return out + (f'<span class="rplan">{_e(_i18n.t("runners.places.planned"))}</span>' if later else "")
+
+
+def _machines_table(snap: dict[str, Any], now: float, token: Any, cols: list[str]) -> str:
+    """One line per machine, its CI runners and its test runs together; what runs there opens on a tap on the line. The GitHub-hosted row comes last."""
+    v, tests = _slots.reading()
+    planned = places()
+    ours = _machines(snap["runners"])
+    boxes = _machines(snap["runners"], tuple(b for b in tests if b) + tuple(planned)) + ([""] if "" in tests else [])
+    swm = snap.get("switch") or {}
     failed = snap.get("failed") or []
     shown, folded = split_off(snap["runners"])
     names = shown_names([x["name"] for x in shown], _renamed())
     body = []
     for b in boxes:
         mine = sorted((x for x in shown if x["box"] == b), key=lambda x: (cols.index(x["repo"]) if x["repo"] in cols else len(cols), _natural(x["name"])))
+        entries = tests.get(b, [])
         sw = swm.get(b) or {"ok": False, "why": "unread"}
-        state, scls, dim = _machine_state(mine, sw)
+        busy = sum(1 for x in mine if x["state"] == "running")
         n_off = folded.get(b, 0)
-        lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "", names) for x in mine]
-        for r in cols:                                   # a list GitHub could not give: its runners on this machine are unknown, said once on the row
-            if (r in failed or (r.endswith(ORG_MARK) and "org:" + r[:-len(ORG_MARK)] in failed)) and not any(x["repo"] == r for x in mine):
-                lis.append(f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>')
-        all_off = bool(n_off) and not lis                # nothing but folded runners on this machine
-        if n_off:
-            lis.append(f'<li class="rnone">{_e(_i18n.t("runners.off_folded", n=n_off, box=b))}</li>')
-        switched_off = bool(sw.get("ok")) and sw["mode"] == "off"      # then the switch says it, with since when, and keeps its Enable button
-        if all_off and not switched_off:
-            state, scls, dim = f'<span class="offw">{_e(_i18n.t("runners.st.disabled"))}</span>', "disabled", True
-        no_buttons = retired(snap["runners"], b) or (all_off and not switched_off)
-        cell = '<ul class="rl">' + "".join(lis) + "</ul>" if lis else f'<span class="rnone">{_e(_i18n.t("runners.no_runners"))}</span>'
-        body.append(f'<tr class="{"isoff" if dim else ""}"><th scope="row"><div class="mname">{_e(b)}</div><div class="mstate {scls}">{state}</div>{"" if no_buttons else _buttons(b, sw, token)}</th><td>{cell}</td></tr>')
+        unlisted = [r for r in cols                             # a list GitHub could not give: its runners on this machine are unknown
+                    if (b in ours or b in planned) and (r in failed or (r.endswith(ORG_MARK) and "org:" + r[:-len(ORG_MARK)] in failed)) and not any(x["repo"] == r for x in mine)]
+        rest, flags, scls, dim, lost = [], [], "", False, False
+        if b in ours:
+            state, scls, dim = _machine_state(mine, sw)
+            lis = [_li(x, now, _tag(x["repo"]) if len(cols) > 1 else "", names) for x in mine]
+            lis += [f'<li class="rnone">{_i18n.t("runners.unknown_gh", repo=_e(_tag(r)))}</li>' for r in unlisted]
+            all_off = bool(n_off) and not lis                # nothing but folded runners on this machine
+            if n_off:
+                lis.append(f'<li class="rnone">{_e(_i18n.t("runners.off_folded", n=n_off, box=b))}</li>')
+            switched_off = bool(sw.get("ok")) and sw["mode"] == "off"      # then the switch says it, with since when, and keeps its Enable button
+            if all_off and not switched_off:
+                state, scls, dim = f'<span class="offw">{_e(_i18n.t("runners.st.disabled"))}</span>', "disabled", True
+            no_buttons = retired(snap["runners"], b) or (all_off and not switched_off)
+            runners = '<ul class="rl">' + "".join(lis) + "</ul>" if lis else f'<span class="rnone">{_e(_i18n.t("runners.no_runners"))}</span>'
+            rest.append(f'<div class="mstate {scls}">{state}</div>{"" if no_buttons else _buttons(b, sw, token)}{runners}')
+            lost = 'class="rlost"' in runners
+            word = {"disabled": "runners.st.disabled", "disabling": "runners.m.disabling", "unreachable": "runners.m.unreachable", "unread": "runners.m.unread"}.get(scls)
+            if word:                                          # a state to act on stays on the line, not only behind the tap
+                flags.append((scls, "", _i18n.t(word)))
+            faults = sum(1 for x in mine if x["kind"] == "fault" and not x.get("disabled"))
+            if faults:
+                flags.append(("fault", str(faults), "⚠ " + _i18n.t("runners.m.offline_n", n=faults)))
+        ci = str(busy) + (" ?" if unlisted else "") + (" ⚠" if lost else "") if mine else "?" if unlisted else "–"
+        # a machine with nothing to run: said only when both readings are whole
+        neither = not (mine or n_off or entries or unlisted or b in planned) and v is not None and not _slots.unsure(v)
+        name = b or _i18n.t("runners.slots.no_machine")
+        rest.append(_slots.detail(v, entries, b))
+        pop = _lead(name, mine, names, n_off, v, entries, bool(unlisted), neither) + "".join(rest)
+        if scls in ("disabled", "disabling", "unreachable"):      # never a green mark on a machine switched off or not reached, whatever its runners still say
+            up: bool | None = False
+        elif mine:
+            up = any(x["state"] != "offline" or x.get("kind") == "restarting" for x in mine)
+        elif any(h for _host, h in entries) or (b in ours and sw.get("ok") and sw["mode"] == "on" and not sw.get("none")):
+            up = True
+        else:
+            up = None                                            # no runner and no switch reading: nothing says on or off
+        places_cell = _places_cell(*planned[b], busy, _slots.running(entries), bool(unlisted) or _slots.unsure(v) or _slots.unread(v, entries)) if b in planned else "–"
+        key = "rm-" + (re.sub(r"[^A-Za-z0-9]+", "-", b) or "no-machine")
+        marks = "".join(f'<div class="rflag {c}"><span class="rfm" aria-hidden="true">{m}</span><span class="rfw">{_e(t)}</span></div>' for c, m, t in flags)
+        cls = " ".join(c for c, on in (("isoff", dim), ("isnone", neither)) if on)
+        body.append(f'<tr class="{cls}"><th scope="row">{machine_cell(key, name, pop, dot=up)}{marks}</th>'
+                    f'<td>{places_cell}</td><td>{ci}</td><td>{_slots.cell(v, entries)}</td></tr>')
     body.append(_hosted.hosted_rows(snap, now))
-    out.append(f'<table class="rtab"><colgroup><col class="m"><col></colgroup><thead><tr><th scope="col">{_e(_i18n.t("runners.col.machine"))}</th><th scope="col">{_e(_i18n.t("runners.col.runners"))}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
-    out.append(_slots.panel_html())
-    return "".join(out)
-
+    head = "".join(f'<th scope="col">{_e(_i18n.t("runners.col." + k))}</th>' for k in ("machine", "places", "ci", "test"))
+    note = f'<p class="sub rfoot">{_e(_i18n.t("runners.places.note"))}</p>' if planned else ""
+    return _slots.notes(v) + _legend(bool(planned), read_html(snap, now)) + f'<table class="rtab"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>' + note
 
 def data(snap: dict[str, Any], now: float | None = None, token: Any = None, viewer: str | None = None) -> dict[str, Any]:
     now = _now() if now is None else now
@@ -487,7 +593,7 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None, view
 
 # What moves on its own in the drawn table: the as-of line, a counted age, an age written into a stored reason or error line. The rest is what a change is told from.
 _HELD_AGE = re.compile(r"(?<=\(showing the runners read )[0-9hms ]+(?= ago\))")
-_MOVING = (re.compile(r'<p class="sub rasof"[^>]*>.*?</p>', re.S), re.compile(r'(?<=<span class="since" )data-since="\d+">[^<]*(?=</span>)'),
+_MOVING = (re.compile(r'<(p|em) class="sub rasof"[^>]*>.*?</\1>', re.S), re.compile(r'(?<=<span class="since" )data-since="\d+">[^<]*(?=</span>)'),
            re.compile(r"(?<=offline for )[0-9hms ]+"), re.compile(r"(?<= read )[0-9hms ]+(?= ago)"))
 
 
@@ -502,10 +608,10 @@ def version(snap: dict[str, Any]) -> str:
 
 
 def live_state(snap: dict[str, Any], now: float | None = None) -> tuple[Any, dict[str, Any]]:
-    """What the page's stream compares and sends (web/live.py): the table's version and the as-of line of the read. `refreshing` is left out, a rebuild starting or ending is no change."""
+    """What the page's stream compares and sends (web/live.py): the table's version and the legend's words on when it was read. `refreshing` is left out, a rebuild starting or ending is no change."""
     now = _now() if now is None else now
     d = {"v": version(snap), "ts": int(snap.get("ts") or 0), "stale": bool(snap.get("stale")), "now": int(now),
-         "asof": "" if snap.get("pending") or not enabled() else asof_html({**snap, "refreshing": False}, now)}
+         "asof": "" if snap.get("pending") or not enabled() else read_html({**snap, "refreshing": False}, now)}
     return (d["v"], d["ts"], d["stale"]), d
 
 
@@ -527,6 +633,8 @@ def page_html(board: Any, snap: dict[str, Any], token: Any = None, viewer: str |
     heading = f'<h1>{_e(_i18n.t("runners.heading"))}</h1>'
     if not not_used_html(snap):      # a board with no runners has the one line of the body and nothing to explain
         about = _i18n.t("runners.sub", org=_org_phrase(snap)) + " " + _i18n.t("runners.live")
+        if _slots.reading()[0] is not None:      # the test column has no mark of its own: what a test slot is stands with the page's explanation
+            about += " " + _i18n.t("runners.slots.about")
         heading = _xp.head(heading, _xp.explain("runners", about, _i18n.t("runners.heading")))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">{_pt.head(_i18n.t("runners.heading"))}' + (f'<link rel="stylesheet" href="{_e(font_css)}">' if font_css else "")

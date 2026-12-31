@@ -95,14 +95,66 @@ check("N of limit: the free plan's 20, over the running jobs of the owner's list
 check("a repo with no hosted job says so in one quiet line", "No hosted job is running or queued." in p, p)
 check("public repo: the month's minutes, free", "98,813 minutes this month, free (public repository)" in text(s), text(s))
 check("private repo: the minutes against the plan's included minutes", "1,234 of 2,000 included minutes used this month" in text(p), text(p))
-tip = re.search(r'id="xp-runners-hosted"[^>]*>(.*?)</span>', h, re.S).group(1)
-check("the \"?\" says the plan, the limit and what happens past the included minutes (blocked without a payment method, else billed)", "Plan free: 20 hosted jobs at once and 2,000 included minutes" in tip
+tip = re.search(r'id="xp-rh"[^>]*>(.*?)</th>', h, re.S).group(1)      # what a tap on the row's name opens
+check("the row's popup says the plan, the limit and what happens past the included minutes (blocked without a payment method, else billed)", "Plan free: 20 hosted jobs at once and 2,000 included minutes" in tip
       and "blocked, unless the account has a payment method" in tip and "billed per minute" in tip, tip)
-check("the \"?\" is click-only: marked so, and the script opens a marked one neither on hover nor on focus", 'data-xp="runners-hosted" data-xp-click' in h
+check("no \"?\" beside the row: its words are in the popup, which is click-only (the script opens a marked one neither on hover nor on focus)", 'class="xp-b"' not in h and 'data-xp="rh" data-xp-click' in h
       and XP.JS.count("hasAttribute('data-xp-click')") == 2 and "data-xp-click'))&&e.pointerType==='mouse'" in XP.JS and "hasAttribute('data-xp-click'))&&!is(wrap(b)))show(wrap(b),'focus')" in XP.JS
       and "data-xp-click" not in XP.explain("k", "t", "w"), h[:400])
-check("one row under the name GitHub-hosted, no heading of its own", '<div class="mname">GitHub-hosted ' in h and "<h2" not in h, h[:300])
-check("no text of the row is inline apart from the lines: the explanation is only in the \"?\" popup", "(ubuntu-latest)" not in re.sub(r'<span class="xp-pop".*?</span>', "", h, flags=re.S), h[:200])
+check("one row under the name GitHub-hosted, no heading of its own", '<span class="mname hosted">GitHub-hosted</span>' in h and "<h2" not in h, h[:300])
+check("the explanation is drawn once, inside the popup, never as words of the table", h.count("(ubuntu-latest)") == 1 and "(ubuntu-latest)" in tip, h[:200])
+
+cells = re.findall(r"<td>(.*?)</td>", h)
+check("the row's three columns: running of the limit, the jobs running and waiting, no test runs", cells == ["2 / 20", "2 · 1 waiting", "–"], cells)
+
+# the row's figures count running jobs, whatever the last repo of the account came to
+many = {"owner": "example-owner", "limit": {"running": 26, "n": 60}, "jobs": {"at": T0, "late": False, "queued": [], "running": [{"job": f"shard {i}", "started": T0 - 60} for i in range(26)]}}
+for said, last in (("read", {"owner": "example-owner", "jobs": {"at": T0, "running": [], "queued": []}}), ("not read yet", {"owner": "example-owner"}),
+                   ("refused", {"owner": "example-owner", "jobs_code": 404, "jobs_error": "not found"})):
+    try:
+        got = re.findall(r"<td>(.*?)</td>", H2.hosted_rows({"hosted": {"a-repo": many, "z-repo": last}}, T0))
+    except TypeError as e:
+        got = repr(e)
+    want = ["26 / 60", "26", "–"] if said == "read" else ["at least 26 / 60", "at least 26", "–"]
+    check(f"26 running and the last repo {said}: the row counts 26 of 60, as at least when that repo is not read", got == want, got)
+
+# the row's two counts: whole, late (the last read failed), a repo not read yet, runs skipped
+def cells(view, now=None): return re.findall(r"<td>(.*?)</td>", html_of(view, now))
+def after(frag, earlier=True):                      # a refresh in which every call whose path holds `frag` fails, after a whole one or from the start
+    fresh()
+    if earlier:
+        H.refresh(); CLOCK[0] += H.CACHE_S + 1
+    FAIL[frag] = [RunnersError("GitHub answered 502", 502)] * 40
+    return cells(H.refresh(), CLOCK[0])
+fresh(); got = cells(H.refresh())
+check("whole and fresh: plain numbers", got == ["2 / 20", "2 · 1 waiting", "–"], got)
+got = after("actions/runs")
+check("every repo late: no old count, running or waiting", got == ["? / 20", "?", "–"], got)
+got = after("salamander/actions/runs")
+check("one repo late: the others' count, as at least", got == ["at least 2 / 20", "at least 2 · 1 waiting", "–"], got)
+got = after("stackshot/actions/runs")
+check("the repo with the jobs late: its old jobs are not counted", got == ["? / 20", "?", "–"], got)
+got = after("salamander/actions/runs", earlier=False)
+check("one repo not read yet: at least what the others run", got == ["at least 2 / 20", "at least 2 · 1 waiting", "–"], got)
+got = after("stackshot/actions/runs", earlier=False)
+check("…and with nothing counted a ?, never 0", got == ["? / 20", "?", "–"], got)
+got = after("actions/runs", earlier=False)
+check("no repo read yet: a ?", got == ["? / 20", "?", "–"], got)
+got = after("actions/runs/2/jobs", earlier=False)
+check("a run skipped: at least", got == ["at least 2 / 20", "at least 2", "–"], got)
+got = after("actions/runs/1/jobs", earlier=False)
+check("…and with nothing counted a ?", got == ["? / 20", "? · 1 waiting", "–"], got)
+
+# ---- 1b. a listed repo GitHub refuses is marked, one that is only slow is not
+fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub answered 404 for /repos/example-owner/salamander/actions/runs", 404)] * 8
+refused = H.refresh(); mark = R2.blind_html({"hosted": refused})
+check("a repo whose workflow runs GitHub refuses is named by the mark, the readable one is not", "Cannot read salamander:" in mark and "stackshot" not in mark, (mark, refused["salamander"]))
+h = html_of(refused)
+check("with one repo refused the GitHub-hosted row still draws, with the other repo's jobs and its count as at least", h.count('<tr class="rhrow">') == 1 and "web-shard 7 of 8" in h
+      and cells(refused) == ["at least 2 / 20", "at least 2 · 1 waiting", "–"], (cells(refused), text(h)[:300]))
+check("a repo whose runner list could not be read is marked too", "Cannot read stackshot:" in R2.blind_html({"failed": ["stackshot"]}), R2.blind_html({"failed": ["stackshot"]}))
+fresh(); FAIL["salamander/actions/runs?"] = [RunnersError("GitHub not reachable (TimeoutError)")] * 8
+check("a slow GitHub is not a repo the page cannot read", R2.blind_html({"hosted": H.refresh()}) == "", None)
 
 # ---- 2. the plan and the minutes that cannot be read
 fresh(); globals()["PLAN"] = None; n0 = len(CALLS); v = H.refresh(); h = html_of(v); s = text(block(h, "stackshot"))

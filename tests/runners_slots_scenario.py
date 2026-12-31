@@ -1,6 +1,6 @@
 """The test hosts' slots under the CI runners, from a made-up record in a temp folder: the machine that wrote it reads it (fleet/testslots.py) and sends it with its poll
 (fleet/puller.py), the server keeps the last reading of each machine (web/slots.py) and draws it (web/ui/slots.py). Only allowed words leave the machine and reach the page, a run whose
-process is gone is not counted, and a reading that is old or missing is told as such, never as no slot in use. A token held to its member's own is not listened to.
+process is gone is not counted, and the counts of a reading that is old or missing are never drawn: a dash, with the reason on the machine's line, never no slot in use. A token held to its member's own is not listened to.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
@@ -20,7 +20,10 @@ sys.path.insert(0, STACK); logging.disable(logging.WARNING)
 from stackshot.core import config as C
 from stackshot.fleet import puller as P, testslots as F
 from stackshot.web import slots as S
-from stackshot.web.ui import runners as R2, slots as U
+from stackshot.web.ui import runners as R2
+R2.enabled, R2.unused = lambda: True, lambda snap: False      # the table is drawn with no runner at all, so its rows here are the test hosts'
+def panel():
+    return R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "runners": [], "switch": {}}, CLOCK[0])
 
 fails = []
 def check(name, cond, got=None):
@@ -46,7 +49,7 @@ def send(machine="writer-box", after=15.0):
 
 def reread(after=15.0):
     send(after=after)
-    return U.panel_html()
+    return panel()
 
 def view_hosts():
     return S.latest()["hosts"]
@@ -54,8 +57,19 @@ def view_hosts():
 def fresh():
     shutil.rmtree(D, ignore_errors=True); D.mkdir(parents=True); S.reset()
 
+def line(html, box):                       # the three cells of one machine's line
+    return re.findall(r"<td>(.*?)</td>", re.search(rf'<span class="mname">{box}</span>(?:(?!</tr>).)*</tr>', html, re.S)[0], re.S)
+def squares(cell): return re.findall(r'<i(?: class="(\w)")?></i>', cell)
+def words(html, box):                      # what a machine's line says about its test runs when opened, as read
+    lead = re.search(rf'<div class="rlead"><b>{box}</b>(.*?)</div></div>', html + "</div>", re.S)[1]
+    return next((re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<div>(Tests: .*?)(?:</div>|$)", lead)), None)
+def one(box="box-a"):                      # the table with one machine that has a runner, so a line stands with no test run at all
+    return R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": [{"box": box, "repo": "example", "name": f"{box}-example", "state": "idle", "reason": "", "kind": "", "job": None}]}, CLOCK[0])
+def unread(html, box, said="Tests: not read"):
+    return line(html, box)[2] == "–" and words(html, box) == said
+
 # ---- off by default -------------------------------------------------------------------------------------------------
-check("no test_slots_dir: no panel, and the poll carries nothing", S.latest() is None and U.panel_html() == "" and P.slot_facts() == {})
+check("no test_slots_dir: nothing about test runs is drawn, and the poll carries nothing", S.latest() is None and "slots" not in panel() and P.slot_facts() == {})
 
 # ---- what a command is cut down to ----------------------------------------------------------------------------------
 for said, kept in (
@@ -80,7 +94,8 @@ for said, kept in (
 
 # ---- a record with running and waiting runs -------------------------------------------------------------------------
 conf["test_slots_dir"] = str(D); fresh()
-check("before any reading arrives the slots are not readable, with no figure", "Test slots are not readable." in U.panel_html() and "slots in use" not in U.panel_html(), U.panel_html())
+conf["boxes"] = []                          # no machine is listed by config alone: the rows below are the ones the runners and the test runs name
+check("before any reading arrives: a dash and \"not read\", no figure and no warning above the table", unread(one(), "box-a") and "slots in use" not in one() and 'class="rstale"' not in one(), one())
 dead = subprocess.Popen(["true"]); dead.wait()
 SECRET = "Zx9Qm4Tk7Lp2Vb8Nc5Rd1Wf6Hj3Gs0"
 put("test-host-a.total", **{"total": 7, "host": "test-host-a"})
@@ -91,7 +106,7 @@ put("r4.json", session="done-builder", host="test-host-a", state="done", started
 put("r5.json", host="test-host-a")                       # fields missing: no state, no start: it waits
 put(".r6.json.tmp", session="half-written")
 wire = json.dumps(send())
-html = U.panel_html()
+html = panel()
 cache = wire + repr(S._READINGS)
 check("the reading carries its time and only the fields the panel shows", set(json.loads(wire)) == {"at", "ok", "bad", "hosts"} and {k for h in json.loads(wire)["hosts"].values() for r in h["running"] + h["waiting"] for k in r} == {"session", "label", "since"}, wire)
 check("no argument value leaves the machine or reaches the cache or the page", SECRET not in cache and SECRET not in html and SECRET.lower() not in cache and SECRET.lower() not in html, cache)
@@ -99,12 +114,12 @@ h = view_hosts().get("test-host-a", {})
 check("one run holds a slot, two wait; the dead and the finished are left out", len(h.get("running", [])) == 1 and len(h.get("waiting", [])) == 2, h)
 check("slots in use out of the total read from the record", "1 of 7 slots in use" in html and "2 waiting" in html, html)
 check("the session, the cut-down command and its length are shown", "made-up-builder" in html and "run-suite board_demo" in html and f'data-since="{int(T0 - 125)}">2m' in html, html)
-check("waiting runs are a count with the longest wait, not rows", html.count("<li ") == 1 and f'longest <span class="since" data-since="{int(T0 - 40)}">' in html, html)
-check("the explanation opens on a click alone", 'data-xp="runners-slots" data-xp-click' in html, html)
+check("waiting runs are a count with the longest wait, not rows", html.count('<li class="rn running">') == 1 and f'longest <span class="since" data-since="{int(T0 - 40)}">' in html, html)
+check("no \"?\" beside the legend, and every line's popup opens on a click alone", 'class="xp-b"' not in html and 'data-xp="rm-test-host-a" data-xp-click' in html, html)
 
 # ---- a second host, and the total's shapes --------------------------------------------------------------------------
 put("totals.json", **{"test-host-b": 3})
-check("a host with a total and no run: 0 of it in use", "0 of 3 slots in use" in reread() and "no runs" in U.panel_html(), U.panel_html())
+check("a host with a total and no run: 0 of it in use", "0 of 3 slots in use" in reread() and "no runs" in panel(), panel())
 (D.parent / "test-host-c.total").write_text("12\n")
 check("a bare number beside the folder is read, host from the name", "0 of 12 slots in use" in reread(), S.latest()["hosts"])
 (D.parent / "test-host-c.total").unlink()
@@ -130,23 +145,19 @@ html = reread()
 check("missing fields of a run are said", "session not recorded" in html and "command not shown" in html, html)
 check("no total: said as not readable", "1 slots in use, total not readable" in html, html)
 fresh(); html = reread()
-check("an empty folder: not readable, no figure", "Test slots are not readable." in html and "slots in use" not in html, html)
+check("an empty folder: not read, no figure", unread(one(), "box-a") and "slots in use" not in html and 'class="rstale"' not in html, html)
 put("test-host-a.total", total=7, host="test-host-a"); reread()
 good = CLOCK[0]
 shutil.rmtree(D); CLOCK[0] += 120
 check("the folder gone: the poll carries nothing", send(after=0) is None, P.slot_facts())
-CLOCK[0] += S.STALE_S; html = U.panel_html()
-check("...and the last reading is told as old, with its age", "Old reading" in html and f'data-since="{int(good)}">5m' in html, html)
+CLOCK[0] += S.STALE_S; html = panel()
+check("...and the last reading is not read any more: a dash, and who stopped reporting how long ago, counted on in the open page",
+      unread(html, "test-host-a", "Tests: not read since writer-box stopped reporting (5m ago)") and f'data-since="{int(good)}">5m' in html and "of 7" not in html and 'class="rstale"' not in html, html)
 D.mkdir(); os.chmod(D, 0)
 html = reread(after=0)
 os.chmod(D, 0o700)
 if os.geteuid():
-    check("a folder that cannot be listed: not readable, with the age of the last good read", "Test slots are not readable." in html and f'data-since="{int(good)}">5m' in html and "0 of" not in html, html)
-fresh(); put("test-host-a.total", total=7, host="test-host-a"); reread()
-read_at = CLOCK[0]; CLOCK[0] += S.STALE_S + 30; html = U.panel_html()
-check("a reading no one renewed is told as old, with its age", "Old reading" in html and f'data-since="{int(read_at)}">3m' in html, html)
-CLOCK[0] += S.FORGET_S; html = U.panel_html()
-check("...and after a day it is dropped: not readable, no figure", "Test slots are not readable." in html and "0 of" not in html, html)
+    check("a folder that cannot be listed, still reported: a dash and \"not read\"", unread(one(), "box-a") and "0 of" not in html and 'class="rstale"' not in html, html)
 
 # ---- more records than are read: the newest, the totals, and a word about the rest -----------------------------------
 fresh(); put("totals.json", **{"test-host-a": {"slots": 7}})
@@ -164,7 +175,7 @@ F.MAX_ROWS = keep_max[1]
 # ---- two machines ----------------------------------------------------------------------------------------------------
 fresh(); put("totals.json", **{"test-host-a": {"slots": 7}}); put("r1.json", session="made-up-builder", host="test-host-a", state="running", started_at=T0, pid=os.getpid())
 send("writer-box"); send("other-box")
-check("two machines' runs on one host are added, the total is not", "2 of 7 slots in use" in U.panel_html(), U.panel_html())
+check("two machines' runs on one host are added, the total is not", "2 of 7 slots in use" in panel(), panel())
 
 # ---- what arrives is cut down again -----------------------------------------------------------------------------------
 S.reset()
@@ -191,33 +202,34 @@ NAMES.write_text("".join("\t".join(r) + "\n" for r in (
     ("new-rig-c", "new-rig-c", "x", "active", "", "id-x", "old-rig-c"))))
 names_before = C.CFG.setdefault("paths", {}).get("fleet_names")
 C.CFG["paths"]["fleet_names"] = str(NAMES)
-def hosts_shown(h): return re.findall(r'<div class="mname">([^<]*)</div>', h)
+def hosts_shown(h): return re.findall(r'<span class="mname">([^<]*)</span>', h)
 def run(n, host, **d): put(f"r{n}.json", session=f"made-up-builder-{n}", host=host, state="running", started_at=T0, pid=os.getpid(), **d)
 BANNED = ("old-rig-b", "old-rig-a", "old-rig-c", "testrun")
 
 fresh(); put("totals.json", **{"old-rig-b": {"slots": 7}, "old-rig-a": {"slots": 4}, "old-rig-c": {"slots": 1}}); run(1, "old-rig-b"); run(2, "user@old-rig-a")
 html = reread()
-check("a record's old host names are shown as the machines' current names", hosts_shown(html) == ["new-rig-a", "new-rig-b", "new-rig-c"] and not [n for n in BANNED if n in html], html)
+check("a record's old host names are shown as the machines' current names", sorted(hosts_shown(html)) == ["new-rig-a", "new-rig-b", "new-rig-c"] and not [n for n in BANNED if n in html], html)
 check("…each with the count the record holds", "1 of 7 slots in use" in html and "1 of 4 slots in use" in html and "0 of 1 slots in use" in html, html)
 
 C.CFG["runners"]["test_vm_hosts"] = {"old-rig-a": "old-rig-b"}
 html = reread()
-check("a test VM host named by former names is told under the current ones", "A virtual machine on new-rig-b, used only to run tests." in html and 'id="xpb-runners-slots-host-new-rig-a"' in html and not [n for n in BANNED if n in html], html)
+check("a test VM host named by former names is counted on its machine's one row, which names it, under the current names",
+      sorted(hosts_shown(html)) == ["new-rig-b", "new-rig-c"] and "new-rig-a: A virtual machine on new-rig-b, used only to run tests." in html and not [n for n in BANNED if n in html], html)
 del C.CFG["runners"]["test_vm_hosts"]
 fresh(); put("totals.json", **{"new-rig-b": {"slots": 3}, "new-rig-a": {"slots": 5}, "testrun": {"slots": 2}})
 run(1, "testrun", machine="new-rig-b"); run(2, "testrun", machine="old-rig-a")
 html = reread()
-check("a run that names its machine is counted on that machine, not under the VM's name", hosts_shown(html) == ["new-rig-a", "new-rig-b"] and "1 of 3 slots in use" in html and "1 of 5 slots in use" in html and "testrun" not in html, html)
+check("a run that names its machine is counted on that machine, not under the VM's name", sorted(hosts_shown(html)) == ["new-rig-a", "new-rig-b"] and "1 of 3 slots in use" in html and "1 of 5 slots in use" in html and "testrun" not in html, html)
 
 fresh(); put("totals.json", testrun={"slots": 2}); run(1, "testrun")
 html = reread()
 check("a run that names no machine is shown, as one whose machine is not recorded", hosts_shown(html) == ["machine not recorded"] and "1 of 2 slots in use" in html and "made-up-builder-1" in html and "testrun" not in html, html)
 fresh(); put("totals.json", testrun={"slots": 2})
-check("…and with nothing else to show, its idle total stands under the same words", hosts_shown(reread()) == ["machine not recorded"] and "0 of 2 slots in use" in U.panel_html(), U.panel_html())
+check("…and with nothing else to show, its idle total stands under the same words", hosts_shown(reread()) == ["machine not recorded"] and "0 of 2 slots in use" in panel(), panel())
 C.CFG["runners"]["test_vm_hosts"] = {"testrun": "old-rig-b"}
 fresh(); put("totals.json", testrun={"slots": 2}); run(1, "testrun")
 html = reread()
-check("an entry keyed by the shared VM name keeps its \"?\" on the row of no recorded machine", html.count('class="mname"') == 1 and '<div class="mname">machine not recorded <span' in html and 'id="xpb-runners-slots-host-no-machine"' in html and "A virtual machine on new-rig-b, used only to run tests." in html and "testrun" not in html, html)
+check("an entry keyed by the shared VM name puts the runs with no recorded machine on that machine's row", hosts_shown(html) == ["new-rig-b"] and "A virtual machine on new-rig-b, used only to run tests." in html and "made-up-builder-1" in html and "testrun" not in html, html)
 del C.CFG["runners"]["test_vm_hosts"]
 if names_before is None:
     C.CFG["paths"].pop("fleet_names")
@@ -230,11 +242,115 @@ conf.update(repos=["example"], owner="example-owner", panel=True)
 send()
 snap = {"ts": CLOCK[0], "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": ""}], "errors": {}, "repos": ["example"], "switch": {}, "failed": []}
 page = R2.table_html(snap, CLOCK[0])
-check("the panel stands under the runners' table", page.find("Test slots") > page.find('<table class="rtab">') >= 0, page[-1500:])
+check("one table holds the runners and the test runs", page.count('<table class="rtab">') == 1 and hosts_shown(page) == ["box-a", "test-host-a"], page[-1500:])
 v1 = R2.version(snap); send(); v2 = R2.version(snap)
 put("r1.json", session="made-up-builder", host="test-host-a", state="running", started_at=CLOCK[0], pid=os.getpid()); send()
 check("an open page is redrawn when a slot changes, not when only the clock moved", v1 == v2 != R2.version(snap), (v1, v2, R2.version(snap)))
+# ---- places: squares for CI, tests and empty, from [runners] places; a dash where none is set ---------------------------
+fresh(); put("test-host-a.total", total=7, host="test-host-a")
+for i, state in enumerate(("running", "waiting")):
+    put(f"r{i}.json", session="made-up-builder", host="test-host-a", state=state, queued_at=CLOCK[0], started_at=CLOCK[0], pid=os.getpid())
+send()
+busy = {"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": [
+    {"box": "test-host-a", "repo": "example", "name": "test-host-a-example", "state": "running", "reason": "", "kind": "", "job": {"repo": "example", "phase": "starting", "started": 0.0}},
+    {"box": "box-b", "repo": "example", "name": "box-b-example", "state": "idle", "reason": "", "kind": "", "job": None}]}
+page = R2.table_html(busy, CLOCK[0])
+check("places unset: a dash and no square, no unit and no line under the table", line(page, "test-host-a")[0] == "–" and "<i></i>" not in page and "1 place" not in page and "rfoot" not in page, page)
+check("the CI column counts the busy runners, the test column the runs and how many wait", line(page, "test-host-a")[1:] == ["1", "1 · 1 waiting"] and line(page, "box-b")[1:] == ["0", "–"], (line(page, "test-host-a"), line(page, "box-b")))
+conf["places"] = {"test-host-a": 4, "box-b": {"n": 1, "planned": True}, "box-c": 0}
+page = R2.table_html(busy, CLOCK[0])
+a_cell, b_cell = line(page, "test-host-a")[0], line(page, "box-b")[0]
+check("used of the places, one square each: CI, then tests, then empty", "2 / 4" in a_cell and squares(a_cell) == ["c", "t", "", ""] and 'aria-label="CI 1, tests 1, empty 2"' in a_cell, a_cell)
+check("a planned number is marked as planned, a set one is not", "0 / 1" in b_cell and "planned" in b_cell and "planned" not in a_cell, (a_cell, b_cell))
+check("with places set the unit is in the legend and the line stands under the table", "1 place = 4 CPUs + 8 GB" in page and page.index("rfoot") > page.index("</table>"), page)
+other = dict(busy, runners=[dict(busy["runners"][1], box="zed-box", name="zed-box-example")])
+page = R2.table_html(other, CLOCK[0])
+check("a machine with test runs alone stands in the machines' order, not after the runners' machines", hosts_shown(page) == ["box-b", "test-host-a", "zed-box"] and line(page, "test-host-a")[1] == "–", hosts_shown(page))
+
+# ---- a machine only [runners] places names; what a line's popup says first -----------------------------------------------
+def mark(html, box):                       # the on / off dot before a machine's name: its classes, or None with none
+    return re.search(rf'<button [^>]*>(?:<span class="(mdot(?: up)?)" aria-hidden="true"></span><span class="sr">[^<]*</span>)?<span class="mname">{box}</span>', html)[1]
+def row_of(html, box): return re.search(rf'<tr class="([^"]*)"><th scope="row">(?:(?!</tr>).)*?<span class="mname">{box}</span>(?:(?!</tr>).)*</tr>', html, re.S)
+conf["places"] = {"test-host-a": 4, "box-new": {"n": 2, "planned": True}}
+page = R2.table_html(busy, CLOCK[0])
+check("a machine that [runners] places alone names has its line, with no dot", "box-new" in hosts_shown(page) and "0 / 2" in line(page, "box-new")[0] and line(page, "box-new")[1:] == ["–", "–"] and mark(page, "box-new") is None, hosts_shown(page))
+check("a popup starts with the name, then what runs for CI and for tests", '<b>test-host-a</b><div>CI: example</div><div>Tests: command not shown</div>' in page
+      and '<b>box-b</b><div>CI: no job running</div><div>Tests: not run here</div>' in page, page)
+
+# ---- the places are as uncertain as the test column ------------------------------------------------------------------
+(D / "bad.json").write_text("{half", encoding="utf-8"); send()
+page = R2.table_html(busy, CLOCK[0])
+a_cell, new_cell = line(page, "test-host-a"), line(page, "box-new")
+check("records short: the places say at least, with no square to call empty", "at least 2 / 4" in a_cell[0] and not squares(a_cell[0]) and a_cell[2].startswith("at least 1"), a_cell)
+check("...and with nothing counted a ?, in both columns", "? / 2" in new_cell[0] and not squares(new_cell[0]) and new_cell[2] == "?", new_cell)
+fresh(); S.reset(); send()
+page = R2.table_html(busy, CLOCK[0])
+a_cell, new_cell = line(page, "test-host-a"), line(page, "box-new")
+check("the record not readable: no free place is claimed, a dash in the test column", "at least 1 / 4" in a_cell[0] and "? / 2" in new_cell[0]
+      and "<i></i>" not in page and unread(page, "test-host-a") and unread(page, "box-new"), (a_cell, new_cell))
+put("test-host-a.total", total=7, host="test-host-a"); send()
+page = R2.table_html({**busy, "failed": ["example"]}, CLOCK[0])
+check("a runner list not read: the CI column says ?, and the places claim no free one", line(page, "box-new")[1] == "?" and "? / 2" in line(page, "box-new")[0], line(page, "box-new"))
+del conf["places"]
+
+# ---- the dot: off for a machine switched off or not reached, none with nothing to tell by ----------------------------
+boxes_before = conf.get("boxes")
+conf["boxes"] = ["box-off", "box-gone", "box-unread", "box-noswitch", "box-on"]
+on = {"ok": True, "mode": "on", "held": [], "gate": [], "since": 0.0}
+idle = [{"box": b, "repo": "example", "name": f"{b}-example", "state": "idle", "reason": "", "kind": "", "job": None} for b in ("box-off", "box-gone")]
+page = R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "runners": idle, "switch": {"box-off": {**on, "mode": "off"}, "box-gone": {"ok": False, "why": "unreachable"}, "box-noswitch": {**on, "none": True}, "box-on": on}}, CLOCK[0])
+check("switched off, or not reached, with runners still online: no green dot", (mark(page, "box-off"), mark(page, "box-gone")) == ("mdot", "mdot"), (mark(page, "box-off"), mark(page, "box-gone")))
+check("no runner and no switch reading (unread, or no switch set up): no dot, not the off one", (mark(page, "box-unread"), mark(page, "box-noswitch")) == (None, None), (mark(page, "box-unread"), mark(page, "box-noswitch")))
+check("no runner and the switch on: the on dot", mark(page, "box-on") == "mdot up", mark(page, "box-on"))
+check("a machine that runs neither is greyed and its popup says so", row_of(page, "box-on")[1] == "isnone" and "<b>box-on</b><div>Runs neither CI nor tests.</div>" in page and "isnone" not in row_of(page, "test-host-a")[1], page)
+if boxes_before is None:
+    conf.pop("boxes")
+else:
+    conf["boxes"] = boxes_before
 conf.update(repos=[], panel=False)
+
+# ---- fresh, old, dropped, unreadable; one old and one fresh sender -----------------------------------------------------
+conf.update(boxes=[], repos=["example"], panel=True, places={"test-host-a": 4, "test-host-b": 4, "box-a": 2})
+def sends(machine, *hosts, ok=True, bad=0):      # a machine's reading of those hosts, each with one run and one waiting
+    r = [{"session": "made-up-builder", "label": "pytest", "since": CLOCK[0]}]
+    S.receive(machine, {"at": CLOCK[0], "ok": ok, "bad": bad, "hosts": {h: {"total": 7, "running": r, "waiting": r} for h in hosts}})
+def table():
+    return R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": [{"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": "", "job": None}]}, CLOCK[0])
+snap = {"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": []}
+S.reset(); sends("old-sender", "test-host-a")
+page = table()
+check("fresh: the counts, a square per place", line(page, "test-host-a")[2] == "1 · 1 waiting" and squares(line(page, "test-host-a")[0]) == ["t", "", "", ""] and words(page, "test-host-a") == "Tests: pytest" and words(page, "box-a") == "Tests: not run here", page)
+before = R2.version(snap); CLOCK[0] += S.STALE_S
+check("a reading at the age limit is still drawn", line(table(), "test-host-a")[2] == "1 · 1 waiting" and R2.version(snap) == before)
+CLOCK[0] += 1; page = table()
+check("an open page is redrawn when the reading goes old, with nothing sent", R2.version(snap) != before)
+check("old: a dash on every line, no old count, waiting count or run", unread(page, "test-host-a", "Tests: not read since old-sender stopped reporting (3m ago)")
+      and unread(page, "box-a", "Tests: not read since old-sender stopped reporting (3m ago)") and "waiting" not in page and "pytest" not in page and "slots in use" not in page and "?</td>" not in page, page)
+check("...and the places claim no test run and no empty place", "? / 4" in line(page, "test-host-a")[0] and not squares(line(page, "test-host-a")[0]) and "? / 2" in line(page, "box-a")[0] and not squares(line(page, "box-a")[0]), (line(page, "test-host-a"), line(page, "box-a")))
+check("...and no warning stands above the table", 'class="rstale"' not in page, page)
+sends("new-sender", "test-host-b"); page = table()
+check("one old and one fresh sender: only the old one's host is dashed", unread(page, "test-host-a", "Tests: not read since old-sender stopped reporting (3m ago)") and "? / 4" in line(page, "test-host-a")[0]
+      and line(page, "test-host-b")[2] == "1 · 1 waiting" and squares(line(page, "test-host-b")[0]) == ["t", "", "", ""] and squares(line(page, "box-a")[0]) == ["", ""] and words(page, "box-a") == "Tests: not run here"
+      and page.count("slots in use") == 1, page)
+sends("new-sender", "test-host-a", "test-host-b"); page = table()
+check("a host that an old reading and a fresh one both list is not counted in part", unread(page, "test-host-a", "Tests: not read since old-sender stopped reporting (3m ago)") and line(page, "test-host-b")[2] == "1 · 1 waiting", page)
+NAMES.write_text("\t".join(("new-sender", "new-sender", "s", "active", "", "id-s", "old-sender")) + "\n")
+names_before = C.CFG["paths"].get("fleet_names"); C.CFG["paths"]["fleet_names"] = str(NAMES)
+page = table()
+check("a sender renamed is one sender: its reading under the former name is not a second, old one", line(page, "test-host-a")[2] == "1 · 1 waiting", page)
+if names_before is None:
+    C.CFG["paths"].pop("fleet_names")
+else:
+    C.CFG["paths"]["fleet_names"] = names_before
+S.reset(); sends("old-sender", "test-host-a", bad=1); page = table()
+check("fresh and short of records: the line above the table stays", "could not be read: 1" in page and "at least 1" in line(page, "test-host-a")[2], page)
+CLOCK[0] += S.STALE_S + 1
+check("...and goes with the reading", "could not be read" not in table())
+S.reset(); sends("old-sender", ok=False); page = table()
+check("unreadable: a dash and \"not read\"", unread(page, "box-a") and "? / 2" in line(page, "box-a")[0], page)
+sends("old-sender", "test-host-a"); CLOCK[0] += S.FORGET_S + 1; page = table()
+check("dropped after a day: a dash and \"not read\", no machine named", unread(page, "box-a") and "old-sender" not in page and "stopped reporting" not in page and unread(page, "test-host-a"), page)
+del conf["places"]; conf.update(boxes=[], repos=[], panel=False)
 
 # ---- over the server's routes: the poll brings it, a held token's is not taken, and only who opens the page reads it -----
 from stackshot.web import server
