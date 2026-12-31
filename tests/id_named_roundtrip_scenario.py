@@ -344,6 +344,7 @@ CENSUS = {
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
         ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"), ("service/request_item.py", "_LEAD_ID"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
+    ("stackshot/service/canvas_static.py", "_LONG_REF"): "an HTML numeric character reference of too many digits (&#...), no item id",
     ("stackshot/service/telling.py", "_NAMED_ID"): "takes a <word>#N token out of a line to see whether anything but a pointer is left (_pointer_line); a name with a dot or a slash is cut short, a word of it stays and the line tells, the safe side",
     ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
     ("stackshot/service/translate.py", "_REF"): "counts the item and PR references of an option line against its Korean: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows",

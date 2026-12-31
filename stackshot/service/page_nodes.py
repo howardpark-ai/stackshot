@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import bisect
 import html as _html
+import itertools
 import re
 import unicodedata
 from typing import Callable, Iterator, NamedTuple
@@ -210,6 +211,22 @@ def _segments(text: str) -> list[tuple[int, int]]:
     return out
 
 
+def markup_count(text: str, most: int) -> int:
+    """How many tags, comments and declarations the splitter finds in a page, counted no further than one past `most`."""
+    return sum(1 for _ in itertools.islice(_markup(text), most + 1))
+
+
+def nesting(text: str) -> int:
+    """How deep the tags of one sentence stand inside each other, as `units` reads them: it goes down a page's runs level by level, so this and the count of markup bound what splitting it costs."""
+    deepest = 0
+    for run in _runs(text):
+        depth = 0
+        for kind, *_ in run:
+            depth += {"open": 1, "close": -1}.get(kind, 0)
+            deepest = max(deepest, depth)
+    return deepest
+
+
 def collapse(raw: str) -> str:
     """A text node as it is translated and keyed: entities read, runs of white space one space, no white space at either end."""
     return " ".join(_html.unescape(raw).split())
@@ -384,9 +401,14 @@ def units(text: str) -> list[Unit]:
     for run in _runs(text):
         pair: dict[int, int] = {}
         opened: list[int] = []
+        # each item is read once, here: a page nested thousands deep asks for the same items again at every level
+        read = [_html.unescape(text[a:b]) if kind in ("text", "space") else text[a:b] for kind, a, b, _ in run]      # text with its entities read, a tag as written
+        node = [" ".join(s.split()) if kind == "text" else "" for (kind, *_), s in zip(run, read, strict=True)]
+        least = [0]      # the fewest characters the items before each place take in a unit (a token has four or more)
         words = [0]      # how many of the items before each place are text
-        for i, (kind, a, b, _) in enumerate(run):
-            words.append(words[-1] + (kind == "text" and bool(collapse(text[a:b]))))
+        for i, (kind, _a, _b, _) in enumerate(run):
+            least.append(least[-1] + (len(read[i]) if kind in ("text", "space") else 4))
+            words.append(words[-1] + bool(node[i]))
             if kind == "open":
                 opened.append(i)
             elif kind == "close":
@@ -419,29 +441,31 @@ def units(text: str) -> list[Unit]:
                 i += 1
             if not alone and not children:
                 continue
-            if any(_LETTERS.search(_html.unescape(text[run[i][1]:run[i][2]])) for i in alone) and (unit := _unit(text, run, lo, hi)):
+            if any(_LETTERS.search(read[i]) for i in alone) and (unit := _unit(run, read, node, least, lo, hi)):
                 out.append(unit)
                 continue
             for i in alone:
-                if unit := _unit(text, run, i, i + 1):
+                if unit := _unit(run, read, node, least, i, i + 1):
                     out.append(unit)
             todo.extend((i + 1, pair[i]) for i in children)
     return sorted(out, key=lambda u: u.start)
 
 
-def _unit(text: str, run: list[tuple[str, int, int, str]], lo: int, hi: int) -> Unit | None:
-    """The items lo to hi of a run as one unit, or None when they hold no words, are too long to join, or hold a literal token bracket."""
+def _unit(run: list[tuple[str, int, int, str]], read: list[str], node: list[str], least: list[int], lo: int, hi: int) -> Unit | None:
+    """The items lo to hi of a run as one unit, or None when they hold no words, are too long to join, or hold a literal token bracket. `read`, `node` and `least` are what `units` read of the run's items."""
     pieces: list[str] = []
     tags: dict[str, str] = {}
     parts: list[str] = []
     opened: list[int] = []
     n = size = 0
-    for kind, a, b, _ in run[lo:hi]:
-        raw = text[a:b]
+    if hi - lo > MAX_UNIT or (hi - lo > 1 and least[hi] - least[lo] > MAX_UNIT):      # too long, said before the items are walked
+        return None
+    for i in range(lo, hi):
+        kind, raw = run[i][0], read[i]
         if kind in ("text", "space"):
-            piece = _html.unescape(raw)
-            if kind == "text" and (node := collapse(raw)):
-                parts.append(node)
+            piece = raw
+            if node[i]:
+                parts.append(node[i])
         else:
             if kind == "close":
                 piece = _token("-", opened.pop())

@@ -6,6 +6,8 @@ import time
 from fastmcp.exceptions import ToolError
 
 from stackshot.service import canvas_write as _w
+from stackshot.service import vm_canvas as _vmc
+from stackshot.service import vm_held as _vm
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _sender_required
 from stackshot.web.tools.text import _lead, load_text, _CHANGES
@@ -42,10 +44,12 @@ def stackshot_canvas(action: str,
     if action == "add":
         if number:
             raise ToolError("Refused: add takes no number (the board gives it); a revision of canvas N is update")
-        return _saved(*_w.add(page, title, sender))
+        return _saved(*(_vmc.add if _vm.HELD.get() else _w.add)(page, title, sender))
     if action == "update":
-        return _saved(*_w.update(number, page, title, sender))
+        return _saved(*(_vmc.update if _vm.HELD.get() else _w.update)(number, page, title, sender))
     if action == "undo":
+        if held := _vm.HELD.get():      # `limit` has refused it already: nothing of a VM-held key reaches the undo
+            _vm.refuse(held, "argument", "and cannot undo a page.")
         return _saved(*_w.undo(number, sender))
     if action == "history":
         rows = _w.history(number)

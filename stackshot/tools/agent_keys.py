@@ -8,7 +8,7 @@
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
 Every issue says what the key is, with `--mark` or in the environment variable `STACKSHOT_KEY_MARK` (the two may not differ); without it no key is issued, and nothing is taken from the earlier key. `ordinary` is a key of a session on a host.
-`vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, write again an open decision it raised, and nothing else (service/vm_held.py),
+`vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, write again or take down an open decision it raised, add and update canvases of its own that run no script, and nothing else (service/vm_held.py),
 and it reaches no personal brain. A mark is changed only by issuing again.
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the

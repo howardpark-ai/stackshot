@@ -99,6 +99,7 @@ What this page covers: the alive and waiting model, the stored phase, retired in
   | `ask_rec` | dict | current | the recommendation of the standing ask |
   | `owner_ok` | dict | current | a member's change held until the card's OK or Reject |
   | `ask_left` | dict | current | what the last ask left when it came off |
+  | `ask_withdrawn` | dict | current | a question a VM-held key took down that nobody outside the VM has acted on |
   | `draft` | str \| dict | current | a text for him to read, edit or post |
   | `draft_head` | dict | current | the heading of the draft |
   | `draft_closed` | Any | current | the record of a draft whose step closed |
@@ -108,6 +109,7 @@ What this page covers: the alive and waiting model, the stored phase, retired in
   | `canvas_past` | bool | current | the question the canvas was written for is gone |
   | `canvas_past_of` | Any | current | that question, so putting it back restores the canvas |
   | `canvas_set` | Any | current | held for one save to carry the canvas just written, never stored |
+  | `canvas_rev` | str | current | the last change a VM-held key made to a canvas the item shows, part of the ask's reference |
   | `consent` | dict | current | a consent the item asks for |
   | `consent_step` | str | current | the checklist line a consent made, while it is open |
   | `consent_twin` | str | current | links a consent item to its twin |

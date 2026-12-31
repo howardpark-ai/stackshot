@@ -1365,7 +1365,9 @@ def update_item(*args: Any, **kwargs: Any) -> str:
             if _vm.HELD.get():      # a VM-held key's call: whose item it is and what is open on it, read under the lock the write takes
                 gid = _norm_id(str(call.item_id or ""), bare=True)
                 stored = _load(gid)
-                _vm.check_item(gid, _gh.shown(gid), stored, _item_read._model_of(stored))
+                clears = bool(call.clear_ask) or bool(call.ask) and call.ask.strip().lower() in _ASK_NONE
+                if _vm.check_item(gid, _gh.shown(gid), stored, _item_read._model_of(stored), clears):      # its own question taken down: that write alone, still under the lock an answer takes
+                    return _asks._ask_withdraw(gid, _vm.HELD.get().agent, _gates.gate_happened_args(_shown_ids(str(call.happened or ""))))
             try:
                 try:
                     return update_unlocked(call)

@@ -5,6 +5,7 @@ Saved (service/canvas_write.py calls these):
                                   `data-href`, a `<link>`, or an anchor in the head, a title, a textarea, a noscript or a template, or one that is hidden. The first part is the first FIRST_PART
                                   characters once the head, comments, styles and scripts are taken out, so a link written into a script or a comment does not stand for one a reader can click.
     notices(page, board, decision)  what to tell the writer about a decision page (never a refusal): its visible text is longer than one screen, or its first line carries no question or no recommendation.
+    mark_key(value)               the item a `data-for` names, the one reading of it (canvas_static.py collects the same items a VM-held key's page marks).
     option_marks(page)            the option letters the page marks (`data-option`, in blocks `data-for`), per item key (`key`: a number, or `s48` for a letter id); page_marks_note.py compares them with an item's options.
     visible_lines(page, board)    the page's visible text, one line per block, the item link's own text left out (it is a way to the item, not what the page says).
 
@@ -12,11 +13,15 @@ Served (web/routes/canvas.py calls this on the raw address; the stored bytes nev
     served(page)                  the page with, when it needs them, a default link color (a page that sets none; readable on white and on black, and on a dark background the page sets itself) and the shared click tooltip (a page that uses `data-tip`
                                   and has no script of its own for it), each added once at the end of the head.
 
+Every scan of a page's text takes time in proportion to it, whatever it holds: a VM-held key writes pages too, and a pattern that starts again at each character of a long run holds the whole server
+(tests/canvas_scan_cost_scenario.py). A pattern here starts a match only where a run starts, or cannot pass the next place one could start.
+
 A service module: stdlib only."""
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from html.parser import HTMLParser
 
 from stackshot.model.ids import item_head
@@ -29,7 +34,35 @@ SCREEN_CHARS = 1200        # about one phone screen of text
 LINK_COLOR = _theme.value("canvas-link")           # contrast 4.58 on white and 4.58 on black: readable on a light page and on black (the colors are in core/theme.css)
 LINK_LIGHT = _theme.value("canvas-link-light")     # for a page that sets a dark background of its own (contrast 8.9 on a near-black of 121212, 7.9 on 1e1e1e)
 
-_HIDDEN = re.compile(r"<!--.*?(?:-->|\Z)|<(script|style)\b.*?(?:</\1\s*>|\Z)|<head\b[^>]*>.*?</head\s*>", re.S | re.I)
+_HIDDEN_START = re.compile(r"<!--|<(?:(script)|(style)|(head))\b", re.I)
+_HIDDEN_END = {i: re.compile(rf"</{name}\s*>", re.I) for i, name in enumerate(("script", "style", "head"), 1)}
+
+
+def _unhidden(page: str) -> str:
+    """`page` with its comments, scripts, styles and head taken out, in one pass: a comment, script or style that is not closed runs to the end; a head that is not closed stays."""
+    out: list[str] = []
+    kept = at = 0
+    no_head = False      # a head was looked for and has no end: none after it has one either, so none is looked for again
+    while m := _HIDDEN_START.search(page, at):
+        if m.lastindex is None:
+            end = page.find("-->", m.end())
+            stop = len(page) if end < 0 else end + 3
+        elif m.lastindex == 3:
+            gt = -1 if no_head else page.find(">", m.end())
+            close = None if gt < 0 else _HIDDEN_END[3].search(page, gt + 1)
+            if close is None:
+                no_head, at = True, m.end()
+                continue
+            stop = close.end()
+        else:
+            close = _HIDDEN_END[m.lastindex].search(page, m.end())
+            stop = close.end() if close else len(page)
+        out.append(page[kept:m.start()])
+        kept = at = stop
+    out.append(page[kept:])
+    return "".join(out)
+
+
 _BLOCKS = frozenset(("address", "article", "aside", "blockquote", "body", "br", "caption", "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4",
                      "h5", "h6", "header", "hr", "html", "li", "main", "nav", "ol", "p", "pre", "section", "summary", "table", "td", "th", "tr", "ul"))
 _SKIP = frozenset(("head", "script", "style", "title", "noscript", "template"))
@@ -50,6 +83,19 @@ _NOT_SHOWN = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
 _INERT = frozenset(("title", "textarea", "noscript", "template", "select", "option"))
 _HEAD_TAGS = frozenset(("html", "head", "title", "meta", "link", "base", "style", "script", "noscript", "template"))     # what may stand in a head: any other tag starts the body
 _VOID = frozenset(("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"))
+MARK_DIGITS = 18          # more digits than this name no item
+
+
+def mark_key(value: str) -> "int | str | None":
+    """The item key (`key`) a `data-for` value names: the number it ends in, with the letter right before it when there is one. None when it ends in no number. Read from the end, once."""
+    text = value.rstrip()
+    start = end = len(text)
+    while start and text[start - 1].isdecimal():
+        start -= 1
+    if not 0 < end - start <= MARK_DIGITS:
+        return None
+    letter = text[start - 1] if start and text[start - 1].isascii() and text[start - 1].isalpha() else ""
+    return key(letter, text[start:end])
 
 
 class _Anchors(HTMLParser):
@@ -96,7 +142,7 @@ def item_links(page: str, board: str) -> list[int | str]:
     if not board.strip():
         return []
     p = _Anchors(board)
-    p.feed(_HIDDEN.sub("", page)[:FIRST_PART])
+    p.feed(_unhidden(page)[:FIRST_PART])
     p.close()
     return list(dict.fromkeys(p.found))
 
@@ -108,7 +154,7 @@ def item_link(page: str, board: str) -> int | str | None:
 
 
 # ---- a link color the page sets
-_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_RULE = re.compile(r"(?<![^{}])([^{}]++)\{([^{}]*+)\}")      # a selector starts where a run without braces starts
 _A = re.compile(r"(?:^|[\s>+~(,])a(?![\w-])|:link\b|:visited\b", re.I)
 _COLOR = re.compile(r"(?:^|[;\s])color\s*:", re.I)
 
@@ -123,7 +169,15 @@ _STATE = re.compile(r":(?:hover|focus|focus-visible|focus-within|active|target)\
 
 
 def _plain_css(page: str) -> str:
-    return re.sub(r"/\*.*?\*/", "", _css(page), flags=re.S)
+    """The page's css with each closed comment taken out; a `/*` that is never closed stays."""
+    css = _css(page)
+    out: list[str] = []
+    at = 0
+    while (a := css.find("/*", at)) >= 0 and (b := css.find("*/", a + 2)) >= 0:
+        out.append(css[at:a])
+        at = b + 2
+    out.append(css[at:])
+    return "".join(out)
 
 
 def sets_link_color(page: str) -> bool:
@@ -136,13 +190,45 @@ def sets_link_color(page: str) -> bool:
 
 
 # ---- the background the page sets, and the link color that reads on it
-_AT_BLOCK = re.compile(r"@[\w-]+[^{};]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}")
-_DARK_MEDIA = re.compile(r"@media[^{};]*prefers-color-scheme\s*:\s*dark[^{};]*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}", re.I)
+_PRELUDE = re.compile(r"(?<![^{};])([^{};]*+)\{")      # the words before a brace, from where they start
+_INSIDE = re.compile(r"((?:[^{}]*+\{[^{}]*+\})*+)[^{}]*+\}")      # the rest of a block, its rules first
+_AT_NAME = re.compile(r"@[\w-]")
+_AT_MEDIA = re.compile(r"@media", re.I)
+_DARK_QUERY = re.compile(r"prefers-color-scheme\s*:\s*dark", re.I)
 _PAGE_SEL = re.compile(r"^\s*(?:html|body|:root|html\s+body|html\s*>\s*body)\s*$", re.I)
 _BG = re.compile(r"(?:^|[;\s])background(?:-color)?\s*:\s*([^;]*)", re.I)
 _NAMED = {"black": (0, 0, 0), "white": (255, 255, 255), "navy": (0, 0, 128), "darkblue": (0, 0, 139), "midnightblue": (25, 25, 112), "darkslategray": (47, 79, 79), "darkslategrey": (47, 79, 79),
           "dimgray": (105, 105, 105), "dimgrey": (105, 105, 105), "gray": (128, 128, 128), "grey": (128, 128, 128), "silver": (192, 192, 192), "whitesmoke": (245, 245, 245)}
 _COLOR_TOKEN = re.compile(r"#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|(?:rgba?|hsla?)\([^)]*\)|\b[a-z]+\b", re.I)
+
+
+def _at_blocks(css: str, dark: bool = False) -> Iterator[tuple[int, int, str]]:
+    """(start, end, the rules inside) of each at-rule that has a block, or with `dark` of each media query for a dark scheme. The words before a brace are read once, however many `@` they hold: the first
+    one starts the at-rule, and where its block does not close, no later one's does."""
+    at = 0
+    while m := _PRELUDE.search(css, at):
+        at = m.end()
+        name = (_AT_MEDIA if dark else _AT_NAME).search(m.group(1))
+        if name is None or (dark and _DARK_QUERY.search(m.group(1), name.end()) is None):
+            continue
+        if block := _INSIDE.match(css, at):
+            at = block.end()
+            yield m.start() + name.start(), at, block.group(1)
+
+
+def _without_at_blocks(css: str) -> str:
+    out: list[str] = []
+    kept = 0
+    for start, end, _ in _at_blocks(css):
+        out.append(css[kept:start])
+        kept = end
+    return "".join(out) + css[kept:]
+
+
+def _color_tokens(value: str) -> list[str]:
+    """The colors and words of a css value. Past its last closing bracket no color function ends, so none is looked for there: each would read on to the end to find that out."""
+    cut = value.rfind(")") + 1
+    return _COLOR_TOKEN.findall(value[:cut] + value[cut:].replace("(", " "))
 
 
 def _rgb(token: str) -> tuple[int, int, int] | None:
@@ -190,7 +276,7 @@ def _background(css: str) -> tuple[int, int, int] | None:
             if re.search(r"url\(|gradient\(|\bvar\(|\binherit\b|\binitial\b|\bunset\b|\btransparent\b", val, re.I):
                 got = None
                 continue
-            for tok in _COLOR_TOKEN.findall(val):
+            for tok in _color_tokens(val):
                 rgb = _rgb(tok)
                 if rgb is not None:
                     got = rgb
@@ -208,8 +294,8 @@ def link_style(page: str, body_style: str = "", adaptive: bool = False) -> str:
     """The style element that gives a page its default link color: one color for the page's own background, and for a dark scheme the page sets in a media query, the one for that. `adaptive`: the page
     sets no background and is drawn in the board's scheme, so on a dark one (the browser's own dark surface, near-black, where the default reads at 4.1) it gets the light color too."""
     css = _plain_css(page) + (f"\nbody{{{body_style}}}" if body_style else "")
-    dark = _DARK_MEDIA.findall(css)
-    base = _background(_AT_BLOCK.sub("", css))
+    dark = [rules for _, _, rules in _at_blocks(css, dark=True)]
+    base = _background(_without_at_blocks(css))
     out = f":where(a:link,a:visited){{color:{_best(base)}}}"
     if dark:
         bg = _background(dark[-1]) or base
@@ -274,18 +360,19 @@ class _OptionMarks(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.blocks: dict[int | str | None, list[str]] = {}
         self._open: list[tuple[str, int | str | None, bool]] = []
+        self._names: dict[str, int] = {}      # how many of each name are open, so an end tag that closes none is not looked for
 
     def _mark(self, tag, attrs, push):
         d = {k: (v or "") for k, v in attrs}
         scope = self._open[-1][1] if self._open else None
         in_decision = (self._open[-1][2] if self._open else False) or "data-decision" in d
-        m = re.search(r"([a-z]?)(\d+)\s*$", d.get("data-for", ""), re.I)
-        if m:
-            scope = key(m.group(1), m.group(2))
+        if (named := mark_key(d.get("data-for", ""))) is not None:
+            scope = named
         if "data-option" in d and d["data-option"].strip() and not in_decision:
             self.blocks.setdefault(scope, []).append(d["data-option"].strip().upper())
         if push:
             self._open.append((tag, scope, in_decision))
+            self._names[tag] = self._names.get(tag, 0) + 1
 
     def handle_starttag(self, tag, attrs):
         self._mark(tag, attrs, tag not in _VOID)
@@ -294,16 +381,19 @@ class _OptionMarks(HTMLParser):
         self._mark(tag, attrs, False)
 
     def handle_endtag(self, tag):
-        for i in range(len(self._open) - 1, -1, -1):
-            if self._open[i][0] == tag:
-                del self._open[i:]
+        if not self._names.get(tag):
+            return
+        while self._open:
+            name = self._open.pop()[0]
+            self._names[name] -= 1
+            if name == tag:
                 return
 
 
 def option_marks(page: str) -> dict[int | str | None, list[str]]:
     """The option letters the page marks (see _OptionMarks), in the order they stand, per item key; key None holds the marks that name no item. Empty for a page that marks none."""
     p = _OptionMarks()
-    p.feed(_HIDDEN.sub("", page))
+    p.feed(_unhidden(page))
     p.close()
     return p.blocks
 
@@ -437,12 +527,17 @@ class _Facts(HTMLParser):
         self.own_tip_script = False
         self.theme_sheet = False    # the page already carries the base stylesheet
         self.scheme_meta = False    # it has a color-scheme meta tag of its own
-        self.body_style = ""
+        self._body_styles: list[str] = []
         self.head_end: tuple[int, int] | None = None        # where the head's closing tag begins
         self.after: dict[str, tuple[int, int]] = {}         # where the first head, html and doctype end
         self._script = False
         self.scripted = False       # the page has a script (it may make links)
         self.links_script = False   # it already carries the link script
+
+    @property
+    def body_style(self) -> str:
+        """The `style` of the page's html and body tags, joined once however many there are."""
+        return "".join(self._body_styles)
 
     def _at(self) -> tuple[int, int]:
         return self.getpos()
@@ -463,7 +558,7 @@ class _Facts(HTMLParser):
         if tag == "meta" and (dict(attrs).get("name") or "").lower() == "color-scheme":
             self.scheme_meta = True
         if tag in ("html", "body"):
-            self.body_style += ";" + (dict(attrs).get("style") or "")
+            self._body_styles.append(";" + (dict(attrs).get("style") or ""))
         if tag in ("head", "html") and tag not in self.after:
             line, col = self._at()
             self.after[tag] = (line, col + len(self.get_starttag_text() or ""))
@@ -547,10 +642,11 @@ e.preventDefault();parent.postMessage({canvasLink:u.href},'*');
 _ITEMS = re.compile(r"/(?:[A-Za-z0-9_.-]+/)*")
 
 
-def served(page: str, theme: str = "", fit: bool = False, items: str = "", decision: dict | None = None, canvases: str = "") -> str:
+def served(page: str, theme: str = "", fit: bool = False, items: str = "", decision: dict | None = None, canvases: str = "", static: bool = False) -> str:
     """The page as the raw address serves it: itself, with the base theme stylesheet, a default link color and the shared tooltip added where the page needs them. `theme` is the board's (dark or light;
     anything else: the device's), which the page's `prefers-color-scheme` queries then follow. With no theme given, a page that names its own color-scheme in a meta tag keeps it. `fit` (a page drawn inside the board's panel) adds the script that reports the page's height to the window that frames it. `items` (the board's item address, ending in a slash) adds the script that sends a click on a link to an item to that window.
-    `decision` (service/decision_block.py injection's config, given only where the page has a live decision block) adds the styles and the script that make the block's options selectable."""
+    `decision` (service/decision_block.py injection's config, given only where the page has a live decision block) adds the styles and the script that make the block's options selectable.
+    `static` (a page a VM-held key wrote) adds no script at all, whatever else is asked for: the styles alone."""
     facts = _Facts()
     facts.feed(page)
     facts.close()
@@ -559,7 +655,9 @@ def served(page: str, theme: str = "", fit: bool = False, items: str = "", decis
         extra += _theme_style(theme, _light_only(page))
     if facts.anchor and not sets_link_color(page):
         extra += link_style(page, facts.body_style, not _light_only(page))
-    if facts.tip and not facts.own_tip_script:
+    if static:
+        fit, items, decision = False, "", None
+    if facts.tip and not facts.own_tip_script and not static:
         extra += _STYLE_TIP + _SCRIPT_TIP
     if items and _ITEMS.fullmatch(items) and (facts.anchor or facts.scripted) and not facts.links_script:
         extra += _SCRIPT_LINKS.replace("@ITEMS@", json.dumps(items)).replace("@CANVASES@", json.dumps(canvases if _ITEMS.fullmatch(canvases) else ""))

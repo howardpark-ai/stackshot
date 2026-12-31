@@ -26,16 +26,15 @@ def _letters(item: dict[str, Any]) -> list[str]:
 
 def _sentence(gid: str, number: Any, have: list[str], shown: list[str]) -> str:
     where = f"canvas {number}" if number else "this canvas"
-    return (f"{_gh.shown(gid)}'s options are {', '.join(have)} but {where} shows {', '.join(shown)}: the canvas that designs a decision is the one source of its options, in its order, "
+    few = [x[:20] for x in shown[:26]] + (["…"] if len(shown) > 26 else [])      # the page's own words, as many as it likes: the reply says a few
+    return (f"{_gh.shown(gid)}'s options are {', '.join(have)} but {where} shows {', '.join(few)}: the canvas that designs a decision is the one source of its options, in its order, "
             "and the item's options follow it. Write the item's options in the canvas's order (or fix the canvas); the write is saved as it is")
 
 
-def _one(gid: str, page: str, board: str, number: Any, item: "dict[str, Any] | None" = None) -> str:
-    """The sentence for `gid` against the options `page` marks for it, "" when they agree or nothing can be compared."""
-    marks = _page.option_marks(page)
+def _one(gid: str, marks: "dict[int | str | None, list[str]]", nums: "list[int | str]", number: Any, item: "dict[str, Any] | None" = None) -> str:
+    """The sentence for `gid` against the options a page marks for it (`marks`, canvas_page.option_marks; `nums`, the items it links), "" when they agree or nothing can be compared."""
     if not marks:
         return ""
-    nums = _page.item_links(page, board)
     mine = [n for n in nums if link_gid(n) == gid]
     shown = marks.get(mine[0]) if mine else None
     if shown is None and len(nums) <= 1:
@@ -52,10 +51,11 @@ def for_canvas(page: str, board: str, number: Any = None) -> list[str]:
         if not board or "data-option" not in page:
             return []
         out = []
-        for n in _page.item_links(page, board):
+        marks, nums = _page.option_marks(page), _page.item_links(page, board)      # the page read once, however many items it links
+        for n in nums:
             gid = link_gid(n)
             try:
-                one = _one(gid, page, board, number)
+                one = _one(gid, marks, nums, number)
             except Exception:      # noqa: BLE001  (an item that cannot be read: nothing to compare for it)
                 continue
             if one:
@@ -79,7 +79,8 @@ def for_item(gid: str, item: "dict[str, Any] | None" = None) -> str:
         board = str(_cfg.get("instance", "board_url") or "").strip().rstrip("/")
         if raw is None or not board:
             return ""
-        one = _one(gid, raw.decode("utf-8", "replace"), board, recs[0]["number"], item)
+        page = raw.decode("utf-8", "replace")
+        one = _one(gid, _page.option_marks(page), _page.item_links(page, board), recs[0]["number"], item)
     except Exception as e:  # noqa: BLE001  — the write is saved; a line that fails is a stderr line, never a failed call
         print(f"canvas options note: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
