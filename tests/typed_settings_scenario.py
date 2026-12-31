@@ -298,7 +298,7 @@ COMMENTED = {("green_pr", "repos"),   # commented in the example: the scenarios 
              *(("audit", k) for k in ("agent", "project", "at", "builder", "main")),   # set to an instance's values there
              *(("catch_report", k) for k in ("to", "top", "sender")),   # commented there
              *(("registry_database", k) for k in ("host", "password_file", "port", "dbname", "user", "connect_timeout_seconds", "cache_seconds")),   # the whole table is commented: a table there is the registry
-             ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"),   # optional, commented there
+             ("released", "repos"), ("released", "last_good"), ("web", "path_prefix"), ("web", "legacy_redirects"), ("web", "client_api_under_name"), ("web", "page_token"),   # optional, commented there
              ("pages", "mirror_source"), ("pages", "mirror_checkout"), ("pages", "mirror_branch"),
              ("vm_github", "token_machines"), ("vm_github", "group"), ("vm_github", "delivery"),   # optional: with any of them left out, no VM is given a token
              *(("review_verdicts", k) for k in ("key", "repos", "alert_to"))}   # optional: off until written

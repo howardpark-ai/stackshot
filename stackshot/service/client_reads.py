@@ -43,6 +43,7 @@ from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.service import pr_link as _pr_link
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued
@@ -226,7 +227,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return _consent_list.payload(params)
     if what == "your-move":             # the owner's whole Your move group, the home page's own list with no cap (client.py get your-move)
         with _passmemo.scope():         # with the queue rule on, the group asks for the session roles once per item an agent moves: built once for the read
-            return _in_locale(_client_your_move(), locale, ("ask",))
+            return _in_locale(_client_your_move(_first_only()), locale, ("ask",))
     if what == "test-items":            # the explicit list of the test items, which no other list shows (client.py get test-items)
         return _client_test_items()
     if what == "holds":                 # the open items on hold whose hold names no reason: read only, each mover releases its own
@@ -250,7 +251,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 400, "text/plain", "done_hours = whole hours a closed item stays listed (24 by default, 168 at most)"
         from stackshot.service import request_item as _request_item   # imported at use: request_item reads this module's mover label
         with _passmemo.scope():         # each row's mover reads the session roles: built once for the read
-            return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
+            return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale), _first_only()), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
     return 404, "text/plain", _no_such_read()
@@ -873,13 +874,18 @@ def _client_test_items() -> tuple[int, str, str]:
     return 200, "application/json", json.dumps({"items": rows}, ensure_ascii=False)
 
 
-def _client_your_move() -> tuple[int, str, str]:
+def _first_only() -> str:
+    """The member a list is narrowed to, "" for no narrowing: the first one, for a board-held token (the page token is the only one that reads these lists, web/member_reach.py) on a board of several."""
+    return _members.first_name() if _scope.board_held() and _mgates.many() else ""
+
+
+def _client_your_move(viewer: str = "") -> tuple[int, str, str]:
     """`your-move`: every open item in the owner's Your move group, whoever the item's session mover is or whether it has one -> {"items": [{shown, subject, url, ask, updated, scope}], "group": {<language code>: <the group's name>}}, the items in the order the home page draws the
     group (the brief's first five lines are the head of the same list). The group is the renderer's own (`Board.your_move`, built on `home_pairs`, the call the home page, board.md and the brief all take their lists from), so
     this read has no selection rule of its own and cannot drift from them. `ask` is the open ask line, "" for an item with none; `updated` is the item's last write in epoch seconds; `scope` is the name of the subsection the home page draws the item in (`Board.item_scope`). No cap: the group is as long as the queue,
     and a row is a few hundred bytes. An empty group is `{"items": [], "group": {...}}`. `group` is the heading the home page draws over the list, in each language of the string table (`your_move_group`, the page's own
     lookup asked once per language); a language with no catalog on the install gets the English text, as the page does."""
-    return 200, "application/json", json.dumps({"items": _hooks().rmod_your_move(str(_store.STORE)), "group": _hooks().rmod_your_move_group()}, ensure_ascii=False)
+    return 200, "application/json", json.dumps({"items": _hooks().rmod_your_move(str(_store.STORE), viewer), "group": _hooks().rmod_your_move_group()}, ensure_ascii=False)
 
 
 def _then_label_raw(item: dict[str, Any]) -> str:

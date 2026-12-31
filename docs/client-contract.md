@@ -907,6 +907,8 @@ objects (a part nested too deep for the parser included); 401 a header that is n
 fault, an expired claim or a reused `jti` (`error` says which); 403 a key that is not approved, or a signature that is not the named key's (`state`: `unknown`; `pending` only for a claim signed with the key that is still waiting); 429 a limit above; 503 a standby copy, no `[instance]
 board_url`, or no `cryptography` package on the server (the signature library its other dependencies bring).
 
+One more caller trades a claim, at the board's own name: the token `[web] page_token` names (`POST /<name>/keys/pass`, `Authorization: Bearer <that token>`). The claim's `aud` is the board's address with its name, and the pass opens only `POST /<name>/client/answer`, which then takes the header `X-Sala-Signed-In: <address>` (403 unless it is a sign-in address of the member the answer is recorded as). See [A board at an address of its own](front-door.md#a-board-at-an-address-of-its-own).
+
 **Using the pass.** `Authorization: Bearer <pass>` on a form call, where a machine token went. The server reads it as the caller `pass:<fingerprint>`, which is a form call when the key is still approved (and is no member's) and the
 call's `sender` is the key's label or starts with it and a `-`; a key revoked after the pass was given fails the next call. A pass whose call is not the form's (for `post project-agent`: a `sender` the key does not cover, including a session
 id) is 403, never the session-id branch of that verb. A call with neither a valid token nor a valid pass is 401.

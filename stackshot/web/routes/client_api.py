@@ -157,6 +157,11 @@ def _token_gone(authorization: str) -> bool:
         return False
 
 
+def _page_token(machine: str) -> bool:
+    """Whether `machine`, the name the presented token's own hash is filed under, is the page token on a call that came in at the board's own name. Nothing the caller sends names it."""
+    return _scope.BY_NAME.get() and bool(machine) and machine == _cfg.web_page_token()
+
+
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
     """Who a /client call is from -> (the machine a token proves, else "pass:<fingerprint>" for a live pass of an approved key, else ""; why a pass was refused: "pass" for the verb, "sign_in" for the sign-in key on
     anything but its question). `verb_ok` False: a pass is not taken here. `sign_in` True: this is the sign-in question, the one call the sign-in key's pass opens (caller_pass.sign_in_only)."""
@@ -812,7 +817,15 @@ async def client_write(request: Request):
     what = str(request.path_params.get("what", ""))
     if what == _session_state.VERB and _session_state.offered(key := _presented(request.headers.get("authorization", ""))):      # the one /client call a VM's agent key opens
         return await _session_state_write(request, key)
-    machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
+    signed_in = None      # the addresses of a tap made at the board's own name (web/client_answer.py); None for every other call
+    tap = _caller_pass.by_name_pass(request.headers.get("authorization", "")) if _scope.BY_NAME.get() else ""
+    if tap and what == _client_answer.VERB:
+        machine, refused, signed_in = tap, "", request.headers.getlist(_client_answer.SIGNED_IN)
+        _requestlog.note(request, caller="key " + tap[len(_caller_pass.MACHINE_PREFIX):][:16])
+    else:
+        if tap:
+            print(f"page pass refused: it opens /client/{_client_answer.VERB} alone", file=sys.stderr, flush=True)
+        machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
     if refused:
         if what in _outside.ACCESS:
             _outside.log_refused(_caller_pass.pass_machine(request.headers.get("authorization", ""))[:len(_caller_pass.MACHINE_PREFIX) + 16], what, 403, "pass")
@@ -821,7 +834,7 @@ async def client_write(request: Request):
         return _sign_in_refused() if refused == "sign_in" else JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
-    if what == _client_answer.VERB and (no := _client_answer.refusal(machine)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
+    if what == _client_answer.VERB and (no := _client_answer.refusal(machine, signed_in)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
         _client_answer.line(machine, "", no[0], "refused")
         return JSONResponse(no[1], status_code=no[0], headers={"Cache-Control": "no-store"})
     capped = _VERBS[what].capped if what in _VERBS else None     # a whole fleet's report or a whole page in one body
@@ -892,7 +905,10 @@ async def client_write(request: Request):
         except asyncio.CancelledError:      # the server is stopping while it holds this poll: answer empty, no traceback, no 500;
             deliveries = []                 # a line taken in that moment is leased, and returns to the inbox when its lease runs out
         return JSONResponse({"deliveries": deliveries, "machine": machine, "current": current}, headers=nocache)
-    status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
+    if signed_in is None:
+        status, out = await run_in_threadpool(_client_post, machine, what, body)      # delivery can take seconds: off the event loop
+    else:      # as sala's pass at the root: the write is the member's own, so no caller is set for the write gates to hold
+        status, out = await run_in_threadpool(_client_answer.post, machine, body, signed_in)
     if not (status == 404 and str(out.get("error", "")).startswith(_NO_SUCH_WRITE)):
         _requestlog.note(request, route="/client/" + what)          # a verb the table took is a route of its own; a guess stays `/client/{other}` in the request log
     if what in (_said_vouch.VERB, _sign_in_check.VERB):
@@ -970,6 +986,8 @@ async def client_item(request: Request):
     if locale is None:
         return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
     status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")), locale)
+    if _page_token(machine):
+        out = _vm_reads.clean(out)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
@@ -985,6 +1003,8 @@ async def client_canvas(request: Request):
     if locale is None:
         return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
     status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")), locale)
+    if _page_token(machine):
+        out = _vm_reads.clean(out)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
@@ -1159,8 +1179,9 @@ async def keys_enroll(request: Request):
 
 
 async def keys_pass(request: Request):
-    """`POST /keys/pass` {claim}, no token: trade a claim signed with an approved key for a pass. See caller_pass.claim_pass."""
-    return await _keys_call(request, _caller_pass.claim_pass)
+    """`POST /keys/pass` {claim}, no token: trade a claim signed with an approved key for a pass. See caller_pass.claim_pass. At the board's own name (BoardAddress has asked for the page token there) the pass
+    opens `POST /client/answer` alone."""
+    return await _keys_call(request, functools.partial(_caller_pass.claim_pass, by_name=_scope.BY_NAME.get()))
 
 
 def register(mcp, *, client_get, recycle_wanted_tokens) -> None:

@@ -469,14 +469,20 @@ def _b64(s: str) -> bytes | None:
         return None
 
 
-def _audiences() -> set[str]:
-    """What a claim's aud may be: the board's address ([instance] board_url) as written without a closing slash, and its origin (scheme, host and port) -- an empty set when no address is set."""
+def _audiences(by_name: bool = False) -> set[str]:
+    """What a claim's aud may be: the board's address ([instance] board_url) as written without a closing slash, and its origin (scheme, host and port) -- an empty set when no address is set.
+    A board with a page token ([web] page_token) keeps its address with its name for claims sent there (`by_name`): that claim takes no other aud, and no claim sent to the root may name it."""
     url = str(_cfg.get("instance", "board_url") or "").strip().rstrip("/")
     u = urlsplit(url)
     if not (u.scheme and u.netloc):
         return set()
     from stackshot.github import ghsync as _gh
-    return {url, f"{u.scheme.lower()}://{u.netloc.lower()}", _gh.board_base(url)}      # the address as written, the origin, and the board's address with its name (the old board_url form): a claim signed with any of them holds
+    origin, named = f"{u.scheme.lower()}://{u.netloc.lower()}", _gh.board_base(url)
+    own = {named} if _gh.board_name(url) else set()
+    if by_name:
+        return own
+    auds = {url, origin, named}      # the address as written, the origin, and the board's address with its name (the old board_url form): a claim signed with any of them holds
+    return auds - own if _cfg.web_page_token() else auds
 
 
 def _refuse(why: str, status: int = 401) -> tuple[int, dict[str, Any]]:
@@ -523,7 +529,7 @@ def _number(v: Any) -> float | None:
     return f if math.isfinite(f) and abs(f) <= NUMBER_MAX else None
 
 
-def claim_pass(body: dict[str, Any], source: str = "") -> tuple[int, dict[str, Any]]:
+def claim_pass(body: dict[str, Any], source: str = "", by_name: bool = False) -> tuple[int, dict[str, Any]]:
     """`POST /keys/pass` {claim} -> 200 {pass, expires_in, fingerprint, sender}; 400 a claim that is no compact JWS, 401 a claim that fails after its signature verified (the reason is in `error`), 403 a key that is not
     approved (`state`: pending | unknown), 429 too many calls, 503 a standby copy, or no board address set, or no signature library. `source` is the connection's address (the route's `request.client`).
     What is told before a signature has verified is the same for every fingerprint: a claim whose signature is not the named key's, whether that key is approved, pending or not known at all, is 403 `state`
@@ -552,7 +558,7 @@ def claim_pass(body: dict[str, Any], source: str = "") -> tuple[int, dict[str, A
         proven = False
     if not proven:                                               # no key, or a signature that is not its own: ONE answer for an approved, a pending and an unknown key, so a caller with no right learns nothing of a fingerprint
         return _unproven(source, (403, {"error": "claim refused: the key is not approved", "state": "unknown"}))
-    auds = _audiences()
+    auds = _audiences(by_name)
     if not auds:
         return 503, {"error": "this server has no board address ([instance] board_url), so a claim has no audience to name"}
     stale = _stale(pay, auds)                   # a signed claim that is out of date, for another board or already used costs nothing to send again: the source address pays for it, never the key
@@ -586,7 +592,7 @@ def claim_pass(body: dict[str, Any], source: str = "") -> tuple[int, dict[str, A
         for h in mine[:max(0, len(mine) - PASSES_PER_KEY + 1)]:
             del _PASSES[h]
         tok = PASS_PREFIX + secrets.token_urlsafe(32)
-        _PASSES[hashlib.sha256(tok.encode()).hexdigest()] = {"fp": iss, "sender": str(entry.get("sender") or ""), "exp": now + PASS_TTL}
+        _PASSES[hashlib.sha256(tok.encode()).hexdigest()] = {"fp": iss, "sender": str(entry.get("sender") or ""), "exp": now + PASS_TTL, "by_name": by_name}
     return 200, {"pass": tok, "expires_in": PASS_TTL, "fingerprint": iss, "sender": str(entry.get("sender") or "")}
 
 
@@ -617,14 +623,20 @@ def _jti_used(iss: str, jti: str) -> bool:
     return (iss, jti) in _JTIS
 
 
-def pass_machine(authorization: str) -> str:
-    """A request's Authorization header -> "pass:<fingerprint>" when it carries a live pass of a key that is approved now, else "". A key revoked after its pass was given stops at once."""
+def by_name_pass(authorization: str) -> str:
+    """`pass_machine` for the other kind of pass: one minted at the board's own name, which `POST /client/answer` there takes and nothing else does. "" on a board that has no page token now."""
+    return pass_machine(authorization, by_name=True) if _cfg.web_page_token() else ""
+
+
+def pass_machine(authorization: str, by_name: bool = False) -> str:
+    """A request's Authorization header -> "pass:<fingerprint>" when it carries a live pass of a key that is approved now, else "". A key revoked after its pass was given stops at once.
+    A pass minted at the board's own name is no pass here (`by_name_pass`)."""
     tok = authorization[7:].strip() if authorization[:7].lower() == "bearer " else ""
     if not tok.startswith(PASS_PREFIX):
         return ""
     with _LOCK:
         p = _PASSES.get(hashlib.sha256(tok.encode()).hexdigest())
-    if not p or p["exp"] < _now():
+    if not p or p["exp"] < _now() or bool(p.get("by_name")) != by_name:
         return ""
     entry = _keys.lookup_approved(p["fp"])
     if not entry or entry.get("sender") != p["sender"]:

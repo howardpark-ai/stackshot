@@ -35,6 +35,7 @@ from stackshot.core import instance as _inst
 from stackshot.core import roster as _roster_mod
 from stackshot.github import ghsync as _gh
 from stackshot.model import field_gates as _fg
+from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import title_label as _tl
 from stackshot.projects import roster_read as _roster_read
@@ -342,8 +343,8 @@ def _row(gid: str, item: dict[str, Any], names: dict[str, str], words: _words.Wo
     }
 
 
-def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None) -> dict[str, Any]:
-    """{"items": [...]}: the open items filed from a message and those closed within `done_hours` (at most DONE_HOURS_MAX), newest request first. An item moved to another board is that board's to list. `words` puts the title, outcome and progress in the asked language (Korean where stored, else English; none is English)."""
+def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None, viewer: str = "") -> dict[str, Any]:
+    """{"items": [...]}: the open items filed from a message and those closed within `done_hours` (at most DONE_HOURS_MAX), newest request first. An item moved to another board is that board's to list. `words` puts the title, outcome and progress in the asked language (Korean where stored, else English; none is English). With a `viewer` (a member's name) no row that is another member's alone (member_gates.theirs)."""
     now = time.time()
     since = now - min(max(done_hours, 0), DONE_HOURS_MAX) * 3600
     names = _anc.names()
@@ -353,6 +354,9 @@ def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None) -> 
         if item["metadata"][KEY].get("board"):      # another board's agent asked, not the person
             continue
         if not is_open(item) and (_model.is_moved_stub(item) or _closed_at(item) < since):
+            continue
+        rec = item["metadata"][KEY]
+        if viewer and not _mgates.theirs(meta_of(item), viewer, (str(rec.get("to") or ""), str(rec.get("by") or ""))):
             continue
         rows.append(_row(gid, item, names, words))
     return {"items": sorted(rows, key=lambda r: (r["asked_at"], r["number"]), reverse=True)}
