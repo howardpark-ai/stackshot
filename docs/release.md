@@ -100,7 +100,7 @@ For a machine that cannot deploy. It is on only when root's file `/etc/vm-bot-bo
 - Every step before the merge runs as ever. A pull request that changes a database, or whose files cannot be read, is refused before the merge (`FAILED at database`).
 - After the confirmed merge the head branch is handled as usual and the release ends: `done: merged, not deployed from here: ...`. Nothing is deployed, main's run is not watched, no item is told it is live, no notice or recycle is sent, and the release queue goes on without a pause.
 - Two repositories can be merged this way, each with its own database rule; `--repo` with any other is refused. The engine's own: the paths `tools/deploy_timer.py` will not roll back (`DB_PATHS`). salamander (the repository of that name under the engine's owner): a path holding `migrat`, `backfill` or `.sql`, or a diff that adds or removes a schema statement. No `deploy.sh`, `after_cmd`, hold or deploy pause of it is run or set.
-- No timer deploys salamander: `release.sh --merged <pr>` on a machine that deploys finishes it.
+- salamander's merged, green main goes live by itself from the operations side. Nothing is claimed live by this release.
 - The engine's own: the server's deploy timer deploys the merge once a person allows the commit ([deploy-timer.md](deploy-timer.md)). Until the timer is enabled on the server, nothing deploys it.
 - The salamander merge queue's group release is not used (the host file's `mode` reads as `off`).
 

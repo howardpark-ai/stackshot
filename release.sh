@@ -3392,11 +3392,11 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     retarget_and_delete_branch "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefName") or "")')" \
         "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("isCrossRepository") is True)')"
     if merge_only; then   # the release ends here: no deploy, no wait for main's run, nothing claimed live, no pause. "done: merged, " is not the "done: <sha>, " of a deploy, which the stage and speed readers take as live
-        local who="the server's deploy timer deploys ${mergeoid:0:7} once a person allows that commit (docs/deploy-timer.md)"
-        [ -z "$OTHER" ] || who="no timer deploys this repository: ./release.sh --merged $pr on a machine that deploys finishes ${mergeoid:0:7}"
+        local who="the server's deploy timer deploys ${mergeoid:0:7} once a person allows that commit (docs/deploy-timer.md)" state="not deployed and not live"
+        [ -z "$OTHER" ] || { who="this repository's merged, green main goes live by itself from the operations side (${mergeoid:0:7}); nothing is claimed live here"; state="not deployed from here"; }
         say "done: merged, not deployed from here: $who$merge_note"
         stage_event merged_not_deployed "" "$mergeoid"
-        tell "[release] PR #$pr merged as ${mergeoid:0:7}, not deployed and not live: $who; main's run is not watched from here · log $log"
+        tell "[release] PR #$pr merged as ${mergeoid:0:7}, $state: $who; main's run is not watched from here · log $log"
         exit 0
     fi
     fetch_retry || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but main cannot be fetched from origin to deploy it (merged, not deployed; $(deploy_by_hand "by hand"))"
