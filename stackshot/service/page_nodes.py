@@ -403,10 +403,10 @@ def units(text: str) -> list[Unit]:
         opened: list[int] = []
         # each item is read once, here: a page nested thousands deep asks for the same items again at every level
         read = [_html.unescape(text[a:b]) if kind in ("text", "space") else text[a:b] for kind, a, b, _ in run]      # text with its entities read, a tag as written
-        node = [" ".join(s.split()) if kind == "text" else "" for (kind, *_), s in zip(run, read)]
+        node = [" ".join(s.split()) if kind == "text" else "" for (kind, *_), s in zip(run, read, strict=True)]
         least = [0]      # the fewest characters the items before each place take in a unit (a token has four or more)
         words = [0]      # how many of the items before each place are text
-        for i, (kind, a, b, _) in enumerate(run):
+        for i, (kind, _a, _b, _) in enumerate(run):
             least.append(least[-1] + (len(read[i]) if kind in ("text", "space") else 4))
             words.append(words[-1] + bool(node[i]))
             if kind == "open":

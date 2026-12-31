@@ -103,19 +103,19 @@ OVER = {"body tags", "heads never closed", "open elements and ends that close no
 
 # ---- 1: cost
 for label, page in PAGES.items():
-    got = timed(f"{label}: the rules", lambda: canvas_static.scan(page, BOARD))
+    got = timed(f"{label}: the rules", lambda page=page: canvas_static.scan(page, BOARD))
     check(f"{label}: the page {'is refused' if label in OVER else 'fits the rules'}", got is not None and (got[0] != "") == (label in OVER), got and got[0])
     for reader, fn in READERS:
-        timed(f"{label}: {reader}", lambda: fn(page))
+        timed(f"{label}: {reader}", lambda fn=fn, page=page: fn(page))
 
 # pages the rules refuse are refused in the same time, and the words of a label or an item reach the plain reading with any characters in them
 for label, page in (("a link to a number too long", f'{HEAD}<a href="{BOARD}/items/{many("1")}">x</a>'), ("an unclosed tag of white space", HEAD + "<p" + " " * SIZE),
                     ("a long style never closed", HEAD + "<style>" + many("a"))):
-    got = timed(f"{label}: the rules", lambda: canvas_static.scan(page, BOARD))
+    got = timed(f"{label}: the rules", lambda page=page: canvas_static.scan(page, BOARD))
     check(f"{label}: refused", got is not None and got[0] != "", got)
 timed("heads never ended: the item links", lambda: canvas_page.item_links(HEAD + many("<head"), BOARD))
 for label, text in (("angle brackets never closed", many("<")), ("comments never closed", many("<!--")), ("styles never closed", many("<style ")), ("scripts never closed", many("<script>"))):
-    timed(f"{label}: the plain words", lambda: canvas_words.plain(text))
+    timed(f"{label}: the plain words", lambda text=text: canvas_words.plain(text))
 
 # ---- 2: as before
 got = canvas_page._unhidden("a<!-- x -->b<SCRIPT>s</script >c<head><title>t</title></head>d<head>e<style>f")
@@ -151,9 +151,9 @@ def refused(label, body):
 room = MARKUP - page_nodes.markup_count(HEAD, MARKUP) - 2      # what is left inside one <p>
 for label, inner in (("a bracket", "⟦"), ("a bracket as a reference", "&#10214;"), ("no bracket", "")):
     page = HEAD + "<p>" + nest(DEPTH, inner) * (room // (2 * DEPTH)) + "<!---->" * (room % (2 * DEPTH)) + "</p>"
-    got = timed(f"at the limits, {label}: the rules", lambda: canvas_static.scan(page, BOARD))
+    got = timed(f"at the limits, {label}: the rules", lambda page=page: canvas_static.scan(page, BOARD))
     check(f"at the limits, {label}: fits", got is not None and got[0] == "" and page_nodes.markup_count(page, MARKUP) == MARKUP and page_nodes.nesting(page) == DEPTH, got)
-    timed(f"at the limits, {label}: the translation", lambda: page_nodes.localize(page, lambda s: s))
+    timed(f"at the limits, {label}: the translation", lambda page=page: page_nodes.localize(page, lambda s: s))
     check(f"one tag over the count, {label}: refused", canvas_static.scan(page + "<br>", BOARD)[0] != "")
     refused(f"one level over the depth, {label}", "<p>" + nest(DEPTH + 1, inner) + "</p>")
     refused(f"deep nests repeated, {label}", "<p>" + nest(440, inner) * 20 + "</p>")
