@@ -46,10 +46,12 @@ PUSHERS = tuple(p[:-3].replace("/", ".") for p, _ in PACKAGE if "push" in p.rspl
 def want_acts(tree, path):
     said = sorted(n for n in used(tree) | literals(tree) if any(w in n for w in STARTS | {"push", "telling"}))
     return imports_any(tree, path, ("subprocess", "socket", "stackshot.service.telling") + PUSHERS) + said + process_calls(tree, path)
-TIE = "stackshot.audit.subagent_tie"
+# the readers live in the first module and the tie imports them: taking one from either is the same read
+READ_FROM = (("subagent_reader", {"subagent_reader", "_reader", "READER"}), ("subagent_tie", {"subagent_tie", "_tie", "TIE"}))
 READS = {"running", "pending_tasks", "read_parent", "resumes", "interrupted"}
 def tie_reads(tree, path):
-    return sorted((READS & taken_from(tree, path, TIE)) | reads_off_loaded(tree, "subagent_tie", {"subagent_tie", "_tie", "TIE"}, READS))
+    return sorted(set().union(*((READS & taken_from(tree, path, "stackshot.audit." + module)) | reads_off_loaded(tree, module, aliases, READS)
+                                for module, aliases in READ_FROM)))
 
 # ---- each way round a rule that must be caught, planted in a source of its own
 def planted(rule, path, *sources):
@@ -59,6 +61,8 @@ planted(tie_reads, "stackshot/audit/fake.py", "from . import subagent_tie as _ti
         "import stackshot.audit.subagent_tie\nstackshot.audit.subagent_tie.running()", "from stackshot import audit\naudit.subagent_tie.pending_tasks()")
 planted(tie_reads, "stackshot/service/fake.py", "_tie = _hooks().audit_mod('subagent_tie')\n_tie.running()", "TIE = _hooks().audit_mod('subagent_tie')\nTIE.read_parent()",
         "_hooks().audit_mod('subagent_tie').interrupted()", "t = _hooks().audit_mod('subagent_tie')\nt.resumes()", "subagent_tie.pending_tasks()")
+planted(tie_reads, "stackshot/audit/fake.py", "from .subagent_reader import running", "from . import subagent_reader\nsubagent_reader.read_parent()",
+        "from ..audit import subagent_reader as r\nr.resumes()", "_hooks().audit_mod('subagent_reader').interrupted()")
 planted(membership_reads, "stackshot/service/fake.py", "p = 'state/roster.json'", "p = f'{x}/roster.json'", "import stackshot.core\nstackshot.core.roster.Roster()",
         "from stackshot import core\ncore.roster.Roster()")
 planted(want_acts, "stackshot/service/fake.py", "import asyncio\nasyncio.create_subprocess_exec('a')", "from asyncio import create_subprocess_shell as run\nrun('a')",
@@ -114,12 +118,12 @@ bad = want_acts(tree, path)
 check("service/background_want.py starts and retires no agent: no process, no project verb for an agent, no push and no telling", not bad, bad)
 
 # ---- the audit reads no transcript
-missing = READS - defined(parse("stackshot/audit/subagent_tie.py"))
-check("the tie still defines the transcript readers the audit must not call", not missing, missing)
+missing = READS - defined(parse("stackshot/audit/subagent_reader.py"))
+check("the reader module still defines the transcript readers the audit must not call", not missing, missing)
 for module in ("audit/hourly", "audit/agent_state", "audit/busy_hold", "audit/hand_idle", "service/audit_ticks"):
     path = f"stackshot/{module}.py"
     bad = tie_reads(parse(path), path)
-    check(f"{module}.py takes no transcript reader from the tie: the audit only ties what the snapshot lists", not bad, bad)
+    check(f"{module}.py takes no transcript reader, from the reader module or through the tie: the audit only ties what the snapshot lists", not bad, bad)
 
 # ---- imports that would close a cycle
 def graph(path): return parse(path), path

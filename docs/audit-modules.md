@@ -309,9 +309,26 @@ when a delivered digest has named it; until then every run sends it again (from 
                                                         fails the run)
 ```
 
+## audit/subagent_reader.py
+
+subagent_reader.py: which subagents of a session are running (`running`), read from the transcripts on the box that runs the panes. Which ITEM one is at work on is audit/subagent_tie.py.
+
+THE PRODUCER RULE. `running(session, roots, now)` lists a session's subagents that are running as the transcript Claude Code keeps on the box that runs the panes shows them:
+
+```text
+  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.meta.json    {"description": "...", "finished": true once it ended, ...}
+  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.jsonl        its transcript, the first line the brief the mover gave it
+```
+
+No `finished` flag and the transcript written within `RUNNING_S`, or a `finished` flag that only says the subagent is PARKED (see `running`). A subagent whose transcript was last written before the session's live
+Claude Code process started (`process_started`, the CLI's registry) ended with the process before it and is left out, unless it was resumed since. A subagent whose pane was recycled or killed and not started again leaves neither a flag nor a
+later write, so it stops counting after that window (the same 90 minutes the step status is trusted for: silence.SUBAGENT_S).
+
+The sender of the agent-state snapshot imports these names through audit/subagent_tie.py, which is their public interface. Stdlib plus the repo's modules; `running` and its helpers read files.
+
 ## audit/subagent_tie.py
 
-subagent_tie.py: which running subagent of a mover is at work on WHICH item (the tie, used by the hourly audit and the busy-hold guard), and the producer-side rule for which subagents are running (`running`).
+subagent_tie.py: which running subagent of a mover is at work on WHICH item (the tie, used by the hourly audit and the busy-hold guard), and the public interface of the producer-side rule for which subagents are running (`running`, in audit/subagent_reader.py).
 
 A step status in progress (silence.subagent_running) is something the mover wrote: a claim, and one mover can carry it on several items while one subagent runs. The pane being busy is
 the same sort of claim about the mover, not about an item. The audit therefore asks the subagent itself: the subagents a mover has running come from the fleet's session manager (audit/agent_state.py: its last
@@ -323,20 +340,12 @@ audit can tell. What that means for an item (audit/hourly.py): a subagent tied t
 items (a brief that names no item and no pull request yet, "Build part D") leaves the mover's items UNKNOWN, not idle, since any of them may be what it builds. So does anything that cannot be read: a mover whose state
 the snapshot cannot give (`Unreadable`), a subagent entry the sender could not read (listed with no words).
 
-THE PRODUCER RULE. `running(session, roots, now)` lists a session's subagents that are running as the transcript Claude Code keeps on the box that runs the panes shows them:
-
-```text
-  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.meta.json    {"description": "...", "finished": true once it ended, ...}
-  <root>/<working-directory folder>/<session uuid>/subagents/agent-<id>.jsonl        its transcript, the first line the brief the mover gave it
-```
-
-No `finished` flag and the transcript written within `RUNNING_S`, or a `finished` flag that only says the subagent is PARKED (see `running`). A subagent whose transcript was last written before the session's live
-Claude Code process started (`process_started`, the CLI's registry) ended with the process before it and is left out, unless it was resumed since. A subagent whose pane was recycled or killed and not started again leaves neither a flag nor a
-later write, so it stops counting after that window (the same 90 minutes the step status is trusted for: silence.SUBAGENT_S). This half is the rule the session manager (the sender of the agent-state snapshot) calls on the
-box that holds the panes, and the server does not use it for its own audit pass: the sender imports this module and calls `running(session_id, roots, now)` and reads `RUNNING_S`. THESE NAMES ARE A PUBLIC INTERFACE of this module
+THE PRODUCER RULE is audit/subagent_reader.py. The session manager (the sender of the agent-state snapshot) calls it on the
+box that holds the panes, and the server does not use it for its own audit pass: the sender imports
+THIS module and calls `running(session_id, roots, now)` and reads `RUNNING_S`. THESE NAMES ARE A PUBLIC INTERFACE of this module
 (`running`, `RUNNING_S`, and the helpers `running` uses: `pending_tasks`, `read_parent`, `resumes`, `interrupted`, `Unreadable`): a change to one is a change to the sender, made with it (tests/subagent_tie_scenario.py pins them).
 
-Stdlib plus the repo's modules; `running` and its helpers read files, the tie reads none.
+Stdlib plus the repo's modules; the tie reads no file.
 
 ## audit/audit_overview.py
 
