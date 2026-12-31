@@ -48,6 +48,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [The answer frame](answer-frame.md): One item's answer block shown in a frame on another site of yours: the config key, the address, the states, the messages between the frame and its parent page, and what protects it.
 - [The For you list and the Closed page](for-you-and-closed.md): The list of notices for the owner, the Slack post for an urgent row, the machine-token route of the web form, and the Landed list that is now the Closed page.
 - [Drafts, steps and the Next checklist](next-and-steps.md): The draft of a text the owner will send, the one-line step, the Next checklist and its write checks, step proofs and the hand-over of a finished step.
+- [Board data in a database](design/010-board-database.md): The design that moves a board's current state from item files to PostgreSQL, so that no read waits: schema, paths, stages, trial and drawbacks. Not built yet.
 
 ## Items, waits and the server passes
 
