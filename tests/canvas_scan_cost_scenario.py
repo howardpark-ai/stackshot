@@ -128,6 +128,14 @@ marked = '<div data-for="61"><i data-option="A">a</i></div></p><p data-for="62">
 check("option marks: each under its own item, an end tag that closes nothing passed over", canvas_page.option_marks(marked) == {61: ["A"], 62: ["B"]}, canvas_page.option_marks(marked))
 said = decision_block.notices(HEAD + '<div data-decision="1">' + "".join(f'<b data-option="{"x" * 500}{n}">w</b>' for n in range(200)) + "</div>", "1", ["Send"])
 check("a reply says a few of a page's own labels, each cut short", sum(map(len, said)) < 2000, sum(map(len, said)))
+got = canvas_page._background("body{background:rgb(calc(10 + 20 + 30))}")
+check("background: a color is read up to its first closing bracket", got == (10, 20, 30), got)
+check("background: an rgb( that never closes is no color, a color word after it is one", canvas_page._background("body{background:rgb(1, 2, 3 navy}") == (0, 0, 128))
+got = canvas_page.link_style("<style>@import url(x)\n@media print{p{color:red}}body{background:#111}</style>")
+check("link color: an at-rule block goes from the first `@` of its words, so the body rule after it is read", canvas_page.LINK_LIGHT in got, got)
+got = canvas_page.link_style("<style>body{background:#fff}@media print{@media (prefers-color-scheme:dark){color:#000}}</style>")
+check("link color: a dark query inside another at-rule is found", "@media (prefers-color-scheme:dark)" in got, got)
+timed("a long run of `@` before a block that never closes: the link color", lambda: canvas_page.link_style(styled(many("@a ") + "{" + many("b{}"))))
 
 # ---- 3: refused
 for body in ('<p data-for="61\x1c">a</p>', '<p data-decision="61\x0b">a</p>', f'<p data-for="{"1" * 30}">a</p>', f'<p data-for="&#{"1" * 5000};">a</p>', '<p title="a<b">a</p>',

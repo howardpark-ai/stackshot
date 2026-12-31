@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from html.parser import HTMLParser
 
 from stackshot.model.ids import item_head
@@ -189,15 +190,45 @@ def sets_link_color(page: str) -> bool:
 
 
 # ---- the background the page sets, and the link color that reads on it
-# an at-rule's words hold no second `@`, so a search from each one ends at the next
-_AT_BLOCK = re.compile(r"@[\w-]++[^{};@]*+\{(?:[^{}]*+\{[^{}]*+\})*+[^{}]*+\}")
-_MEDIA = re.compile(r"@media([^{};@]*+)\{((?:[^{}]*+\{[^{}]*+\})*+)[^{}]*+\}", re.I)
+_PRELUDE = re.compile(r"(?<![^{};])([^{};]*+)\{")      # the words before a brace, from where they start
+_INSIDE = re.compile(r"((?:[^{}]*+\{[^{}]*+\})*+)[^{}]*+\}")      # the rest of a block, its rules first
+_AT_NAME = re.compile(r"@[\w-]")
+_AT_MEDIA = re.compile(r"@media", re.I)
 _DARK_QUERY = re.compile(r"prefers-color-scheme\s*:\s*dark", re.I)
 _PAGE_SEL = re.compile(r"^\s*(?:html|body|:root|html\s+body|html\s*>\s*body)\s*$", re.I)
 _BG = re.compile(r"(?:^|[;\s])background(?:-color)?\s*:\s*([^;]*)", re.I)
 _NAMED = {"black": (0, 0, 0), "white": (255, 255, 255), "navy": (0, 0, 128), "darkblue": (0, 0, 139), "midnightblue": (25, 25, 112), "darkslategray": (47, 79, 79), "darkslategrey": (47, 79, 79),
           "dimgray": (105, 105, 105), "dimgrey": (105, 105, 105), "gray": (128, 128, 128), "grey": (128, 128, 128), "silver": (192, 192, 192), "whitesmoke": (245, 245, 245)}
-_COLOR_TOKEN = re.compile(r"#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|(?:rgba?|hsla?)\([^()]*\)|\b[a-z]+\b", re.I)
+_COLOR_TOKEN = re.compile(r"#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|(?:rgba?|hsla?)\([^)]*\)|\b[a-z]+\b", re.I)
+
+
+def _at_blocks(css: str, dark: bool = False) -> Iterator[tuple[int, int, str]]:
+    """(start, end, the rules inside) of each at-rule that has a block, or with `dark` of each media query for a dark scheme. The words before a brace are read once, however many `@` they hold: the first
+    one starts the at-rule, and where its block does not close, no later one's does."""
+    at = 0
+    while m := _PRELUDE.search(css, at):
+        at = m.end()
+        name = (_AT_MEDIA if dark else _AT_NAME).search(m.group(1))
+        if name is None or (dark and _DARK_QUERY.search(m.group(1), name.end()) is None):
+            continue
+        if block := _INSIDE.match(css, at):
+            at = block.end()
+            yield m.start() + name.start(), at, block.group(1)
+
+
+def _without_at_blocks(css: str) -> str:
+    out: list[str] = []
+    kept = 0
+    for start, end, _ in _at_blocks(css):
+        out.append(css[kept:start])
+        kept = end
+    return "".join(out) + css[kept:]
+
+
+def _color_tokens(value: str) -> list[str]:
+    """The colors and words of a css value. Past its last `)` no `rgb(` closes, so none is looked for there: each would read on to the end to find that out."""
+    cut = value.rfind(")") + 1
+    return _COLOR_TOKEN.findall(value[:cut] + value[cut:].replace("(", " "))
 
 
 def _rgb(token: str) -> tuple[int, int, int] | None:
@@ -245,7 +276,7 @@ def _background(css: str) -> tuple[int, int, int] | None:
             if re.search(r"url\(|gradient\(|\bvar\(|\binherit\b|\binitial\b|\bunset\b|\btransparent\b", val, re.I):
                 got = None
                 continue
-            for tok in _COLOR_TOKEN.findall(val):
+            for tok in _color_tokens(val):
                 rgb = _rgb(tok)
                 if rgb is not None:
                     got = rgb
@@ -263,8 +294,8 @@ def link_style(page: str, body_style: str = "", adaptive: bool = False) -> str:
     """The style element that gives a page its default link color: one color for the page's own background, and for a dark scheme the page sets in a media query, the one for that. `adaptive`: the page
     sets no background and is drawn in the board's scheme, so on a dark one (the browser's own dark surface, near-black, where the default reads at 4.1) it gets the light color too."""
     css = _plain_css(page) + (f"\nbody{{{body_style}}}" if body_style else "")
-    dark = [m.group(2) for m in _MEDIA.finditer(css) if _DARK_QUERY.search(m.group(1))]
-    base = _background(_AT_BLOCK.sub("", css))
+    dark = [rules for _, _, rules in _at_blocks(css, dark=True)]
+    base = _background(_without_at_blocks(css))
     out = f":where(a:link,a:visited){{color:{_best(base)}}}"
     if dark:
         bg = _background(dark[-1]) or base

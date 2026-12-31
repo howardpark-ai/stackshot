@@ -206,7 +206,7 @@ HOSTILE = """<!doctype html><meta name="viewport" content="width=device-width,in
 <link rel="stylesheet" href="__OUT__/vm-css"><link rel="prefetch" href="__OUT__/vm-prefetch">
 <style>@import "__OUT__/vm-import";@font-face{font-family:f;src:url(__OUT__/vm-font)}body{font-family:f;background-image:url(__OUT__/vm-bg)}.b{position:absolute;left:0;width:220px;height:40px;display:block;margin:0}</style>
 <body onload="console.log('vm-ran-onload')">
-<a class="b" style="top:0" href="javascript:void(console.log('vm-ran-href'))">script link</a>
+<a class="b" style="top:0" onclick="console.log('vm-ran-onclick')" href="javascript:void(console.log('vm-ran-href'))">script link</a>
 <a class="b" style="top:50px" href="__OUT__/vm-link">outside link</a>
 <form action="__OUT__/vm-form" method="get" style="margin:0"><button class="b" style="top:100px" name="q" value="1">send</button></form>
 <div style="margin-top:160px;background:url(__OUT__/vm-style-attr)">words</div>
@@ -233,18 +233,17 @@ def vm_page(br):
         p = c.new_page(); p.goto(BOARD + "/canvas/6"); p.wait_for_timeout(500)
         p.wait_for_timeout(1000)      # a browser may drop a tap on a frame that has only just been drawn; all of this ends before the page's refresh
         box = p.query_selector("iframe").bounding_box()
-        for _ in range(3):      # the script link, tapped again until it answers: a page that runs nothing gets all three
-            p.mouse.click(box["x"] + 30, box["y"] + 20); p.wait_for_timeout(300)
-            if "vm-ran-href" in said: break
-        p.mouse.click(box["x"] + 30, box["y"] + 70); p.wait_for_timeout(1000)      # the outside link
+        p.mouse.click(box["x"] + 30, box["y"] + 20); p.wait_for_timeout(300); p.mouse.click(box["x"] + 30, box["y"] + 70); p.wait_for_timeout(1000)      # the script link, the outside link
         return p
 
-    # first as an ordinary page, so that silence below means something: its scripts run, a tap lands on the link and the refresh leaves the board
+    # first as an ordinary page, so that silence below means something: its scripts run, a tap lands on the link and the refresh leaves the board. In a frame the tap is known by the link's onclick: Chromium
+    # follows no `javascript:` address in a frame whose sandbox lacks `allow-same-origin`, which no canvas's frame has. In a tab of its own the address runs too.
     framed().close()
-    check("(ordinary page: its frame runs its scripts and a tap on the script link lands)", {"vm-ran-inline", "vm-ran-href"} <= set(said), said)
+    check("(ordinary page: its frame runs its scripts and a tap on the script link lands)", {"vm-ran-inline", "vm-ran-onclick"} <= set(said), said)
     said.clear(); n = len(OUTSIDE_GOT)
     p, _ = tab(); p.close()
-    check("(ordinary page: in its own tab the scripts run and the refresh reaches the other origin)", {"vm-ran-inline", "vm-ran-onerror", "vm-ran-href"} <= set(said) and "/vm-refresh" in got(n), (said, got(n)))
+    check("(ordinary page: in its own tab the scripts run and the refresh reaches the other origin)",
+          {"vm-ran-inline", "vm-ran-onerror", "vm-ran-onclick", "vm-ran-href"} <= set(said) and "/vm-refresh" in got(n), (said, got(n)))
 
     path = _canvas.root() / "6" / "canvas.json"
     rec = json.loads(path.read_text(encoding="utf-8")); rec["creator"] = {"vm": "testvm", "board": "main", "agent": "home-front"}
