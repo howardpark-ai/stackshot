@@ -184,6 +184,9 @@ def _load(p: Path, sig: Any) -> dict:
         if sig not in _WARNED:
             _WARNED.add(sig)
             print(f"project record: the project entries are not read, the pages answer ({e})", file=sys.stderr, flush=True)
+        if isinstance(e, OSError):      # the file may read next time, unchanged: not kept
+            _filecache.note_failure(e)
+            return ents
     _CACHE.update(sig=sig, entries=ents)
     return ents
 
@@ -753,7 +756,8 @@ def _own_renames() -> dict[str, str]:
     try:
         sess = json.loads(ROLES_OWN.read_text(encoding="utf-8"))["sessions"]
         return {n: e["renamed_to"] for n, e in sess.items() if isinstance(e, dict) and isinstance(e.get("renamed_to"), str)}
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        _filecache.note_failure(e)
         return {}
 
 
@@ -834,9 +838,10 @@ def _own_maps(ros: Any) -> Any:
 
 def roster_held() -> Any:
     """`roster_build()`, built again only when `_roster_inputs` differs from the last build. Raises what the builder raises. A build is not kept while a file it read was just written (core/filecache.py FRESH_NS),
-    or changed during it; where the inputs cannot be looked at, every call builds."""
+    or changed during it, or one that could not be read (core/filecache.py note_failure); where the inputs cannot be looked at, every call builds."""
     global _HELD
     with _HELD_LOCK:
+        failed = _filecache.failures()
         try:
             key, newest = _roster_inputs()
         except Exception:  # noqa: BLE001  — the build says what is wrong
@@ -848,7 +853,7 @@ def roster_held() -> Any:
             same = _roster_inputs()[0] == key
         except Exception:  # noqa: BLE001
             same = False
-        if same and time.time_ns() - newest > _filecache.FRESH_NS:
+        if same and failed == _filecache.failures() and time.time_ns() - newest > _filecache.FRESH_NS:
             _HELD = (key, ros)
         return _own_maps(ros)
 

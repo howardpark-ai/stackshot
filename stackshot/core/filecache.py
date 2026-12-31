@@ -23,6 +23,20 @@ _DIRS: dict[str, dict[str, tuple[tuple[int, int, int, int], bytes, Any]]] = {}  
 _GEN = [0]                                                     # counts the drops: a value built while one happened is not kept
 
 
+_FAILED = threading.local()
+
+
+def note_failure(e: BaseException) -> None:
+    """A reader that answers without a file it could not read says so here, so that what was worked out from that answer is not kept. A file or folder that is not there is an answer, not a failure."""
+    if isinstance(e, OSError) and not isinstance(e, (FileNotFoundError, NotADirectoryError)):
+        _FAILED.n = failures() + 1
+
+
+def failures() -> int:
+    """How many reads `note_failure` was told of in this thread: read it before and after a piece of work."""
+    return getattr(_FAILED, "n", 0)
+
+
 def stamp(path: "str | os.PathLike[str]") -> "tuple[int, int, int] | None":
     """(mtime_ns, size, inode) of a file; None when it cannot be looked at (absent, no right to it)."""
     try:

@@ -6,6 +6,7 @@ board roster at most once (web/tools/get.py, service/update.py: the pass memo). 
   3  broken    a missing or broken file raises at every read, as before, and reads again once it is mended
   4  get       each config file is parsed at most once and the roster is built once
   5  update    the same for one update write
+  6  unread    a roster built while a file could not be read is not kept, and the next one that reads it is
 
     tests/run-suite config_parse_once        → exit 0 / 1"""
 import json, logging, os, pathlib, sys, time, tomllib
@@ -36,6 +37,7 @@ from stackshot.core import config as C
 from stackshot.projects import roster_read as RR
 from stackshot.service import update as update_svc
 from stackshot.web.tools import get as get_tool
+C.CFG["board_create"] = {"boards_dir": str(T / "boards")}      # one other board, none of this machine
 
 parsed: list[str] = []      # the files config.py itself parsed
 _load = tomllib.load
@@ -111,6 +113,34 @@ for name, call in (("4 get", lambda: get_tool.stackshot_get("a1")), ("5 update",
     check(f"{name}: answered", bool(out), out)
     check(f"{name}: each config file is parsed at most once", len(parsed) == len(set(parsed)), parsed)
     check(f"{name}: the roster is built at most once", len(builds) <= 1, len(builds))
+
+# ---- 6 unread
+import errno
+from stackshot.projects import project_registry as PR, projects as PRJ
+for d in ("boards/side", "side-store", "side-state"): (T / d).mkdir(parents=True)
+(T / "boards/side/stackshot.toml").write_text(f'[paths]\nstore = "{T}/side-store"\nstate = "{T}/side-state"\n', encoding="utf-8")
+SIDE = T / "side-store/project-record.json"
+SIDE.write_text('{"projects": {}}', encoding="utf-8")
+settle()
+def fail_on(target, real):
+    def read(p, *a, **kw):
+        if os.fspath(p) == str(target):
+            raise OSError(errno.EIO, "input/output error")
+        return real(p, *a, **kw)
+    return read
+real_read_text = pathlib.Path.read_text
+for name, breaking, mending in (
+        ("the page registry", lambda: setattr(PRJ, "open", fail_on(PRJ.registry_path(), open)), lambda: delattr(PRJ, "open")),
+        ("another board's record", lambda: setattr(pathlib.Path, "read_text", fail_on(SIDE, real_read_text)), lambda: setattr(pathlib.Path, "read_text", real_read_text))):
+    PR._HELD = None
+    breaking()
+    try:
+        PR.roster_held()
+        check(f"6 {name} unread: the build is not kept", PR._HELD is None)
+    finally:
+        mending()
+    PR.roster_held()
+    check(f"6 {name} read again: the build is kept", PR._HELD is not None)
 
 print(f"config_parse_once: {len(ran) - len(fails)}/{len(ran)} passed")
 sys.exit(1 if fails else 0)

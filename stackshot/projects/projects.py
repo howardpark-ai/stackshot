@@ -80,7 +80,9 @@ def published_path() -> Path: return _cfg.state("projects.json")
 def registry_raw() -> dict:
     """The page registry as the publisher wrote it, from the pages alone: key → entry ({} when there is none yet)."""
     try: return json.load(open(registry_path(), encoding="utf-8")).get("pages", {}) or {}
-    except Exception: return {}
+    except Exception as e:
+        _fc.note_failure(e)
+        return {}
 
 
 def with_record(reg: dict) -> dict:
