@@ -305,6 +305,13 @@ cmd = ""
     s = fast("repo-check-missing", other=TOML.replace('["suites", "lint"]', '["suites", "web"]').replace("checks_s = 2700", "checks_s = 120"))
     check("repo: every check of tests_check must be reported", s["rc"] != 0 and not enqueues(s), (s["rc"], s["log"]))
 
+    # ---------------------------------------------------------------- [release] review_verdicts of the releasing box, read by the engine's package (the released folder has none)
+    s = fast("repo-verdicts-off", other=TOML, gate_refuse="23")
+    check("repo: review_verdicts off asks the server nothing", s["rc"] == 0 and bool(enqueues(s)) and not exists(s, "gate.log"), (s["rc"], read(s, "gate.log"), s["log"]))
+    for name, value in (("on", "on"), ("unreadable", "crash")):
+        s = fast(f"repo-verdicts-{name}", other=TOML, gate_refuse="23", verdicts=value)
+        check(f"repo: review_verdicts {name} asks the server, and no PASS refuses", s["rc"] != 0 and nothing(s) and "--other --server" in read(s, "gate.log"), (s["rc"], read(s, "gate.log"), s["log"]))
+
     # ---------------------------------------------------------------- the queue, the unit and its copy of the engine
     q = scenario("repo-queue", raw=["queue", "23"], units="", other=TOML)
     args = read(q, "started-args")
