@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 from stackshot.core import atomic as _atomic
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
-from stackshot.core import flock as _flock
+from stackshot.core import xlock as _xlock
 from stackshot.core import members as _members
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import liveness as _lv
@@ -36,6 +36,7 @@ REPORT_FILE = "session-state.json"      # in a board's <paths.state>
 STALE_S = 600.0                         # a report older than this says nothing
 COPY_AFTER = 900.0                      # s a line waits for its session before today's taker has it too
 COPIES_FILE = "vm-copies.json"
+_COPIES_LOCK = _xlock.XLock("vm-copies")      # the server, the job runner and every push.py write the list
 _BUSY = contextvars.ContextVar("vm_sessions_busy", default=False)      # `of` reads things that ask `sessions_registry.retired`, which asks `of`
 _COPYING = contextvars.ContextVar("vm_sessions_copying", default=False)      # a copy is sent once: it is not listed for a copy of its own
 _logged: set[str] = set()
@@ -175,8 +176,8 @@ def stands(who: Any) -> bool:
 # ----------------------------------------------------------------------------- the lines that wait for a copy
 @contextlib.contextmanager
 def _copies() -> Iterator[dict[str, dict[str, Any]]]:
-    """The waiting list, read and written back under its lock (the server and the job runner both write it)."""
-    with _flock.held(_cfg.state("vm-copies.lock"), mode="a"):
+    """The waiting list, read and written back under its lock."""
+    with _COPIES_LOCK:
         path = _cfg.state(COPIES_FILE)
         lines = _table(_read(path).get("lines"))
         before = json.dumps(lines, sort_keys=True)
@@ -208,7 +209,7 @@ def _copy(line: dict[str, Any], v: Vm | None, deliver: Callable[[str, str, str],
     name, sender = str(line["name"]), str(line["from"])
     why = f"no report since {_clock(v.since if v.since and time.time() - v.since > STALE_S else float(line['at']))}" if v and v.state == "no_report" else "it has not been handed over"
     text = f"[stackshot] A line for {name} is not handed over ({why}); it comes to you as well.\n{line['text']}"
-    same = lambda who: not who or who.casefold() == name.casefold() or _sr.same(who, name)
+    same = lambda who: not who or who == name or _sr.same(who, name)
     if not same(line["taker"]) and deliver(line["taker"], text, sender) in (0, 1):
         return True
     from stackshot.anchors import anchors as _anc
