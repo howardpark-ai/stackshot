@@ -611,6 +611,8 @@
   "runners.slots.no_machine": "machine not recorded",
   "runners.slots.no_session": "session not recorded",
   "runners.slots.none": "no runs",
+  "runners.slots.no_source": "No machine records test runs now.",
+  "runners.slots.no_source_hosted": "No machine records test runs now. Tests run at GitHub.",
   "runners.slots.not_read": "not read",
   "runners.slots.last_read": "not read, last read {dur} ago",
   "runners.slots.why_stopped": "{machine} stopped reporting test runs {dur} ago, so a cell with – or ? is not known now.",

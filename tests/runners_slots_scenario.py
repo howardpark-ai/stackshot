@@ -1,7 +1,7 @@
 """The test hosts' slots under the CI runners, from a made-up record in a temp folder: the machine that wrote it reads it (fleet/testslots.py) and sends it with its poll
 (fleet/puller.py), the server keeps the last reading of each machine (web/slots.py) and draws it (web/ui/slots.py). Only allowed words leave the machine and reach the page, a run whose
 process is gone is not counted, and the counts of a reading that is old or missing are never drawn: a dash, with the reason on the machine's line, never no slot in use. A token held to its member's own is not listened to.
-The server's own readings file ([runners] machine_readings_file) is read the same way. The line above the table that says why counts are unknown, and the line under the recent jobs when all ran on GitHub's runners, are here too.
+The server's own readings file ([runners] machine_readings_file) is read the same way. The line above the table that says why counts are unknown, the line under the recent jobs when all ran on GitHub's runners, and the one that says no machine records test runs, are here too.
 
     tests/run-suite runners_slots     -> exit 0 / 1"""
 import hashlib, json, logging, os, pathlib, re, shutil, subprocess, sys, time
@@ -70,7 +70,7 @@ def unread(html, box, said="Tests: not read"):
     return line(html, box)[2] == "–" and words(html, box) == said
 
 # ---- off by default -------------------------------------------------------------------------------------------------
-check("no test_slots_dir: nothing about test runs is drawn, and the poll carries nothing", S.latest() is None and "slots" not in panel() and P.slot_facts() == {})
+check("no test_slots_dir: no figure of test runs is drawn, and the poll carries nothing", S.latest() is None and "slots" not in panel() and P.slot_facts() == {})
 
 # ---- what a command is cut down to ----------------------------------------------------------------------------------
 for said, kept in (
@@ -464,6 +464,35 @@ two["recent"]["second"] = dict(two["recent"]["example"])
 check("...nor with a repository whose variables were not read yet", "None of these jobs ran" not in R2.recent_html(two, CLOCK[0]))
 two["vars"]["second"] = {v: var(None) for v in ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")}
 check("said when another repository has all four variables unset: its jobs run on GitHub's runners", "None of these jobs ran" in R2.recent_html(two, CLOCK[0]))
+
+# ---- neither source set: one line says why the Tests column is empty -----------------------------------------------------
+conf.pop("test_slots_dir", None); conf.pop("machine_readings_file", None); S.reset()
+conf.update(boxes=[], repos=["example"], panel=True, places={"box-a": 17})
+PLAIN, AT_GITHUB = "No machine records test runs now.", "No machine records test runs now. Tests run at GitHub."
+ALL_HOSTED = "None of these jobs ran on our own runners"
+def lines(html):
+    return re.findall(r'<p class="sub rrecnote" role="status">(No machine records[^<]*)</p>', html)
+def drawn(**recent):
+    idle = {"box": "box-a", "repo": "example", "name": "box-a-example", "state": "idle", "reason": "", "kind": "", "job": None}
+    return R2.table_html({"ts": CLOCK[0], "errors": {}, "failed": [], "switch": {}, "runners": [idle], **recent}, CLOCK[0])
+def jobs(local):
+    return {"recent": {"example": {"ok": True, "runs": 2, "at": CLOCK[0], "skipped": 0, "local": side(local), "hosted": side(3)}},
+            "vars": {"example": {"HEAVY_RUNNER": var("ubuntu-latest")}}}
+page = drawn()
+check("no source, no recent jobs: the plain line stands once, directly under the machines' table", lines(page) == [PLAIN] and f'</table><p class="sub rrecnote" role="status">{PLAIN}</p>' in page, page)
+check("...while the column keeps its dash, the places count CI jobs only and the opened row says nothing of tests", lines(page) == [PLAIN] and line(page, "box-a")[2] == "–" and "0 / 17" in line(page, "box-a")[0]
+      and "?" not in line(page, "box-a")[0] and words(page, "box-a") is None, page)
+page = drawn(**jobs(0))
+check("all recent jobs on GitHub: the line says tests run there, once, directly after the recent jobs' line", lines(page) == [AT_GITHUB] and re.search(ALL_HOSTED + r'[^<]*</p><p class="sub rrecnote" role="status">' + AT_GITHUB, page)
+      and page.index(AT_GITHUB) < page.index('<table class="rtab">'), page)
+page = drawn(**jobs(1))
+check("a recent job ran locally: the plain line alone, under the recent jobs", lines(page) == [PLAIN] and ALL_HOSTED not in page and page.index(PLAIN) < page.index('<table class="rtab">'), page)
+for key, value in (("test_slots_dir", str(D)), ("machine_readings_file", str(T / "state" / "no-such-file.json"))):
+    conf[key] = value; S.reset()
+    with_source = [drawn(), drawn(**jobs(0))]
+    del conf[key]; S.reset()
+    check(f"the line goes when {key} is set", [lines(x) for x in with_source] == [[], []] and lines(drawn()) == [PLAIN], with_source)
+del conf["places"]; conf.update(boxes=[], repos=[], panel=False)
 
 # ---- over the server's routes: the poll brings it, a held token's is not taken, and only who opens the page reads it -----
 from stackshot.web import server
