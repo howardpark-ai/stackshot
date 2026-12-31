@@ -1380,3 +1380,9 @@ sessions = []                                       # the session names assigned
 agent = ""                                          # the one agent that may post, by the name its agent key was issued for. Needs [agent_keys] mode "observe" or "enforce". Restart to add or drop the tool
 channels = {}                                       # exactly one entry: the name a caller gives = the id of a direct message with the bot (it begins with D), e.g. { owner = "DIRECT_MESSAGE_ID" }. A C or G id, or a second entry, leaves posting off
 token_file = ''                                     # (single quotes: the suites find [github] token_file by its double ones) a file (`~` allowed, mode 600) holding a Slack bot token with `chat:write`, e.g. "~/.config/stackshot/slack-post.token"; posting is off with no file, or one that holds anything but an `xoxb-` token
+
+[vm_jobs]                                           # the board's model calls, run by one VM (stackshot/core/vm_jobs.py; `python3 client/vm_jobs.py` in the VM). In the board's own file alone
+model = false                                       # true: each call is queued for the VM; with no answer it fails as a failed `claude -p` does. false: the call runs as [router] says
+sala = false                                        # true: delivered and the session list are asked of the VM, no spawn or ssh read is made, a `said` needing a transcript is refused
+machine = ""                                        # the VM's machine token name (`stackshot client mint <name>`): no other may take or answer a job
+addresses = []                                      # the IP addresses the VM calls from, never loopback; a call from any other is refused

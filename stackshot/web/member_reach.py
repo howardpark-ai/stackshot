@@ -32,6 +32,8 @@ VM_TOKEN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("POST", "ack"),                  # ... and confirms what it delivered
     ("POST", "job-failed"),           # a job of its own host failed: that host's alert item
     ("POST", "job-ok"),               # ... and the job's next run closes it
+    ("POST", "/client/jobs"),         # the board's job VM takes its model jobs (core/vm_jobs.py, which asks for [vm_jobs]'s machine and address besides)
+    ("POST", "/client/job-result"),   # ... and answers them
     ("GET", "registry"),              # a session's hooks: which pages are projects
     ("GET", "project"),               # one project's record
     ("GET", "projects-record"),       # which agent is on which project
@@ -71,6 +73,7 @@ DEPLOYER_CLOSED = "Refused: this call is not open to a deployer's key."
 # Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App, and never to a member who is no admin,
 # so a key that names such a member is refused here even when it is the named one. /client/vm-release-autonomy, the same key's one read, is closed to such a member the same way.
 # Nor are /client/review-verdict and /client/review-verdicts: each is for one kind of key (service/review_verdicts.py). /review-verdicts/allow is listed: it answers the board's owner alone.
+# Nor are /client/jobs and /client/job-result: they are the job VM's alone (core/vm_jobs.py), and a job's text is the board's.
 # Nor are /client/release-state (the deployer's key alone) and /client/vm-release-state (a delivery key's read) (service/release_state.py).
 # the templates as they are declared (custom_route). The routes that serve sessions answer to their own guards; they are listed so that those give the refusal.
 ROUTES: frozenset[str] = frozenset({
