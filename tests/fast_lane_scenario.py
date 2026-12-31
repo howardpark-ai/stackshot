@@ -305,8 +305,8 @@ WF = os.path.join(STACK, ".github", "workflows", "tests.yml")
 text = open(WF, encoding="utf-8").read(); y = yaml.safe_load(text); J = y["jobs"]
 def norm(s): return " ".join(str(s).replace("${{", " ").replace("}}", " ").split())
 cj, fj, sj, mj, uj = J["changes"], J["fast-check"], J["shards"], J["measure"], J["suites"]
-check("tests.yml: `changes` runs whatever `route` did, needs it alone, and hands on fast, catalog, css and suites from the step `fast`",
-      norm(cj["if"]) == "!cancelled()" and cj["needs"] == "route" and cj["outputs"] == {k: "${{ steps.fast.outputs.%s }}" % k for k in ("fast", "catalog", "css", "suites")} and any(st.get("id") == "fast" for st in cj["steps"]), cj.get("outputs"))
+check("tests.yml: `changes` runs whatever `route` did (never on a draft), needs it alone, and hands on fast, catalog, css and suites from the step `fast`",
+      norm(cj["if"]) == "!cancelled() && github.event.pull_request.draft != true" and cj["needs"] == "route" and cj["outputs"] == {k: "${{ steps.fast.outputs.%s }}" % k for k in ("fast", "catalog", "css", "suites")} and any(st.get("id") == "fast" for st in cj["steps"]), cj.get("outputs"))
 fstep = next(st for st in cj["steps"] if st.get("id") == "fast")
 check("tests.yml: the step `fast` runs `tools/fastlane.py decide` with the event, the ref, the base branch, the head and the map, and falls back to fast=false",
       "tools/fastlane.py decide" in fstep["run"] and "fast=false" in fstep["run"] and fstep["env"] == {"EVENT": "${{ github.event_name }}", "REF": "${{ github.ref }}", "BASE_REF": "${{ github.base_ref }}", "PR_HEAD": "${{ github.event.pull_request.head.sha }}"}, fstep)

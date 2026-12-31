@@ -14,6 +14,7 @@
 name: browser
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   workflow_dispatch:
     inputs:
@@ -26,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   plan:
-    if: ${{ github.event_name != 'merge_group' }}
+    if: ${{ github.event_name != 'merge_group' && github.event.pull_request.draft != true }}   # a draft runs no browser check; home-look and light-checks need this job
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -187,7 +188,7 @@ jobs:
 
   browser-gate:
     # One result for the run, reported whatever the jobs did. A job with nothing to run counts as passed. Not a required check.
-    if: ${{ always() }}
+    if: ${{ always() && github.event.pull_request.draft != true }}
     needs: [plan, home-look, light-checks, brief-queue, one-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -25,6 +25,8 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# A DRAFT runs no suite and no browser (docs/ci.md, "A draft runs a short check"): the `suites` job runs its lint-class steps alone and takes another name, so the required
+# check `suites` is not reported until the pull request is marked ready (`ready_for_review`), which runs everything.
 jobs:
   # The fast lane's qualifier (see docs/ci.md, "The fast lane"). It reads the diff and the newest suite map (for which suites read a docs page) and says `fast`; a failure here is no output, which is the full path. It has no condition: every event gets an answer.
   route:   # hosted or not, for every job below: docs/ci.md, "VM builders' branches"
@@ -34,7 +36,7 @@ jobs:
       pull-requests: read
   changes:
     needs: route
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     name: fast lane qualifier
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # hosted, so it needs no self-hosted runner; a merge-queue entry and a push to main run on QUEUE_RUNNER, where they wait for a free queue runner
     timeout-minutes: 10
@@ -189,7 +191,7 @@ jobs:
   # the matrix (the plan's `matrix` output: all six for a full run, fewer for a smaller pull request selection) and --of below; tests/suitemap_scenario.py checks that they agree with tests/suitemap.py's SHARDS, that every suite is in exactly one list, and that every shard reads the plan.
   shards:
     needs: [route, proof, changes]
-    if: ${{ !cancelled() && needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); never a fast-lane change (`changes`: no plan, and the `measure` jobs need the plan); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
+    if: ${{ !cancelled() && needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') && github.event.pull_request.draft != true }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); never a fast-lane change (`changes`: no plan, and the `measure` jobs need the plan); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
     name: main shard plan
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # it only reads a map and lists suites; the light runner while LIGHT_RUNNER names one, hosted otherwise and for a fork's pull request; a merge-queue entry runs on QUEUE_RUNNER
     timeout-minutes: 15
@@ -348,7 +350,7 @@ jobs:
   start-set:
     needs: route
     name: start set, real registry
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft != true }}
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a fork's pull request stays hosted
     timeout-minutes: 20
     permissions:
@@ -376,7 +378,7 @@ jobs:
   client-probe:
     needs: route
     name: client probe, Python 3.11, ${{ matrix.os }}
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft != true }}
     strategy:
       fail-fast: false
       matrix:
@@ -393,11 +395,13 @@ jobs:
       - name: compile, import and start the fleet client
         run: uv run --no-project --python 3.11 python -I -S tools/client_probe.py
   suites:
+    # On a draft the job is named otherwise, so no check `suites` exists for that commit; never skip it for a draft, a skipped required check counts as passing.
     # The gate (see docs/ci.md, "The gate"). On a merge-queue entry and on a push to main that is not proven, this job runs after the plan and the shards (needs; `!cancelled()` so that a failing shard still gets its verdict here) and checks their reports.
     # On a push to main that the proof job proved it runs no suite: it says so. On a queue branch the proof, the plan and the shards are skipped (skipped needs do not stop it) and it runs the selection itself. On a pull request the plan job has made the selection: a small one runs here (the selection the plan job handed on), a large one ran in the shards and is only judged here.
     # It is never skipped on a merge_group event: GitHub counts a skipped job as passing, and this is the merge queue's required check (tests/suitemap_scenario.py evaluates this `if` for it).
     needs: [route, proof, changes, shards, measure, fast-check, start-set, client-probe]
     if: ${{ !cancelled() }}
+    name: ${{ github.event.pull_request.draft == true && 'draft check (suites not run)' || 'suites' }}
     # Runs on GitHub's hosted runners (ubuntu-latest, 2 cores), except for a merge-queue entry and a push to main, which run on QUEUE_RUNNER (hosted while it is unset or empty).
     runs-on: ${{ fromJSON(needs.route.outputs.self_hosted != 'true' && '["ubuntu-latest"]' || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/main') && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || '["ubuntu-latest"]') }}   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
     # 180 min: a short limit once cancelled a passing run on a hosted runner, which is small. The limit counts the job's run time, not the wait for a runner (a merge-queue entry may wait for a free queue runner first).
@@ -484,7 +488,7 @@ jobs:
       # counts its change alone; a queue push passes no base, so `select` compares the map's commit with HEAD (a queue head holds main plus the group, and all of it counts). The map's commit is fetched when the checkout, two commits deep, lacks it. On a queue push the restore finds no key of its own, so it takes the newest `suitemap-` entry.
       # A merge-queue entry does not use this step: the plan job selects for it, and the shards run that plan.
       - name: run the suites the change reaches
-        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'pull_request' && needs.shards.outputs.large != 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/queue/')))   # not a fast-lane change (fast-check ran its suites); not a manual run on a queue ref: that runs the step below; not a large pull request selection: the shards ran it
+        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'pull_request' && needs.shards.outputs.large != 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/queue/'))) && github.event.pull_request.draft != true   # not a fast-lane change (fast-check ran its suites); not a manual run on a queue ref: that runs the step below; not a large pull request selection: the shards ran it
         env:
           EVENT: ${{ github.event_name }}
           PLAN: ${{ needs.shards.result }}
@@ -566,7 +570,7 @@ jobs:
           [ "$CHECKED" = success ] || { echo "::error::the shards' reports do not show every suite run once and none failed (check: $CHECKED): see the step above"; exit 1; }
           echo "every shard passed, and every suite the plan named ran once"
       - name: the start set and the client probe passed
-        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') && github.event.pull_request.draft != true }}
         env:
           START_SET: ${{ needs.start-set.result }}
           PROBE: ${{ needs.client-probe.result }}
