@@ -397,6 +397,23 @@ check("canvas: another writer's update and undo keep who made the page", e == ""
 as_key(vm_key())
 no_page("update a page an ordinary key made", {"action": "update", "number": THEIRS, "page": page(60)})
 
+# a key that was in use before: its record names no VM until `agent_keys.py tie` records one
+as_key(ks.issue(ME, mark=ks.VM_HELD))
+no_page("add by a key tied to no VM", {"action": "add", "page": page(60)}, "names no VM")
+had = {k: _cfg.CFG.get(k) for k in ("vm_github", "web")}
+_cfg.CFG["vm_github"], _cfg.CFG["web"] = {"machine": ["vm1"]}, {**(had["web"] or {}), "client_api_under_name": True}
+try:
+    ks.tie(ME, "vm1", apply=True)
+finally:
+    for k, v in had.items():
+        if v is None: _cfg.CFG.pop(k, None)
+        else: _cfg.CFG[k] = v
+e = call("canvas", {"action": "add", "page": page(60), "title": "Tied", "sender": ME})
+check("canvas: a key tied to its VM later writes a page", e == "" and _canvas.read(newest()).get("creator") == {"vm": "vm1", "board": "main", "agent": ME}, e)
+ks.untie(ME, apply=True)
+no_page("add once the key is untied", {"action": "add", "page": page(60)}, "names no VM")
+as_key(vm_key())
+
 # a page named an item that another agent has taken: the page before this one is changed by the write too
 put(65, mover=ME, next=f"{ME}: build it")
 call("canvas", {"action": "add", "page": page(60, 65), "title": "Two", "sender": ME}); TWO = newest()

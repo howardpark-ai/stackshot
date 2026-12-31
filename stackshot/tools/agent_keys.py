@@ -1,15 +1,24 @@
-"""tools/agent_keys.py — issue, revoke and list the per-agent keys of the board whose config this process runs with. Run on the box that hosts the board (over ssh from the launcher); stdlib only, Python 3.11+.
+"""tools/agent_keys.py — issue, revoke, list and tie to a VM the per-agent keys of the board whose config this process runs with. Run on the box that hosts the board (over ssh from the launcher); stdlib only, Python 3.11+.
 
   python3 stackshot/tools/agent_keys.py issue AGENT --mark ordinary|vm-held
                                                          prints the new key on stdout, alone, and nothing else there; any earlier key of AGENT stops working
   python3 stackshot/tools/agent_keys.py issue AGENT --mark ordinary --member MEMBER
                                                          the same, and marks the key as MEMBER's own agent: at the front door it also reads and writes pages of this board's personal brain while the members file lists MEMBER, and nobody else, for it
   python3 stackshot/tools/agent_keys.py revoke AGENT     removes AGENT's key (revoking an agent with none is fine)
+  python3 stackshot/tools/agent_keys.py tie AGENT --vm MACHINE [--apply]
+                                                         records on the VM-held key AGENT already holds that it is held in the VM MACHINE; the key itself stays
+  python3 stackshot/tools/agent_keys.py tie AGENT --off [--apply]
+                                                         takes that back
   python3 stackshot/tools/agent_keys.py list             the agents that hold a key: name, board, created, issuing machine (never a key or a hash)
 
 Every issue says what the key is, with `--mark` or in the environment variable `STACKSHOT_KEY_MARK` (the two may not differ); without it no key is issued, and nothing is taken from the earlier key. `ordinary` is a key of a session on a host.
 `vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, write again or take down an open decision it raised, add and update canvases of its own that run no script, and nothing else (service/vm_held.py),
 and it reaches no personal brain. A mark is changed only by issuing again.
+
+`tie` is a dry run without `--apply`: it says what would change and writes nothing. It changes the key's `vm_token` (the VM's token on record now) and `machine` alone, so the key writes canvases as a key `vm/keys.py` issued does, and, as such a key,
+works only while that token is on record (ending or rotating the token ends the key, and `--off` is then refused: `revoke` it). The VM in the key's record counts elsewhere too (docs/configuration-integrations.md).
+MACHINE is a VM's: named in `[vm_github] machine` on a board that serves its client API at its name, with a token on record. Refused (exit 1): no key, a key not marked vm-held, stopped or of another board, another VM already on the key,
+and `--off` on a key `tie` did not tie. Each applied change writes one line on stderr: who ran it, the agent and the VM.
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
 members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays on the key until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
@@ -73,8 +82,33 @@ def _member_fault(member: str) -> str:
     return ""
 
 
+def _who_ran() -> str:
+    """The OS user of this process, after the one that called sudo where SUDO_USER names one."""
+    import pwd      # POSIX only, as the store's lock is
+    try:
+        user = pwd.getpwuid(_os.getuid()).pw_name
+    except KeyError:
+        user = f"uid {_os.getuid()}"
+    sudo = _os.environ.get("SUDO_USER", "").strip()
+    return f"{sudo} (as {user})" if sudo else user
+
+
+def _tie(agent: str, vm: str | None, apply: bool) -> None:
+    """`tie AGENT --vm MACHINE`, or `--off` when `vm` is None. Raises StoreError."""
+    if vm is None:
+        vm, back = _store.untie(agent, apply=apply)
+        would, did = f"untie the key of {agent} from the VM {vm} (its record names {back} again)", f"untied the key of {agent} from the VM {vm}"
+    else:
+        changes, had = _store.tie(agent, vm, apply=apply)
+        if not changes:
+            print(f"agent_keys: the key of {agent} names the VM {vm} already: nothing to change", file=sys.stderr)
+            return
+        would, did = f"tie the key of {agent} to the VM {vm} (its record names {had} now)", f"tied the key of {agent} to the VM {vm}"
+    print(f"agent_keys: {_who_ran()} {did}" if apply else f"agent_keys: dry run, nothing written: would {would}; add --apply", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="agent_keys", description="Issue, revoke and list the per-agent keys of this board.")
+    ap = argparse.ArgumentParser(prog="agent_keys", description="Issue, revoke, list and tie to a VM the per-agent keys of this board.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     issue = sub.add_parser("issue", help="issue a key (printed once on stdout)")
     issue.add_argument("agent")
@@ -82,6 +116,12 @@ def main(argv: list[str] | None = None) -> int:
     issue.add_argument("--member", help="mark the key as this member's own agent (an agent of theirs on this board): it is held to this member's own sessions and also reaches this board's personal brain, which must list this member alone. A later issue without it keeps the mark; only revoke drops it")
     sub.add_parser("revoke", help="remove an agent's key").add_argument("agent")
     sub.add_parser("list", help="the agents that hold a key")
+    tie = sub.add_parser("tie", help="record the VM on a VM-held key already in use (a dry run without --apply)")
+    tie.add_argument("agent")
+    way = tie.add_mutually_exclusive_group(required=True)
+    way.add_argument("--vm", metavar="MACHINE", help="the VM that holds the key: its machine token's name")
+    way.add_argument("--off", action="store_true", help="take back what an earlier tie recorded")
+    tie.add_argument("--apply", action="store_true", help="write it")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
@@ -120,6 +160,8 @@ def main(argv: list[str] | None = None) -> int:
             print(key)
         elif a.cmd == "revoke":
             print(f"agent_keys: {'revoked the key of' if _store.revoke(a.agent) else 'no key to revoke for'} {a.agent.strip()}", file=sys.stderr)
+        elif a.cmd == "tie":
+            _tie(a.agent.strip(), a.vm, a.apply)
         else:
             for e in _store.listing():
                 when = time.strftime("%Y-%m-%d %H:%MZ", time.gmtime(e["created"])) if isinstance(e.get("created"), (int, float)) else "?"
