@@ -68,9 +68,8 @@ def check(name, cond, got=None):
 
 from stackshot.fleet import inbox, push, retired_recipient as rr, sessions_registry as _sr, vm_sessions as vm
 from stackshot.model import model_guards as mg
-from stackshot.web import server      # installs the hooks
+from stackshot.web import server      # noqa: F401  (installs the hooks)
 from stackshot.service import handoff, messaging
-from stackshot.web import publish as _web_publish
 _env.no_publish()
 _sr.TTL = 0
 
