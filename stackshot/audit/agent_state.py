@@ -204,6 +204,7 @@ class VmRead(NamedTuple):
     st: AgentState       # busy, idle or unknown, from the VM's report alone
     known: bool          # both the state and the running helpers are told
     gone: bool           # a retired session its VM no longer lists: it is handled as any retired one
+    asleep: bool = False      # the report says `asleep`: it is no free builder
 
     @property
     def blind(self) -> bool:
@@ -225,12 +226,13 @@ def vm_read(name: str, now: float, aliases: Iterable[str] = ()) -> VmRead | None
     count = helpers.get("count") if isinstance(helpers, dict) else None
     count = count if type(count) is int and count >= 0 else None
     since = _nums.finite_or_none(entry.get("since"), NUMBER_MAX) or 0.0
+    asleep = activity == "asleep"
     if activity == "working":
         state, pane = BUSY, TURN
     elif activity not in ("idle", "asleep"):
         return VmRead(_unknown("its VM does not know what it is doing"), False, gone)
     elif count is None:
-        return VmRead(_unknown("its VM does not report its helpers"), False, gone)
+        return VmRead(_unknown("its VM does not report its helpers"), False, gone, asleep)
     elif count:
         state, pane = BUSY, "shell"      # its turn is over and helpers run
     else:
@@ -240,7 +242,7 @@ def vm_read(name: str, now: float, aliases: Iterable[str] = ()) -> VmRead | None
         ids = [str(i) for i in helpers.get("items") or []]      # an id ties its helper to the item as a description that names it does (audit/subagent_tie.py)
         subs = [{"id": i, "description": i} for i in ids] + [{"description": ""} for _ in range(count - len(ids))]
     why = "its VM does not report its helpers" if count is None else ""
-    return VmRead(AgentState(state, why, pane, since, tuple(subs)), count is not None, gone)
+    return VmRead(AgentState(state, why, pane, since, tuple(subs)), count is not None, gone, asleep)
 
 
 def pane_of(st: AgentState) -> str:

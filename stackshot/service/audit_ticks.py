@@ -403,7 +403,10 @@ def _hi_asleep() -> str:
 def _builder_dead(who: str, idx: "dict[str, Any] | None" = None) -> str:
     """The `dead` test of the builder picks (`hand_idle.pick_free`, `pick_least`, `pick_free_why`): "" when the name may have a pane and is awake, else why not. A builder that is asleep takes no work until it is woken, so it is no free builder."""
     why = _handoff.handoff_taker_pane(who, idx)
-    return why or (_hi_asleep() if _sleep_since(who, idx) else "")
+    if why:
+        return why
+    vm = _vm_read(who)      # a VM session sleeps when its VM's report says so
+    return _hi_asleep() if (vm is not None and vm.asleep) or _sleep_since(who, idx) else ""
 
 
 def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "list[dict[str, Any]]":
@@ -664,7 +667,7 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     holds that has had no write but the hourly lines for that long tells that front agent ITSELF, never its -main agent. The message is the same as the idle hand-over's to -main: `[for <owner>]` on its first line (a message to a front agent), through `tell_woken`
     (tag `stall`, the kind that asks the agent to act), one message per agent per pass. The owner is never told, and no step is made for him. `metadata.busy_tell` is written in the save, before anything is sent (at most once: a crash between the save and the send loses
     the message), one History line says who was told; a stretch is told of once, and a new one (real activity, or a line that verified something else) can be told again. A project with no -main agent logs it (once an hour per item) and tells nobody, and is looked at again at the next tick.
-    Stands still while the hourly line is off, in a read-only copy and while the board is paused. `now`, `items`, `env` are for tests and the tick. → the ids told."""
+    Stands still while the hourly line is off, in a read-only copy and while the board is paused. A blind VM session (`_vm_blind`) is not told of. `now`, `items`, `env` are for tests and the tick. → the ids told."""
     _bt = _hooks().audit_mod("busy_tell")
     _hourly = _hooks().audit_mod("hourly")
     _silence = _hooks().audit_mod("silence")
@@ -680,6 +683,10 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     if rows:      # a front agent's item the idle mover's tell speaks for (`hand_idle.tell_covers`) is that tell's: one message an hour to the agent
         _hi, is_front, same, anchored = _hooks().audit_mod("hand_idle"), getattr(env, "is_front", None), _same_session(), _anchored_check()
         rows = [(g, r) for g, r in rows if not (r["kind"] == _bt.KIND_FRONT and _hi.tell_covers(items, g, now, is_front, queue.get(g, ""), same, anchored))]
+    left = {r["mover"] for _g, r in rows if _vm_blind(r["mover"], now)}      # a blind VM session is not called busy for hours, and nothing wakes it
+    rows = [(g, r) for g, r in rows if r["mover"] not in left]
+    if said := _vm_left("audit: busy tell", left):
+        print(said, file=sys.stderr, flush=True)
     if not rows:
         return []
     done: list[str] = []

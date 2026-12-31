@@ -56,7 +56,7 @@ class Opts:
         self.dry_run = dry_run      # decide as a real pass does, stop where it would act: nothing is woken, sent, moved, raised or written
         self.plan: list[str] = []   # what a dry run would have done, one line per item
         self.any_state = any_state      # decide as if the gates of a run were open (the dry reading, tools/dry_reading.py): only with `dry_run`
-        self.unread: set[str] = set()   # VM movers left alone because their VM does not tell their state
+        self.unread: set[str] = set()   # VM movers left alone and VM rungs skipped because their VM does not tell their state
 
 
 class Calls:
@@ -192,9 +192,8 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     tried = [str(a.get("to") or "") for a in (ep0 or {}).get("acts", []) if isinstance(a, dict)] if ep0 and not _tr.episode_over(ep0, mover, progress) else []
     shadow = opts.mode == "shadow"
     dec = _decide(gid, it, trig, why, now, calls, st, mover, mp, cands, tried)
-    if dec["why"] == _route.NOBODY and any(_seams.unread(n) for _r, n in cands):      # one of them may be awake: nothing is noted and no raise clock starts
-        _say(f"health: {gid} left alone: nobody else is known to be awake")
-        return "wait"
+    if dec["why"] == _route.NOBODY:      # an unread rung was only skipped: the mover's note and raise clock go on as for any sleeping rung
+        opts.unread.update(n for _r, n in cands if _seams.unread(n))
     if opts.dry_run:      # the one place a decision turns into an act: a dry run stops here
         line = f"{gid} trigger {trig}: would {dec['action']}" + (f" {dec['to']} (rung {dec['rung'] or 'mover'})" if dec["action"] != "wait" else "") + f": {dec['why']}"
         opts.plan.append(line)
@@ -410,11 +409,6 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
             if mover and _seams.unread(mover):
                 opts.unread.add(mover)
                 del picked[gid]
-        if opts.unread:
-            line = f"left alone, the VM reports no readable state: {', '.join(sorted(opts.unread))}"
-            _say(f"health: {line}")
-            if opts.dry_run:
-                opts.plan.append(line)
         out["A"], out["B"] = sum(1 for t, _w in picked.values() if t == "A"), sum(1 for t, _w in picked.values() if t == "B")
         for gid, why in _parked.flagged(items, now, front, opts.skip_test):
             if opts.item and gid != opts.item:
@@ -436,6 +430,11 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
                 out["woke"].append(gid)
             elif res == "rerouted":
                 out["rerouted"].append(gid)
+        if opts.unread:
+            line = f"left alone, the VM reports no readable state: {', '.join(sorted(opts.unread))}"
+            _say(f"health: {line}")
+            if opts.dry_run:
+                opts.plan.append(line)
         out["calls"] = calls.made
         out["plan"] = list(opts.plan)
         if opts.mode == "on" and not opts.dry_run:

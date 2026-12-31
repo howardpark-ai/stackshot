@@ -481,7 +481,8 @@ boards = ["main", "example-board"]
 | no report, one older than ten minutes, the session left out, `activity` `unknown`, or `idle` or `asleep` with no `helpers` | unknown |
 
 - A helper's item id ties it to that item, as a subagent's description that names the item does. A helper with no id is tied to none.
-- A session whose state reads unknown, or whose `helpers` are not told (also a `working` one), is left alone: the balancer moves nothing from it or to it, the hourly audit writes it no line that verifies nothing, hands nothing from it and does not tell it of an idle item, and the health check wakes it, reroutes to or from it and raises its items as stalled not at all. Each pass says so in one journal line. A retired session that a fresh report leaves out is handled as any retired session.
+- A session whose state reads unknown, or whose `helpers` are not told (also a `working` one), is left alone: the balancer moves nothing from it or to it, the hourly audit writes it no line that verifies nothing, hands nothing from it and does not tell it of an idle item or of a long busy stretch, and the health check wakes it, reroutes to or from it and raises its items as stalled not at all. Each pass says so in one journal line. A retired session that a fresh report leaves out is handled as any retired session.
+- A session whose report says `asleep` is not picked as a free builder, as a sleeping session on no VM is not.
 - `stackshot dry-reading` (server box, `uv run --extra server`) prints what the three would do on a board now, and how many sessions read busy, idle and unknown. It writes and sends nothing, and reads the same with the audit paused or the balancer off.
 - The stall pass reads neither this report nor the agent-state snapshot.
 

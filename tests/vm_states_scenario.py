@@ -4,8 +4,8 @@ that consulted it for a VM session would act.
 
   1  the reading: working, idle, helpers running, a stale report, an unknown activity, no `helpers`
   2  the balancer: a busy and an idle session's item moves, a silent or unknown one's does not, and neither takes one
-  3  the hourly audit: its line, the idle hand-over and the idle mover's tell
-  4  the health check: who is woken
+  3  the hourly audit: its line, the idle hand-over, a sleeping builder, the idle mover's tell and the busy-stretch tell
+  4  the health check: who is woken, a VM rung it cannot read and what it raises
   5  the dry reading: the same answers with the audit and the balancer off, nothing written, nothing sent
 
     tests/run-suite vm_states        -> exit 0 / 1"""
@@ -38,9 +38,9 @@ def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
 sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
-from stackshot.web import server, wiring
+from stackshot.web import server, wiring  # noqa: E402,F401 — importing them installs the hook tables the passes run through
 from stackshot.service import audit_ticks as at, messaging as _messaging, fleet_events as fleetev, stall as stall_svc
-from stackshot.audit import agent_state as AS, hourly_log as HL
+from stackshot.audit import agent_state as AS, hourly as H, hourly_log as HL
 from stackshot.core import config as _cfg
 from stackshot.waits import handoff as HO
 from stackshot.health import run as RUN, seams as SEAMS, state as HST
@@ -61,11 +61,12 @@ SEAMS.main_operator = SEAMS.board_operator = lambda: ""
 SEAMS.keeper = SEAMS.lead = lambda project: ""
 
 
-def report(helper_items=()):
-    """The stored reports: vm-one's is fresh, vm-two's is an hour old (a silent VM)."""
+def report(helper_items=(), activity=None):
+    """The stored reports: vm-one's is fresh, vm-two's is an hour old (a silent VM). `activity` {session: word} overrides what vm-one says of them."""
     def said(activity, count=0, items=()):
         return {"mode": "auto", "activity": activity, "since": now0 - 3600, "window": "none", "helpers": {"count": count, "items": list(items)}}
     one = {"vm-busy": said("working"), "vm-idle": said("idle"), "vm-free": said("idle"), "vm-helper": said("idle", 1, helper_items), "vm-unknown": said("unknown")}
+    for who, word_ in (activity or {}).items(): one[who] = said(word_)
     (T / "state/session-state.json").write_text(json.dumps({"schema": 1, "machines": {"vm-one": {"written": now0, "received": now0, "sessions": one},
                                                                                       "vm-two": {"written": now0 - 3600, "received": now0 - 3600, "sessions": {"vm-silent": said("idle")}}}}))
 
@@ -117,10 +118,9 @@ for mover, moves in (("vm-busy", True), ("vm-idle", True), ("vm-silent", False),
     else:
         check(f"2 nothing moves from {mover}, one line says so", got == [] and to == mover and sent == [] and err.count("left alone, the VM reports no readable state") == 1, (got, to, err))
 wipe(); put(1, "vm-busy", act=15, **untaken("vm-busy"))
-for k, who in enumerate(("vm-idle", "vm-free", "vm-helper"), 1):
-    for j in range(3): put(10 * k + j, who, act=3)
+report(activity={who: "unknown" for who in ("vm-idle", "vm-free", "vm-helper")})      # no other builder can be read
 got, err = balance()
-check("2 nothing moves to a silent or unknown session, however empty it is, and no note says there is no builder", got == [] and meta_(1).get("mover") == "vm-busy" and "stall" not in meta_(1), (got, meta_(1)))
+check("2 nothing moves to a silent or unknown session, however empty it is, and no note says there is no builder", got == [] and meta_(1).get("mover") == "vm-busy" and "stall" not in meta_(1) and sent == [], (got, meta_(1), sent))
 
 # ================================================================ 3. the hourly audit, the idle hand-over, the mover's tell
 wipe()
@@ -128,15 +128,31 @@ for i, who in enumerate(("vm-busy", "vm-idle", "vm-silent", "vm-unknown"), 1): p
 _w, err = quiet(lambda: at._hourly_tick(now0))
 check("3 a busy session's item is verified, an idle one's reads idle", bool(lines(1)) and "idle" not in lines(1)[-1] and bool(lines(2)) and "idle, nothing verified" in lines(2)[-1], (lines(1), lines(2)))
 check("3 a silent and an unknown session get no line at all, and one journal line names both", lines(3) == [] and lines(4) == [] and err.count("left alone") == 1 and "vm-silent, vm-unknown" in err, (lines(3), lines(4), err))
-put(5, "vm-silent", **idle_line()); put(6, "vm-unknown", **idle_line())
+wipe(); put(1, "vm-silent", **idle_line()); put(2, "vm-unknown", **idle_line()); put(3, "vm-idle", **idle_line())      # the blind items come first: unfiltered, one would take the only free builder
 moved, err = quiet(lambda: at._hand_idle_tick(now0))
-check("3 the idle hand-over moves the idle session's item to a free one and nothing of a silent or unknown session", moved == ["a2"] and meta_(2).get("mover") == "vm-free" and (meta_(5).get("mover"), meta_(6).get("mover")) == ("vm-silent", "vm-unknown"), (moved, meta_(2).get("mover"), err))
+check("3 the idle hand-over moves the idle session's item to the free one and nothing of a silent or unknown session", moved == ["a3"] and meta_(3).get("mover") == "vm-free" and (meta_(1).get("mover"), meta_(2).get("mover")) == ("vm-silent", "vm-unknown"), (moved, meta_(3).get("mover"), err))
+wipe(); put(1, "vm-idle", **idle_line()); report(activity={"vm-free": "asleep"})
+moved, err = quiet(lambda: at._hand_idle_tick(now0))
+check("3 a session its VM says is asleep reads idle and is no free builder", word("vm-free") == "idle" and at._builder_dead("vm-free") == "asleep" and moved == [] and meta_(1).get("mover") == "vm-idle", (word("vm-free"), at._builder_dead("vm-free"), moved, err))
 wipe(); put(5, "vm-silent", **idle_line()); put(6, "vm-unknown", **idle_line()); put(7, "vm-idle", **idle_line())
 told, err = quiet(lambda: at._mover_tell_tick(now0))
 check("3 only the idle session is told of its idle item", told == ["a7"], (told, err))
 wipe(); put(8, "vm-helper"); report([NR.shown("a8")])
 quiet(lambda: at._hourly_tick(now0))
 check("3 a helper's item id ties it to the item", bool(lines(8)) and "a subagent is running on it" in lines(8)[-1], lines(8))
+def busy_for_hours():
+    meta = {}
+    for minutes in (240, 180, 120, 60, 1): HL.note(meta, now0 - minutes * MIN, "Audit 00:00: verified the mover's pane is in a turn", H.KIND_OK, pane_only=True)
+    return meta
+wipe(); put(9, "vm-busy", act=300, **busy_for_hours())
+doc = json.loads((T / "state/session-state.json").read_text())
+del doc["machines"]["vm-one"]["sessions"]["vm-busy"]["helpers"]
+(T / "state/session-state.json").write_text(json.dumps(doc))
+told, err = quiet(lambda: at._busy_tell_tick(now0))
+check("3 a working session with no `helpers` is not told of as busy for hours, one line says so", told == [] and sent == [] and err.count("left alone, the VM reports no readable state: vm-busy") == 1, (told, sent, err))
+report()
+told, err = quiet(lambda: at._busy_tell_tick(now0))
+check("3 the same stretch is told once the helpers are reported", told == ["a9"], (told, err))
 
 # ================================================================ 4. the health check
 MOVERS = ("vm-busy", "vm-idle", "vm-silent", "vm-unknown")
@@ -148,6 +164,27 @@ stalled()
 out, err = quiet(lambda: RUN.tick(now0, opts=RUN.Opts(minutes_a=60, minutes_b=30, mode="on", judge="code")))
 check("4 the idle session is woken; the busy, silent and unknown ones are not, and nothing is rerouted", out["woke"] == ["a2"] and out["rerouted"] == [] and [to for to, _t in sent] == ["vm-idle"], (out, sent, err))
 check("4 one line names the silent and the unknown session", err.count("left alone, the VM reports no readable state: vm-silent, vm-unknown") == 1, err)
+
+wipe()
+for i in (1, 2): put(i, "home-build", act=200)
+HST.save({"_pass": {"since": now0 - 7200}, "_seen": {f"a{i}": {"mover": "home-build", "since": now0 - 7200} for i in (1, 2)}})
+SEAMS.lead = lambda project: "vm-silent"
+out, err = quiet(lambda: RUN.tick(now0, opts=RUN.Opts(minutes_a=60, minutes_b=30, mode="on", judge="code")))
+SEAMS.lead = lambda project: ""
+check("4 an unread VM rung is skipped, never woken or given the item", out["woke"] == [] and out["rerouted"] == [] and sent == [] and meta_(1).get("mover") == "home-build", (out, sent, err))
+check("4 a mover on no VM keeps its note", all("nobody was awake to take it" in json.dumps(meta_(i)) for i in (1, 2)), meta_(1))
+check("4 the skipped rung is named once, not per item", err.count("left alone, the VM reports no readable state: vm-silent") == 1, err)
+opts = RUN.Opts(mode="on", raise_after=60, dry_run=True)
+quiet(lambda: RUN.raise_due(at._hooks().next_report_all(None), now0 + 61 * MIN, HST.load(), opts))
+check("4 and its raise clock", [p.split()[0] for p in opts.plan if "would raise" in p] == ["a1", "a2"], opts.plan)
+
+stalled()
+st = HST.load()
+for i, who in enumerate(MOVERS, 1): st[f"a{i}"] = {"trigger": "A", "mover": who, "since": now0 - 7200, "progress_at": now0, "acts": [{"at": now0 - 7200, "kind": "wake", "to": who}], "raised_at": 0.0}
+opts = RUN.Opts(mode="on", raise_after=60, dry_run=True)
+quiet(lambda: RUN.raise_due(at._hooks().next_report_all(None), now0, st, opts))
+raising = {p.split()[0] for p in opts.plan if "would raise" in p}
+check("4 an item of a silent or unknown session is not raised as stalled, an idle one's is", "a2" in raising and not raising & {"a3", "a4"} and opts.unread == {"vm-silent", "vm-unknown"}, (opts.plan, opts.unread))
 
 # ================================================================ 5. the dry reading
 stalled(); put(5, "vm-idle", act=15, **untaken("vm-idle"))
