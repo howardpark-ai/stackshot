@@ -364,6 +364,8 @@ if a[:1] == ["api"] and "/actions/workflows/" in a[1]:   # main's runs, newest f
     try: print(json.dumps({"workflow_runs": [{"id": r["databaseId"], "head_sha": r["headSha"], "conclusion": r.get("conclusion")} for r in json.loads(raw)]}))
     except Exception: print(raw)
     sys.exit(0)
+if a[:2] == ["pr", "diff"]:   # merge-only, another repository: the PR's diff, RT_PRDIFF
+    print(env("RT_PRDIFF", "+x = 1")); sys.exit(0)
 if a[:1] == ["api"] and "/pulls/" in a[1] and "/files" in a[1]:   # the files the PR changed (the session pick): RT_PICKFILES, comma-separated (server.py by default); fail: the read errors
     if env("RT_PICKFILES") == "fail": print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
     print("\n".join(x for x in env("RT_PICKFILES", "server.py").split(",") if x)); sys.exit(0)
@@ -760,6 +762,13 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.get("marker"): (d / "releases").mkdir(exist_ok=True); (d / "releases" / f"pr-{pr}.rolledback").write_text(env.pop("marker") + "\n")   # another release's failure rolled this one back
     if env.get("pre_lockdir"): (d / "releases/last-good.lock").mkdir(parents=True); env.pop("pre_lockdir")                                 # the record's lock file is unusable
     shutil.copy(os.path.join(STACK, "release.sh"), box / "release.sh")
+    if env.get("merge_only") is not None:   # root's merge-only file is the scenario's own, owned by this account: the copy is told both (no variable can)
+        (d / "marker").write_text(env["merge_only"] + "\n")
+        text = (box / "release.sh").read_text()
+        line = "MERGE_ONLY_FILE=/etc/vm-bot-box; MERGE_ONLY_OWNER=0\n"
+        assert text.count(line) == 1
+        (box / "release.sh").write_text(text.replace(line, f"MERGE_ONLY_FILE={shlex.quote(str(d / 'marker'))}; MERGE_ONLY_OWNER={env.pop('merge_only_owner', os.getuid())}\n"))
+        env.pop("merge_only")
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
     (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
     shutil.copy(os.path.join(STACK, "tools/check_rows.py"), box / "tools/check_rows.py")
@@ -813,7 +822,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
         o = d / env.pop("other_name", "other"); o.mkdir(exist_ok=True); (d / "home").mkdir(exist_ok=True)
         env["engine_state"] = env.get("engine_state", "@DIR@/engine-state").replace("@DIR@", str(d))   # the state folder of the engine's own releases (what its config answers), apart from the other repository's
         if other: (o / "release.toml").write_text(other.replace("@DIR@", str(d)))
-        (o / ".remote").write_text("git@github.com:example-owner/salamander.git\n")
+        (o / ".remote").write_text(f"git@github.com:{env.pop('other_slug', 'example-owner/salamander')}.git\n")
         (o / "deploy.sh").write_text(DEPLOY.replace("#!/bin/sh\n", '#!/bin/sh\n[ "${1:-}" != --check ] || { echo "$PWD" >> "$RT_DIR/checks"; exit "${RT_CHECK_RC:-0}"; }\n', 1)); (o / "deploy.sh").chmod(0o755)
         (box / "deploy.sh").write_text('#!/bin/sh\ntouch "$RT_DIR/engine-deployed"\n')
     e = {**ENV0, **({"HOME": str(d / "home")} if other is not None else {}), **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}),"PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), "RELEASE_SWEEP_QUEUE": "", **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
