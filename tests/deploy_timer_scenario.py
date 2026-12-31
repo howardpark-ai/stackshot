@@ -953,8 +953,7 @@ def release_state(world):
     w.timer("resume")
     w.timer()
     check("...and `resume` says the last result again", Api.states[4:] == [("good", 7)], Api.states)
-    (w.server / "state").mkdir(exist_ok=True)
-    (w.server / "state/deploy.paused").write_text("")
+    (w.top / "state/deploy.paused").write_text("")
     w.timer()
     check("release.sh's deploy pause on this box: unclear", Api.states[5:] == [("unclear", 7)], Api.states)
 

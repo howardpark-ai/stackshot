@@ -97,6 +97,7 @@ for path, method in (("/client/whoami", "GET"), ("/client/vm-release-state", "PO
     check(f"the deployer's key is refused on {method} {path}", st == 403, st)
 for name, tok in (("nobody", None), ("a machine token", MACHINE), ("the deployer's key", DEPLOYER), ("a caller pass", PASS)):
     check(f"read: {name} is refused", read(tok)[0] in (401, 403))
+outside_reads._admin_member = lambda machine: "admin"      # past the gate of who may mint at all: the name is what is judged here
 try:
     outside_reads._client_mint("ops-box", {"name": "new-deployer"}); refused = ""
 except Exception as e:  # noqa: BLE001

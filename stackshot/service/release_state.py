@@ -84,11 +84,11 @@ def _say(line: str) -> None:
 
 def write(who: str, body: Any) -> tuple[int, dict[str, Any]]:
     """(status, JSON) for the client name `who` whose token the request proved ("" = none)."""
+    if not who:
+        return 401, {"error": "unauthorized: the deployer's key is required"}
     key = key_name()
     if not key:
         return 404, {"error": "no such write"}
-    if not who:
-        return 401, {"error": "unauthorized: the deployer's key is required"}
     if who != key:
         _say(f"caller={who} refused: not the deployer's key")
         return 403, {"error": "only the deployer's key may write the release state"}
