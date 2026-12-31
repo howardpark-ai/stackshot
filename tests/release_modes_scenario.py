@@ -554,6 +554,19 @@ done"""
     s = fast("repo-quiet-held", other=HELD, merge="ok", changed="nothing", files={"releases/deploy.paused": "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"})
     check("quiet: a release held by a deploy pause is reported", s["rc"] == 1 and not s["deploys"] and "FAILED at deploy paused" in s["msg"], (s["rc"], s["msg"]))
 
+    # ---------------------------------------------------------------- the merge-only mode, another repository
+    SALA = HELD.replace('cmd = "./deploy.sh"\n', 'cmd = "./deploy.sh"\nafter_cmd = "touch after-ran"\n', 1)
+    held = {"releases/deploy.paused": "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"}
+    s = fast("repo-merge-only", other=SALA, merge="ok", merge_only="on", files=held)
+    check("merge-only, salamander: ends at the merge: no deploy, no after_cmd, the deploy pause neither stops it nor is touched, no wait for main", s["rc"] == 0 and not s["deploys"] and not s["sysrun"] and "run list" not in s["gh"]
+          and "done: merged, not deployed from here: this repository's merged, green main goes live by itself from the operations side" in s["log"] and "--merged" not in s["log"] + s["msg"] and exists(s, "releases/deploy.paused") and not exists(s, "releases/queue.paused") and "FAILED" not in s["log"], (s["rc"], s["out"], s["log"][-900:]))
+    for name, kw in (("path", dict(pickfiles="lib/x.py,web/Migrations/001.py")), ("sql-file", dict(pickfiles="schema.sql")), ("schema-line", dict(extra={"RT_PRDIFF": "+CREATE TABLE IF NOT EXISTS t (k);"}))):
+        s = fast("repo-merge-only-db-" + name, other=SALA, merge="ok", merge_only="on", **kw)
+        check(f"merge-only, salamander: a database change ({name}) is refused before the merge", s["rc"] != 0 and "FAILED at database" in s["log"] and "enqueued" not in s["log"] and "pr merge" not in s["gh"] and not s["deploys"], (s["rc"], s["log"][-900:]))
+    for slug in ("example-owner/other", "someone-else/salamander"):
+        s = fast("repo-merge-only-refused-" + slug.split("/")[0], other=SALA, merge="ok", merge_only="on", other_slug=slug)
+        check(f"merge-only: --repo {slug} is refused and nothing is merged", s["rc"] != 0 and "merges salamander only" in s["out"] and "pr merge" not in s["gh"] and "enqueue" not in s["gh"] and not s["deploys"], (s["rc"], s["out"], s["gh"]))
+
     # ---------------------------------------------------------------- the engine's own repository
     own =pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-self-")); dirs.append(own)
     s = fast("repo-self", raw=["--repo", str(own / "box"), "--run", "23"], reuse={"dir": own})
