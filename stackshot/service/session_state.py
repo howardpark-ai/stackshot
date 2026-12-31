@@ -1,7 +1,8 @@
 """session_state.py: `POST /client/session-state`, a board's agents VM telling the server the state of its own sessions, for the board's owner to read with the `sessions` tool.
 
     {"schema": 1, "written": <epoch s>,
-     "sessions": {"<session name>": {"mode": <MODES>, "activity": <ACTIVITIES>, "since": <epoch s> | null, "window": <WINDOWS>}}}
+     "sessions": {"<session name>": {"mode": <MODES>, "activity": <ACTIVITIES>, "since": <epoch s> | null, "window": <WINDOWS>,
+                                     "helpers": {"count": <n>, "items": ["<board>#<n>", ...]} | null}}}      # `helpers` may be left out
 
 These fields and these words only: there is no free text, and an unknown field or value refuses the whole body. The caller is a VM's own agent key (`vm_of`) and the VM is the one the server holds for that key (the key's record, or the instance config's `[session_state] vms`),
 never anything in the request. A push replaces that VM's last report and no other's. A name live on another machine is left out without a word: the answer is the same as for any name, so a key learns nothing of where one is.
@@ -10,7 +11,7 @@ Off unless the instance config's `[session_state] boards` lists the board's name
 The table routes nothing: it is no part of `[agents_box]`, which says where a board's agents run.
 
 Storing a report starts no turn, sends no notice and moves no item. The file it leaves is also what says whether a session of that VM is there (fleet/vm_sessions.py): the wakes, messages and mover checks read it
-there, and show nothing of the report's words. It is one file,
+there, and show nothing of the report's words. The balancer, the hourly audit and the health check read `activity` and `helpers` there as the session's busy or idle (audit/agent_state.py `vm_read`). It is one file,
 `<paths.state>/session-state.json` (mode 0600), written whole and renamed over the last one, so no database holds it."""
 from __future__ import annotations
 
@@ -35,6 +36,11 @@ VERB = "session-state"      # the /client/<verb> the VM calls
 SCHEMA = 1
 BODY_FIELDS = frozenset({"schema", "written", "sessions"})
 SESSION_FIELDS = frozenset({"mode", "activity", "since", "window"})
+OPTIONAL_FIELDS = frozenset({"helpers"})      # left out or null: the running helpers are not known (audit/agent_state.py `vm_read`)
+HELPER_FIELDS = frozenset({"count", "items"})
+HELPERS_MAX = 100
+ITEMS_MAX = 20
+_ITEM_ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,39}#[1-9][0-9]{0,8}")      # an item's shown id and nothing else: no free text gets in
 MODES = ("default", "acceptEdits", "plan", "auto", "bypassPermissions", "dontAsk", "unknown")
 ACTIVITIES = ("working", "idle", "asleep", "unknown")       # "unknown": a status the sender does not recognise
 WINDOWS = ("none", "permission", "question", "startup", "other", "unknown")      # "startup": held at a window before its first turn; "unknown": a screen the sender could not read or did not recognise, never "none"
@@ -119,6 +125,16 @@ def _time(v: Any) -> float | None:
     return t if t is not None and t > 0 else None
 
 
+def _helpers(v: Any) -> dict[str, Any] | None:
+    """The `helpers` value as stored, None for one that is not the shape."""
+    if not isinstance(v, dict) or set(v) != HELPER_FIELDS or type(v["count"]) is not int or not 0 <= v["count"] <= HELPERS_MAX:
+        return None
+    items = v["items"]
+    if not isinstance(items, list) or len(items) > ITEMS_MAX or not all(isinstance(i, str) and _ITEM_ID.fullmatch(i) for i in items):
+        return None
+    return {"count": v["count"], "items": list(items)}
+
+
 def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
     """(the report to store, "") or (None, the one-line reason the whole body is refused). No reason repeats what was sent."""
     if not isinstance(body, dict) or set(body) != BODY_FIELDS:
@@ -135,8 +151,8 @@ def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
     for name, s in sessions.items():
         if not _NAME.fullmatch(name):
             return None, "a session name is 1 to 100 letters, digits, `.`, `_` or `-`"
-        if not isinstance(s, dict) or set(s) != SESSION_FIELDS:
-            return None, "a session is an object of exactly: " + ", ".join(sorted(SESSION_FIELDS))
+        if not isinstance(s, dict) or set(s) - OPTIONAL_FIELDS != SESSION_FIELDS:
+            return None, "a session is an object of exactly: " + ", ".join(sorted(SESSION_FIELDS)) + " (and optionally " + ", ".join(sorted(OPTIONAL_FIELDS)) + ")"
         for key, words in (("mode", MODES), ("activity", ACTIVITIES), ("window", WINDOWS)):
             if s[key] not in words:
                 return None, f"{key} = " + " | ".join(words)
@@ -144,6 +160,11 @@ def validate(body: Any) -> tuple[dict[str, Any] | None, str]:
         if since is None and s["since"] is not None:
             return None, "since = an epoch second, or null when it is not known"
         out[name] = {"mode": s["mode"], "activity": s["activity"], "since": since, "window": s["window"]}
+        if s.get("helpers") is not None:
+            helpers = _helpers(s["helpers"])
+            if helpers is None:
+                return None, f'helpers = {{"count": 0 to {HELPERS_MAX}, "items": at most {ITEMS_MAX} ids as <board>#<n>}}, or null'
+            out[name]["helpers"] = helpers
     return {"written": written, "sessions": out}, ""
 
 

@@ -94,13 +94,13 @@ def forget(st: dict[str, Any], gid: str) -> bool:
     return had
 
 
-def stale_swap(found: dict[str, str]) -> list[str]:
-    """Under the lock: the ids in `found` ({gid: why}) not yet woken on that same `why`, then `found` is what is kept (an item no longer found drops out, so a later find wakes again). The mark is stored before anything is sent."""
+def stale_swap(found: dict[str, str], keep: "set[str] | frozenset[str]" = frozenset()) -> list[str]:
+    """Under the lock: the ids in `found` ({gid: why}) not yet woken on that same `why`, then `found` is what is kept (an item no longer found drops out, so a later find wakes again; one in `keep` holds the mark it has). The mark is stored before anything is sent."""
     with LOCK:
         st = load()
         old = st.get(STALE) if isinstance(st.get(STALE), dict) else {}
         new = [g for g, w in found.items() if old.get(g) != w]
-        st[STALE] = dict(found)
+        st[STALE] = {**{g: old[g] for g in keep if g in old}, **found}
         _write(st)
     return new
 

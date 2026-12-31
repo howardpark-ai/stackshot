@@ -14,6 +14,7 @@ from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import owners as _owners
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 
 MAX_AGE_S = 15 * 60.0        # a snapshot written longer ago than this says nothing: every agent reads unknown
 SKEW_S = 300.0               # a snapshot dated this far ahead of the clock is a skew of clocks, still read; dated further ahead it is no snapshot
@@ -197,6 +198,51 @@ def state_of(name: str, now: float, snap: Any = _UNSET, aliases: Iterable[str] =
         return _unknown("the agent's entry holds a since that is no time")
     return AgentState(st, str(a.get("why") or ""), str(a.get("pane") or ""), _nums.finite_or_none(since, NUMBER_MAX) or 0.0,
                       tuple(s for s in subs if isinstance(s, dict)) if st == BUSY and isinstance(subs, list) else ())
+
+
+class VmRead(NamedTuple):
+    st: AgentState       # busy, idle or unknown, from the VM's report alone
+    known: bool          # both the state and the running helpers are told
+    gone: bool           # a retired session its VM no longer lists: it is handled as any retired one
+    asleep: bool = False      # the report says `asleep`: it is no free builder
+
+    @property
+    def blind(self) -> bool:
+        """Nothing is moved from or to it, nothing is sent to wake it and no idle claim is written."""
+        return not self.known and not self.gone
+
+
+def vm_read(name: str, now: float, aliases: Iterable[str] = ()) -> VmRead | None:
+    """The reading of a session the server places on a VM (fleet/vm_sessions.py `of`), from that VM's report and never from the agent-state snapshot; None for a session on no VM, which `state_of` reads. `working` is busy;
+    `idle` or `asleep` is busy with a helper running and idle with none; no fresh report, activity unknown, or idle or asleep with no `helpers` told is unknown. A `working` session with no `helpers` is busy but not `known`."""
+    v = next((v for n in (name, *aliases) if (v := _vm.of(n, now))), None)
+    if v is None:
+        return None
+    gone = v.state == "gone"
+    entry = _vm.report_of(v, now) if v.state == "live" else {}
+    if not entry:
+        return VmRead(_unknown("its VM has no fresh report of it"), False, gone)
+    activity, helpers = entry.get("activity"), entry.get("helpers")
+    count = helpers.get("count") if isinstance(helpers, dict) else None
+    count = count if type(count) is int and count >= 0 else None
+    since = _nums.finite_or_none(entry.get("since"), NUMBER_MAX) or 0.0
+    asleep = activity == "asleep"
+    if activity == "working":
+        state, pane = BUSY, TURN
+    elif activity not in ("idle", "asleep"):
+        return VmRead(_unknown("its VM does not know what it is doing"), False, gone)
+    elif count is None:
+        return VmRead(_unknown("its VM does not report its helpers"), False, gone, asleep)
+    elif count:
+        state, pane = BUSY, "shell"      # its turn is over and helpers run
+    else:
+        state, pane = IDLE, "idle" if activity == "idle" else "sleeping"
+    subs: list[dict[str, Any]] = []
+    if count:
+        ids = [str(i) for i in helpers.get("items") or []]      # an id ties its helper to the item as a description that names it does (audit/subagent_tie.py)
+        subs = [{"id": i, "description": i} for i in ids] + [{"description": ""} for _ in range(count - len(ids))]
+    why = "its VM does not report its helpers" if count is None else ""
+    return VmRead(AgentState(state, why, pane, since, tuple(subs)), count is not None, gone, asleep)
 
 
 def pane_of(st: AgentState) -> str:

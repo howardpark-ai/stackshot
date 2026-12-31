@@ -453,8 +453,11 @@ boards = ["main", "example-board"]
  "sessions": {"<session name>": {"mode": "default" | "acceptEdits" | "plan" | "auto" | "bypassPermissions" | "dontAsk" | "unknown",
                                  "activity": "working" | "idle" | "asleep" | "unknown",
                                  "since": <epoch s> | null,
-                                 "window": "none" | "permission" | "question" | "startup" | "other" | "unknown"}}}
+                                 "window": "none" | "permission" | "question" | "startup" | "other" | "unknown",
+                                 "helpers": {"count": <n>, "items": ["<board>#<n>", ...]} | null}}}
 ```
+
+- **`helpers`** is optional: the running helpers (subagents and background work) of the session. `count` is 0 to 100; `items` is at most 20 ids of the items they work on, each the item's shown id (`<board>#<n>`) and nothing else. Left out or null means not known, which is not the same as `{"count": 0, "items": []}`. A server older than this field refuses a body that carries it.
 
 - **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
 - **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". `window` "startup" is a session held at a window before its first turn. A report older than ten minutes reads "no report since <time>". In a fresh report every session has a row, also one no puller reports (a row of the listing only: it makes no agent, entry or permission), and no row reads "not running" beside it. A session on a reporting VM that its newest report leaves out reads "no report". So does a board agent whose VM the server records (an ownership record, a key issued beside the VM's token, `[session_state.vms]`) while that VM's newest report, if any, leaves it out: it has a listing row even with no puller row. In that view a name with a running session has no second row for one that is gone. Storing a report starts no turn, sends no notice and moves no item.
@@ -467,6 +470,21 @@ boards = ["main", "example-board"]
 - A name is gone only when it carries a retired mark and a fresh report leaves it out.
 - Anything else is "no report": wakes, answers, messages and notices go to the session first. A line not handed over within 15 minutes also goes to today's taker, saying since when. The mover of an item stays.
 - Sessions on no VM are judged as before.
+
+**What the balancer, the hourly audit and the board health check read of a VM session** (`audit/agent_state.py` `vm_read`): the report alone, never the agent-state snapshot.
+
+| The report says | The session reads |
+|---|---|
+| `activity` `working` | busy |
+| `idle` or `asleep`, `helpers.count` over 0 | busy |
+| `idle` or `asleep`, `helpers.count` 0 | idle |
+| no report, one older than ten minutes, the session left out, `activity` `unknown`, or `idle` or `asleep` with no `helpers` | unknown |
+
+- A helper's item id ties it to that item, as a subagent's description that names the item does. A helper with no id is tied to none.
+- A session whose state reads unknown, or whose `helpers` are not told (also a `working` one), is left alone: the balancer moves nothing from it or to it, the hourly audit writes it no line that verifies nothing, hands nothing from it and does not tell it of an idle item or of a long busy stretch, and the health check wakes it, reroutes to or from it and raises its items as stalled not at all. Nor is it woken or told by the stale wake, the folded-item tell or the stale-wait wake; none of the three records it as told, so a later run tells it once it reads. Each pass says so in one journal line. A retired session that a fresh report leaves out is handled as any retired session.
+- A session whose report says `asleep` is not picked as a free builder, as a sleeping session on no VM is not.
+- `stackshot dry-reading` (server box, `uv run --extra server`) prints what the three would do on a board now, and how many sessions read busy, idle and unknown. It writes and sends nothing, and reads the same with the audit paused or the balancer off.
+- The stall pass reads neither this report nor the agent-state snapshot.
 
 A VM session's line waits in the inbox of the board its VM is keyed to, also when another board of the host sent it, and only that VM's puller is handed it. The lines still waiting are listed in `<state>/vm-copies.json`.
 
