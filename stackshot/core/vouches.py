@@ -56,7 +56,7 @@ def put(agent: str, text: str, ts: float | None, now: float | None = None) -> di
         _load(now)
         _prune(now)
         old = next((r for r in _ROWS if r["id"] == vid), None)
-        row = {"id": vid, "agent": agent, "text": t, "ts": old["ts"] if old else float(now if ts is None else ts), "at": float(now)}
+        row = {"id": vid, "agent": agent, "text": t, "ts": old["ts"] if old else float(now if ts is None else min(ts, now)), "at": float(now)}
         if old:
             _ROWS.remove(old)
         _ROWS.append(row)

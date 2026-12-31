@@ -469,7 +469,7 @@ def _b64(s: str) -> bytes | None:
         return None
 
 
-BY_NAME_AUD = "/client/answer"      # what a claim sent at the board's own name adds to the board's address: the one call its pass opens
+BY_NAME_AUD = "/client/answer"      # what a claim sent at the board's own name adds to the board's address (its pass also opens `/client/said-vouch` there)
 
 
 def _audiences(by_name: bool = False) -> set[str]:
@@ -625,7 +625,7 @@ def _jti_used(iss: str, jti: str) -> bool:
 
 
 def by_name_pass(authorization: str) -> str:
-    """`pass_machine` for the other kind of pass: one minted at the board's own name, which `POST /client/answer` there takes and nothing else does. "" on a board that has no page token now."""
+    """`pass_machine` for the other kind of pass: one minted at the board's own name, which `POST /client/answer` and `POST /client/said-vouch` there take and nothing else does. "" on a board that has no page token now."""
     return pass_machine(authorization, by_name=True) if _cfg.web_page_token() else ""
 
 
