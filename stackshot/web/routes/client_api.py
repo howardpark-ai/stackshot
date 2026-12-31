@@ -84,6 +84,7 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
+from stackshot.service import release_state as _release
 from stackshot.service import review_verdicts as _review
 from stackshot.service import vm_github as _vm_github
 from stackshot.web.routes import review_allow as _review_allow
@@ -1111,6 +1112,18 @@ async def client_review_verdicts(request: Request):
     return await _review_call(request, _review.read)
 
 
+async def client_release_state(request: Request):
+    """`POST /client/release-state`: the deployer writes the release state record (service/release_state.py)."""
+    return await _review_call(request, _release.write)
+
+
+async def client_vm_release_state(request: Request):
+    """`POST /client/vm-release-state`: a delivery key reads the release state (service/release_state.py). As `client_vm_release_autonomy`: nothing but the Authorization header is read."""
+    from starlette.concurrency import run_in_threadpool
+    status, out = await run_in_threadpool(_release.answer, _client_machine(request.headers.get("authorization", ""), request))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
 async def client_vm_release_autonomy(request: Request):
     """`POST /client/vm-release-autonomy`: whether `release` is `auto`, to a VM's delivery key (service/vm_github.py). As `client_vm_github`: a client token alone, and nothing but its Authorization header is read."""
     from starlette.concurrency import run_in_threadpool
@@ -1169,6 +1182,8 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
     mcp.custom_route("/client/vm-github-tokens", methods=["POST"])(client_vm_github)     # before the {what} route, which would take it
     mcp.custom_route("/client/vm-release-autonomy", methods=["POST"])(client_vm_release_autonomy)
+    mcp.custom_route("/client/release-state", methods=["POST"])(client_release_state)
+    mcp.custom_route("/client/vm-release-state", methods=["POST"])(client_vm_release_state)
     mcp.custom_route("/client/review-verdict", methods=["POST"])(client_review_verdict)
     mcp.custom_route("/client/review-verdicts", methods=["POST"])(client_review_verdicts)
     _review_allow.register(mcp)

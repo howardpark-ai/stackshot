@@ -312,6 +312,8 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
         raise _No(400, f"name = its fleet name, at most {_NAME_MAX} bytes, and not . or ..", "bad_name")
     if name.endswith(_cfg.REVIEW_KEY_SUFFIX):      # a reviewer's key writes what a release trusts: no token over the API may make one
         raise _No(403, "a reviewer's key is minted on the server box only", "reviewer_key", {"name": name})
+    if name.endswith(_cfg.DEPLOYER_KEY_SUFFIX):      # ... and a deployer's writes what a VM's queue trusts
+        raise _No(403, "a deployer's key is minted on the server box only", "deployer_key", {"name": name})
     with _client.RECORD_LOCK:      # the name is still free when `mint` writes
         try:
             held = json.loads(Path(_client.CLIENTS).read_text(encoding="utf-8"))

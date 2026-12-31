@@ -40,6 +40,7 @@ if [ ! -e "$etc/settings.toml" ]; then
     install -o root -g root -m 0644 "$wrapper" "$etc/settings.toml"
 fi
 [ -e "$etc/token" ] || install -o root -g root -m 0600 /dev/null "$etc/token"
+[ -e "$etc/record-key" ] || install -o root -g root -m 0600 /dev/null "$etc/record-key"
 
 for unit in service timer; do
     install -o root -g root -m 0644 "$src/units/stackshot-deploy-timer.$unit.in" "/etc/systemd/system/stackshot-deploy-timer.$unit"
@@ -48,4 +49,4 @@ systemctl daemon-reload
 loginctl enable-linger "$user"
 stackshot-deploy check --modes || die "the install is in place but is refused as above: put that right before enabling the timer"
 
-echo "installed. Next: fill in $etc/settings.toml, then: systemctl enable --now stackshot-deploy-timer.timer ($etc/token may stay empty: GitHub is then read without one)"
+echo "installed. Next: fill in $etc/settings.toml, then: systemctl enable --now stackshot-deploy-timer.timer ($etc/token may stay empty: GitHub is then read without one; $etc/record-key must hold the deployer's key, or nothing is deployed)"

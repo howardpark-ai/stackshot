@@ -106,7 +106,8 @@ while [ $# -gt 0 ] && [ "$1" != python ]; do shift; done
 shift
 exec python3 "$@"
 """
-CFG = {"enabled": True, "alarm_to": ["projects/example-ops", "example-back"], "board_url": "https://board.stackshot.test/some-board"}
+CFG = {"enabled": True, "alarm_to": ["projects/example-ops", "example-back"]}      # board_url is the loopback server, which also takes the release state
+RECORD_KEY = "k" * 40
 PROGRAM = ("deploy_timer.py", "deploy_unit.py", "review_gate.py")
 ENV = {"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 
@@ -126,6 +127,16 @@ class Api(http.server.BaseHTTPRequestHandler):
     """Every commit came through the queue and passed on main, unless `queue[sha]` / `main[sha]` says otherwise: None (no run), "going" or "failed"."""
     queue, main, ids = {}, {}, {}
     comments, seen, limited = {}, [], []      # number -> the comments of that pull request; the paths asked; non-empty: every read is out of GitHub's hourly reads
+    states, down = [], set()      # the release states taken; the states the server refuses
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path != "/client/release-state" or self.headers["Authorization"] != f"Bearer {RECORD_KEY}" or set(body) != {"state", "pr"} or body["state"] in Api.down:
+            self.send_response(503)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        Api.states.append((body["state"], body["pr"]))
+        self.reply({"ok": True})
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
@@ -211,10 +222,15 @@ class World:
         (top / "bin/uv").write_text(UV)
         (top / "bin/uv").chmod(0o755)
         Api.comments.clear()      # one world at a time: PR numbers start over in each
+        Api.states.clear()
+        Api.down.clear()
+        (top / "etc/record-key").write_text(RECORD_KEY + "\n")
+        (top / "etc/record-key").chmod(0o600)
         self.cfg(**{})
 
     def cfg(self, **over):
-        cfg = {**CFG, "server_user": pwd.getpwuid(os.getuid()).pw_name, "checkout": str(self.server), "repo_url": str(self.top / "origin.git"), "state_dir": str(self.top / "gate"), **over}
+        cfg = {**CFG, "server_user": pwd.getpwuid(os.getuid()).pw_name, "checkout": str(self.server), "repo_url": str(self.top / "origin.git"), "state_dir": str(self.top / "gate"),
+               "board_url": self.api, "record_key_file": str(self.top / "etc/record-key"), **over}
         notice = cfg.pop("notice_cmd", None)
         (self.top / "etc/settings.toml").write_text("".join(f"{k} = {json.dumps(v)}\n" for k, v in cfg.items()))      # JSON's strings, lists and booleans are TOML's
         (self.top / "etc/settings.toml").chmod(0o644)
@@ -359,7 +375,7 @@ def scenarios(root, api):
     check("`allow` prints the facts, then records that one commit", r.returncode == 0 and r.stdout.index("database change: no") < r.stdout.index("recorded") and w.allows() == [new], (r.stdout, r.stderr))
     r = w.timer()
     check("the allowed green commit is deployed by the timer", r.returncode == 0 and w.head() == new and w.read("state/last-good").strip() == new, (r.stdout, r.stderr))
-    check("…checked against the public site at that commit", f"--url https://board.stackshot.test --expect-sha {new}" in w.read("live.log"), w.read("live.log"))
+    check("…checked against the public site at that commit", f"--url {api} --expect-sha {new}" in w.read("live.log"), w.read("live.log"))
     check("…recorded, and the allow is spent", [x["outcome"] for x in w.records()] == ["live"] and not w.allows() and w.read("gate/live").strip() == new, (w.records(), w.allows()))
     rel = w.calls("released")
     check("…its PR's items are settled and then get their live line, with no alarm", len(rel) == 2 and "pull/7" in rel[0][2] and "--checked" not in rel[0] and rel[1][-2:] == ["--checked", new] and not alarms(w), w.read("client.log"))
@@ -919,6 +935,92 @@ def owners(world):
         check("root as the server account is refused", "is root" in timer.privileged("root"), timer.privileged("root"))
     warned(w)
     server_verdicts(world)
+    release_state(world)
+
+
+def release_state(world):
+    """The server's release state record, which a VM reads before it queues a change: written before a deploy, and after it what became of it."""
+    w = world()
+    w.commit("new", message="Merge pull request #7 from someone/new")
+    w.go()
+    check("a deploy writes unclear before it starts, then running, then its result", Api.states == [("unclear", 7), ("running", 7), ("good", 7)], Api.states)
+    w.timer()
+    check("a tick with nothing new writes nothing", len(Api.states) == 3, Api.states)
+    w.timer("stop", "look")
+    w.timer()
+    w.timer()
+    check("the stop switch: unclear, once", Api.states[3:] == [("unclear", 7)], Api.states)
+    w.timer("resume")
+    w.timer()
+    check("...and `resume` says the last result again", Api.states[4:] == [("good", 7)], Api.states)
+    (w.top / "state/deploy.paused").write_text("")
+    w.timer()
+    check("release.sh's deploy pause on this box: unclear", Api.states[5:] == [("unclear", 7)], Api.states)
+
+    w = world()
+    new = w.commit("new", message="Merge pull request #7 from someone/new")
+    Api.down.add("unclear")
+    w.go()
+    w.timer()
+    check("the server does not take `unclear`: nothing moves, the allow is kept and one alarm says so", w.head() == w.first and not w.read("deploys.log") and w.allows() == [new]
+          and Api.states == [] and len(alarms(w)) == 2 and "could not be written" in alarms(w)[0][2], (w.read("client.log"), w.allows()))
+    Api.down.clear()
+    w.timer()
+    check("...and it is deployed once the server does", w.head() == new and Api.states[-1] == ("good", 7), Api.states)
+
+    w = world()
+    w.commit("new", message="Merge pull request #7 from someone/new")
+    (w.top / "etc/record-key").write_text("")
+    w.go()
+    check("with no deployer's key nothing is deployed", w.head() == w.first and "holds no key" in alarms(w)[0][2], w.read("client.log"))
+
+    w = world()
+    w.commit("new", message="Merge pull request #7 from someone/new")
+    Api.down.add("good")
+    w.go()
+    check("a result the server does not take leaves the record on running", Api.states == [("unclear", 7), ("running", 7)], Api.states)
+    Api.down.clear()
+    w.timer()
+    check("...and is said at the next tick", Api.states[2:] == [("good", 7)], Api.states)
+
+    w = world()
+    w.commit("broken", file="broken", message="Merge pull request #7 from someone/broken")
+    w.go()
+    check("a failed deploy that was rolled back: failed", Api.states == [("unclear", 7), ("running", 7), ("failed", 7)], Api.states)
+
+    w = world()
+    w.commit("bad", file="unhealthy", message="Merge pull request #7 from someone/bad")
+    (w.top / "no-way-back").write_text("")
+    w.go()
+    check("a failed deploy whose rollback fails: unclear alone while the timer is stopped, never a result that reads as not paused", Api.states == [("unclear", 7), ("running", 7), ("unclear", 7)], Api.states)
+
+    w = world()
+    w.cfg(db_paths=["unhealthy"])
+    w.commit("bad", file="unhealthy", message="Merge pull request #7 from someone/bad")
+    w.go()
+    w.timer()
+    check("a failed database deploy stops the timer: no `failed` is written ahead of the stop's `unclear`", Api.states == [("unclear", 7), ("running", 7), ("unclear", 7)], Api.states)
+    w.timer("resume")
+    w.timer()
+    check("...and `failed` is said once it is resumed", Api.states[3:] == [("failed", 7)], Api.states)
+
+    w = world()
+    new = w.commit("new", message="Merge pull request #7 from someone/new")
+    (w.top / "gate/record.json").write_text(json.dumps({"pending": {"from": w.first, "to": new, "db": False}, "release": ["good", 6], "result_sent": None, "sent": None}))
+    (w.server / ".git").rename(w.server / "git-away")      # the checkout cannot be looked at, so the deploy stays pending
+    Api.down.add("unclear")
+    w.timer()
+    check("a deploy left pending, its `unclear` not taken: an older result that was never taken is not sent", Api.states == [], Api.states)
+    Api.down.clear()
+    w.timer()
+    check("...only `unclear` is", Api.states == [("unclear", 6)], Api.states)
+
+    w = world()
+    w.commit("new", message="Merge pull request #7 from someone/new")
+    w.go()
+    (w.top / "gate/record.json").write_text("{ cut off")
+    w.timer()
+    check("a record the timer cannot read: unclear", Api.states[-1] == ("unclear", 0), Api.states)
 
 
 def server_verdicts(world):
@@ -971,7 +1073,7 @@ def server_verdicts(world):
 def warned(w):
     """A server account that can act as root: a warning, on stderr and in the system log, and no refusal. Root and the account's rights are stood in for."""
     timer = load(w.lib)
-    cfg = {"server_user": "x", "state": w.top / "gate", "file": w.top / "etc/settings.toml", "token_file": ""}
+    cfg = {"server_user": "x", "state": w.top / "gate", "file": w.top / "etc/settings.toml", "token_file": "", "record_key_file": str(w.top / "etc/record-key")}
     logged, err, real = [], io.StringIO(), (os.geteuid, timer.syslog.syslog)
     account = types.SimpleNamespace(pw_uid=1000, pw_gid=1000)
     timer.pwd = types.SimpleNamespace(getpwnam=lambda user: account)

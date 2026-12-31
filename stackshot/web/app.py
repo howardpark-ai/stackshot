@@ -18,7 +18,7 @@ from stackshot.core import behind_door as _door, frontdoor_identity as _ident, t
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
-from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, review_verdicts as _review, vm_github as _vm_github
+from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, release_state as _release, review_verdicts as _review, vm_github as _vm_github
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -289,7 +289,7 @@ def _vm_token_refusal(request, route: str):
     if not route.startswith("/client/"):
         return None
     machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
-    if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
+    if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or _release.deployer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method

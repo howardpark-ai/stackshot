@@ -24,6 +24,7 @@ As root on the server host. The server account keeps its checkout and its user u
     git -C /usr/local/src/stackshot-deploy checkout <a reviewed commit>
     /usr/local/src/stackshot-deploy/tools/deploy_timer_install.sh <server user> <server checkout> <server config>
     editor /etc/stackshot-deploy/settings.toml    # enabled = true, board_url, two names in alarm_to
+    editor /etc/stackshot-deploy/record-key       # the deployer's key (The release state record)
     stackshot-deploy check
     systemctl enable --now stackshot-deploy-timer.timer
 
@@ -53,7 +54,7 @@ Both print, for each merged PR since the live commit, who opened it and every `v
 
 The command does not judge who the reader is: the comments are written by shared accounts, so it takes the name from whoever allows. That person checks that the reader is not the author, that a path on `.github/second-review-paths` had two readers, and the database changes.
 
-An allow is for one commit and is spent when its deploy starts, whatever the outcome; a newer allow or deploy removes the unused allows of older commits. The tick deploys the newest allowed commit on main's own line ahead of the live one, so a merge after the allow does not undo it. With none allowed it asks once, by alarm, for main's head, without saying that its runs passed: `facts` reads that.
+An allow is for one commit and is spent when its deploy starts (not before the release state record says `unclear`), whatever the outcome; a newer allow or deploy removes the unused allows of older commits. The tick deploys the newest allowed commit on main's own line ahead of the live one, so a merge after the allow does not undo it. With none allowed it asks once, by alarm, for main's head, without saying that its runs passed: `facts` reads that.
 
 ## What a tick does
 
@@ -120,6 +121,26 @@ A database change is a change to `stackshot/registry/migrations/`, `stackshot/se
 
 A failed fetch, a busy deploy lock or `deploy.sh` refusing without moving the checkout spends the allow and sends an alarm; the commit may be allowed again.
 
+## The release state record
+
+The server keeps what a VM reads before it queues a change: `POST /client/vm-release-state`, `{"paused", "last"}` ([client-contract.md](client-contract.md), "Release state"). The timer is its only writer. `release.sh` writes none.
+
+To set it up, the server must already run a version with the route. On the server box, as the server account, mint a client whose name ends `-deployer` (`client.py mint <name>`), name it in the board's config (`[release_state] key = "<name>"`), and have root put its token in `/etc/stackshot-deploy/record-key` (mode 0600). `board_url` must be `https` (or a loopback address).
+
+| What the timer sees | What it writes |
+| --- | --- |
+| about to deploy | `unclear`; not taken: nothing is deployed, the allow is kept, one alarm |
+| the deploy starts | `running` |
+| the deploy is live and passed its check, or found a lesser fault | `good` |
+| the live check could not be run, or a board is not vouched for | `unclear` |
+| the deploy failed, rolled back or not | `failed` |
+| nothing moved (`deploy.sh` refused, or never started) | the last result again |
+| the stop switch, a `release.sh` hold or deploy pause on this box, a way back not done, a timer state file that does not read | `unclear` |
+
+`good` and `failed` read as not paused; a `failed` commit is in `last`, and the queue's reader decides what it means. `unclear`, `running`, a missing or unreadable record read as paused, so nothing may be queued until the first deploy by the timer. While the stop switch, a hold or pause, or an unfinished deploy stands, the timer writes `unclear` alone: a `good` or `failed` from then, or one not yet taken, is written once that is over. A write that is not taken is tried again at the next tick. A `running` older than 2 hours raises the server's job alert `release-state`.
+
+A disabled timer writes nothing: run `stop`, let one tick pass, then disable it.
+
 ## Alarms
 
 An alarm is a board message to every name in `alarm_to` (at least two, or a tick and `check` refuse), and `alarm_cmd` when set. It stays queued, and is sent again at each tick, until every receiver has it. The board's messages go through the server that a bad deploy may have taken down, so set `alarm_cmd` to a way that does not, where the box has one. Where it has none, leave it unset: the queued messages go out at the first tick after the server answers again, and while it stays down nothing leaves the box.
@@ -170,7 +191,7 @@ The tick deploys main's head for real, counts its check as failed, goes back wit
 | `client.py released` (items settled, live line) | kept |
 | one board item on a failed live check (`item_mover`) | dropped: the alarm instead |
 | the rollback command in the report | dropped: the timer rolls back |
-| the release queue's pause | dropped: the timer does not read `queue.paused` |
+| the release queue's pause | the release state record; `queue.paused` is not read |
 | machine holds and pauses made on the releasing machine | dropped: only the ones on this box are seen |
 | verdict and codex review (only the recorded `verify: PASS` and, for a listed repository, the server's PASS are read), waiting for PR checks, enqueueing, mending generated files, groups and the `salamander mq` mode | dropped: they are before the merge |
 | retargeting and deleting the merged branch | dropped |
