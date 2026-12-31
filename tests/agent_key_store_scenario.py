@@ -13,7 +13,7 @@ A key is shown once and only its hash is kept. A check that fails never prints a
   9  tool        `issue` prints the key alone on stdout, `revoke` and `list` print none; exit codes 0 / 2 / 1
   10 not_wired   nothing under stackshot/web, stackshot/router, stackshot/core, stackshot/model or stackshot/projects imports the store, and in service only agent_keys.py does (the header check); no tool is registered for it
   11 hostile     a lone-surrogate key and a store entry whose sha256 is not ASCII find nobody and raise nothing; the other agents still verify
-  13 tie         `tie` records a VM on a VM-held key in use and `--off` restores the entry; each refusal writes nothing, as a dry run does; only vm_token and machine change
+  13 tie         `tie` records a VM on a VM-held key in use and `--off` restores the entry; each refusal writes nothing, as a dry run does; only tied_vm and tied_vm_token change; each applied change is in the access log
   12 cache       the file is read again only when it changes: a repeat lookup reads it once, and an issue, a revoke or a damaged file shows at the next call
 
     tests/run-suite agent_key_store         -> exit 0 / 1"""
@@ -212,27 +212,34 @@ no_tie("a machine that is not a VM's", "not a VM's", "vm-agent", "--vm", "box-pl
 no_tie("a key that names another VM", "not overwritten", "born-agent", "--vm", "box-vm-b")
 no_tie("--off on a key vm/keys.py tied", "was not tied by", "born-agent", "--off")
 no_tie("--off on a key with no tie", "was not tied by", "vm-agent", "--off")
+def logged(): return [r for f in sorted((STATE / "access").glob("*.jsonl")) for r in map(json.loads, f.read_text(encoding="utf-8").splitlines()) if r["event"] in ("agent_key_tied", "agent_key_untied")]
 was, entry = FILE.read_bytes(), stored()["vm-agent"]
 rc, out, err = tie_tool("vm-agent", "--vm", "box-vm-a")
-check("tie: a dry run says what it would do and writes nothing", rc == 0 and not out and "dry run" in err and "box-vm-a" in err and FILE.read_bytes() == was, (rc, err[:300]))
+check("tie: a dry run says what it would do, writes nothing and logs nothing", rc == 0 and not out and "dry run" in err and "box-vm-a" in err and FILE.read_bytes() == was and logged() == [], (rc, err[:300]))
 rc, out, err = tie_tool("vm-agent", "--vm", "box-vm-a", "--apply", SUDO_USER="op-person")
 tied = stored()["vm-agent"]
-check("tie: it records the VM and its token and keeps the earlier machine", rc == 0 and tied == {**entry, "machine": "box-vm-a", "vm_token": VM_TOKEN, "tied_from": "box-host"}, (rc, sorted(tied), err[:300]))
-check("tie: one line says who, the agent and the VM, and holds no key or hash", sum(x.startswith("agent_keys:") for x in err.splitlines()) == 1 and "op-person" in err and "vm-agent" in err and "box-vm-a" in err
-      and not any(x in out + err for x in (tied_key, entry["sha256"], VM_TOKEN)), err[:300])
+check("tie: it writes the VM and its token and no other field", rc == 0 and tied == {**entry, "tied_vm": "box-vm-a", "tied_vm_token": VM_TOKEN}, (rc, sorted(tied), err[:300]))
+lines = logged()
+check("tie: one access-log line says who, the agent and the VM", len(lines) == 1 and lines[0]["event"] == "agent_key_tied" and lines[0]["actor"] and lines[0]["detail"] == {"agent": "vm-agent", "vm": "box-vm-a", "sudo_user": "op-person"}, lines)
+check("tie: stderr says so too, and no key or hash is printed or logged", "op-person" in err and "box-vm-a" in err and not any(x in out + err + json.dumps(lines) for x in (tied_key, entry["sha256"], VM_TOKEN)), err[:300])
 check("tie: the same key still finds its agent", ks.agent_for_key(tied_key) == "vm-agent")
 was = FILE.read_bytes(); rc, _, err = tie_tool("vm-agent", "--vm", "box-vm-a", "--apply")
-check("tie: the same VM again changes nothing", rc == 0 and "nothing to change" in err and FILE.read_bytes() == was, (rc, err[:300]))
+check("tie: the same VM again changes and logs nothing", rc == 0 and "nothing to change" in err and FILE.read_bytes() == was and len(logged()) == 1, (rc, err[:300]))
+rc, _, err = tie_tool("born-agent", "--vm", "box-vm-a", "--apply")
+check("tie: a key vm/keys.py issued for that VM has nothing to change", rc == 0 and "nothing to change" in err and FILE.read_bytes() == was, (rc, err[:300]))
+no_tie("a tied key that names another VM", "not overwritten", "vm-agent", "--vm", "box-vm-b")
 rc, _, err = tie_tool("vm-agent", "--off")
 check("tie: a dry run of --off writes nothing", rc == 0 and "dry run" in err and FILE.read_bytes() == was, (rc, err[:300]))
 rc, _, err = tie_tool("vm-agent", "--off", "--apply")
-check("tie: --off restores the entry exactly", rc == 0 and stored()["vm-agent"] == entry and "box-vm-a" in err, (rc, err[:300]))
-tie_tool("vm-agent", "--vm", "box-vm-a", "--apply"); ks.issue("vm-agent", machine="box-host", mark=ks.VM_HELD)
-rc, _, err = tie_tool("vm-agent", "--off", "--apply")
-check("tie: a key issued again keeps the tie, and --off still undoes it", rc == 0 and "vm_token" not in stored()["vm-agent"] and stored()["vm-agent"]["machine"] == "box-host", (rc, err[:300]))
+check("tie: --off restores the entry exactly and is logged", rc == 0 and stored()["vm-agent"] == entry and [r["event"] for r in logged()] == ["agent_key_tied", "agent_key_untied"], (rc, err[:300]))
 tie_tool("vm-agent", "--vm", "box-vm-a", "--apply")
 CLIENTS.write_text(json.dumps({"box-vm-a": {"sha256": "4" * 64}}), encoding="utf-8")
-no_tie("--off once the VM's token is rotated (the key is stopped)", "is stopped", "vm-agent", "--off")
+check("tie: rotating the VM's token does not stop a tied key", ks.agent_for_key(tied_key) == "vm-agent")
+rc, _, err = tie_tool("vm-agent", "--vm", "box-vm-a", "--apply")
+check("tie: tying again records the new token", rc == 0 and stored()["vm-agent"]["tied_vm_token"] == "4" * 64, (rc, err[:300]))
+ks.issue("vm-agent", machine="box-host", mark=ks.VM_HELD)
+check("tie: a new key has no tie", not {"tied_vm", "tied_vm_token"} & set(stored()["vm-agent"]))
+no_tie("--off on a key issued again", "was not tied by", "vm-agent", "--off")
 
 print(("ok" if not fails else "FAILED") + f": agent key store scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

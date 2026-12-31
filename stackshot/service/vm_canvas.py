@@ -1,7 +1,7 @@
 """vm_canvas.py: a canvas write by a VM-held key (docs/canvas.md, *A page a VM-held key wrote*; service/vm_held.py `limit` lets `add` and `update` through to here, and nothing else that writes).
 
 What holds, each refusal one access-log line like every other of such a key:
-  * who it is comes from the key store (`vm_held.identity`: the VM, the board, the agent), never from the call; a key whose record names no VM writes no canvas;
+  * who it is comes from the key store (`_identity`: the VM, the board, the agent), never from the call; a key whose record names no VM writes no canvas;
   * `add` keeps that on the canvas (`creator`), and `update` takes only a canvas whose creator is the same;
   * the page runs no script and loads nothing from outside (service/canvas_static.py), which is checked first: that scan reads any page in one pass, and the parsers after it see a page of the strict form;
   * every item the page names (links and marks), and every one the page before it named, is one this agent moves or raised the open question on; and no open item shows the canvas beside a question that is
@@ -23,6 +23,7 @@ from stackshot.model import canvas_field as _cfield
 from stackshot.model import timeline as _timeline
 from stackshot.model.ids import _norm_id, link_gid
 from stackshot.model.item import meta_of
+from stackshot.service import agent_keys as _keys
 from stackshot.service import canvas as _c
 from stackshot.service import canvas_static as _static
 from stackshot.service import canvas_write as _w
@@ -39,13 +40,26 @@ _NO_PICK = "this page runs no script, so its option blocks cannot be picked on i
 REV = "canvas_rev"      # metadata: the last change such a key made to a page the item shows (model/ask_ref.py hashes it)
 
 
+def _identity(agent: str) -> "dict[str, str] | None":
+    """`vm_held.identity`, or else the VM `agent_keys.py tie` recorded on the agent's working key (`agent_keys.tied_vm`). That record counts for canvas writes alone."""
+    if who := _vm.identity(agent):
+        return who
+    try:
+        entry = _keys.live_entry(agent)
+    except _keys.StoreError:
+        return None
+    if not entry or not (vm := _keys.tied_vm(entry)):
+        return None
+    return {"vm": vm, "board": str(entry["board"]).casefold(), "agent": str(entry["agent"]).casefold()}
+
+
 def _who() -> "tuple[_vm.Call, dict[str, str]]":
     call = _vm.HELD.get()
     if call is None:      # not a call of such a key: nothing here is its way in
         raise ToolError("Refused: this write is a VM-held key's alone")
-    who = _vm.identity(call.agent)
+    who = _identity(call.agent)
     if who is None:
-        _vm.refuse(call, "no-vm", "and its record names no VM, so it writes no canvas (only a key issued for a VM does). Ask a session outside the VM to write the page.")
+        _vm.refuse(call, "no-vm", "and its record names no VM, so it writes no canvas (a key issued for a VM does, or one `agent_keys.py tie` recorded one on). Ask a session outside the VM to write the page.")
     return call, who
 
 

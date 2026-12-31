@@ -15,10 +15,10 @@ Every issue says what the key is, with `--mark` or in the environment variable `
 `vm-held` is a key held inside a VM: the server lets it read, create an item, send a message as itself, and update or complete an item it moves while no member step or decision is open on it, write again or take down an open decision it raised, add and update canvases of its own that run no script, and nothing else (service/vm_held.py),
 and it reaches no personal brain. A mark is changed only by issuing again.
 
-`tie` is a dry run without `--apply`: it says what would change and writes nothing. It changes the key's `vm_token` (the VM's token on record now) and `machine` alone, so the key writes canvases as a key `vm/keys.py` issued does, and, as such a key,
-works only while that token is on record (ending or rotating the token ends the key, and `--off` is then refused: `revoke` it). The VM in the key's record counts elsewhere too (docs/configuration-integrations.md).
+`tie` is a dry run without `--apply`: it says what would change and writes nothing. It writes `tied_vm` and `tied_vm_token` (the VM's token on record now) and no other field, and `--off` removes those two. Only canvas writes read
+them: the key then writes canvases as one `vm/keys.py` issued does, and may do nothing else it could not before. Once that token is ended or rotated, or MACHINE is no VM's, canvas writes stop and the key works on. An `issue` drops the tie.
 MACHINE is a VM's: named in `[vm_github] machine` on a board that serves its client API at its name, with a token on record. Refused (exit 1): no key, a key not marked vm-held, stopped or of another board, another VM already on the key,
-and `--off` on a key `tie` did not tie. Each applied change writes one line on stderr: who ran it, the agent and the VM.
+and `--off` on a key `tie` did not tie. Each applied change writes one access-log line (`agent_key_tied`, `agent_key_untied`: who ran it, the agent, the VM; docs/access-log.md) and says the same on stderr.
 
 `--member` is off unless named. It is refused (exit 2) unless the front door's config (the `[frontdoor]` table of this config, else of the home instance's) has a `personal = true` brain with `board = "<this board>"` whose only member in the
 members file is MEMBER, written as the file writes it (printable ASCII, no colon). The mark stays on the key until `revoke`: a key issued again without `--member` keeps the member the earlier key recorded (said on stderr). A marked key is also held on this
@@ -43,6 +43,7 @@ import argparse
 import sys
 import time
 
+from stackshot.core import access_log as _access  # noqa: E402
 from stackshot.core import board_addresses as _addresses  # noqa: E402
 from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
@@ -82,29 +83,27 @@ def _member_fault(member: str) -> str:
     return ""
 
 
-def _who_ran() -> str:
-    """The OS user of this process, after the one that called sudo where SUDO_USER names one."""
+def _tie(agent: str, vm: str | None, apply: bool) -> None:
+    """`tie AGENT --vm MACHINE`, or `--off` when `vm` is None. Raises StoreError."""
+    if vm is None:
+        vm = _store.untie(agent, apply=apply)
+        event, would, did = "agent_key_untied", f"untie the key of {agent} from the VM {vm}", f"untied the key of {agent} from the VM {vm}"
+    else:
+        if not _store.tie(agent, vm, apply=apply):
+            print(f"agent_keys: the key of {agent} names the VM {vm} already: nothing to change", file=sys.stderr)
+            return
+        event, would, did = "agent_key_tied", f"tie the key of {agent} to the VM {vm}", f"tied the key of {agent} to the VM {vm}"
+    if not apply:
+        print(f"agent_keys: dry run, nothing written: would {would}; add --apply", file=sys.stderr)
+        return
     import pwd      # POSIX only, as the store's lock is
     try:
         user = pwd.getpwuid(_os.getuid()).pw_name
     except KeyError:
         user = f"uid {_os.getuid()}"
     sudo = _os.environ.get("SUDO_USER", "").strip()
-    return f"{sudo} (as {user})" if sudo else user
-
-
-def _tie(agent: str, vm: str | None, apply: bool) -> None:
-    """`tie AGENT --vm MACHINE`, or `--off` when `vm` is None. Raises StoreError."""
-    if vm is None:
-        vm, back = _store.untie(agent, apply=apply)
-        would, did = f"untie the key of {agent} from the VM {vm} (its record names {back} again)", f"untied the key of {agent} from the VM {vm}"
-    else:
-        changes, had = _store.tie(agent, vm, apply=apply)
-        if not changes:
-            print(f"agent_keys: the key of {agent} names the VM {vm} already: nothing to change", file=sys.stderr)
-            return
-        would, did = f"tie the key of {agent} to the VM {vm} (its record names {had} now)", f"tied the key of {agent} to the VM {vm}"
-    print(f"agent_keys: {_who_ran()} {did}" if apply else f"agent_keys: dry run, nothing written: would {would}; add --apply", file=sys.stderr)
+    _access.event(event, actor=user, board=_store.board_name(), detail={"agent": agent, "vm": vm, **({"sudo_user": sudo} if sudo else {})})
+    print(f"agent_keys: {f'{sudo} (as {user})' if sudo else user} {did}", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
