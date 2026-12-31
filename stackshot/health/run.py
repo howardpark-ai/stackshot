@@ -44,7 +44,7 @@ def _say(line: str) -> None:
 class Opts:
     """What a run is told, over the config: the minutes of the two triggers and the raise, the one item, test items, a stand-in for the model."""
     def __init__(self, minutes_a: float | None = None, minutes_b: float | None = None, raise_after: float | None = None, item: str = "", include_test: bool = False,
-                 runner: Callable[[str], dict[str, Any]] | None = None, mode: str = "", judge: str = "", dry_run: bool = False) -> None:
+                 runner: Callable[[str], dict[str, Any]] | None = None, mode: str = "", judge: str = "", dry_run: bool = False, any_state: bool = False) -> None:
         self.minutes_a = float(minutes_a if minutes_a is not None else _cfg.health_progress_minutes())
         self.minutes_b = float(minutes_b if minutes_b is not None else _cfg.health_unanswered_minutes())
         self.raise_after = float(raise_after if raise_after is not None else _cfg.health_raise_after_minutes())
@@ -55,6 +55,8 @@ class Opts:
         self.judge = judge or _cfg.health_judge()
         self.dry_run = dry_run      # decide as a real pass does, stop where it would act: nothing is woken, sent, moved, raised or written
         self.plan: list[str] = []   # what a dry run would have done, one line per item
+        self.any_state = any_state      # decide as if the gates of a run were open (the dry reading, tools/dry_reading.py): only with `dry_run`
+        self.unread: set[str] = set()   # VM movers left alone because their VM does not tell their state
 
 
 class Calls:
@@ -190,6 +192,9 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     tried = [str(a.get("to") or "") for a in (ep0 or {}).get("acts", []) if isinstance(a, dict)] if ep0 and not _tr.episode_over(ep0, mover, progress) else []
     shadow = opts.mode == "shadow"
     dec = _decide(gid, it, trig, why, now, calls, st, mover, mp, cands, tried)
+    if dec["why"] == _route.NOBODY and any(_seams.unread(n) for _r, n in cands):      # one of them may be awake: nothing is noted and no raise clock starts
+        _say(f"health: {gid} left alone: nobody else is known to be awake")
+        return "wait"
     if opts.dry_run:      # the one place a decision turns into an act: a dry run stops here
         line = f"{gid} trigger {trig}: would {dec['action']}" + (f" {dec['to']} (rung {dec['rung'] or 'mover'})" if dec["action"] != "wait" else "") + f": {dec['why']}"
         opts.plan.append(line)
@@ -341,6 +346,9 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
         if _la.at(it, now) > last or prog > last:
             _state.forget(st, gid)      # it moved: the stall is over
             continue
+        if mover and _seams.unread(mover):      # not called stalled while its VM does not say what it does
+            opts.unread.add(mover)
+            continue
         if mover and _seams.usable(mover) and _seams.subagent_on(items, gid, mover, now):
             _state.forget(st, gid)      # it is being worked on: the stall is over
             continue
@@ -362,12 +370,13 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
 def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = None, opts: Opts | None = None) -> dict[str, Any]:
     """One run on this board (see the module text) → {"items", "A", "B", "calls", "woke", "rerouted", "raised", "skipped": why the run did nothing, "first": the first run}."""
     from stackshot.service import audit_ticks as _audit_ticks
+    from stackshot.audit import audit_checks as _ac
     from stackshot.audit import silence as _silence
     from stackshot.service.stall_hooks import hooks as _hooks
     now = time.time() if now is None else now
     opts = opts or Opts()
     out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "parked": [], "skipped": "", "first": False, "plan": []}
-    out["skipped"] = _notice.skip_reason(now, opts.mode)
+    out["skipped"] = "" if opts.any_state and opts.dry_run else _notice.skip_reason(now, opts.mode)
     if out["skipped"]:
         return out
     if not _run_lock.acquire(blocking=False):
@@ -396,6 +405,16 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
             picked.setdefault(g, ("B", w))
         if opts.item:
             picked = {g: v for g, v in picked.items() if g == opts.item}
+        for gid in list(picked):
+            mover = str(_ac._item_view(items, gid)[3] or "")
+            if mover and _seams.unread(mover):
+                opts.unread.add(mover)
+                del picked[gid]
+        if opts.unread:
+            line = f"left alone, the VM reports no readable state: {', '.join(sorted(opts.unread))}"
+            _say(f"health: {line}")
+            if opts.dry_run:
+                opts.plan.append(line)
         out["A"], out["B"] = sum(1 for t, _w in picked.values() if t == "A"), sum(1 for t, _w in picked.values() if t == "B")
         for gid, why in _parked.flagged(items, now, front, opts.skip_test):
             if opts.item and gid != opts.item:

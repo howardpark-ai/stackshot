@@ -1623,6 +1623,7 @@ PROGRAMS = {
     "audit": ("stackshot.audit.audit", "the server side of the daily board audit"),
     "audit-run": ("stackshot.audit.audit_run", "the daily board audit as a script"),
     "health": ("stackshot.health.health", "the board health check: `health boards` over every board, `health run` on one (`--dry-run` shows what it would do and does nothing), `health forget GID` (docs/stall-and-ladder/24-the-board-health-session.md)"),
+    "dry-reading": ("stackshot.tools.dry_reading", "what the balancer, the hourly audit and the health check would do on this board now: writes and sends nothing (server box only; needs the server extra: uv run --extra server stackshot dry-reading)"),
     "held": ("stackshot.waits.held", "notices held for a background agent until its next turn"),
     "router-live": ("stackshot.router.router_live", "the router that rules the notices"),
     "ghmigrate": ("stackshot.github.ghmigrate", "move a board store's open items onto GitHub Issues"),

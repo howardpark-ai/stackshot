@@ -199,6 +199,14 @@ def _of(w: str, now: float) -> Vm | None:
     return Vm(status, vm, at, state / "inbox", own, spelt)
 
 
+def report_of(v: Vm, now: float) -> dict[str, Any]:
+    """What the fresh report of its VM says of the session `v` (from `of`); {} when the report is missing, older than STALE_S or leaves the session out."""
+    if v.since is None or now - v.since > STALE_S:
+        return {}
+    sessions = _table(_table(_table(_read(v.inbox.parent / REPORT_FILE).get("machines")).get(v.vm)).get("sessions"))
+    return next((_table(s) for name, s in sessions.items() if str(name).casefold() == v.name.casefold()), {})
+
+
 def stands(who: Any) -> bool:
     """Is `who` a VM session that is not gone: no retired mark, old row or missing row says anything against it."""
     v = of(who)

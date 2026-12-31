@@ -397,6 +397,7 @@ The hourly audit (audit/hourly.py), the idle hand-over and the busy-hold guard (
 transcript of its own: each machine that runs panes pushes a snapshot of its agents about every five minutes, and this module reads the last one of the machine the agent runs on.
 
 ```text
+  vm_read(name, now, aliases)          -> VmRead(st, known, gone) of a session the server places on a VM, from that VM's report and never the snapshot; None for any other (docs/client-contract.md, "The session state a board's agents VM reports")
   state_of(name, now, snap, aliases)   -> AgentState(state, why, pane, since, subagents): `busy` or `idle` only when a FRESH snapshot names the agent, says it was read and says so itself; else `unknown` and why
   pane_of(st)                          the pane word the hourly line reads: "busy" for a pane in a turn, the pane's own word otherwise, "" when the state is unknown
   subagents_of(st)                     the subagent entries of a busy agent as the audit ties them: {"id", "description", "brief", "text", "at", "quiet"?, "unreadable"?}
