@@ -30,7 +30,6 @@ from stackshot.core import members as _members
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
-from stackshot.registry import agents as _agents
 
 REPORT_FILE = "session-state.json"      # in a board's <paths.state>
 STALE_S = 600.0                         # a report older than this says nothing
@@ -64,6 +63,7 @@ def _table(v: Any) -> dict[str, Any]:
 
 def _boards_read() -> Iterator[tuple[bool, Path, dict[str, Any]]]:
     """(this process's board, its state folder, its `[session_state]` table) of each board that takes reports: this one first."""
+    from stackshot.registry import agents as _agents      # at the call: it imports fcntl, and push.py, which imports this module, loads on a client machine with none
     own_name = _agents.own_board() or ("main" if os.path.realpath(_cfg.PATH) == os.path.realpath(os.path.expanduser(_cfg.INSTANCE_CONFIG)) else "")
     own_state = _cfg.state()
     table = _table(_cfg.get("session_state"))
