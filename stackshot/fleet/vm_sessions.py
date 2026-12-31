@@ -199,7 +199,8 @@ def _of(w: str, now: float) -> Vm | None:
         reports = _table(_read(state / REPORT_FILE).get("machines"))
         records = _records(state, table, reports)
         hit = next((n for n in sorted(names) if n in records), None)
-        if hit is None or (not own and _claims(refs, names) != {_vm_member(state, secrets, names, records[hit])}):
+        # strict: the claims' sources swallow their read errors, so no claim drops a VM record that names the agent
+        if hit is None or (not own and not _STRICT.get() and _claims(refs, names) != {_vm_member(state, secrets, names, records[hit])}):
             continue
         report = _table(reports.get(records[hit]))
         try:

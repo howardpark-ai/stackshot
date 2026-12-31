@@ -284,5 +284,20 @@ for who, record in (("vm-keyed", keys), ("vm-owned", stored)):
     check(f"7 {who}: with {record.name} cut short it is not taken as away", placed and lost and got is True and "not judged" in err, (placed, lost, got, err))
 keys.unlink(); owners.unlink()
 
+# a VM keyed to another board, whose member this board's claim disagrees with: no VM to a plain reading, never "away" to the front passes
+far = T / "boards/other"
+for d in ("store", "state"): (far / d).mkdir(parents=True)
+(far / "stackshot.toml").write_text(f'[paths]\nstore = "{far / "store"}"\nstate = "{far / "state"}"\n[session_state]\nboards = ["other"]\n')
+(far / "state/agent-keys.json").write_text(json.dumps({"keys": {"vm-far": {"vm_token": "x", "machine": "vm-four", "member": "someone-else"}}}))
+had = _cfg.CFG.get("board_create")
+_cfg.CFG["board_create"] = {"boards_dir": str(T / "boards")}
+try:
+    plain = VM.of("vm-far", now0)
+    got, err = quiet(lambda: at._owner_present_reader(now0)("vm-far"))
+finally:
+    if had is None: del _cfg.CFG["board_create"]
+    else: _cfg.CFG["board_create"] = had
+check("7 a VM of another board whose claim disagrees is not taken as away, and is still no VM without strict", plain is None and got is True, (plain, got, err))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
