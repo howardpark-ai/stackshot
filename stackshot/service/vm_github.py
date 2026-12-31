@@ -23,7 +23,7 @@ A job key is held like a delivery key, to the token route alone. What it may get
 The table holds `withheld = ["owner/name"]` (repositories no job gets: the private rule and skill repositories), `review_vm = "<VM>"` (the one VM whose jobs may hold `statuses`; optional) and one `[job.<name>]` table a job with `vm`, `vm_kind`, `private_rules_or_skills`, `key`, `addresses`, `app_dir`, `repos` and `permissions`, all of them and nothing else.
 `vm_kind` is `"writing"` or `"review"` (the review VM) and `private_rules_or_skills` is `"none"`, the row's statement that no repository of it is a private rule or skill repository; `withheld` still refuses the ones it lists.
 `addresses` are the single IP addresses the call may come from, never loopback: it is the address `web/routes/client_api.py` `_peer` gives, so behind a proxy that names no caller every job is refused.
-Whatever the table says, no job gets workflows, administration, a secrets or organization right or `checks: write`, and `statuses` is `write` for a row of `vm_kind` review on `review_vm` alone.
+A job may hold the rights of `_JOB_RIGHTS` alone, at the levels said there, and any other right is refused; `statuses` is for a row of `vm_kind` review on `review_vm` alone.
 
 Each token is asked of GitHub with the repositories and the permissions said here, and GitHub's answer is checked against them; a different answer is revoked and nothing is served. Nothing is kept: no cache, no file. No log line, answer or
 error text holds a token, the key or a text GitHub sent."""
@@ -61,6 +61,10 @@ JOB_SECONDS = 3600 + 300     # the longest a job's token may still live when it 
 _JOB_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _JOB_KEYS = frozenset({"vm", "vm_kind", "private_rules_or_skills", "key", "addresses", "app_dir", "repos", "permissions"})
 _VM_KINDS = ("writing", "review")
+_JOB_RIGHTS = {     # {right: the levels a job may hold it at}; a right not listed here is refused
+    **dict.fromkeys(("contents", "pull_requests", "issues", "actions", "actions_variables", "merge_queues", "deployments"), ("read", "write")),
+    "checks": ("read",), "metadata": ("read",), "statuses": ("write",),
+}
 _TOLD: dict[str, bool] = {}     # {alert unit: whether its last report was a failure}, so `alert_tick` reports a change once
 _GROUP_KEYS = frozenset({"machines", "app_dir", "permissions", "write", "read"})
 REPO = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*)/((?!\.{1,2}$)[A-Za-z0-9._-]+)")
@@ -295,10 +299,10 @@ def _job_grants(doc: dict[str, Any], job: str, who: str, listed: tuple[str, ...]
     if not isinstance(perms, dict) or not perms or not all(v in ("read", "write") for v in perms.values()):
         raise Failed(f'{what} permissions is a table of GitHub rights, each "read" or "write"')
     for right, level in perms.items():
-        if right in ("workflows", "administration", "members") or right.startswith("organization_") or "secret" in right or (right, level) in (("checks", "write"), ("metadata", "write")):
+        if level not in _JOB_RIGHTS.get(right, ()):
             raise Failed(f"{what} asks for a right no job may have")
-        if right == "statuses" and (level != "write" or kind != "review" or vm != doc.get("review_vm")):
-            raise Failed(f"{what}: statuses is write alone, for a job of vm_kind review on review_vm alone")
+        if right == "statuses" and (kind != "review" or vm != doc.get("review_vm")):
+            raise Failed(f"{what}: statuses is for a job of vm_kind review on review_vm alone")
     asked = {**perms, "metadata": "read"}     # GitHub gives it with any repository right, so the answer holds it
     grants: dict[str, Grant] = {}
     for repo in repos:

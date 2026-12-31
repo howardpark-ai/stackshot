@@ -58,7 +58,7 @@ JOB_CLOSED = "Refused: this call is not open to a job account's key."
 REVIEWER_ROUTES: tuple[str, ...] = ("review-verdict",)
 REVIEWER_CLOSED = "Refused: this call is not open to a reviewer's key."
 
-# /client/vm-github-tokens and /client/vm-release-autonomy are not in VM_TOKEN_ROUTES: they are for a delivery key alone (service/vm_github.py).
+# /client/vm-github-tokens and /client/vm-release-autonomy are not in VM_TOKEN_ROUTES: the first is for a delivery key or a job account's key, the second for a delivery key alone (service/vm_github.py).
 # Not listed in ROUTES on purpose: /client/vm-github-tokens. It hands out write tokens of the instance's GitHub App, and never to a member who is no admin,
 # so a key that names such a member is refused here even when it is the named one. /client/vm-release-autonomy, the same key's one read, is closed to such a member the same way.
 # Nor are /client/review-verdict and /client/review-verdicts: each is for one kind of key (service/review_verdicts.py). /review-verdicts/allow is listed: it answers the board's owner alone.

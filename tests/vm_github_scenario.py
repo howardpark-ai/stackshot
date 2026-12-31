@@ -670,6 +670,8 @@ refused_job("a job taken out of the table is off at once", 403)
 for label, change, want in (("workflows", {"permissions": {"workflows": "write"}}, 503), ("administration", {"permissions": {"administration": "read"}}, 503),
                             ("a secrets right", {"permissions": {"secrets": "read"}}, 503), ("an organization right", {"permissions": {"organization_administration": "read"}}, 503),
                             ("checks write", {"permissions": {"checks": "write"}}, 503), ("statuses read", {"permissions": {"statuses": "read"}}, 503),
+                            ("members", {"permissions": {"members": "read"}}, 503), ("metadata write", {"permissions": {"metadata": "write"}}, 503),
+                            ("a right that is not listed", {"permissions": {"environments": "read"}}, 503),
                             ("statuses on another VM", {"vm": "other-box"}, 503), ("a level that is neither", {"permissions": {"contents": "admin"}}, 503),
                             ("no rights", {"permissions": {}}, 503), ("a withheld repository", {"repos": ["acme-org/site", "Acme/Rules"]}, 503),
                             ("a repository that is no owner/name", {"repos": ["site"]}, 503), ("an unknown key", {"also": "x"}, 503),
