@@ -153,7 +153,7 @@ REPORT_TO="$(engine_py -c 'from stackshot.core import config; print(config.relea
 DEPLOY_SSH="$(engine_py -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
 fi
 # [release] review_verdicts of the releasing box's config (default off): "on" = the server is asked for its review verdicts too (tools/review_gate.py --server). Off, nothing of it runs. A config that cannot be read is on: it may only refuse more
-VERDICTS="$(engine_py -c 'from stackshot.core import config; print("on" if getattr(config, "release_review_verdicts", lambda: False)() else "")' 2>/dev/null)" || VERDICTS=on
+VERDICTS="$(cd "$ENGINE" && python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_review_verdicts", lambda: False)() else "")' 2>/dev/null)" || VERDICTS=on   # read by the engine's package: under --repo engine_py runs where there is none to import
 deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of release.toml, through tools/release_config.py. Each is off only when the file says so (ssh = "", a boolean false): a missing key and a file that cannot be read leave it on, as before the switch existed. They only switch: the host is the host file's [release] deploy_ssh
     local out
     SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
