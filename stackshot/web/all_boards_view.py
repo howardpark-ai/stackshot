@@ -12,7 +12,9 @@ the decision cards, the note box with its Confirm button and Send arrow, the Don
   3. a board that did not answer and has no earlier read is a grey section after the states, with its name and a short reason, no count and no rows.
 A board that cannot be reached, or is slow to answer, is named in a notice at the top of the list (`notice`); one with an earlier read keeps its counts and rows, and each of its sub-sections says when they are from (`_last_known`); neither is drawn while that read is only seconds old (`all_boards.Read.quiet`). While a board has no data, a sum that would read 0 is drawn as UNKNOWN.
 
-The page's two stylesheets and its script are the files ui/static/all-boards-header.css, all-boards.css and all-boards.js.
+A state drawn closed (LAZY) is sent without its rows: ui/static/lazy-rows.js fetches them when its fold opens.
+
+The page's two stylesheets and its scripts are the files ui/static/all-boards-header.css, all-boards.css, all-boards.js and lazy-rows.js.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -37,7 +39,7 @@ _BODY_CSS = "\n" + asset("all-boards.css")
 CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render_panel.py page_header)
 
 # A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
-JS = "<script>" + asset("all-boards.js").removesuffix("\n") + "</script>"
+JS = "<script>" + asset("all-boards.js").removesuffix("\n") + "</script><script>" + asset("lazy-rows.js").removesuffix("\n") + "</script>"
 
 _ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
 _KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
@@ -212,19 +214,43 @@ def off_section(rd: _ab.Read, extra: str = "") -> str:
             f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p>{extra}</section>')
 
 
+LAZY = tuple(w for w in _rows.LISTS if w in ("agents", "waiting"))      # the states drawn closed (ui/render_chrome.py opens_by_default): the page carries no row of theirs, its script asks for them (`?part=rows&list=<state>`) when the fold opens
+
+
+def state_rows(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool], when: Callable[[float], str]) -> str:
+    """What stands under one state's heading: one sub-section per board of `reads` that holds rows in this state, the board's rows as its own list drew them ('' when no board holds any)."""
+    from stackshot.web.ui import groups as _grp
+    sid = _ANCHOR[which]
+    blocks = []
+    for rd in (rd for rd in reads if rd.data is not None and rd.data["counts"][which]):
+        rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
+        inner = _last_known(rd, when) + (_kit.rows(rows) if rows else "")
+        blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
+    return "".join(blocks)
+
+
+_ID = re.compile(r'\sid="([^"]+)"')
+
+
+def _later(which: str, inner: str) -> str:
+    """The stand-in for the rows of a closed state: the words shown while they load and when they could not be, the ids inside (a link into one of them opens the fold), and a fingerprint of the rows, so that a change in them changes the page's own."""
+    from stackshot.web.ui import render_parts as _parts
+    if not inner:
+        return ""
+    return (f'<div class="lazy" data-part="{which}" data-fp="{_parts._blk_fp(inner)}" data-ids="{" ".join(_ID.findall(inner))}">'
+            f'<p class="lnote lload" role="status">{_e(_t("js.brief.loading"))}</p>'
+            f'<p class="lnote lfail" role="alert">{_e(_t("boards.rows.failed"))} <button type="button" class="b lretry">{_e(_t("js.brief.retry"))}</button></p></div>')
+
+
 def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool], when: Callable[[float], str]) -> str:
     """One state: the home page's heading (state_fold) with the count over every board of `reads` that answered, then one sub-section per board that holds rows in this state (fold_block, the scope group's markup,
     open, key `home.<section id>.<board>`), the board's rows as its own list drew them. A state no board holds anything in is its heading with the count 0 (UNKNOWN while a board has no data) and nothing under it. With one board on the page there
     is no sub-section: its rows sit under the heading."""
-    from stackshot.web.ui import groups as _grp, render_chrome as _chrome
+    from stackshot.web.ui import render_chrome as _chrome
     sid = _ANCHOR[which]
     shown = [rd for rd in reads if rd.data is not None and rd.data["counts"][which]]
-    blocks = []
-    for rd in shown:
-        rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
-        inner = _last_known(rd, when) + (_kit.rows(rows) if rows else "")
-        blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
-    return _chrome.state_fold(sid, _kit.title(_KIND[which]), _count(sum(rd.data["counts"][which] for rd in shown), reads), "".join(blocks), which)
+    inner = state_rows(which, reads, foreign_of, when)
+    return _chrome.state_fold(sid, _kit.title(_KIND[which]), _count(sum(rd.data["counts"][which] for rd in shown), reads), _later(which, inner) if which in LAZY else inner, which)
 
 
 _KEY = re.compile(r'data-key="([^"]*)"')

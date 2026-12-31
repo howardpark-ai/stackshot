@@ -318,10 +318,20 @@ def actions(markup):
 
 try:
     with _page_files.whole(TestClient(app, base_url=BOARD, raise_server_exceptions=False)) as c:
-        def req(path, who=None, **kw):
+        def sent_req(path, who=None, **kw):
             c.cookies.clear()
             if who: c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
             return c.request("GET", path, follow_redirects=False, **kw)
+
+        def req(path, who=None, **kw):
+            """`sent_req`, with the rows of the closed states put where the page's script puts them (`?part=rows`), so the checks below read the page as it looks with every fold open."""
+            r = sent_req(path, who, **kw)
+            if r.status_code == 200 and 'class="lazy"' in r.text:
+                def rows(m):
+                    return sent_req(path + ("&" if "?" in path else "?") + "part=rows&list=" + m.group(1), who, **kw).text
+                r._content = re.sub(r'<div class="lazy" data-part="([a-z]+)"(?:(?!</div>).)*</div>', rows, r.text, flags=re.S).encode()
+                r.__dict__.pop("_text", None)
+            return r
 
         def hits(*names):
             return sum(len(HITS[n]) for n in names)
@@ -367,6 +377,23 @@ try:
         check("a board that did not answer in time leaves a line: its id, the language and the seconds it took", any(re.fullmatch(r"home rows of board lag: slow \(language \w+, \d+\.\d\d s\)", ln) for ln in _slowcap.lines), _slowcap.lines)
         check("the page is 200 html and never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
         check("all boards are read at once: the slow one does not hold the page past the limit (its own limit is 3 s here; it would answer after 30 s)", took < 15.0, took)
+        # ---- the rows of the closed states are not in the page: they come by `?part=rows`, under the page's own access rules
+        sent = sent_req("/", ADA).text
+        check("the page as sent holds no row of a closed state, a stand-in for each, and the same header counts", not re.search(r'data-fold="home\.(agents-at-work|waiting-list)\.', sent) and 'data-part="agents"' in sent and 'data-part="waiting"' in sent
+              and "main blocked" not in sent and cards(sent) == cards(page), (cards(sent), cards(page)))
+        got = sent_req("/?part=rows&list=waiting", ADA)
+        check("... the rows part is that state's rows, never cached, and no page", got.status_code == 200 and got.headers["cache-control"] == "no-store" and "main blocked" in got.text and "<html" not in got.text and "main decision" not in got.text, (got.status_code, got.text[:200]))
+        one = sent_req("/?board=main&part=rows&list=waiting", ADA)
+        check("... a scoped page's part holds that board's rows alone", one.status_code == 200 and "main blocked" in one.text and "barn" not in one.text, one.text[:300])
+        dee = sent_req("/?part=rows&list=waiting", DEE).text + sent_req("/?part=rows&list=agents", DEE).text
+        check("... a member gets only the boards they are on", "barn" not in dee, dee[:300])
+        refused = [sent_req(q, ADA).status_code for q in ("/?board=hidden&part=rows&list=waiting", "/?board=nonesuch&part=rows&list=waiting", "/?part=rows&list=your-move", "/?part=rows&list=closed", "/?part=rows")]
+        check("... a board that is not theirs, or none, and a list the page does not leave out are the one 404", refused == [404] * 5, refused)
+        out = sent_req("/?part=rows&list=waiting", headers={"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"})
+        check("... signed out it is refused with no row", out.status_code == 401 and "main blocked" not in out.text, (out.status_code, out.text[:200]))
+        found = sent_req("/search?board=main&q=blocked", ADA)
+        check("search finds an item whose row the page was sent without", found.status_code == 200 and "main blocked" in re.sub(r"<[^>]+>", "", found.text), (found.status_code, found.headers.get("location")))
+
         chips = re.search(r'<nav class="bchips".*?</nav>', page, re.S).group(0)
         links = re.findall(r'<a class="bchip" href="([^"]*)"(?: aria-current="page")?>(.*?)</a>', chips)
         check("the chips are plain links: an all chip to / (the current scope), then each board in the file's order at /?board=<name>, this server's own too",
@@ -1244,7 +1271,7 @@ try:
         _members._inputs = lambda *a: (inputs_.append(threading.get_ident()), real_inputs(*a))[1]
         _mb._own = lambda n: (owns.append(n), real_own(n))[1]
         try:
-            shown = req("/", ADA)
+            shown = sent_req("/", ADA)      # the page alone: the rows parts are requests of their own
             counted(in_draw, _rows._draw)(_rows.viewer_of(ADA))
         finally:
             _view.body, _members._inputs, _mb.page, _mb._own = real_body, real_inputs, real_page, real_own

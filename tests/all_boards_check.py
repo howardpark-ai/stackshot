@@ -109,6 +109,15 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
 _mb.enabled = _mbl.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
+_page = _mb.page
+
+
+def _whole(*a, **kw):
+    """The page with the rows of its closed states in place, as the script leaves it once they are opened (tests/lazy_rows_check.py pins the fetching): what is checked here is the layout of every row."""
+    return re.sub(r'<div class="lazy" data-part="([a-z]+)"(?:(?!</div>).)*</div>', lambda m: _mb.rows_part(kw["reads"], m[1]), _page(*a, **kw), flags=re.S)
+
+
+_mb.page = _whole
 page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
 page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",))      # `/?board=main`: the same renderer, one board
 def shell_page(path, query):

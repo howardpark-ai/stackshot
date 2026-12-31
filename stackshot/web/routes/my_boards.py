@@ -308,8 +308,23 @@ async def root(request: Request) -> Response:
     reads = await _all_boards.read_all(who, frozenset(ids[n] for n in scope) if scope else None, fresh=_fresh(request), closed_rows=False, session=_signin._ui_session_of(request)) if boards else None      # the boards of the scope, read at once; a board that fails is its own grey section
     if request.query_params.get("part") == "counts":      # the cards an item's page asks for (ui/brief.py `_COUNTS_JS`), whichever board serves that page: this server is the one that can read them all
         return HTMLResponse(await run_in_threadpool(_counts, reads or []), headers=_HEADERS)
+    if request.query_params.get("part") == "rows":      # the rows of a state the page was drawn without (ui/static/lazy-rows.js): the same sign-in, boards and reads as the page, this request's own
+        which = request.query_params.get("list") or ""
+        if which not in _view.LAZY:
+            return not_found(request)
+        return HTMLResponse(await run_in_threadpool(rows_part, reads or [], which), headers=_HEADERS)
     drawn = await _timing.in_thread(page, boards, member=member, reads=reads, scope=scope)      # off the event loop: the server answers its other requests while the page is built
     return HTMLResponse(drawn, headers=_HEADERS)
+
+
+def rows_part(reads: list, which: str) -> str:
+    """The rows of the state `which`, the ones `page` leaves out for the same reads (all_boards_view.state_rows)."""
+    from stackshot.core import store as _store
+    from stackshot.web.ui import render as R
+    with _core_members.held():
+        board = _rows.kept_board() or R.Board(str(_store.STORE))
+        own = functools.cache(_own)
+        return _view.state_rows(which, reads, lambda n: not own(n), board.when)
 
 
 def _counts(reads: list) -> str:
