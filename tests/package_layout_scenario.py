@@ -14,7 +14,7 @@ The code lives in the `stackshot` package. No module has a file at the checkout'
 import ast, importlib, os, pathlib, re, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, STACK); sys.path.insert(0, SCR)
-import _scratch, _instance
+import _scratch, _instance, _tracked
 tmp = _scratch.mkdtemp(prefix="pkglayout-"); T = pathlib.Path(tmp)
 fails = []; ran = []
 def check(name, ok, detail=""):
@@ -36,7 +36,7 @@ GONE_FROM_ROOT = ("pages.py", "push.py", "config.py", "connectors.py")
 TARGET_RX = re.compile(r"""^_TARGET\s*=\s*(?P<q>["'])(?P<t>stackshot[\w.]*)(?P=q)\s*(?:#.*)?$""", re.M)
 FWD = {}      # old path (relative) -> target module
 _SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "stackshot", "tests"}
-for f in sorted(ROOT.rglob("*.py")):
+for f in (ROOT / n for n in _tracked.files(ROOT) if n.endswith(".py")):
     rel = f.relative_to(ROOT)
     if _SKIP_DIRS & set(rel.parts[:-1]): continue
     m = TARGET_RX.search(f.read_text(encoding="utf-8"))
@@ -210,7 +210,7 @@ check("... and leaves the package's own paths, a comment, a module of the packag
 SCAN_SKIP = {"tests/package_layout_scenario.py", "uv.lock"}
 SCAN_DIRS = {"stackshot", "docs", "fonts", "icons", "shared", ".git", ".venv", "__pycache__", "node_modules", ".suitemap"}
 callers, scanned = [], 0
-for p in sorted(ROOT.rglob("*")):
+for p in (ROOT / n for n in _tracked.files(ROOT)):
     rel = p.relative_to(ROOT).as_posix()
     if SCAN_DIRS & set(p.relative_to(ROOT).parts) or rel in SCAN_SKIP or not p.is_file() or p.suffix in (".png", ".svg", ".woff2", ".js", ".json", ".md", ".txt", ".lock", ".pyc"): continue
     try: text = p.read_text(encoding="utf-8")

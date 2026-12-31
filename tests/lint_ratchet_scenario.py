@@ -15,7 +15,7 @@ import yaml
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch
+import _scratch, _tracked
 tmp = _scratch.mkdtemp(prefix="lintratchet-")
 SCRIPT = os.path.join(STACK, "tools", "lint_ratchet.py")
 
@@ -113,13 +113,12 @@ check("the base tree is removed", os.listdir(scratch) == [], os.listdir(scratch)
 with open(os.path.join(STACK, "pyproject.toml"), "rb") as fh:
     listed = tomllib.load(fh)["tool"]["ruff"]["extend-include"]
 scripts = []
-for dirpath, dirs, names in os.walk(STACK):
-    dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
-    for n in names:
-        path = os.path.join(dirpath, n)
-        if n.endswith((".py", ".pyi")) or os.path.islink(path) or not os.path.isfile(path): continue
-        with open(path, "rb") as fh: first = fh.readline(200)
-        if first.startswith(b"#!") and (b"python" in first or b"uv run" in first): scripts.append(os.path.relpath(path, STACK))
+for name in _tracked.files(STACK):
+    if any(d.startswith(".") or d == "node_modules" for d in name.split("/")[:-1]): continue
+    path = os.path.join(STACK, name)
+    if name.endswith((".py", ".pyi")) or os.path.islink(path): continue
+    with open(path, "rb") as fh: first = fh.readline(200)
+    if first.startswith(b"#!") and (b"python" in first or b"uv run" in first): scripts.append(name)
 check("every Python script with no .py suffix is linted", sorted(scripts) == sorted(listed), (scripts, listed))
 
 # the workflow step: run its shell in a shallow checkout of a fixture origin, with a stand-in `uv` that records the base it was given
