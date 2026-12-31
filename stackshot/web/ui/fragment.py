@@ -255,6 +255,8 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     from stackshot.web.ui import brief_assets as _brief      # at the call: its module reads this package
     # the panel's width script is the page's one script in <head> the panel needs: without window.ssBW the fragment's handle binds nothing
     parts = [_brief.HEAD.removeprefix("<script>").removesuffix("</script>")] if _brief.HEAD in head else []
+    if _js.PULL_JS in head:      # window.ssPull: it reads the wrapper's data-url itself
+        parts.append(shell_safe(_js.PULL_JS.removeprefix("<script>").removesuffix("</script>")))
 
     def part(mo):
         js = shell_safe(mo.group(1))

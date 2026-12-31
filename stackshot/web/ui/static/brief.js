@@ -24,7 +24,7 @@ if(v&&v.charAt(0)==='/'&&v.charAt(1)!=='/'&&v!==b&&v.indexOf(b+'/')!==0&&v.index
 @FIT@
 function load(url){var c=window.AbortController?new AbortController():null,t=c?setTimeout(function(){c.abort()},15000):0;
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
-.then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
+.then(function(r){if(!r.ok)throw r.status;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
 // ---- the rows of every list this page draws: one selector for them all (the home's lists, the Closed page's New and Last 14 days, this board's rows and another's). A row opens the panel when its title link is one keyOf reads
 var ROW='li.irow';
 function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h),x=a&&ADDR.exec(h),b=li&&li.getAttribute('data-bd')||'';      // this board's own address only: a row of another board stays a link, unless this page placed it (data-bd, all_boards_view.place), whose link must name that board
@@ -47,7 +47,7 @@ function sync(f){if(window.ssCards&&drawn(f))ssCards.sync(f)}
 function entry(k){return D[k]||(D[k]={})}
 // what no longer fits the box is set aside, never dropped: the note is held, the pick is named
 function stash(d){if(d.t){d.h=d.h&&d.h!==d.t?d.h+'\n\n'+d.t:d.t;d.t=''}if(d.c){d.x=d.l||d.c;d.c=''}d.f=''}
-function holds(d){return !!(d.c||d.t||d.h||d.x||d.e||d.s)}
+function holds(d){return !!(d.c||d.t||d.h||d.x||d.e||d.s||d.p)}
 function read(){try{var v=JSON.parse(sessionStorage.getItem(STORE)||'{}');return v&&typeof v==='object'?v:{}}catch(e){return null}}
 function save(){Object.keys(D).forEach(function(k){if(!holds(D[k]))delete D[k]});
 if(stored)try{if(Object.keys(D).length)sessionStorage.setItem(STORE,JSON.stringify(D));else sessionStorage.removeItem(STORE)}catch(e){stored=false}
@@ -72,17 +72,17 @@ var p=chosen(f);f._was=p?p.value:'';sync(f)}
 function words(d,f){var o=[];if(d&&d.e)o.push(d.e);if(d&&d.x)o.push(SST(f&&f.matches('[data-cards]')?'js.brief.repick':'js.brief.pick_gone',{what:d.x}));return o}
 function tellIn(box,k,lines){box.textContent=lines.join(' ')+' ';var b=btn('b bdismiss',SST('js.brief.dismiss'));b.setAttribute('data-dismiss',k);box.appendChild(b)}
 // what the brief says about the open item's draft: under Send where there is a box, else at the top, with the note that fits no box
-function notes(){var art=cur&&$('article.bitem',V);if(!art)return;var k=cur.k,f=form(art),d=D[k],E=f&&$('.aerr',f),lines=words(d,f),sig=JSON.stringify([!!f,lines,d&&d.h||'']);
+function notes(){var art=cur&&$('article.bitem',V);if(!art)return;var k=cur.k,f=form(art),d=D[k],E=f&&$('.aerr',f),lines=words(d,f),sig=JSON.stringify([!!f,lines,d&&d.h||'',d&&d.p?[d.w,d.n]:0]);
 if(art._said===sig)return;art._said=sig;var old=$('.bheld',art);if(old)old.remove();
 if(E){if(lines.length)tellIn(E,k,lines);else E.textContent='';E.hidden=!lines.length}
-if(!d||!(d.h||(!E&&lines.length)))return;var box=el('div','bheld');
+if(!d||!(d.h||d.p||(!E&&lines.length)))return;var box=el('div','bheld');
 if(!E&&lines.length){var p=el('p','isent warn');p.setAttribute('role','alert');tellIn(p,k,lines);box.appendChild(p)}
-if(d.h){var dr=el('div','draft'),head=el('div','dhead'),pre=el('pre');head.appendChild(el('b','dlab',SST('js.brief.unsent')));head.appendChild(btn('b copy',SST('js.copy')));
+if(d.p&&window.ssHeld)box.appendChild(window.ssHeld(k,d,!!f));else if(d.h){var dr=el('div','draft'),head=el('div','dhead'),pre=el('pre');head.appendChild(el('b','dlab',SST('js.brief.unsent')));head.appendChild(btn('b copy',SST('js.copy')));
 if(f){var u=btn('b buse',SST('js.brief.use_held'));u.setAttribute('data-use',k);head.appendChild(u)}
 var x=btn('b bdrop',SST('js.brief.discard'));x.setAttribute('data-discard',k);head.appendChild(x);pre.appendChild(el('code','',d.h));dr.appendChild(head);dr.appendChild(pre);box.appendChild(dr)}
 var body=$('.bbody',art),s=$('.bsent',body);body.insertBefore(box,s?s.nextSibling:body.firstChild)}
 function rowNote(k){var li=rowFor(k);if(!li)return;var d=D[k];if(d&&d.x&&!rowForm(li)){delete d.x;save()}      // a pick set aside for a row that asks nothing now: the item moved on, there is nothing to pick again
-var lines=words(d,rowForm(li));if(d&&d.h)lines.push(SST('js.brief.held_row'));var p=$('.bnote',li),sig=lines.join(' ');
+var lines=words(d,rowForm(li));if(d&&d.h&&!d.p)lines.push(SST('js.brief.held_row'));var p=$('.bnote',li),sig=lines.join(' ');
 if(!sig){if(p)p.remove();return}
 if(!p){p=el('p','isent warn bnote');p.setAttribute('role','status');li.appendChild(p)}
 if(p._said!==sig){p._said=sig;tellIn(p,k,lines)}}
@@ -163,10 +163,10 @@ var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
-function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
+function render(a,keep,live){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
 [].slice.call(V.children).forEach(function(c){if(!c.classList.contains('bback'))c.remove()});V.appendChild(n);var h=!P&&$('h2.ir-top',n);if(h){var h1=el('h1',h.className);while(h.firstChild)h1.appendChild(h.firstChild);h.parentNode.replaceChild(h1,h)}cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
-put(k,f,true);if(f)sync(f);
+if(live&&f){f.parentNode.replaceChild(live,f);f=live}put(k,f,f!==live);if(f)sync(f);      // live: the box a pull keeps (ui/static/pull.js), the same question's
 if(cur.sent){n.classList.add('justsent');var s=$('.bsent',n),into=$('.bbody',n);if(!s){s=cur.sent.cloneNode(true);into.insertBefore(s,into.firstChild)}nextButton(s)}
 lockAll();notes();var r=rowForm(rowFor(k));if(r&&D[k])put(k,r,false);rowNote(k);
 $('.bbody',n).scrollTop=y;if(had&&!P.contains(document.activeElement))P.focus({preventScroll:true});
@@ -216,6 +216,13 @@ if(sk&&si&&D[si]){var d0=D[si];delete d0.s;if(noticeOf(sk,0)==='ok'){d0.t='';d0.
 function lost(){var now=Date.now();Object.keys(D).forEach(function(k){var d=D[k];if(d.s&&!SENDING[k]){if(now-d.s<300000)d.e=SST('js.brief.was_sending');delete d.s}});save()}
 lost();
 window.ssSettle=settle;      // set on the full brief page too, which returns below: a reply to a page since left goes to the newest script (answered, send)
+// what a pull reads and keeps of this script's (ui/static/pull.js): the draft store, where an item stands on the page, and the open item read again
+window.ssHooks={left:left,store:{all:function(){return D},save:save},at:rowFor,keyFor:function(f){var li=f.closest(ROW);return li?keyOf(li):cur&&V.contains(f)?cur.k:''},
+box:function(k){return cur&&cur.k===k?boxForm():rowForm(rowFor(k))},openKey:function(){return cur?cur.k:''},sending:function(){return Object.keys(SENDING).length>0},turn:function(){return cur?cur.k+':'+cur.n:''},
+redraw:function(){var a=cur&&$('article.bitem',V);if(a){a._said=null;notes()}},
+panel:function(){var me=cur;if(!me)return null;return load(page(me.k)+'/brief').then(function(a){var n=document.importNode(a,true);under(n,me.k);
+return{k:me.k,form:form(n),get box(){return cur===me?boxForm():null},put:function(live){if(cur!==me)return;me.n++;me.asked=0;render(n,true,live)}}},function(e){if(e!==404)throw e;      // the item is gone: the panel stays on it, and a box whose words the pull set aside gives way to the note
+return{k:me.k,form:null,get box(){return cur===me?boxForm():null},put:function(){var f=cur===me&&D[me.k]&&D[me.k].p?boxForm():null;if(!f)return;f.remove();$('article.bitem',V)._said=null;notes()}}})}};
 if(!P){var art=$('article.bitem',FULL);if(art){cur={k:art.getAttribute('data-key'),fp:art.getAttribute('data-fp')||'',sent:null,sentFp:'',n:0};var first=form(art);
 put(cur.k,first,true);if(first)sync(first);lockAll();notes()}
 if(/[?&]sent=/.test(location.search)&&history.replaceState)history.replaceState(history.state,'',location.pathname);

@@ -52,6 +52,8 @@ _APP_HEAD = _SST_HEAD + ('<link rel="manifest" href="/manifest.webmanifest" cros
              "document.addEventListener('submit',function(ev){var f=ev.target;if(ev.defaultPrevented||!app()||!f||!f.getAttribute||String(f.getAttribute('target')).toLowerCase()!=='_blank'||String(f.getAttribute('method')).toLowerCase()!=='get')return;"
              "var u;try{u=new URL(f.getAttribute('action')||location.href,location.href)}catch(e){return}if(u.origin!==location.origin)return;"
              "u.search=new URLSearchParams(new FormData(f)).toString();ev.preventDefault();location.assign(u.href)})})();</script>")
+PULL_JS = "<script>" + asset("pull.js").removesuffix("\n").replace("@ROOT@", PREFIX) + "</script>"      # window.ssPull(), on every page: the page read and drawn again in place (a fragment takes it as one of its parts, ui/fragment.py)
+_APP_HEAD += PULL_JS
 _APP_HEAD += _ct.HEAD   # the color tool's library (once per page) and the script that applies the stored look, in the head of every page after the theme script, before the page's own style
 _RELOAD_JS = ("<script>document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#reload'):null;"
               "if(b)location.reload()})</script>")

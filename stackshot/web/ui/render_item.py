@@ -597,7 +597,7 @@ class ItemMixin:
         step_here = bool(his and not asked and _ip.step_block(r)) and (not member or _steps.takes_part(m, member))
         if step_here and answer:       # a your-step item: the step, directly under the state line, then the note box with its arrow and the Done chip
             sb_html = (f'<div class="iask istep"><b>{_t("item.your_step")}</b><div class="istepbody">{self.your_step_html(r, member=member, about=parts is None)}</div></div>'
-                       f'<form class="ianswer" data-step method="post" action="{e(answer["action"])}"><input type="hidden" name="token" value="{e(answer["token"])}">'
+                       f'<form class="ianswer" data-step method="post" action="{e(answer["action"])}" data-of="{self.step_mark(r, member)}"><input type="hidden" name="token" value="{e(answer["token"])}">'
                        f'<label class="avh" for="atext">{_t("home.step_note_aria")}</label>'
                        + _abox(f'<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
                                f'<div class="abtns">{self.where_tip(r, answer, parts is not None)}{_send_btn("note", " data-needs-text")}</div>') +

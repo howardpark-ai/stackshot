@@ -26,7 +26,7 @@ from stackshot.service import landed as _ldsvc
 from stackshot.projects import projects as _prj
 from stackshot.web.i18n import t as _t
 from stackshot.web import page_title as _pt
-from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _named_only, _ref_field
+from stackshot.web.ui.render_parts import _ACT_WORD, _AGE_LABEL, _RELEASE_AGE_LABEL, _card_order, _cards_html, _fp, _named_only, _ref_field
 from stackshot.core import timing as _timing
 from stackshot.core.instance import NAME as _NAME
 from stackshot.model.answer_code import AnswerKind
@@ -360,6 +360,10 @@ class HomeMixin:
         texts = [" ".join(t for t in (_sc.split_spans(x.text)[0] for x in it.all()) if t) for it in items]
         at = ([i for i, t in enumerate(texts) if _draft.names_text(t)] or [i for i, cs in enumerate(cmds) if not cs] or [len(items) - 1])[-1]
         return {at: draft(texts[at])}
+    def step_mark(self, r, member=""):
+        """A short fingerprint of the step a step form is drawn under, so a pull (ui/static/pull.js) does not carry a note about one step into the box of another."""
+        with _words.as_written():
+            return _fp(self.your_step_html(r, member=member, about=False))
     def your_step_html(self, r, home=False, member="", about=True):
         """The inside of the Your step block, for the item page and the home row alike: his open steps as one numbered list (step_nexts_html), each said once, each command in its own box with Copy,
         the item's draft (the text to paste) inside the step that uses it. The one-line summary is not drawn beside them (it stays in the tab title and the Slack notice). An item with no step of his on
@@ -482,7 +486,7 @@ class HomeMixin:
         script to show with a token, as the decision rows' forms are. The step is drawn as the item page's Your step block draws it (your_step_html): his open steps, numbered, each command with its Copy box. None for any other item.
         Drawn for `member` on a board of several members: only for a member with a part in the step (steps.takes_part), and none while a question asked of another member stands beside it (member_gates.held_for)."""
         if open_ask(r) or not _ip.step_block(r) or (member and (not _steps.takes_part(r["metadata"], member) or _mgates.held_for(r["metadata"]) not in ("", member))): return None
-        form = (f'<form class="hanswer hstep" data-step method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}"><input type="hidden" name="token" value=""><input type="hidden" name="back" value="">'
+        form = (f'<form class="hanswer hstep" data-step method="post" action="{esc(id_href(r["gid"]))}/answer" data-gid="{esc(r["gid"])}" data-of="{self.step_mark(r, member)}"><input type="hidden" name="token" value=""><input type="hidden" name="back" value="">'
                 + _abox(f'<textarea id="astep-{esc(r["gid"])}" name="text" rows="1" maxlength="4000" aria-label="{esc(_t("home.step_note_aria"))}"></textarea>',
                         f'<div class="abtns">{_send_btn("note", " data-needs-text disabled")}</div>') +
                 f'<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"], True) + '</form>')
