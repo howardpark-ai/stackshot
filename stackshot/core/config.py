@@ -103,7 +103,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "consent",               # the days from which the consent rules apply
     "session_state",         # the boards whose agents VM may report its sessions' state (service/session_state.py)
 )
-BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts", "release_state")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -1340,6 +1340,8 @@ REVIEW_VERDICTS_KEY: Setting[Any] = Setting("review_verdicts", "key", "", _as_is
 REVIEW_VERDICTS_REPOS: Setting[Any] = Setting("review_verdicts", "repos", [], _as_is)      # the repositories where only the server's verdicts count
 REVIEW_VERDICTS_ALERT_TO: Setting[Any] = Setting("review_verdicts", "alert_to", "", _as_is)
 REVIEW_KEY_SUFFIX = "-verdict"      # a client name that ends so is a reviewer's key, held to its own route (web/delivery_gate.py)
+RELEASE_STATE_KEY: Setting[Any] = Setting("release_state", "key", "", _as_is)      # the deployer's client name; judged by service/release_state.py
+DEPLOYER_KEY_SUFFIX = "-deployer"      # a client name that ends so is a deployer's key, held to its own route (web/delivery_gate.py)
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
@@ -1431,6 +1433,7 @@ FRONT_REQUEST_ITEM_SENDERS: Setting[Any] = Setting("front", "request_item_sender
 WEB_PATH_PREFIX: Setting[Any] = Setting("web", "path_prefix", "", _as_is)
 WEB_LEGACY_REDIRECTS = Setting("web", "legacy_redirects", True, _switch)
 WEB_CLIENT_API_UNDER_NAME = Setting("web", "client_api_under_name", False, _true)
+WEB_PAGE_TOKEN: Setting[Any] = Setting("web", "page_token", "", _as_is)
 PAGES_DIRS: Setting[Any] = Setting("pages", "dirs", ["projects"], _as_is)
 PAGES_FLAVOR: Setting[Any] = Setting("pages", "flavor", "plain", _as_is)
 PAGES_TEMPLATE_PAGE: Setting[Any] = Setting("pages", "template_page", "", _as_is)
@@ -1474,7 +1477,7 @@ SETTINGS: tuple[Setting[Any], ...] = (RUNNER_PROCESS, WAIT_GUARD_ENABLED, WAIT_G
                                       REGISTRY_DB_HOST, REGISTRY_DB_PASSWORD_FILE, REGISTRY_DB_PORT, REGISTRY_DB_NAME, REGISTRY_DB_USER, REGISTRY_DB_CONNECT_TIMEOUT, REGISTRY_DB_CACHE,
                                       RELEASED_REPOS, RELEASED_LAST_GOOD, FRONT_AGENT, FRONT_RESULT_TURN_AGENTS,
                                       FRONT_RESULT_TURN_HOURS, FRONT_RESULT_TURN_CAP, FRONT_TURN_SENDERS, FRONT_TURN_SENDER_CAP, FRONT_TO_BACKGROUND_SENDERS, FRONT_REQUEST_STAND_IN_PAGE,
-                                      FRONT_REQUEST_ITEM_SENDERS, WEB_PATH_PREFIX, WEB_LEGACY_REDIRECTS, WEB_CLIENT_API_UNDER_NAME, PAGES_DIRS, PAGES_FLAVOR, PAGES_TEMPLATE_PAGE,
+                                      FRONT_REQUEST_ITEM_SENDERS, WEB_PATH_PREFIX, WEB_LEGACY_REDIRECTS, WEB_CLIENT_API_UNDER_NAME, WEB_PAGE_TOKEN, PAGES_DIRS, PAGES_FLAVOR, PAGES_TEMPLATE_PAGE,
                                       PAGES_RULES_LINE, PAGES_TIMELINE_SOURCE, PAGES_COPY_PROJECT_LINES, PAGES_MIRROR_SOURCE, PAGES_MIRROR_CHECKOUT, PAGES_MIRROR_BRANCH)
 RETIRED_KEYS = (("runner", "enabled"),       # in a declared table, no longer read: told so by a note of its own,
                 ("idle", "hours"), ("idle", "stuck_to"), ("machines_panel", "ssh_hosts"),
@@ -1704,6 +1707,13 @@ def web_client_api_under_name() -> bool:
     """[web] client_api_under_name (default false): with a path prefix on, the board's client API is served at /<name>/client/... too, each route behind the token check it has at the root (web/app.py
     BoardAddress). For a board whose own machines reach it at its name because the root /client goes to another board. Only the TOML boolean true opens it. Read live."""
     return WEB_CLIENT_API_UNDER_NAME.value()
+
+
+def web_page_token() -> str:
+    """[web] page_token (default ""): the name in this board's clients file of the one token a page on another server presents at the board's own name (web/member_reach.py `PAGE_TOKEN_ROUTES`,
+    web/app.py BoardAddress). "" unless [web] client_api_under_name is true as well. Read live."""
+    name = WEB_PAGE_TOKEN.value()
+    return name.strip() if isinstance(name, str) and web_client_api_under_name() else ""
 
 
 def vm_token_held(machine: str, cfg: dict[str, Any] | None = None) -> bool:

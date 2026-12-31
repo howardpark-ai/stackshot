@@ -5,6 +5,7 @@ checkout = "@CHECKOUT@"             # the checkout the server runs from, that ac
 config = "@CONFIG@"                 # that account's STACKSHOT_CONFIG
 repo_url = "https://github.com/howardpark-ai/stackshot.git"
 token_file = "/etc/stackshot-deploy/token"     # a GitHub token that only reads, mode 0600; an empty file = the public repository is read without one
+# record_key_file = "/etc/stackshot-deploy/record-key"   # the deployer's key, mode 0600: it writes the release state a VM reads; without it nothing is deployed
 board_url = ""                      # the public address, checked after a deploy
 alarm_to = []                       # the two recipients of an alarm (project keys or session names)
 # alarm_cmd = ""                    # a way to tell that needs no board server; run as the server account

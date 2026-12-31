@@ -17,14 +17,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from fastmcp.exceptions import ToolError
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, PlainTextResponse, Response
 
 from stackshot.core import store as _store
 from stackshot.core import timing as _timing
 from stackshot.github import ghsync as _gh
+from stackshot.model.ids import _norm_id
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _canvas_page
+from stackshot.service import request_item as _request_item
+from stackshot.service import store as _svcstore
 from stackshot.service import translate as _translate
 from stackshot.web import live as _live
 from stackshot.web import i18n as _i18n
@@ -81,10 +85,20 @@ def in_language(data: bytes, number: int, entry: dict[str, Any], lang: str) -> b
     return data if ko is None else ko.encode("utf-8")
 
 
-def client_payload(number: str, locale: str = "en") -> tuple[int, dict[str, Any]]:
+def _shown_to(item_id: Any, viewer: str) -> bool:
+    """Whether the item a canvas names is there and is `viewer`'s, alone or with others."""
+    if not item_id:
+        return False
+    try:
+        return _request_item.shown_to(_svcstore._load(_norm_id(item_id)), viewer)
+    except (ToolError, OSError, ValueError):
+        return False
+
+
+def client_payload(number: str, locale: str = "en", viewer: str = "") -> tuple[int, dict[str, Any]]:
     """`GET /client/canvases/{n}` (routes/client_api.py): the current page of one canvas for a client caller, read only. (status, JSON body): 200 `{number, title, html}` (`locale` ko: the Korean title and page where the translator has them, the English where not), `html` the page as the raw address serves it (`_with_defaults`: the stored
     bytes with the base theme, link color and tooltip where the page needs them; an invalid byte read as U+FFFD, no decision block); 404 for a number that is no canvas number, a canvas the store lacks or one with no current page yet; 500 for a record
-    or page file the store holds and cannot read. The page is the author's own markup: the caller draws it in a sandboxed frame without allow-same-origin, as the board's shell does."""
+    or page file the store holds and cannot read. With a `viewer` (a member's name) a canvas that names no item of theirs (request_item.shown_to) is answered as one the store lacks. The page is the author's own markup: the caller draws it in a sandboxed frame without allow-same-origin, as the board's shell does."""
     n = str(number or "").strip()
     if not re.fullmatch(_canvas.NUMBER, n):
         return 404, {"error": f"no canvas {n[:80]!r}: a canvas is a number"}
@@ -94,7 +108,7 @@ def client_payload(number: str, locale: str = "en") -> tuple[int, dict[str, Any]
         data = None if entry is None else _canvas.page(int(n), entry)
     except (_canvas.Unreadable, OSError) as e:
         return 500, {"error": f"canvas {n} cannot be read: {e.__class__.__name__}"}
-    if rec is None or entry is None or data is None:
+    if rec is None or entry is None or data is None or viewer and not any(_shown_to(g, viewer) for g in (rec["item"], *(rec.get("also") or []))):
         return 404, {"error": f"no canvas {n}: the store has none, or it has no current page"}
     said = locale in _translate.LANGS
     return 200, {"number": int(n), "title": _translate.canvas_title(int(n), rec["title"], locale) if said else rec["title"],

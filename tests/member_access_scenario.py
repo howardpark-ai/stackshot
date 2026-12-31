@@ -21,6 +21,7 @@ ROUTES = (("GET", "/client/{what}", "/client/whoami", None), ("GET", "/client/{w
           ("GET", "/client/colors/combos", "/client/colors/combos", None), ("POST", "/client/colors/combos", "/client/colors/combos", {}),
           ("POST", "/client/colors/combos/delete", "/client/colors/combos/delete", {}),
           ("POST", "/client/vm-github-tokens", "/client/vm-github-tokens", {}), ("POST", "/client/vm-release-autonomy", "/client/vm-release-autonomy", {}),
+          ("POST", "/client/release-state", "/client/release-state", {}), ("POST", "/client/vm-release-state", "/client/vm-release-state", {}),
           ("POST", "/client/review-verdict", "/client/review-verdict", {}), ("POST", "/client/review-verdicts", "/client/review-verdicts", {}))
 
 

@@ -62,8 +62,8 @@ serves it.
     tok = open(client.mint("box-far")).read().strip(); H = {"Authorization": "Bearer " + tok}
     from starlette.testclient import TestClient
     seen_threads = []; _real = _rt_client._rt_canvas.client_payload
-    def spy(n, locale="en"):
-        seen_threads.append(threading.current_thread().name); return _real(n, locale)
+    def spy(n, locale="en", *rest):
+        seen_threads.append(threading.current_thread().name); return _real(n, locale, *rest)
     _rt_client._rt_canvas.client_payload = spy
     app = server.mcp.http_app()
     try:
@@ -183,8 +183,8 @@ other read; the answer is no-store JSON, made in a worker thread; a read-only st
     tok = open(client.mint("box-far")).read().strip(); H = {"Authorization": "Bearer " + tok}
     from starlette.testclient import TestClient
     seen_threads = []; _real = _rt_client._client_item.payload
-    def spy(key, locale="en"):
-        seen_threads.append(threading.current_thread().name); return _real(key, locale)
+    def spy(key, locale="en", *rest):
+        seen_threads.append(threading.current_thread().name); return _real(key, locale, *rest)
     _rt_client._client_item.payload = spy
     app = server.mcp.http_app()
     FIELDS = ["key", "title", "state", "mover", "needs", "ask", "ask_ref", "step", "brief", "description", "options", "work", "answers", "timeline", "canvases", "updated"]
