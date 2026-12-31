@@ -26,7 +26,7 @@ small label fill, text and outline), five presets, and saved combinations, in TH
 import json, logging, math, os, pathlib, re, shutil, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
-import _scratch, _instance, _env, _no_units, _colors as C
+import _scratch, _instance, _env, _no_units, _tracked, _colors as C
 
 _no_units.stub()      # the pages it renders ask systemd which releases run
 
@@ -615,20 +615,21 @@ skip_dirs = {"__pycache__", "node_modules", "screenshots"}      # and every fold
 def stale_in(top, skip_self=True):
     """The files of a tree that name the retired feature: sources, tests and documents; a dot-folder and a generated record are not walked."""
     out = []
-    for root, dirs, files in os.walk(top):
-        dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".")]
-        for f in files:
-            if f.endswith((".py", ".md", ".js", ".sh", ".toml", ".html", ".yml", ".json")) and not (skip_self and f == "color_trial_scenario.py"):
-                pth = os.path.join(root, f)
-                if os.path.getsize(pth) > 3_000_000: continue
-                try: txt = pathlib.Path(pth).read_text(encoding="utf-8")
-                except UnicodeDecodeError: continue
-                hit = [w for w in OLD if w in txt]
-                if hit: out.append((os.path.relpath(pth, top), hit))
+    for name in _tracked.files(top):
+        *dirs, f = name.split("/")
+        if any(d in skip_dirs or d.startswith(".") for d in dirs): continue
+        if f.endswith((".py", ".md", ".js", ".sh", ".toml", ".html", ".yml", ".json")) and not (skip_self and f == "color_trial_scenario.py"):
+            pth = os.path.join(top, name)
+            if os.path.getsize(pth) > 3_000_000: continue
+            try: txt = pathlib.Path(pth).read_text(encoding="utf-8")
+            except UnicodeDecodeError: continue
+            hit = [w for w in OLD if w in txt]
+            if hit: out.append((name, hit))
     return out
 stale = stale_in(STACK)
 probe = T / "stale_probe"; (probe / ".suitemap").mkdir(parents=True); (probe / "src").mkdir()
 (probe / ".suitemap" / "map.json").write_text('{"m": ["retiredsample", "strip_sample_button"]}', encoding="utf-8"); (probe / "src" / "old.py").write_text("import retiredsample\n", encoding="utf-8"); (probe / "src" / "new.py").write_text("import colortool\n", encoding="utf-8")
+for a in (["init", "-q"], ["add", "-A", "-f"]): subprocess.run(["git", "-C", str(probe), *a], check=True, capture_output=True)      # the scan reads tracked files
 check("the scan walks real sources only: a dot-folder such as a CI run's .suitemap that holds the old module names is skipped, a source file that names them is found, one that does not is not", [x[0] for x in stale_in(probe)] == [os.path.join("src", "old.py")], stale_in(probe))
 check("no source, test or document names the retired temporary feature (its markers, its module, its global, its ids and classes, its removal notes)", not stale, stale[:6])
 

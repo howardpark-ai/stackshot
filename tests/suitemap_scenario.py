@@ -10,7 +10,7 @@ that opened it, the harness all; and the audit reports a suite the earlier map s
     tests/run-suite suitemap        → exit 0 / 1"""
 import importlib.util, json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, textwrap, time
 SCR = os.path.dirname(os.path.abspath(__file__))
-import _scratch
+import _scratch, _tracked as _repo
 tmp = _scratch.mkdtemp(prefix="suitemaptest-"); T = pathlib.Path(tmp)
 R = T / "repo"
 fails = []; ran = []
@@ -2869,18 +2869,17 @@ def doc_uses(files):
     return out
 CK = os.path.dirname(SCR)
 scan, scan_bad = {}, []
-for dp_, dirs_, names_ in os.walk(CK):
-    dirs_[:] = sorted(d_ for d_ in dirs_ if not d_.startswith(".") and d_ not in ("__pycache__", "node_modules"))
-    for nm_ in sorted(names_):
-        fp_ = os.path.join(dp_, nm_)
-        try:
-            with open(fp_, "rb") as fh_:
-                head_ = fh_.read(200)
-            if nm_.endswith(".py") or (head_.startswith(b"#!") and b"python" in head_.split(b"\n")[0]):
-                scan[os.path.relpath(fp_, CK)] = open(fp_, encoding="utf-8").read()
-                doc_forms(scan[os.path.relpath(fp_, CK)])
-        except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
-            scan_bad.append(os.path.relpath(fp_, CK))
+for rel_ in _repo.files(CK):
+    if any(d_.startswith(".") or d_ in ("__pycache__", "node_modules") for d_ in rel_.split("/")[:-1]): continue
+    fp_ = os.path.join(CK, rel_)
+    try:
+        with open(fp_, "rb") as fh_:
+            head_ = fh_.read(200)
+        if rel_.endswith(".py") or (head_.startswith(b"#!") and b"python" in head_.split(b"\n")[0]):
+            scan[rel_] = open(fp_, encoding="utf-8").read()
+            doc_forms(scan[rel_])
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        scan_bad.append(rel_)
 drift = doc_uses(scan)
 check("TRIPWIRE every Python file of the checkout can be read and parsed (an unreadable one is a use nobody looked at)", not scan_bad, scan_bad)
 check("TRIPWIRE the use of every form that reads or registers a docstring is the pinned number on the allow list (DOCUSE_ALLOW): a changed count "

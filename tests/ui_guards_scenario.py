@@ -94,6 +94,7 @@ Covers:
 import base64, json, logging, os, pathlib, re, subprocess, sys, time, urllib.parse
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
+import _tracked
 PARTS = ("dark_default", "button_set", "rows_background", "orange", "archive_fold_view", "home_step")
 
 def _setup(prefix, *, owner=False, audit=False, rules=False, board=None, extra_dirs=()):
@@ -592,13 +593,12 @@ def part_orange():
     SKIP_EXT = {".png", ".ico", ".woff", ".woff2", ".ttf", ".jpg", ".jpeg", ".gif", ".webp", ".lock", ".pyc"}
     SKIP_FILES = {"shared/colortool.js", "CHANGELOG.md"}      # the shared color tool holds the presets to try; the changelog is prose whose PR numbers (#641, #742) read as three-digit hex colours
     def sources():
-        for root, dirs, files in os.walk(STACK):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-            for f in files:
-                p = pathlib.Path(root, f)
-                if p.suffix in SKIP_EXT or p.stat().st_size > 3_000_000 or p.relative_to(STACK).as_posix() in SKIP_FILES: continue
-                try: yield str(p.relative_to(STACK)), p.read_text(encoding="utf-8")
-                except UnicodeDecodeError: continue
+        for name in _tracked.files(STACK):
+            if SKIP_DIRS & set(name.split("/")[:-1]): continue
+            p = pathlib.Path(STACK, name)
+            if p.suffix in SKIP_EXT or p.stat().st_size > 3_000_000 or name in SKIP_FILES: continue
+            try: yield name, p.read_text(encoding="utf-8")
+            except UnicodeDecodeError: continue
     DATA_URI = re.compile(r"data:image/svg\+xml(;base64)?,([A-Za-z0-9+/=%._~\-]+)")
     def decoded_icons(text):
         out = []

@@ -6,6 +6,7 @@ A module that moves changes its path here and in no behavior suite.
 
     tests/run-suite importer_rules  -> exit 0 / 1"""
 import ast, re, sys
+import _tracked
 from _import_graph import STACK, parse, modules, imports, imports_any, used, taken_from, names_file, literals, reads_off_loaded, process_calls, defined, strings, calls, span, mentions
 fails = []; ran = []
 def check(name, ok, detail=""):
@@ -234,7 +235,7 @@ planted(names_shadow, "stackshot/service/fake.py", "open(f'{x}/shadow.jsonl', 'a
 
 # ---- the tool's limit file and sign-in state: no code of this repo reads them. When one does, it must compare lane words by lanes.code, and this rule is edited with it
 def names_lane_state(tree, path): return sorted(s for s in literals(tree) if re.search(r"lane-signin|salamander-limit|limit_file|\.seen$", s))
-repo = [f.relative_to(STACK).as_posix() for f in STACK.rglob("*.py") if not {".git", ".claude", ".venv", "tests", "__pycache__"} & set(f.relative_to(STACK).parts)]
+repo = [n for n in _tracked.files(STACK) if n.endswith(".py") and not {".claude", "tests"} & set(n.split("/"))]
 got = [(rel, s) for rel in sorted(repo) for s in names_lane_state(*graph(rel))]
 check("no code of the repo names the limit file or the sign-in state", len(repo) > 20 and not got, (len(repo), got))
 planted(names_lane_state, "stackshot/service/fake.py", "p = f'{x}/lane-signin.json'", "d['limit_file']", "p = base + '.seen'")
