@@ -45,7 +45,7 @@ The item's [brief](board-ui.md) (the panel on home and `/items/<key>/brief`) and
 
 ## What keeps a page apart from the board
 
-A canvas is a page somebody else wrote, served from the board's address. It may run its own script; it must not read or change the board.
+A canvas is a page somebody else wrote, served from the board's address. It may run its own script; it must not read or change the board. A [page a VM-held key wrote](#a-page-a-vm-held-key-wrote) runs no script at all.
 
 - The frame is `<iframe sandbox="allow-scripts">`: the page gets an opaque origin, so it has no cookie, no storage and no way to read the shell, and it cannot send a form, open a window or move the shell's window. The shell listens to no message from it.
 - Every answer under `/canvas/` and `/mockup` (not the list at `/canvas` itself) gets its headers from one wrapper in front of every route and its sign-in guard, by the path's prefix, so a redirect, a 401, a 404, a 405, a 500 and the standby's 503 have them too. Each has `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
@@ -64,6 +64,17 @@ counter                 the highest number ever given here
 ```
 
 Each file is written whole to a temporary file and renamed into place, bytes before the record that names them. Nothing is deleted: bytes a record no longer names stay on disk. An item is optional. One page is at most 5 MiB; the store as a whole has no limit.
+
+## A page a VM-held key wrote
+
+A [VM-held key](configuration-integrations.md#agent-keys-vm-held-keys) is readable by anything inside its VM, so what it writes is held tighter than other pages (`service/vm_canvas.py`, `service/canvas_static.py`).
+
+- **Whose page.** `add` keeps `creator` (the VM, the board, the agent, read from the key store) on the canvas, and no later write or undo changes it. `update` by such a key takes only a canvas with the same creator; it has no `undo`. A key whose record names no VM (one not issued by `vm/keys.py`) writes no canvas.
+- **Which items.** Every item the page links or marks (`data-for`, `data-decision`, read as the board's option marks read them), and every one the page before it named (its links and marks, not its first part alone), is open and is one the agent moves or raised the open question on; an item with an open question takes the raiser alone. No open item may show the canvas (by its `canvas` field or its address anywhere in the item's own text or records) beside a question that is not the agent's. Where the current page cannot be read as such a page, as after another writer put one there that such a key could not have written, the key cannot update the canvas.
+- **Asked again.** An `update` that changes the page or its title, and an `add`, mark every open item that shows the canvas (`metadata.canvas_rev`). The mark is part of the reference of the item's question and stays whatever is later written to the ask, so an answer to what was shown before is not taken, a rewritten, withdrawn or restored question included. A question of the agent's own that stands open there is asked again, and the timeline and History say so. A closed item gets no mark.
+- **What the page may hold.** Plain HTML elements only, each tag written whole, with no script, event handler, form or control, frame, `link`, `base`, `svg`, `math`, `noscript`, `template` or embed; `meta` for the charset, viewport and color-scheme alone. A link goes to an item or a canvas of this board or to a place in the page; a picture is a `data:image/png`, `jpeg`, `gif` or `webp` in base64; a style holds no `url()`, `@import`, `@font-face`, backslash or function outside a short list; a `<` in text or in an attribute value is `&lt;`, and a comment holds none. Anything else refuses the save. These rules are checked first, in one pass over the page, and every later reading of a page takes time in proportion to its length, so no page holds the server (`tests/canvas_scan_cost_scenario.py`).
+- **How it is served.** Every page of such a canvas, its versions and its translated copy included: `sandbox` with no `allow-scripts`, `default-src 'none'` with no `script-src`, styles inline and pictures and fonts from `data:` alone (header), the same policy as a `<meta>` in the page for a reader that gets the text alone (`/client/canvases/<n>`), and a frame with `sandbox=""`. A translated copy that does not fit the rules is not served. The board adds no script to it: no tooltip (use `<details>`/`<summary>`), no height report, no option picking, so a decision block on it is static and the item's own answer form stays. A link tapped inside its frame is not handed to the board.
+- **Who wrote it.** The board draws the agent's name in the bar of the canvas's page and under its frame on the item.
 
 ## The canvas tool
 

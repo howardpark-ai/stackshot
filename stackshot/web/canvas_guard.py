@@ -4,7 +4,8 @@ A canvas is a page somebody else wrote, served from the board's own address. Wha
 whose path (the board's own address in front of it, when it has one, taken off) starts with one of the two prefixes, the list of canvases at `/canvas` itself excepted (the board's own page), leaves with the headers below, whoever made it: a page, a redirect to the sign-in, a 401, a 404, a 405, the standby's 503 or a 500. Whatever the answer said
 for itself about these headers is replaced.
 
-There are two policies. The shell (a 200 at /canvas/<number> or /canvas/<number>/versions/<id>, the board's own page, holding the frame, with one script of fixed text that the policy names by its hash: web/canvas_bar.py) may frame the board's own origin and nothing else.
+There are three policies. A page a VM-held key wrote gets the third (service/canvas_static.py CSP): sandboxed with no script and no outside address. A page's own address answers with it unless the route says
+the page may run its own scripts (the header `SCRIPTS`, read here and never sent on), so an answer that does not say runs none. Of the other two, the shell (a 200 at /canvas/<number> or /canvas/<number>/versions/<id>, the board's own page, holding the frame, with one script of fixed text that the policy names by its hash: web/canvas_bar.py) may frame the board's own origin and nothing else.
 Everything else gets the page's policy: sandboxed with scripts only (an opaque origin, even opened as its own tab), no request of any kind, no form, framed by the board only. So a path that is new or
 mistyped gets the stricter one. Only the shell may set a cookie. `/mockup`, which serves nothing here, is covered so that whatever answers it is covered from its first day.
 
@@ -16,6 +17,7 @@ import re
 from typing import Any
 
 from stackshot.service import canvas as _canvas
+from stackshot.service import canvas_static as _static
 from stackshot.web import canvas_bar as _bar
 
 PREFIXES = (_canvas.PATH.strip("/"), "mockup")      # the first part of a path
@@ -24,6 +26,8 @@ PAGE_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inlin
 SHELL_CSP = (f"default-src 'none'; script-src {_bar.HASH}; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src 'self'; "
              "base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 _SHELL = re.compile(f"{_canvas.PATH}/{_canvas.NUMBER}(/versions/{_canvas.VERSION_ID})?")
+_RAW = re.compile(f"{_canvas.PATH}/{_canvas.NUMBER}(/versions/{_canvas.VERSION_ID})?/raw/?$")      # a page's own address, whatever stands before it
+SCRIPTS = "x-canvas-scripts"      # the raw route's word that the page it answers with is not a VM-held key's
 _ALWAYS = ((b"x-frame-options", b"SAMEORIGIN"), (b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"), (b"cache-control", b"no-store"))
 _OURS = frozenset((b"content-security-policy", b"content-security-policy-report-only", *(name for name, _ in _ALWAYS)))
 
@@ -71,9 +75,11 @@ class CanvasGuard:
             if message.get("type") == "http.response.start":
                 started = True
                 shell = message.get("status") == 200 and bool(_SHELL.fullmatch(board_path(path)))
-                drop = _OURS if shell else _OURS | {b"set-cookie"}
+                drop = (_OURS if shell else _OURS | {b"set-cookie"}) | {SCRIPTS.encode("ascii")}
+                said = {n.lower() for n, _ in message.get("headers") or []}
+                static = message.get("status") == 200 and bool(_RAW.search(path)) and SCRIPTS.encode("ascii") not in said
                 headers = [(n, v) for n, v in message.get("headers") or [] if n.lower() not in drop]
-                headers += [(b"content-security-policy", (SHELL_CSP if shell else PAGE_CSP).encode("ascii")), *_ALWAYS]
+                headers += [(b"content-security-policy", (SHELL_CSP if shell else _static.CSP if static else PAGE_CSP).encode("ascii")), *_ALWAYS]
                 message = {**message, "headers": headers}
             await send(message)
 

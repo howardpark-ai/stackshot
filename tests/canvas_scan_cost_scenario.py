@@ -1,0 +1,135 @@
+"""Scenario test for what reading a canvas page costs (service/canvas_static.py and every reader of a page after it) — made-up pages, no store, no network.
+
+A VM-held key writes pages the server reads while it holds the item lock, and Python's `re` holds the whole process while it matches. So each reader takes time in proportion to the page:
+
+  1  cost      each hostile page is read by every reader under a time limit that a pattern starting again at each character of a long run would pass many times over
+  2  as before what the one-pass readings take out of a page, and which item a `data-for` names
+  3  refused   what the strict form refuses so that the readers after it see the page a browser sees
+
+    tests/run-suite canvas_scan_cost     → exit 0 / 1"""
+import os, signal, sys
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance, _env
+
+tmp = _scratch.mkdtemp(prefix="canvascost-")
+_env.write(tmp, _instance.apply(_instance.base_toml()))
+
+from stackshot.core import canvas_words
+from stackshot.model import bare_board_id
+from stackshot.service import canvas_page, canvas_static, decision_block, page_nodes
+
+fails = []
+
+
+def check(name, cond, got=None):
+    if not cond:
+        fails.append(name)
+        print(f"FAIL {name}" + (f": {str(got)[:400]}" if got is not None else ""))
+
+
+BOARD = "https://board.example.test/main"
+SIZE = 500_000          # characters of the hostile part: a pattern that starts over at each one takes minutes on it
+LIMIT = 20              # seconds for one reader on one page: many times what one pass takes on a loaded machine
+
+
+class TooSlow(BaseException):      # no `except Exception` of a reader takes it
+    pass
+
+
+def _alarm(_signum, _frame):
+    raise TooSlow()
+
+
+signal.signal(signal.SIGALRM, _alarm)
+
+
+def timed(name, fn):
+    """`fn()` within LIMIT seconds; `re` looks for signals while it matches, so a slow pattern is stopped and named."""
+    signal.setitimer(signal.ITIMER_REAL, LIMIT)
+    try:
+        return fn()
+    except TooSlow:
+        check(f"{name}: within {LIMIT} s", False)
+        return None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def many(piece):
+    return piece * (SIZE // len(piece))
+
+
+HEAD = f'<!doctype html><body><p><a href="{BOARD}/items/1">item 1</a></p>'
+
+
+def styled(css):
+    return f'{HEAD}<style>{css}</style><p data-tip="t">words</p>'
+
+
+PAGES = {
+    "a long word in a style": styled(many("a")),
+    "css comments never closed": styled(many("/* ")),
+    "at-rules with no block": styled(many("@media ")),
+    "an at-rule and a long word": styled("@media " + many("a")),
+    "braces only opened": styled(many("a{")),
+    "rgb( never closed": styled("body{background:" + many("rgb(") + "}"),
+    "a data-for of digits": f'{HEAD}<div data-for="{many("1")}x">words</div>',
+    "heads never closed": HEAD + many("<head>"),
+    "body tags": HEAD + many('<body style="a:b">'),
+    "open elements and ends that close none": HEAD + many("<div>") + many("</span>"),
+    "elements nested deep": HEAD + many("<b>x") + many("</b>"),
+    "a long text deep inside elements": HEAD + "<p>" + "<i>x" * 1000 + many("&a ") + "</i>" * 1000 + "</p>",
+    "white space before the doctype": " " * SIZE + HEAD,
+    "comments before the doctype": many("<!--a-->") + HEAD,
+    "an option label of angle brackets": f'{HEAD}<div data-decision="1"><b data-option="{many("&lt;")}">words</b></div>',
+}
+READERS = (
+    ("the item links", lambda p: canvas_page.item_links(p, BOARD)),
+    ("the option marks", canvas_page.option_marks),
+    ("the decision notices", lambda p: canvas_page.notices(p, BOARD, True)),
+    ("the dark notices", canvas_page.dark_notices),
+    ("the served page", lambda p: canvas_page.served(p, "dark", static=True)),
+    ("the decision block", lambda p: decision_block.notices(p, "1", ["Send"])),
+    ("the page's words", canvas_words.plain),
+    ("the translation's units", page_nodes.units),
+    ("the old id form", bare_board_id.found),
+)
+
+# ---- 1: cost
+for label, page in PAGES.items():
+    got = timed(f"{label}: the rules", lambda: canvas_static.scan(page, BOARD))
+    check(f"{label}: the page fits the rules", got is not None and got[0] == "", got and got[0])
+    for reader, fn in READERS:
+        timed(f"{label}: {reader}", lambda: fn(page))
+
+# pages the rules refuse are refused in the same time, and the words of a label or an item reach the plain reading with any characters in them
+for label, page in (("a link to a number too long", f'{HEAD}<a href="{BOARD}/items/{many("1")}">x</a>'), ("an unclosed tag of white space", HEAD + "<p" + " " * SIZE),
+                    ("a long style never closed", HEAD + "<style>" + many("a"))):
+    got = timed(f"{label}: the rules", lambda: canvas_static.scan(page, BOARD))
+    check(f"{label}: refused", got is not None and got[0] != "", got)
+timed("heads never ended: the item links", lambda: canvas_page.item_links(HEAD + many("<head"), BOARD))
+for label, text in (("angle brackets never closed", many("<")), ("comments never closed", many("<!--")), ("styles never closed", many("<style ")), ("scripts never closed", many("<script>"))):
+    timed(f"{label}: the plain words", lambda: canvas_words.plain(text))
+
+# ---- 2: as before
+got = canvas_page._unhidden("a<!-- x -->b<SCRIPT>s</script >c<head><title>t</title></head>d<head>e<style>f")
+check("unhidden: comments, scripts, styles and a closed head go; a head never closed stays", got == "abcd<head>e", got)
+got = canvas_words.plain("<p>One</p><style>p{}</style><b>tw</b>o<!-- c --> three<script>four")
+check("plain: a closed style and a comment go, a script never closed stays as words", got == "one two threefour", got)
+for value, want in (("61", 61), (" s48 ", "s48"), ("widgets#61", 61), ("61x", None), ("", None), ("1" * 19, None)):
+    check(f"a data-for of {value!r} names {want!r}", canvas_page.mark_key(value) == want, canvas_page.mark_key(value))
+marked = '<div data-for="61"><i data-option="A">a</i></div></p><p data-for="62"><i data-option="B">b</i></p>'
+check("option marks: each under its own item, an end tag that closes nothing passed over", canvas_page.option_marks(marked) == {61: ["A"], 62: ["B"]}, canvas_page.option_marks(marked))
+said = decision_block.notices(HEAD + '<div data-decision="1">' + "".join(f'<b data-option="{"x" * 500}{n}">w</b>' for n in range(200)) + "</div>", "1", ["Send"])
+check("a reply says a few of a page's own labels, each cut short", sum(map(len, said)) < 2000, sum(map(len, said)))
+
+# ---- 3: refused
+for body in ('<p data-for="61\x1c">a</p>', '<p data-decision="61\x0b">a</p>', f'<p data-for="{"1" * 30}">a</p>', f'<p data-for="&#{"1" * 5000};">a</p>', '<p title="a<b">a</p>',
+             '<p data-x="<head>">a</p>', "<!-- <p> -->", "<!-- </head> -->"):
+    check(f"the rules refuse {body[:40]!r}", canvas_static.scan(HEAD + body, BOARD)[0] != "", body[:80])
+check("the rules collect a data-for as the option marks read it", canvas_static.scan(HEAD + '<p data-for="widgets#61 ">a</p>', BOARD) == ("", [1, 61]), canvas_static.scan(HEAD + '<p data-for="widgets#61 ">a</p>', BOARD))
+
+print(("FAILED" if fails else "ok") + ": canvas scan cost scenario")
+sys.exit(1 if fails else 0)

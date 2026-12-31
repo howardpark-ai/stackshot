@@ -30,6 +30,7 @@ from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
+from stackshot.model import timeline as _timeline
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _item_url, _norm_id
@@ -42,6 +43,7 @@ from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import telling as _telling
+from stackshot.service import vm_held as _vm
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import stall as _stall
@@ -241,6 +243,15 @@ def _ask_authors(item: dict[str, Any]) -> "list[str]":
     return [x for x in (_telling.holder(item), str(meta.get("owner") or "")) if x and not _members.is_member(x)]
 
 
+def _ask_withdraw(gid: str, agent: str, said: str) -> str:
+    """The write of a VM-held key that takes its own unanswered question down (service/vm_held.py `_withdrawal` has judged it, under the item lock the caller still holds): the question and the decision need go,
+    every other part of the item stays, `agent` keeps it, and `said` (the call's `happened`, checked by the caller) goes on the timeline."""
+    out = _ask_leave(gid, said, sender=agent, withdrawn=said)
+    if not out:
+        raise ToolError(f"Refused: {_gh.shown(gid)} has no open question to take down.")
+    return out
+
+
 def _drop_question(meta: dict[str, Any]) -> None:
     """Take the stored question off `meta`: the ask, its options and the reference links that stood beside it (the draft and the canvas are the item's and stay)."""
     meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None)
@@ -260,12 +271,13 @@ def _decision_left(item_was: dict[str, Any], item: dict[str, Any], meta: dict[st
     return "\n(note: the decision left needs and this call drops steps, so its ask and options are removed too; write a new ask to ask again)"
 
 
-def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: str = "") -> str:
+def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: str = "", withdrawn: str = "") -> str:
     """Take the standing ask off the owner's move: the ask, its options and his stored your-call go, `decision` leaves needs, the item goes back to its author (a live session; else as any answered
     decision's hand-over leaves it), one History line says what and why, and metadata.ask_left keeps the ask and its options so that his late answer is kept as a comment (_answer). Only its
     author's own plain sentence (`why`) calls for it; `expect` = the ask the caller saw, so a write that changed it meanwhile leaves it alone. The server's own save: it
     answers nothing for him, writes no ask and closes nothing. `moved` (in place of the author's word) says why the server did it on its own, what changed under the standing ask or who took the item
-    over (`_ask_take_down`); it only words the History line, the notice and the reply. → the reply line ("" when nothing was taken off)."""
+    over (`_ask_take_down`); it only words the History line, the notice and the reply. `withdrawn` (`_ask_withdraw`: the sentence of the agent `sender`, whose own question it is) takes off the question alone:
+    the options, the draft and the links stay, `sender` keeps the item unless it waits, and the sentence goes on the timeline. → the reply line ("" when nothing was taken off)."""
     with _writes.ITEM_LOCK:
         try:
             item = _svcstore._load(gid)
@@ -279,26 +291,42 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
         rec = _askl.rec_of(meta)
         authors = _ask_authors(item)
         asked = _mgates.asked_member(meta)      # whose move the ask is on, read before the take-off removes the ask
-        back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
+        back = "" if withdrawn else next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
         shown_opts = _hooks().options_of(item)
         offered = _draft.of(item) and (_draft._offer(meta) or not _draft.owner_steps(item))      # did this ask offer the item's draft (the test draft.settle makes for his pick), read before the take-off changes what is open
-        _drop_question(meta); meta.pop("idle", None)
+        if withdrawn:
+            meta.pop("ask", None)      # the options and links stay on the item
+        else:
+            _drop_question(meta)
+        meta.pop("idle", None)
         _holders._state_end(meta, "your-call")
         _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))
         if back and _handover._then_live(back, meta):
             meta["then"] = back      # the author takes the item back; read below, so the hand-over sees the `then` set here and not the one stored before
         mover_in, then_in = _model.norm_who(meta.get("mover")), _model.norm_who(meta.get("then"))      # after the line above: _decision_hand_over reads the then that stands now
         meta[_askl.LEFT] = {"at": now, "ask": ask, "how": "moved" if moved else "word", "why": why[:200], "by": str(rec.get("by") or ""), **({"options": shown_opts} if shown_opts else {}), **({"draft": _draft.normalize(_draft.kept(item))} if offered else {})}
-        _handover._decision_hand_over(meta, mover_in, then_in, parked=False, waiting=_item_read._model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING, now=now)
-        _stall.note(meta, now, f"ask taken off {asked}'s move by the server ({moved or 'its author said so: ' + _clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
+        waiting = _item_read._model_of({**item, "gid": gid, "metadata": meta}).state == _model.WAITING
+        _handover._decision_hand_over(meta, mover_in, then_in, parked=False, waiting=waiting, now=now)
+        if withdrawn:
+            meta[_vm.WITHDRAWN] = {"at": now, "by": sender}      # until someone outside the VM acts on the question, no VM key closes the item or empties what stood with it (service/vm_held.py)
+            if not waiting:      # it stays with the agent that asked, whatever the registry knows of that session
+                meta["mover"] = sender
+                meta.pop("then", None)
+            _stall.note(meta, now, f"question withdrawn by {sender}: \"{_clip_line(ask, 90)}\"")
+            _timeline.add(meta, withdrawn, sender, now)
+        else:
+            _stall.note(meta, now, f"ask taken off {asked}'s move by the server ({moved or 'its author said so: ' + _clip_line(why, 110)}): \"{_clip_line(ask, 90)}\"")
         item["metadata"] = meta
         item["updated"] = item["state_updated"] = item["confirmed"] = now
-        _writes.save(gid, item, note="ask taken off his move")
+        _writes.save(gid, item, note="question withdrawn by its agent" if withdrawn else "ask taken off his move")
     _hooks().publish()
     item["gid"] = gid
     to = _telling.holder(item)
     line = (f"[stackshot] the ask on {_gh.shown(gid)} was taken off {asked}'s move ({moved or 'its author said it is wrong: ' + _clip_line(why, 140)}). "
             f"The item is back with {_sr._session_label(to) if to else 'its default mover'}. If he answers it late, his answer is kept as a comment → {_item_url(gid) or _telling.notice_link(gid)}")
+    if withdrawn:      # its own agent did it, and holds the item: nobody to tell
+        print(f"ask: {gid} question withdrawn by its agent", file=sys.stderr, flush=True)
+        return (f"updated {_gh.shown(gid)}.\n(your question is off {asked}'s move. The item stays open; its options, draft and links stay on it, and History says what you did. Until a session outside the VM or the member acts on the question, you cannot close the item or empty those parts. An answer sent after this is kept as a comment.)")
     if to and not (sender.strip() and _handoff.ho_same(to, sender)):
         try:
             _telling.tell_woken(gid, _hooks().session_id(to), line, tag="ask")

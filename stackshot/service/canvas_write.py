@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -199,8 +199,8 @@ def _writes(what: str) -> None:
         raise _refuse(WRITE_OFF)
 
 
-def add(text: str, title: str = "", session: str = "") -> tuple[int, str, list[str]]:
-    """A new canvas: (its number, "added", the notices)."""
+def add(text: str, title: str = "", session: str = "", *, creator: dict[str, str] | None = None, guard: Callable[[int], None] | None = None) -> tuple[int, str, list[str]]:
+    """A new canvas: (its number, "added", the notices). `creator` and `guard` are a VM-held key's (service/vm_canvas.py): who made the page, kept on it for good, and a last check of the number it takes, under the lock."""
     _writes("a canvas write")
     data, name, item = _checked(text, title)
     _old_form(text, item)
@@ -209,8 +209,12 @@ def add(text: str, title: str = "", session: str = "") -> tuple[int, str, list[s
     try:
         with _c._LOCK:
             number = max(_c.counter(), _highest_folder()) + 1
+            if guard is not None:
+                guard(number)
             when = time.time()
             rec = {**_EMPTY, "number": number, "title": name, "item": item, "also": _also_of(text, item), "current": _entry(data, when, who), "versions": []}
+            if creator is not None:
+                rec["creator"] = dict(creator)
             _save(rec, data, high=number)
     except _c.Unreadable as e:
         raise _refuse(f"{e}: nothing written over it") from None
@@ -218,9 +222,9 @@ def add(text: str, title: str = "", session: str = "") -> tuple[int, str, list[s
     return number, "added", notices
 
 
-def update(number: Any, text: str, title: str = "", session: str = "", *, keep_item: bool = False) -> tuple[int, str, list[str]]:
+def update(number: Any, text: str, title: str = "", session: str = "", *, keep_item: bool = False, guard: Callable[[dict[str, Any]], None] | None = None) -> tuple[int, str, list[str]]:
     """A revision of canvas `number`: (its number, "replaced" or "unchanged", the notices). `keep_item`: only the old-id sweep passes it; a page with no item link in its first part is then
-    saved for the item its record has, every other check holds."""
+    saved for the item its record has, every other check holds. `guard`: a VM-held key's last check of the record, under the lock."""
     _writes("a canvas write")
     number = _number(number)
     data, name, item = _checked(text, title, _read(number) if keep_item else None)
@@ -233,6 +237,8 @@ def update(number: Any, text: str, title: str = "", session: str = "", *, keep_i
     notices = _notices(text, item or "", number)
     with _c._LOCK:
         rec = _read(number)
+        if guard is not None:
+            guard(rec)
         old = rec["current"]
         if old is None:
             raise _refuse(f"canvas {number} has no current page yet: nothing to revise")

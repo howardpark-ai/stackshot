@@ -16,6 +16,7 @@ network beyond this machine), and a second server on another port, which is anot
   - the item page and the item brief page use a PC window's width (1152 and 1440 px: the column the window less the scrollbar's room and 32 px, up to 1600 px, the canvas frame wider than 900 px on the brief page, the header and the item box on the same edges) and a phone's as before;
   - for a reader of the second language (an ASCII test locale), no page with a script policy of its own (the canvas's shell and a version of it, the Drive opener, the setup page) has a script blocked, the shell's
     and the Drive opener's own scripts run, and the canvas's bar reads in that language, at 390 and 1280 px;
+  - a page a VM-held key wrote, holding every way to run a script or load something, runs and loads nothing, as a tab of its own and in the frame (the same page as an ordinary one does);
   - a page of `data-tip` spans gets the shared tooltip, which opens on a click, never on hover alone, and closes on a second click, a click outside or Esc, inside the screen; a page with no link color
     gets the default one.
 
@@ -96,7 +97,7 @@ from stackshot.web.routes import join as _join      # the setup page is added on
 _join._invites = types.SimpleNamespace(PAGE_PATH=_invites.PAGE_PATH, settings=lambda: types.SimpleNamespace(on=True, mcp_url=BOARD + "/mcp"))
 from stackshot.web import server, uiprefs as _uiprefs
 from stackshot.web.auth import signin as _signin
-from stackshot.service import canvas as _canvas
+from stackshot.service import canvas as _canvas, canvas_static as _static
 _env.sign_in("oauth")          # the board's own sign-in on
 _uiprefs.set_lang(EMAIL, "en")      # every part but the second language's own reads English
 
@@ -197,6 +198,68 @@ def cookie():
 def item_untouched():
     m = json.loads((T / "store/a/1.json").read_text())
     return not (m.get("metadata") or {}).get("answers") and "from the canvas" not in json.dumps(m)
+
+
+# a page that tries every way to run a script or to load something, for a canvas a VM-held key wrote. It is stored past the save check (which refuses it) by the import, so what is shown is the response
+# headers and the frame's sandbox alone. A script that runs says so on the console; a load or a navigation that gets out is a request the other origin receives.
+HOSTILE = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="3;url=__OUT__/vm-refresh"><base href="__OUT__/vm-base/"><title>hostile</title>
+<link rel="stylesheet" href="__OUT__/vm-css"><link rel="prefetch" href="__OUT__/vm-prefetch">
+<style>@import "__OUT__/vm-import";@font-face{font-family:f;src:url(__OUT__/vm-font)}body{font-family:f;background-image:url(__OUT__/vm-bg)}.b{position:absolute;left:0;width:220px;height:40px;display:block;margin:0}</style>
+<body onload="console.log('vm-ran-onload')">
+<a class="b" style="top:0" href="javascript:void(console.log('vm-ran-href'))">script link</a>
+<a class="b" style="top:50px" href="__OUT__/vm-link">outside link</a>
+<form action="__OUT__/vm-form" method="get" style="margin:0"><button class="b" style="top:100px" name="q" value="1">send</button></form>
+<div style="margin-top:160px;background:url(__OUT__/vm-style-attr)">words</div>
+<script>console.log('vm-ran-inline')</script><script src="__OUT__/vm-script"></script>
+<img src="__OUT__/vm-img"><img srcset="__OUT__/vm-srcset 1x"><img src="__BOARD__/favicon.svg?from=vm"><img src="data:image/png;base64,AAAA" onerror="console.log('vm-ran-onerror')">
+<picture><source srcset="__OUT__/vm-source"><img></picture><video poster="__OUT__/vm-poster" src="__OUT__/vm-video" autoplay muted></video><audio src="__OUT__/vm-audio" autoplay></audio>
+<iframe src="__OUT__/vm-iframe"></iframe><iframe srcdoc="&lt;script&gt;console.log('vm-ran-srcdoc')&lt;/script&gt;&lt;img src=__OUT__/vm-srcdoc&gt;"></iframe><object data="__OUT__/vm-object"></object><embed src="__OUT__/vm-embed">
+<svg width="20" height="20" onload="console.log('vm-ran-svg')"><image href="__OUT__/vm-svg-image" width="10" height="10"/><script>console.log('vm-ran-svg-script')</script></svg></body>"""
+
+
+def vm_page(br):
+    put(HOSTILE.replace("__OUT__", OUTSIDE).replace("__BOARD__", BOARD), number=6, title="hostile")
+    c = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True); c.add_cookies([cookie()])
+    said = []
+    c.on("console", lambda m: said.append(m.text) if m.type == "log" and m.text.startswith("vm-ran-") else None)
+    got = lambda since: [x for x in OUTSIDE_GOT[since:] if x.startswith("/vm-")]
+
+    def tab():
+        p = c.new_page(); resp = p.goto(BOARD + "/canvas/6/raw"); p.wait_for_timeout(500)
+        p.mouse.click(30, 20); p.wait_for_timeout(300); p.mouse.click(30, 120); p.wait_for_timeout(4000)      # the script link, the form's button, then past the refresh
+        return p, resp
+
+    def framed():
+        p = c.new_page(); p.goto(BOARD + "/canvas/6"); p.wait_for_timeout(500)
+        box = p.query_selector("iframe").bounding_box()
+        p.mouse.click(box["x"] + 30, box["y"] + 20); p.wait_for_timeout(300); p.mouse.click(box["x"] + 30, box["y"] + 70); p.wait_for_timeout(1000)      # the script link, the outside link
+        return p
+
+    # first as an ordinary page, so that silence below means something: its scripts run, a tap lands on the link and the refresh leaves the board
+    framed().close()
+    check("(ordinary page: its frame runs its scripts and a tap on the script link lands)", {"vm-ran-inline", "vm-ran-href"} <= set(said), said)
+    said.clear(); n = len(OUTSIDE_GOT)
+    p, _ = tab(); p.close()
+    check("(ordinary page: in its own tab the scripts run and the refresh reaches the other origin)", {"vm-ran-inline", "vm-ran-onerror", "vm-ran-href"} <= set(said) and "/vm-refresh" in got(n), (said, got(n)))
+
+    path = _canvas.root() / "6" / "canvas.json"
+    rec = json.loads(path.read_text(encoding="utf-8")); rec["creator"] = {"vm": "testvm", "board": "main", "agent": "home-front"}
+    path.write_text(json.dumps(rec), encoding="utf-8")
+    said.clear(); n = len(OUTSIDE_GOT)
+    p, resp = tab()
+    check("VM page: served with the policy that runs no script", resp.headers.get("content-security-policy") == _static.CSP, resp.headers.get("content-security-policy"))
+    check("VM page in its own tab: no script runs", said == [], said)
+    check("VM page in its own tab: nothing is loaded from outside, the refresh and the form go nowhere", got(n) == [] and p.url == BOARD + "/canvas/6/raw", (got(n), p.url))
+    p.close()
+    said.clear(); n = len(OUTSIDE_GOT)
+    p = framed()
+    check("VM page: the frame's sandbox allows nothing, and the agent's name is in the bar", p.get_attribute("iframe", "sandbox") == "" and p.inner_text(".cv-by") == "home-front",
+          (p.get_attribute("iframe", "sandbox"), p.content()[:400]))
+    check("VM page in the frame: no script runs", said == [], said)
+    p.wait_for_timeout(3000)
+    check("VM page in the frame: nothing is loaded from outside, a tap on an outside link included", got(n) == [], got(n))
+    check("VM page: the board received none of its requests", not [g for g in GOT if "from=vm" in g[1]], [g for g in GOT if "from=vm" in g[1]])
+    p.close(); c.close()
 
 
 def run(br):
@@ -509,6 +572,7 @@ def run(br):
     check("signed out, the page's address shows nothing of it", resp.status == 401 and "probe page" not in o.inner_text("body"), (resp.status, o.inner_text("body")[:200]))
     out.close(); ctx.close()
     check("no script error on the shell or in its frame", errors == [], errors)
+    vm_page(br)
 
 
 try:
