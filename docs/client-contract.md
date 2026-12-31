@@ -622,7 +622,7 @@ permissions = { contents = "write", pull_requests = "write" }
 write = ["owner/name"]
 ```
 
-- **Auth.** The delivery key of a VM `[vm_github] token_machines` names, and no other. `delivery = { "vm-b" = "vm-b-deliver" }` gives each VM one client name of its own, ending `-deliver`. The VM's machine token is refused (403): every session of the VM can use it. With no `delivery` written no token is served to anyone: a machine token is 403, and no token is 401. `token_machines` is a subset of `machine`: a VM it leaves out keeps everything else `machine` means and gets no token. A name `machine` lacks, or a `delivery` entry that is not as above, is 503. Another machine's token is 403, and so is the key of a VM that no group names; no token, a pass, a session's key or a sign-in is 401. A key that names a member who is no admin of the instance is 403. The body and the query are never read. The verb sends the token of the user that runs it, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
+- **Auth.** The delivery key of a VM `[vm_github] token_machines` names, and no other. `delivery = { "vm-b" = "vm-b-deliver" }` gives each VM one client name of its own, ending `-deliver`. The VM's machine token is refused (403): every session of the VM can use it. With no `delivery` written no token is served to anyone: a machine token is 403, and no token is 401. `token_machines` is a subset of `machine`: a VM it leaves out keeps everything else `machine` means and gets no token. A name `machine` lacks, or a `delivery` entry that is not as above, is 503. Another machine's token is 403, and so is the key of a VM that no group names; no token, a pass, a session's key or a sign-in is 401. A key that names a member who is no admin of the instance is 403. For a delivery key the body and the query are never read ([a job account's key](#tokens-for-a-job) is the one other caller). The verb sends the token of the user that runs it, unless `STACKSHOT_CLIENT_PASS` is set in its environment, in which case it sends that value instead and the route refuses it, so leave that variable unset.
 - **The delivery key.** It may `POST /client/vm-github-tokens`, `POST /client/vm-release-autonomy` (below) and `POST /client/review-verdicts` ([Review verdicts](#review-verdicts)), at the root address or under the board's name, and nothing else: every other request that presents it (the board, its pages, messages, posts, every other `/client` route, `/mcp`) is 403, a route added later included, with one line in the server's log. This goes by the name ending `-deliver`, whatever the config says, so no other client should be given such a name. Mint it on the server (`stackshot client mint vm-b-deliver`), and in the VM keep it as the client token of a system user that no session can read.
 - **What a token may do.** `contents: write`, `pull_requests: write` and `metadata: read`, on the group's `write` repositories alone, and never `administration` or any organization right. Every token is asked with exactly those, so the App needs them; `workflows: write` is added for a pinned group alone (below). `permissions` holds `contents = "write"` and may hold `pull_requests = "write"`, `metadata = "read"` and `workflows = "write"`, nothing else, and `read` is left out or empty. The top-level `app_dir`, `write` and `read` give nobody a token.
 - **A group that cannot be used.** A wider or misspelt value, an unknown key or an entry that cannot be read is 503 for the machines that group names, and for no other: nothing is widened or passed over. So is a machine given repositories of one account by two groups. A `group` that is not one table a group, or a `token_machines` that `machine` does not cover, is 503 for every token machine. The server looks every ten minutes and reports a group, or the table, that cannot be used as a job alert ([the job alert](#a-failed-run-of-a-scheduled-job)) for the unit `vm-github-group.<name>` or `vm-github-config`; the item closes once it can be used. That needs `[job_alert] fallback_project`.
@@ -653,6 +653,36 @@ The server reads it at every mint and refuses it unless the file is a regular fi
 ### Whether a VM's release may go without asking
 
 `POST /client/vm-release-autonomy` answers the delivery key above, and no other caller, `{"release_auto": true | false}`: whether the `release` level of the autonomy profile ([autonomy.example.toml](autonomy.example.toml)) is `auto` for the person the VM works for. That person is the member the delivery key or the VM's machine token records, else the instance's owner. Every other level, a missing person, kind or word and a file that cannot be read are `false`. The other answers are the token route's: 404 while that route is off, 401 and 403 for any other caller, and 503 when the person cannot be told (the clients file unread, or the key and the VM naming two people or one who is no member). It reads the Authorization header alone and writes nothing. A caller takes anything but 200 with `true` as no.
+
+### Tokens for a job
+
+A release or CI job that runs as an account of its own in a VM asks the same route, by job name, with that account's key:
+
+```sh
+curl --fail-with-body -X POST -H @header-file -H "Content-Type: application/json" -d '{"job": "example-job"}' https://<server>/client/vm-github-tokens
+```
+
+`header-file` is a file only that account reads, holding the line `Authorization: Bearer <key>`, so the key is in no command line. The answer has the shape above. The client verb does not send a job.
+
+The key is a client token under a name of its own ending `-vmjob`, minted on the server (`stackshot client mint <name>-vmjob`; no API call mints one). Each account has its own. Like a delivery key it may `POST /client/vm-github-tokens` and nothing else.
+
+What a job gets is in one table on the server, `/etc/stackshot-vm-github/jobs.toml`, installed and checked as the pin file is (below): owned by root, mode 644, under folders that are root's, no link, and the server not running as root.
+
+```toml
+withheld = ["owner/rules", "owner/skills"]   # repositories no job gets: the private rule and skill repositories
+review_vm = "vm-c"                           # the one VM whose jobs may hold statuses; leave out for none
+
+[job.example-job]
+vm = "vm-c"                                  # a VM of token_machines
+key = "example-job-vmjob"                  # the account's client name
+app_dir = "/path/to/app"                     # app.json and the App's private key
+repos = ["owner/name"]
+permissions = { contents = "read", statuses = "write" }
+```
+
+`permissions` are GitHub's names for the App's rights, each `read` or `write`; `metadata: read` is added. A token is served only when GitHub gives exactly those rights and repositories and it lives at most an hour (five minutes are allowed for the clocks); otherwise it is revoked. Whatever the table says, no job gets `workflows`, `administration`, `members`, a secrets or `organization_` right or `checks: write`, and `statuses` is `write`, for a job of `review_vm`, alone.
+
+The table is read at every call: a job taken out of it gets nothing from then on, while a token already served lives until it expires. The route needs `[vm_github] token_machines` and, for a job, no group and no `delivery`. A call with no `token_machines` is 404; a body that names no job is 400; a job this key and a token machine are not given is 403; a table or `app_dir` that cannot be used is 503; 502 is as above. Each call writes one line in the server's log: the job, the account (its client name), and either the repositories and rights granted or why it was refused.
 
 ## Review verdicts
 

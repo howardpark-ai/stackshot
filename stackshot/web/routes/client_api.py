@@ -1075,9 +1075,22 @@ async def _client_api_read(request: Request, machine: str, what: str):
 
 
 async def client_vm_github(request: Request):
-    """`POST /client/vm-github-tokens`: the GitHub tokens for a VM, to its delivery key (service/vm_github.py). A client token alone: a pass is not taken, and nothing of the request but its Authorization header is read."""
+    """`POST /client/vm-github-tokens`: the GitHub tokens for a VM, to its delivery key or a job account's key (service/vm_github.py). A client token alone: a pass is not taken. Nothing of the request but its Authorization header is read, save a job key's small body."""
     from starlette.concurrency import run_in_threadpool
-    status, out = await run_in_threadpool(_vm_github.answer, _client_machine(request.headers.get("authorization", ""), request))
+    who = _client_machine(request.headers.get("authorization", ""), request)
+    body = None
+    if _vm_github.job_key(who):
+        raw = b""
+        async for chunk in request.stream():
+            raw += chunk
+            if len(raw) > _VERDICT_BODY_MAX:      # left unparsed: it names no job
+                break
+        if len(raw) <= _VERDICT_BODY_MAX:
+            try:
+                body = json.loads(raw)
+            except (ValueError, RecursionError):
+                body = None
+    status, out = await run_in_threadpool(_vm_github.answer, who, body)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 

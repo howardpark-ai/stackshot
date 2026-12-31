@@ -50,6 +50,10 @@ VM_TOKEN_CLOSED = "Refused: this call is not open to a VM's board token."
 DELIVERY_ROUTES: tuple[str, ...] = ("vm-github-tokens", "vm-release-autonomy", "review-verdicts")
 DELIVERY_CLOSED = "Refused: this call is not open to a VM's delivery key."
 
+# All a job account's key may call (service/vm_github.py), held the same way.
+JOB_ROUTES: tuple[str, ...] = ("vm-github-tokens",)
+JOB_CLOSED = "Refused: this call is not open to a job account's key."
+
 # All a reviewer's key may call (core/review_verdicts.py), held the same way.
 REVIEWER_ROUTES: tuple[str, ...] = ("review-verdict",)
 REVIEWER_CLOSED = "Refused: this call is not open to a reviewer's key."

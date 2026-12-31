@@ -275,6 +275,10 @@ with TestClient(app) as web:
         check("client-mint: that refusal is logged once", len(logged(tool="client-mint", reason="former_name")) == 1)
     finally:
         client._cfg.CFG["paths"]["fleet_names"] = _had
+    before = client._clients()
+    for label, name in (("a reviewer's", "box-new-" + "x" + client._cfg.REVIEW_KEY_SUFFIX), ("a job account's", "box-new-vmjob")):
+        r = post("client-mint", {"name": name})
+        check(f"client-mint: {label} key is 403 and writes nothing", r.status_code == 403 and client._clients() == before, (r.status_code, r.text[:200]))
     pass_token, pass_name = _form_pass.issue("alpha-main")
     for what in _outside.ACCESS:
         r = web.post(f"/client/{what}", content=b"[1]", headers={**H(OPS), "Content-Type": "application/json"})
