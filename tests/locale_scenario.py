@@ -19,7 +19,7 @@ Covers:
   * English is unchanged: with no locale folder a page has no marker and no switch.
 
     tests/run-suite locale        → exit 0 / 1"""
-import contextlib, datetime, io, json, logging, os, pathlib, re, subprocess, sys, time
+import contextlib, datetime, io, json, logging, os, pathlib, re, subprocess, sys, tempfile, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _page_files, _scratch, _env
@@ -372,11 +372,14 @@ else:
 # ---- 3. the repository holds no Hangul, and every key a source asks for exists
 HANGUL = re.compile("[%s-%s%s-%s%s-%s]" % tuple(chr(c) for c in (0xAC00, 0xD7A3, 0x3131, 0x318E, 0x1100, 0x11FF)))      # built from code points: this file holds no Hangul itself
 bad = []
-for p in pathlib.Path(STACK).rglob("*"):
-    if p.is_file() and ".git" not in p.parts and p.suffix in {".py", ".md", ".toml", ".json", ".txt", ".yml", ".yaml", ".sh", ".html", ".js", ".css", ".svg"}:
-        try: text = p.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError): continue
-        if HANGUL.search(text): bad.append(str(p.relative_to(STACK)))
+# an untracked file with a Hangul letter lies in the checkout while the check reads it, as a tool's own files can: it is no file of the repository
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=STACK, prefix="untracked-hangul-", suffix=".txt") as planted:      # removed on leaving the block, pass or fail
+    planted.write(chr(0xAC00)); planted.flush()
+    for p in pathlib.Path(STACK).rglob("*"):
+        if p.is_file() and ".git" not in p.parts and p.suffix in {".py", ".md", ".toml", ".json", ".txt", ".yml", ".yaml", ".sh", ".html", ".js", ".css", ".svg"}:
+            try: text = p.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError): continue
+            if HANGUL.search(text): bad.append(str(p.relative_to(STACK)))
 check("no file of the repository holds a Hangul letter", not bad, bad[:5])
 KEY_CALL = re.compile(r"""(?:\b_t|\b_i18n\.t|\bi18n\.t|\bSST)\(""")
 KEY_LIT = re.compile(r"""\s*['"]([a-z0-9_.-]+)['"]""")
