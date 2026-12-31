@@ -22,6 +22,7 @@ import threading
 import time
 from typing import Any, Callable, Iterable
 
+from stackshot.core import session_names as _sn
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import groundskeeper as _gk
 from stackshot.core import agentbox as _ab
@@ -710,7 +711,7 @@ def _owner_present_reader(now: float) -> "Callable[[str], bool]":
             ids.add(str(own))
         for sid in sorted(ids & stamps):
             try:
-                ts = float((_ab.prompts_dir() / sid).read_text(encoding="utf-8").strip().split()[0])
+                ts = float(_sn.read_path(_ab.prompts_dir(), sid).read_text(encoding="utf-8").strip().split()[0])
             except (OSError, ValueError, IndexError):
                 continue      # a stamp that cannot be read says nothing here; the notices' own test below still asks
             if now - ts <= limit:      # a stamp dated ahead of the clock (clocks a few seconds apart) is the owner just now: present, never absent

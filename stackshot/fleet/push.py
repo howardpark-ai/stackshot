@@ -68,6 +68,7 @@ from stackshot.fleet import vm_sessions as _vm  # noqa: E402  — a session on a
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402  — a permanent session id → the session's name now
 from stackshot.core import atomic as _atomic  # noqa: E402
 from stackshot.core import proc as _proc  # noqa: E402
+from stackshot.core import session_names as _sn  # noqa: E402
 from pathlib import Path as _Path
 
 SRC = "msg" if os.environ.get("ANCHOR_PUSH_SOURCE") == "msg" else "hub"
@@ -153,10 +154,29 @@ def _queue_lock():
     return _flock.held(os.path.join(Q, ".lock"))
 
 
+def _take_earlier(name: str, qf: _Path) -> None:
+    """Lines waiting in a file named by the name as written are moved into `qf`, each once. Caller holds the queue lock."""
+    old = _sn.earlier(Q, name, ".jsonl")
+    if old is None or old == qf:
+        return
+    rows: dict[tuple, dict] = {}
+    for path in (old, qf):
+        if path.exists():
+            for ln in open(path, encoding="utf-8"):
+                if ln.strip():
+                    r = json.loads(ln)
+                    rows[(r.get("t"), r.get("text"), r.get("from"))] = {**r, "to": name}
+    _atomic.write_text(qf, "".join(json.dumps(r) + "\n" for r in rows.values()), tmp=_Path(f"{qf}.tmp"))
+    old.unlink(missing_ok=True)
+
+
 def enqueue(name: str, text: str, sender: str = "") -> None:
+    qf = _sn.path_in(Q, name, ".jsonl")
+    stem = qf.name.removesuffix(".jsonl")
     with _queue_lock():
-        with open(os.path.join(Q, f"{name}.jsonl"), "a", encoding="utf-8") as f:
-            f.write(json.dumps({"t": time.time(), "text": text, "from": sender, **({"kind": KIND} if KIND else {})}) + "\n")      # a row with no kind is read as it always was (inbox.kind_of)
+        _take_earlier(name, qf)
+        with open(qf, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": time.time(), "text": text, "from": sender, **({"kind": KIND} if KIND else {}), **({"to": name} if stem != name else {})}) + "\n")      # a row with no kind is read as it always was (inbox.kind_of)
 
 
 def registry() -> list[dict]:
@@ -424,6 +444,8 @@ def deliver(name: str, text: str, sender: str = "") -> int:
         name = back
     ref = name                      # as the caller wrote it: the inbox resolves it to the permanent id once
     name = _sr.delivery(name)       # a permanent session id is delivered to the session by the name it has now
+    if why := _sn.why_refused(name):
+        _say(f"not delivered: {name!r}: {why}; nothing was queued"); return 4
     if not sender and _cfg.get("anchor_hub", "require_sender"):     # the end state, one config line away
         print("refused: no sender — pass --from <your name> (or set PUSH_FROM); every drop names who sent it", file=sys.stderr); return 2
     if not sender:
@@ -499,7 +521,11 @@ def flush(name: str, digest: "_inbox.Digest | None" = None) -> int:
     if server_mode():
         return 0                    # no queue here: the server holds every line
     name = _sr.delivery(name)
-    qf = os.path.join(Q, f"{name}.jsonl")
+    path = _sn.path_in(Q, name, ".jsonl")
+    if _sn.earlier(Q, name, ".jsonl") not in (None, path):
+        with _queue_lock():
+            _take_earlier(name, path)
+    qf = str(path)
     if not (os.path.exists(qf) and os.path.getsize(qf)):
         return 0
     if paused(name):

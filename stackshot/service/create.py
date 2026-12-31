@@ -26,6 +26,7 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import session_names as _sn
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import members as _members
@@ -247,6 +248,8 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     aft = fc.call(_gates.gate_after, call.after, default=[]) if (call.after if isinstance(call.after, list) else call.after.strip()) and str(call.after).strip().lower() not in _ASK_NONE else []
     own_step = _own_step(mover, needs_l, next, call.agent, ask, _ASK_NONE) if _writes.session_next() and not call.by else ""
     mover = own_step or mover
+    if why := _sn.refusal("sender", owner):
+        fc.add(why)
     owner = h.session_id(owner)                                 # a pane name becomes its transcript id when the heartbeat knows it
     n_said = fc.count
     said_l = fc.call(_gates.gate_said, call.said, owner, owner, default=[])                    # the trailers: his words checked against the transcript; a failed check refuses the create

@@ -16,7 +16,7 @@ the owner's words or asks something; so does the audit's finding for an item's m
 THE ONE DECISION POINT is decide(): the senders (telling.hold_notice, router_live._hold_kind) pass what they know and take its answer. It
 never raises. [router] hold_notices (default true) is the switch; false delivers everything as before.
 
-WHERE THEY LIVE. <state>/held/<key>.jsonl, one file per session, a line per notice {id, ts, kind, text, from, gid, nid}; the key is the
+WHERE THEY LIVE. <state>/held/<key>.jsonl (session_names.file_stem), one file per session, a line per notice {id, ts, kind, text, from, gid, nid}; the key is the
 session's permanent id when the registry resolves it, else its transcript id or name (key_of). It is server-side state, so a pane's
 conversation cleared or recycled loses nothing, and a restart of the server reloads it from the files. <state>/held/reached/<key>.jsonl keeps, for REACHED_KEEP, the words of the
 held lines a hook printed and of the router passes delivered to the session (note_reached; service/ask_named.py reads it).
@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import session_names as _sn
 from stackshot.core import members as _members
 from stackshot.core import flock as _flock
 from stackshot.core.lines import MSG_MAX, records
@@ -122,8 +123,25 @@ def keys_for(*refs: str) -> list[str]:
     return out
 
 
+def _own(folder: Path, key: str) -> Path:
+    """The key's file in `folder` (session_names.path_in). A file of the earlier naming, the key's plain characters alone, may hold its lines: those that record no key are moved into the key's file first,
+    each once, and record it from then on. Caller holds the lock."""
+    path = _sn.path_in(folder, key, ".jsonl")
+    old = _sn.earlier(folder, re.sub(r"[^A-Za-z0-9._-]", "_", key)[:120], ".jsonl")
+    if old is None or old == path:
+        return path
+    rows = records(old)
+    take = [r for r in rows if not r.get("key")]
+    if take:
+        merged = {(r.get("id"), r.get("ts"), r.get("text")): r for r in [*({**r, "key": key} for r in take), *records(path)]}
+        _write(path, sorted(merged.values(), key=lambda r: float(r.get("ts", 0))))
+        _write(old, [r for r in rows if r.get("key")])
+    return path
+
+
 def _file(key: str) -> Path:
-    return dir_() / (re.sub(r"[^A-Za-z0-9._-]", "_", key)[:120] + ".jsonl")
+    """The key's held file. Caller holds the lock."""
+    return _own(dir_(), key)
 
 
 def _locked():
@@ -301,7 +319,7 @@ def _sweep(now: float) -> None:
 
 
 def _reached_file(key: str) -> Path:
-    return dir_() / "reached" / _file(key).name
+    return _own(dir_() / "reached", key)
 
 
 def note_reached(who: str, texts: list[str], now: float | None = None) -> None:
@@ -315,14 +333,15 @@ def note_reached(who: str, texts: list[str], now: float | None = None) -> None:
             p = _reached_file(key)
             p.parent.mkdir(parents=True, exist_ok=True)
             kept = [r for r in _read(p) if float(r.get("ts", 0)) >= now - REACHED_KEEP]
-            _write(p, (kept + [{"ts": now, "text": str(t)} for t in texts])[-REACHED_MAX:])
+            _write(p, (kept + [{"ts": now, "text": str(t), "key": key} for t in texts])[-REACHED_MAX:])
     except Exception as e:  # noqa: BLE001  — the delivery stands; the record is an extra
         _say(f"{who}: a delivered line not recorded: {type(e).__name__}: {e}")
 
 
 def reached_since(floor: float, *refs: str) -> list[str]:
     """The words of the lines note_reached kept for the session (keys_for) at or after `floor` (epoch seconds)."""
-    return [str(r["text"]) for p in dict.fromkeys(_reached_file(k) for k in keys_for(*refs)) for r in _read(p) if float(r.get("ts", 0)) >= floor]
+    with _locked():
+        return [str(r["text"]) for p in dict.fromkeys(_reached_file(k) for k in keys_for(*refs)) for r in _read(p) if float(r.get("ts", 0)) >= floor]
 
 
 def add(key: str, kind: str, text: str, sender: str = "", gid: str = "", nid: str = "", now: float | None = None, whole: bool = False, where: str = "") -> bool:
@@ -341,7 +360,7 @@ def add(key: str, kind: str, text: str, sender: str = "", gid: str = "", nid: st
             rows = _fresh(_read(p), now, key)
             if nid and any(r.get("nid") == nid for r in rows):
                 return True
-            rows.append({"id": secrets.token_hex(3), "ts": now, "kind": kind, "text": line, "from": one_line(sender, 60), "gid": str(gid or "")[:60], "nid": nid})
+            rows.append({"id": secrets.token_hex(3), "ts": now, "kind": kind, "text": line, "from": one_line(sender, 60), "gid": str(gid or "")[:60], "nid": nid, "key": key})
             capped = _cap(rows)
             if len(capped) != len(rows):
                 _say(f"{len(rows) - len(capped)} notice{'s' if len(rows) - len(capped) != 1 else ''} for {key} dropped unread: more than {KEEP_MAX} waiting")

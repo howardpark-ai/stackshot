@@ -36,6 +36,7 @@ if not __package__:   # started as a script: the checkout must be importable
     _here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:] = [os.path.dirname(os.path.dirname(_here))] + [p for p in sys.path if os.path.abspath(p or ".") != _here]
 
+from stackshot.core import session_names as _sn
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.core.lines import append_record  # noqa: E402
 from stackshot.core import passmemo as _passmemo  # noqa: E402
@@ -344,7 +345,9 @@ def sweep(queue_dir: str | Path, apply: bool = False, now: float | None = None, 
     done = _done_ids(log_path)
     out: dict[str, Any] = {"names": {}, "actions": {}, "projects": {}, "files": [], "unreadable_view": v is None}
     for f in sorted(q.glob("*.jsonl")):
-        name = f.stem
+        name = _sn.name_of(f)
+        if not name:
+            continue
         try:
             rows = _read(f)
         except OSError:
@@ -379,7 +382,7 @@ def sweep(queue_dir: str | Path, apply: bool = False, now: float | None = None, 
             arch = hub / ARCHIVE_DIR
             arch.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(now))
-            dest = arch / f"queue-msg-{name}-{stamp}.jsonl"
+            dest = arch / f"queue-msg-{f.stem}-{stamp}.jsonl"
             os.replace(f, dest)
             out["files"].append(str(dest))
             if keep:

@@ -40,6 +40,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
+from stackshot.core import session_names as _sn
 from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, lanes as _lanes, members as _members, store as _store, xlock as _xlock
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
@@ -609,9 +610,9 @@ def presence_here(who: str, now: float | None = None, idx: dict[str, Any] | None
     try:
         row = _hread.handoff_pane_row(who, idx)
         sid = str((row[1] if row else {}).get("sessionId") or "")
-        if not sid or "/" in sid or sid.startswith("."):
+        if not sid:
             return False
-        ts = float((_ab.prompts_dir() / sid).read_text(encoding="utf-8").strip().split()[0])
+        ts = float(_sn.read_path(_ab.prompts_dir(), sid).read_text(encoding="utf-8").strip().split()[0])
         now = time.time() if now is None else now
         return 0 <= now - ts <= presence_minutes() * 60.0
     except Exception:  # noqa: BLE001  — no stamp, no presence

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot import paths as _paths
+from stackshot.core import session_names as _sn
 from stackshot.core import access_log as _access
 from stackshot.core import behind_door_log as _door
 from stackshot.core.nowindow import quiet as _quiet
@@ -471,6 +472,9 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     else:
         s.pop("left", None)
     name = str(rec.get("name") or "").strip()
+    if why := _sn.why_refused(name):      # the session is registered by its id; the name on record stands
+        log.warning("name not taken for %s: %r: %s", uuid, name, why)
+        name = ""
     src = str(rec.get("name_source") or "").strip().lower()                  # the CLI's nameSource, when the client passes it on (puller 3, client.py)
     user = str(rec.get("user") or "").strip().lower()                        # the reporting machine's OS username (puller 4, client.py)
     old = str(s.get("name") or "")

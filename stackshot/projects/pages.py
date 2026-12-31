@@ -102,6 +102,7 @@ from stackshot.model import item_project as _iproj   # an item's project by its 
 from stackshot.projects import brains as _brains   # which brain holds a page: [paths] brain, or a second brain's own copy ([[brains]])
 from stackshot.core import proc as _proc
 from stackshot.core import atomic as _atomic
+from stackshot.core import session_names as _sn
 from pathlib import Path as _Path
 from stackshot.core.text import one_line, text_or_empty
 from stackshot.core.nums import float_or_zero as _num
@@ -686,7 +687,7 @@ def sid_of(payload):
     tp = str(payload.get("transcript_path") or "")
     return os.path.basename(tp).replace(".jsonl", "") if tp else "unknown"
 
-def state_path(sid): return os.path.join(STATE, f"{sid}.json")
+def state_path(sid): return str(_sn.moved(STATE, sid, ".json"))
 
 def load_state(sid):
     try: st = json.load(open(state_path(sid), encoding="utf-8"))
@@ -695,6 +696,9 @@ def load_state(sid):
 
 def save_state(sid, st):
     os.makedirs(STATE, exist_ok=True)
+    stem = _sn.file_stem(sid)
+    if stem != sid:
+        st["sid"] = sid      # a reader of the folder gets the id back from the file
     # the file goes once nothing is left in it: no touch, no note, no ask a said note listed, no early question of the last day
     early = time.time() - float(st.get("early") or 0) < 86400   # the turn the early question was asked in, kept a day
     if not (st.get("touches") or st.get("notes") or st.get("said_asks") or early):
@@ -702,7 +706,7 @@ def save_state(sid, st):
         except FileNotFoundError: pass
         return
     # a temp file of its own: a write that fails raises here and the old state stays (a bare open() lost the error and left a cut file in place)
-    _atomic.write_fresh(Path(state_path(sid)), json.dumps(st, ensure_ascii=False, indent=1), prefix=f".{sid}.", suffix=".tmp")
+    _atomic.write_fresh(Path(state_path(sid)), json.dumps(st, ensure_ascii=False, indent=1), prefix=f".{stem}.", suffix=".tmp")
 
 STATE_FIELDS = ("description", "next", "needs", "clear_needs", "status", "due")
 HOLD_FIELDS = ("hold", "clear_hold", "wake", "clear_wake", "after")   # state on the server; the pane counts them for a pilot writer only (after since an earlier change)
@@ -1521,7 +1525,7 @@ def pointer_text(sid, name, pages):
     return (f"[project-page] You ({name or sid[:8]}) keep {len(pages)} page(s): {', '.join(pages)}. Their Current state is not printed "
             f"after a compaction: read a page ({how}) before work that relies on it, and keep it true in the same turn as you learn things.")
 
-def shown_path(sid): return os.path.join(STATE, f"{sid}.shown")
+def shown_path(sid): return str(_sn.moved(STATE, sid, ".shown"))
 
 def mark_shown(sid, what):
     """`shown` = this session got its pages at a session start or a prompt; `pending` = its session start found no page for it."""
@@ -2119,7 +2123,7 @@ def _clear_reminders(key, me, force):
         try: st = json.load(open(p, encoding="utf-8"))
         except Exception: continue
         if key not in (st.get("touches") or {}): continue
-        owner = os.path.basename(p)[:-5]
+        owner = str(st.get("sid") or os.path.basename(p)[:-5])
         if force or owner in me:
             del st["touches"][key]
             try: save_state(owner, st)
@@ -2364,7 +2368,7 @@ def cmd_pending():
         try: st = json.load(open(p, encoding="utf-8"))
         except Exception: continue
         for k, v in st.get("touches", {}).items():
-            print(os.path.basename(p)[:-5][:8], k, _debt_item(v) or "-", datetime.datetime.fromtimestamp(v.get("ts", 0), zone_now().tzinfo).strftime("%m-%d %H:%M %Z"))
+            print(str(st.get("sid") or os.path.basename(p)[:-5])[:8], k, _debt_item(v) or "-", datetime.datetime.fromtimestamp(v.get("ts", 0), zone_now().tzinfo).strftime("%m-%d %H:%M %Z"))
     return 0
 
 def main(argv: list[str] | None = None) -> int:

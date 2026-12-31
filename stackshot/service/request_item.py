@@ -27,6 +27,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import session_names as _sn
 from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
 from stackshot.core import board_names as _bn
@@ -119,10 +120,10 @@ def _asked_at(sender: str, idx: dict[str, dict[str, Any]], now: float) -> int:
     try:
         folder = _ab.prompts_dir()
         for sid in ids:
-            if not sid or "/" in sid:
+            if not sid:
                 continue
             try:
-                at = float((folder / sid).read_text(encoding="utf-8").split()[0])
+                at = float(_sn.read_path(folder, sid).read_text(encoding="utf-8").split()[0])
             except (OSError, ValueError, IndexError):
                 continue
             if 0 < at <= now + 60:

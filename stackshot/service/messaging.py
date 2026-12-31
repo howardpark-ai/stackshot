@@ -32,6 +32,7 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import session_names as _sn
 from stackshot.core import agentbox as _ab
 from stackshot.core import board_fields as _bf
 from stackshot.core import board_names as _bn
@@ -373,13 +374,14 @@ ANSWERED_DAYS = 7         # a router notice written onto its items is remembered
 def _transcript_here(to: str) -> bool:
     """Has a session of this transcript id ever run on the box the agents run on (a file <claude config>/projects/*/<id>.jsonl)? With [agents_box] ssh set, that box is asked; a box that does not answer
     is not a reason to refuse a message, so it reads as yes (and is logged)."""
+    stem = _sn.path_in(".", to).name
     if _ab.enabled():
         import glob as _glob  # noqa: PLC0415
         try:
-            return bool(_ab.glob(f"~/.claude/projects/*/{_glob.escape(to)}.jsonl"))
+            return bool(_ab.glob(f"~/.claude/projects/*/{_glob.escape(stem)}.jsonl"))
         except _ab.BoxError:
             return True
-    return any(Path.home().joinpath(".claude", "projects").glob(f"*/{to}.jsonl"))
+    return any(Path.home().joinpath(".claude", "projects").glob(f"*/{stem}.jsonl"))
 
 
 def _answered_dir() -> Path:

@@ -26,6 +26,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import session_names as _sn
 from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
@@ -223,6 +224,8 @@ def update_unlocked(call: UpdateArgs) -> str:
     was_needs = _needs_of(meta)
     proj_for = call.project or str(meta.get("project") or "")
     own_for = owner or _telling.holder(item)       # the session the item is held by (its mover), which needs may name and which writes step statuses; the creator holds no part
+    if owner and owner != str(meta.get("owner") or "") and (why := _sn.refusal("sender", owner)):
+        fc.add(why)
     contact_new = ""
     if call.contact.strip():                    # the contact: a front agent of the project the item will be filed under; refused before anything is written
         if (status or item.get("status")) == "completed":
