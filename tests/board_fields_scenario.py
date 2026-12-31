@@ -458,7 +458,7 @@ def report(name):
     CL.register("memberbox", {"uuid": T1, "name": name, "member": True, "unfollowed": True})
 member_registry(CB); set_record({}, {}); pv.board_set("back", CB, by="cli"); report(CB)
 member_registry("desk-theirs"); report("desk-theirs")
-check("14: a member's unfollowed rename of the session a field keeps: the field reads the stored name", BF.get(BF.BACK) == CB and kept("back") is None and record()["board"]["back"] == CB, (BF.fields(), record()))
+check("14: a member's unfollowed rename of the session a field keeps: the field reads the stored name", BF.get(BF.BACK) == CB and kept("back") == {"name": CB, "unfollowed": True} and record()["board"]["back"] == CB, (BF.fields(), record()))
 # 15. a refused follow stays refused while the registry reads empty; agent-move asks the fields as every reader does
 C.CFG["client"]["session_links"] = str(reg_dir)
 front_and_back(); registry({PF: CF, PB: "desk-other", PO: "desk-other"})
@@ -472,6 +472,41 @@ check("15: the front renamed to a name a project lists is not followed, so that 
 front_and_back({CF: {**BROW, "role": "lead"}}); registry({PF: "desk-front", PB: CB})
 e = move(CF)
 check("15: the name the record writes for the front is not moved off the board while the front reads a followed name", BF.get(BF.FRONT) == "desk-front" and e is not None and e.status == 409 and "front" in e.message, e and e.message)
+C.CFG["client"]["session_links"] = ""; SR.reset()
+
+# 16. a name stored with no id (a record from before the ids, or set while the registry did not know the session) reads as the name that session has now
+from stackshot.service import member_scope as MS
+def renamed_with_alias(state="live"):
+    (reg_dir / "a/session-registry.json").write_text(json.dumps({"schema": 1, "sessions": {
+        PF: {"id": PF, "name": "desk-front", "state": state, "aliases": [CF], "transcripts": []},
+        PB: {"id": PB, "name": "desk-back", "state": state, "aliases": [CB], "transcripts": [{"id": T1}]}}})); SR.reset()
+def plain():      # the record with the two names and no `board_ids`
+    set_record({}, {"front": CF, "back": CB, "front_agent": {"name": CF, "mandate_line": MAN, "keeper": False}})
+    with pv.prj.locked():
+        d = pv.prj._read(); d["extra"].pop("board_ids", None); pv.prj._write(d)
+C.CFG["client"]["session_links"] = str(reg_dir); renamed_with_alias(); plain()
+was = REC.read_bytes()
+check("16: a stored old name reads as the current name, with no write", (BF.get(BF.FRONT), FD.door_back(), BF.fields()["front_agent"]["name"]) == ("desk-front", "desk-back", "desk-front") and REC.read_bytes() == was, BF.fields())
+check("16: the door answers for the old and the new name of the front, with the current name of the back", (FD.door_for(CF), FD.door_for("desk-front"), FD.door_for(CB), FD.door_for("desk-back")) == ("desk-back", "desk-back", "", ""), (FD.door_for(CF), FD.door_for("desk-front")))
+check("16: the old and the new name of the back are both the back at the door", FD.is_door_back(CB) and FD.is_door_back("desk-back"))
+check("16: the old name of the back stays an agent's, not a member's to take", MS._anothers_agent(CB, None) and MS._anothers_agent("desk-back", None))
+registry({PF: CF, PB: CB, PO: "other-desk"}); plain()
+check("16: a current name stays as stored", (BF.get(BF.FRONT), BF.get(BF.BACK)) == (CF, CB), BF.fields())
+registry({PO: "other-desk"}); plain()
+check("16: a name that resolves to nothing stays as stored", (BF.get(BF.FRONT), BF.get(BF.BACK)) == (CF, CB), BF.fields())
+renamed_with_alias("retired"); plain()
+check("16: a retired session's old name stays as stored", (BF.get(BF.FRONT), BF.get(BF.BACK)) == (CF, CB), BF.fields())
+renamed_with_alias(); plain()
+pv.board_set("builder", "desk-builder", by="cli")
+check("16: a write of another field keeps the followed names with their ids", kept("back") == {"id": PB, "name": "desk-back"} and kept("front") == {"id": PF, "name": "desk-front"}, record())
+plain(); r = pv.board_set("back", CB, by="cli")
+check("16: board-set back of the old name stores the current name and the id", r["name"] == "desk-back" and record()["board"]["back"] == "desk-back" and kept("back") == {"id": PB, "name": "desk-back"}, (r, record()))
+plain(); report(CB); report("desk-back")
+check("16: a member's unfollowed rename does not move a field stored by name", BF.get(BF.BACK) == CB and record()["board"]["back"] == CB, (BF.fields(), record()))
+pv.board_set("builder", "", by="cli")
+check("16: …nor after another write", BF.get(BF.BACK) == CB, (BF.fields(), record()))
+pv.board_set("back", CB, by="cli")
+check("16: …until the field is set again", BF.get(BF.BACK) == "desk-back" and kept("back") == {"id": PB, "name": "desk-back"}, (BF.fields(), record()))
 C.CFG["client"]["session_links"] = ""; SR.reset()
 
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")

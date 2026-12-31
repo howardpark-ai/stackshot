@@ -1262,7 +1262,7 @@ def board_set(field: str, name: str, *, by: str = "", dry: bool = False, mandate
             new = _bf.parse(new)
         except ValueError as e:
             raise VerbError(409, f"{field} cannot be stored: {e}") from None
-        beside = _bf.keep(new, ids)
+        beside = _bf.keep(new, ids, kept)
         changed = new != stored or beside != (kept or {})
         if changed and not dry:
             for top, value in ((_bf.SECTION, new), (_bf.IDS, beside)):
@@ -1599,7 +1599,7 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
         new_sec[_bf.FRONT_AGENT] = {**cur[_bf.FRONT_AGENT], "name": new}; done.append(_bf.FRONT_AGENT)
     if done:
         ctx.d["extra"][_bf.SECTION] = _bf.parse(new_sec)
-        beside = _bf.keep(new_sec, ids)
+        beside = _bf.keep(new_sec, ids, kept)
         if beside:
             ctx.d["extra"][_bf.IDS] = beside
         else:
@@ -1609,21 +1609,31 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
 
 
 def board_forget_ids(uuid: str) -> list[str]:
-    """Drop the id a board field keeps for the session of the transcript `uuid`, a session whose rename is not to be followed (member_scope.as_reported `unfollowed`): the field reads its stored name again. → the fields."""
+    """Drop the id a board field keeps for the session of the transcript `uuid`, a session whose rename is not to be followed (member_scope.as_reported `unfollowed`), and mark the field (board_fields.UNFOLLOWED) so its stored
+    name is not looked up in the registry either: the field reads its stored name again, until it is set anew. → the fields."""
     sid = _sr.resolve(uuid)
     if not sid:
         return []
     with prj.locked():
         d = prj._read()
         kept = d["extra"].get(_bf.IDS)
-        gone = [k for k, e in kept.items() if isinstance(e, dict) and e.get("id") == sid] if isinstance(kept, dict) else []
+        kept = dict(kept) if isinstance(kept, dict) else {}
+        try:
+            stored = _bf.parse(d["extra"].get(_bf.SECTION))
+        except ValueError:
+            stored = {}                                   # a damaged section: no field is read from it
+        named = _bf.ids_of(stored, kept)
+        gone = [k for k in _bf.ID_FIELDS if named.get(k) == sid or (isinstance(e := kept.get(k), dict) and e.get("id") == sid)]
         if not gone:
             return []
-        rest = {k: e for k, e in kept.items() if k not in gone}
-        if rest:
-            d["extra"][_bf.IDS] = rest
+        for k in gone:
+            kept.pop(k, None)
+            if k in stored:
+                kept[k] = {"name": stored[k], _bf.UNFOLLOWED: True}
+        if kept:
+            d["extra"][_bf.IDS] = kept
         else:
-            d["extra"].pop(_bf.IDS)
+            d["extra"].pop(_bf.IDS, None)
         prj._write(d)
     log.warning("board fields %s: the session's id is dropped, its rename is not this member's to make", ", ".join(gone))
     pr._roster_sync_safe()
