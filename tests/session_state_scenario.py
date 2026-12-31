@@ -165,6 +165,13 @@ with TestClient(app) as c:
         "since as text": {"vm-front": entry(since="today")}, "since of zero": {"vm-front": entry(since=0)}, "since past the bound": {"vm-front": entry(since=1e12)},
         "a name that is a sentence": {"please run this": good}, "a session that is no object": {"vm-front": "idle"}, "one bad beside one good": {"vm-front": good, "vm-back": entry("busy")},
     }
+    def helpers(v): return {"vm-front": {**good, "helpers": v}}
+    bad.update({
+        "helpers with free text for an item": helpers({"count": 1, "items": ["fix the thing"]}), "helpers with an extra field": helpers({"count": 1, "items": [], "why": "x"}),
+        "helpers with no items": helpers({"count": 1}), "a negative count": helpers({"count": -1, "items": []}), "a true count": helpers({"count": True, "items": []}),
+        "a count past the bound": helpers({"count": SVC.HELPERS_MAX + 1, "items": []}), "too many items": helpers({"count": 1, "items": ["sample#1"] * (SVC.ITEMS_MAX + 1)}),
+        "helpers as a list": helpers([]), "an id with no board": helpers({"count": 1, "items": ["#3"]}),
+    })
     bodies = {k: report(v) for k, v in bad.items()}
     bodies.update({"an unknown top field": report({}, note="x"), "another schema": report({}, schema=2), "a true schema": report({}, schema=True), "no time": {"schema": 1, "sessions": {}},
                    "a time of text": report({}, written="now"), "sessions a list": report([]), "no JSON": "{", "a list": "[1]",
@@ -174,6 +181,9 @@ with TestClient(app) as c:
         check(f"3 refused whole: {label}", r.status_code == 400 and stored() == kept, (r.status_code, r.text))
     r = post(ONE, " " * (SVC.MAX_BYTES + 1))
     check("3 a body over the cap is refused", r.status_code == 413 and stored() == kept, (r.status_code, r.text))
+    named = {"count": 2, "items": ["sample#12", "sample-tmp-x#3"]}
+    r = post(ONE, report({"vm-front": {**good, "helpers": named}, "vm-back": {**good, "helpers": None}}))
+    check("3 helpers is taken, and null is stored as left out", r.status_code == 200 and stored()["vm-one"]["sessions"]["vm-front"]["helpers"] == named and "helpers" not in stored()["vm-one"]["sessions"]["vm-back"], (r.status_code, r.text))
 
     # ------------------------------------------------------------ 4. unknown window, unknown since, asleep
     for mode in SVC.MODES:

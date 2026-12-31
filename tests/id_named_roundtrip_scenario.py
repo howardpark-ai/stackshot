@@ -345,6 +345,7 @@ CENSUS = {
         ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"), ("service/request_item.py", "_LEAD_ID"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/service/canvas_static.py", "_LONG_REF"): "an HTML numeric character reference of too many digits (&#...), no item id",
+    ("stackshot/service/session_state.py", "_ITEM_ID"): "matched whole against an id a VM reports, of any board, so no free text gets in: its name part (1 to 40 letters, digits, _ and -) takes every name board_names.NAME allows, and a temporary id's <board>-tmp-<machine> up to 40 characters",
     ("stackshot/service/telling.py", "_NAMED_ID"): "takes a <word>#N token out of a line to see whether anything but a pointer is left (_pointer_line); a name with a dot or a slash is cut short, a word of it stays and the line tells, the safe side",
     ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
     ("stackshot/service/translate.py", "_REF"): "counts the item and PR references of an option line against its Korean: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows",

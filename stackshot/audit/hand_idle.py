@@ -26,6 +26,7 @@ MAX_PER_TICK = 3                  # items handed on in one pass of the ten-minut
 BUSY_MAX_PER_TICK = 2             # …of which at most this many are started items taken from a busy mover (`busy_started`)
 FRESH = _hourly.SLOW_EVERY + 900.0      # an idle line older than this is no news (see the module doc)
 BALANCE_KEY = "balance"
+UNREAD = "agent state unknown"    # why the balancer's `dead` leaves out a VM session whose report does not tell its state
 BALANCE_MAX_PER_TICK = 3          # items the balancer moves in one pass
 BALANCE_LIFETIME = 2              # moves of one item by the balancer, ever: after that the existing ladders have it
 CONGESTED_HELD = 2                # a mover with this many STARTED items hands its untouched one on (the congested rule of the balancer)
@@ -618,7 +619,7 @@ def pick_free_why(candidates: list[str], load: dict[str, int], status: Callable[
             n = load_of(load, c, same)
             gone = dead(c)
             if gone:
-                why = "asleep" if gone == ASLEEP else "no pane"
+                why = "asleep" if gone == ASLEEP else UNREAD if gone == UNREAD else "no pane"
             elif n > 0:
                 why = f"holds {n} open item{'' if n == 1 else 's'}"
             else:

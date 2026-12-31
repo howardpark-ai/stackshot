@@ -1,7 +1,8 @@
 """seams.py: the one file of the board health check that calls the other passes' functions about panes, wakes, hand-overs and the fleet's fallback. Everything else in health/ asks through these; when one of those
 passes changes how it tells a pane is awake, how it sends a notice or whom it falls back to, this file is where the check follows it.
 
-  pane(who)                  busy | idle | shell | asleep | relaunching | gone | none | remote: what the session's pane is doing now
+  pane(who)                  busy | idle | shell | asleep | relaunching | gone | none | remote | unknown: what the session's pane is doing now; a VM session is what its VM reports
+  unread(who)                a VM session whose report does not tell its state and helpers: it is left alone
   awake(who)                 the pane is awake and a turn is running or ready for one (busy, idle, shell, or a pane of another machine the heartbeat shows running): a sleeping or gone pane is not
   taken(who)                 the pane is working now (busy): a session that is awake but idle has not taken the item
   subagent_on(items, gid, mover, now)   a running subagent of the mover is tied to the item, as the hourly audit reads it
@@ -58,6 +59,10 @@ def pane(who: str) -> str:
         why = ""
     if why:
         return "none" if "no pane of it is in the heartbeat" in why else "gone"
+    from stackshot.service import audit_ticks as _at
+    vm = _at._vm_read(who, time.time())      # a VM session: its report alone, no pane or heartbeat row of this server
+    if vm is not None and not vm.gone:
+        return "unknown" if not vm.known else "busy" if vm.st.state == "busy" else "asleep" if vm.st.pane == "sleeping" else "idle"
     st = _status(who)
     if st in ("busy", "idle", "shell"):
         return st
@@ -74,6 +79,11 @@ def pane(who: str) -> str:
     except Exception:  # noqa: BLE001
         back = False
     return "relaunching" if back else "none"
+
+
+def unread(who: str) -> bool:
+    from stackshot.service import audit_ticks as _at
+    return _at._vm_blind(who, time.time())
 
 
 def awake(who: str) -> bool:
