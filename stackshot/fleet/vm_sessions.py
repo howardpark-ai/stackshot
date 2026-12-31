@@ -146,8 +146,8 @@ def _vm_member(state: Path, secrets: Path | None, names: set[str], vm: str) -> s
     return _member(said or _members.first().name)
 
 
-def of(who: Any, now: float | None = None) -> Vm | None:
-    """How the session `who` (a name, an alias or a permanent id) stands on its VM, None for a session on no VM and on any read that fails."""
+def of(who: Any, now: float | None = None, strict: bool = False) -> Vm | None:
+    """How the session `who` (a name, an alias or a permanent id) stands on its VM, None for a session on no VM and on any read that fails; `strict` raises what failed instead, for a caller to which "no VM" would be the unsafe answer."""
     w = str(who or "").strip()
     if not w or w.startswith("cse_") or _BUSY.get():
         return None
@@ -156,6 +156,8 @@ def of(who: Any, now: float | None = None) -> Vm | None:
         return None if _members.is_member(w) else _of(w, time.time() if now is None else now)
     except Exception as e:  # noqa: BLE001  — a doubt is "as before"
         print(f"vm_sessions: {w!r} not judged: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        if strict:
+            raise
         return None
     finally:
         _BUSY.reset(token)

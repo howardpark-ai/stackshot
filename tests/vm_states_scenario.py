@@ -8,6 +8,7 @@ that consulted it for a VM session would act.
   4  the health check: who is woken, a VM rung it cannot read and what it raises
   5  the dry reading: the same answers with the audit and the balancer off, nothing written, nothing sent
   6  the stale wake, the folded tell and the stale-wait wake: an unread VM mover is not woken, and is once it reads
+  7  the two front passes: a VM front agent's item is neither handed on nor started, whatever stamp the server holds, and one on no VM goes on; a placement that cannot be read is never "away"
 
     tests/run-suite vm_states        -> exit 0 / 1"""
 import contextlib, io, json, logging, os, pathlib, re, sys, time
@@ -236,6 +237,39 @@ sent.clear(); report()
 quiet(lambda: SW.check("probe", now0)); report(activity={"vm-unknown": "idle"})
 woke, err = quiet(lambda: SW.check("probe", now0))
 check("6 a mover told before it went unread is not told twice", woke == [] and sent == [], (woke, sent, err))
+
+# ================================================================ 7. the front passes: the owner's typing in a VM is not known
+import threading
+def woken(gid, owner, note, tag="wake", result=None):
+    sent.append((owner, note)); result.update(ok=True, why="")
+    th = threading.Thread(target=lambda: None); th.start()
+    return th
+at._telling.tell_woken = woken
+U["vm-idle"] = "00000000-0000-4000-8000-000000000002"
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+def is_front(who, project): return who in ("home-main", "vm-idle")
+for label, age in (("no stamp", None), ("a fresh stamp", 0.0), ("an old stamp", 86400.0)):
+    for tick in (at._front_handon_tick, at._front_pickup_tick):
+        wipe(); put(1, "vm-idle"); put(2, "vm-idle"); put(3, "home-main")
+        (T / "state/front-pickup.json").unlink(missing_ok=True)
+        folder = at._ab.prompts_dir(); folder.mkdir(parents=True, exist_ok=True)
+        (folder / U["vm-idle"]).unlink(missing_ok=True)
+        if age is not None: (folder / U["vm-idle"]).write_text(f"{now0 - age}\n")
+        got, err = quiet(lambda: tick(now0, front=is_front))
+        what = f"7 {tick.__name__}, {label}"
+        check(f"{what}: nothing is handed on or started for the VM agent", (meta_(1).get("mover"), meta_(2).get("mover")) == ("vm-idle", "vm-idle") and not {"a1", "a2"} & set(got) and all(to != "vm-idle" for to, _t in sent), (got, sent, err))
+        check(f"{what}: the agent on no VM goes on", got == ["a3"], (got, sent, err))
+        check(f"{what}: one line names the VM agent", err.count("typing in a VM is not reported: vm-idle") == 1, err)
+
+from stackshot.fleet import vm_sessions as VM
+was_of = VM._of
+def unplaced(w, now): raise RuntimeError("the records cannot be read")
+VM._of = unplaced
+try:
+    got, err = quiet(lambda: at._owner_present_reader(now0)("vm-idle"))
+finally:
+    VM._of = was_of
+check("7 an agent whose placement cannot be read is not taken as away", got is True and "not judged" in err, (got, err))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
