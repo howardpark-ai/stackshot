@@ -231,8 +231,12 @@ def vm_page(br):
 
     def framed():
         p = c.new_page(); p.goto(BOARD + "/canvas/6"); p.wait_for_timeout(500)
+        p.wait_for_timeout(1000)      # a browser may drop a tap on a frame that has only just been drawn; all of this ends before the page's refresh
         box = p.query_selector("iframe").bounding_box()
-        p.mouse.click(box["x"] + 30, box["y"] + 20); p.wait_for_timeout(300); p.mouse.click(box["x"] + 30, box["y"] + 70); p.wait_for_timeout(1000)      # the script link, the outside link
+        for _ in range(3):      # the script link, tapped again until it answers: a page that runs nothing gets all three
+            p.mouse.click(box["x"] + 30, box["y"] + 20); p.wait_for_timeout(300)
+            if "vm-ran-href" in said: break
+        p.mouse.click(box["x"] + 30, box["y"] + 70); p.wait_for_timeout(1000)      # the outside link
         return p
 
     # first as an ordinary page, so that silence below means something: its scripts run, a tap lands on the link and the refresh leaves the board

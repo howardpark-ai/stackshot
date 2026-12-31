@@ -527,6 +527,7 @@ try:
         ("service/answer.py", "_keep_note"): "its caller (answer._answer) holds the item lock and the answers lock",
         ("service/proofs.py", "proof_item"): "its callers (released, the sweep, the proof tick) take the item lock round the loop",
         ("service/watching.py", "_wl_mark_save"): "its callers take the item lock",
+        ("service/vm_canvas.py", "_mark_shown"): "its callers (add, update) take the item lock round the check and the write",
         ("service/update.py", "update_unlocked"): "its one caller, update_item, takes the item lock",
         ("service/agent_names.py", "_auto_name_save"): "its callers (an update, _name_on_handover) take the item lock",
         ("service/create.py", "create_item"): "a new item: a fresh id nothing else writes (the id is a flock on next-id), no record to lose",
