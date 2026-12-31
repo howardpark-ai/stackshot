@@ -226,7 +226,7 @@ def _without_at_blocks(css: str) -> str:
 
 
 def _color_tokens(value: str) -> list[str]:
-    """The colors and words of a css value. Past its last `)` no `rgb(` closes, so none is looked for there: each would read on to the end to find that out."""
+    """The colors and words of a css value. Past its last closing bracket no color function ends, so none is looked for there: each would read on to the end to find that out."""
     cut = value.rfind(")") + 1
     return _COLOR_TOKEN.findall(value[:cut] + value[cut:].replace("(", " "))
 
