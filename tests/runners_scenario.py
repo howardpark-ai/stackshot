@@ -2271,10 +2271,12 @@ JOBS.update({31: [jb(1, ["self-hosted", "heavy"], 600, 540, "ci-box-2"), jb(2, [
 JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "ci-box-1", "started_at": iso(T0 - 5)}]
 VAR = {"stackshot": {"name": "HEAVY_RUNNER", "value": '["self-hosted","heavy"]', "created_at": iso(T0 - 5000), "updated_at": iso(T0 - 900)}}
 G16 = []
+UNSET16 = set()          # repos whose HEAVY_RUNNER GitHub answers 404 for: the variable does not exist
 def gh16(path, timeout=8):
     m = re.fullmatch(r"/repos/example-owner/(\w+)/actions/variables/HEAVY_RUNNER", path)
     if m:
         G16.append(path)
+        if m.group(1) in UNSET16: raise RunnersError("GitHub answered 404", 404)
         if m.group(1) not in VAR: raise RunnersError("GitHub answered 403 for /repos/example-owner/%s/actions/variables/HEAVY_RUNNER" % m.group(1), 403)
         return VAR[m.group(1)]
     if "/actions/variables/" in path: raise RunnersError("GitHub answered 404", 404)
@@ -2340,6 +2342,15 @@ try:
     check("16: a read that keeps failing draws no route line, on the page or the panel, but the error line naming the permission; the table keeps the last good value", all(all(s) for s in seen), seen)
     VAR["stackshot"] = was; CLOCK[0] += R.VARS_CACHE_S; snap = shot16()
     check("16: the next good read brings the line back and drops the error", "stackshot: heavy jobs run on local runners" in words(R2.table_html(snap, CLOCK[0])) and "route:stackshot" not in snap["errors"], snap["errors"])
+    # a variable that is read and is not set is no failure: no route line and no error; a 403 beside it still errors
+    CLOCK[0] = T0; R.reset(); R._get = gh16; UNSET16.add("salamander"); snap = shot16(); h = R2.table_html(snap, CLOCK[0])
+    check("16: a route variable that is not set gives no route line and no error line, on the page or the panel, while the table says 'not set'",
+          snap["vars"]["salamander"]["HEAVY_RUNNER"].get("set") is False and "not set" in words(h) and "salamander" not in snap["route"] and "route:salamander" not in snap["errors"]
+          and "salamander: cannot read" not in words(h) and "lacks the repository permission" not in words(h) and "salamander: heavy jobs" not in words(runners_section(board_html())),
+          (snap["route"], snap["errors"]))
+    del VAR["stackshot"]; CLOCK[0] = T0 + R.VARS_CACHE_S; snap = shot16()
+    check("16: ...and a 403 on another repo's variable still gives its error line", "Variables: read" in snap["errors"].get("route:stackshot", "") and "stackshot: cannot read the variable HEAVY_RUNNER" in words(R2.table_html(snap, CLOCK[0])), snap["errors"])
+    VAR["stackshot"] = was; UNSET16.clear()
     # the saved files keep the variables and the recent jobs: a restart draws them at once
     CLOCK[0] = T0; R.PERSIST = True; R.reset(); R._get = gh16; shot16(); R.reset(); got = R.restore(); back = R.peek() or {}
     check("16: a restart takes the route line and the recent split back from the saved files", got and back.get("route", {}).get("stackshot", {}).get("local") is True and back.get("recent", {}).get("stackshot", {}).get("local", {}).get("jobs") == 4, back.keys())
