@@ -596,6 +596,61 @@ check("a command that exits non-zero is a failed try with its exit status in the
 _cfg.CFG["for_you"] = {"slack_command": ""}
 fyslack._for_you_slack_post = lambda text: slack.append(text) or ""; fyslack._for_you_slack_on = lambda: True
 
+# ---- 10b. slack_command = "slack_post": the server posts the row itself, to [slack_post]'s direct message with its token, to a fake of Slack on 127.0.0.1
+import http.server
+from stackshot.core import agentbox as _ab
+from stackshot.service import slack_post as sp
+FAKE_TOKEN, DM = "-".join(("xoxb", "0000", "scenario")), "D" + "0" * 8 + "A"      # built in parts: no literal has the shape of a real token or id
+tokf = T / "slack-post.token"; tokf.write_text(FAKE_TOKEN + "\n"); tokf.chmod(0o600)
+got, answer = [], {"status": 200, "body": {"ok": True, "ts": "1700000000.000100"}}
+class FakeSlack(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        got.append((self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        self.send_response(answer["status"]); self.end_headers(); self.wfile.write(json.dumps(answer["body"]).encode())
+    def log_message(self, *a): pass
+fake = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeSlack); fake.daemon_threads = True
+threading.Thread(target=fake.serve_forever, daemon=True).start()
+real_url, real_closed, real_no_proxy = sp.URL, _ab.closed, os.environ.get("no_proxy")
+sp.URL = f"http://127.0.0.1:{fake.server_port}/api/chat.postMessage"; os.environ["no_proxy"] = "127.0.0.1"
+_ab.closed = lambda: True      # no agents machine to use: the server's own post needs none
+fyslack._for_you_slack_post, fyslack._for_you_slack_on = REAL_SLACK_POST, REAL_SLACK_ON
+_cfg.CFG["for_you"] = {"slack_command": "slack_post"}
+_cfg.CFG["slack_post"] = {"channels": {"ops": DM}, "token_file": str(tokf)}      # no agent: the tool stays off
+sp_lines = lambda: [r for f in sorted(T.rglob("access/*.jsonl")) for r in map(json.loads, f.read_text().splitlines()) if r["event"] == "slack_post"]
+def post_row(what):
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        urgent(what); fyslack._foryou_slack_wait()
+    return next(r for r in rows() if what.split(":")[0] in r["what"]), err.getvalue()
+try:
+    r, log = post_row("PR #31 FAILED at the build: <!channel> & more")
+    check("slack_post: the row is posted by the server to the listed direct message with its token, escaped, with no link previews, and marked",
+          r["slacked"] and len(got) == 1 and got[0][0] == "Bearer " + FAKE_TOKEN and got[0][1]["channel"] == DM and got[0][1]["unfurl_links"] is False
+          and "&lt;!channel&gt; &amp; more" in got[0][1]["text"] and got[0][1]["text"].startswith("[stackshot] For you (urgent): "), (r, got, log))
+    check("slack_post: the access log has an attempt line and an ok line for it", [(x["outcome"], x["actor"]) for x in sp_lines()] == [("attempt", "for-you"), ("ok", "for-you")], sp_lines())
+    check("slack_post: a member's own slack_command of that word posts the same way", fyslack._for_you_slack_post("own row", "slack_post") == "" and got[-1][1]["text"] == "own row", got)
+    for n, (label, status, body, reason) in enumerate((("an error of Slack's", 200, {"ok": False, "error": "channel_not_found"}, "channel_not_found"),
+                                                       ("an unknown outcome", 500, {}, "may have posted"))):
+        answer.update(status=status, body=body); got.clear()
+        r, log = post_row(f"PR #{32 + n} FAILED at the build: x")
+        check(f"slack_post: {label} is a failed try with its reason, and no token or channel id in the log", not r["slacked"] and r["slack_tries"] == 1 and sum(r["what"] in g[1]["text"] for g in got) == 1 and reason in log and FAKE_TOKEN not in log and DM not in log, (r, log))
+        with contextlib.redirect_stderr(io.StringIO()):
+            for k in range(4):
+                fyev._FORYOU_LAST[0] = 0.0; fyev._foryou_tick(time.time() + 400 * (k + 1)); fyslack._foryou_slack_wait()
+        check(f"slack_post: {label} is sent three times in all, as a command's failure is", sum(r["what"] in g[1]["text"] for g in got) == 3 and fy.row_by_id(r["id"])["slack_tries"] == 3, (got, fy.row_by_id(r["id"])))
+    got.clear(); tokf.chmod(0o644)
+    r, log = post_row("PR #34 FAILED at the build: open token")
+    check("slack_post: a token file others can read sends nothing, and the reason is logged", not r["slacked"] and not got and "open-mode" in log and FAKE_TOKEN not in log, (r, log, got))
+    everything = json.dumps(sp_lines())
+    check("slack_post: no access-log line holds the token, the channel id or a row's text", FAKE_TOKEN not in everything and DM not in everything and "FAILED" not in everything, everything)
+finally:
+    fake.shutdown(); fake.server_close()
+    sp.URL, _ab.closed = real_url, real_closed
+    if real_no_proxy is None: os.environ.pop("no_proxy", None)
+    else: os.environ["no_proxy"] = real_no_proxy
+    _cfg.CFG.pop("slack_post", None); _cfg.CFG["for_you"] = {"slack_command": ""}
+    fyslack._for_you_slack_post = lambda text: slack.append(text) or ""; fyslack._for_you_slack_on = lambda: True
+
 # ---- 11. a for-you.json that does not parse is moved aside, the list starts empty, ids go on, nothing crashes
 fp = fy.path()
 fp.write_text('{"rows": [{"id": 4021, "key": "x:closed:1", "what": "cut off here', encoding="utf-8")
