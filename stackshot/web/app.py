@@ -293,7 +293,7 @@ def _vm_token_refusal(request, route: str):
     if _caller_pass.by_name_pass(authorization) and not (_scope.BY_NAME.get() and request.method == "POST" and request.path_params.get("what") == _client_answer.VERB):      # the route's own 401 follows
         print(f"page pass refused: it opens /client/{_client_answer.VERB} at the board's name alone: {request.method} {route}", file=sys.stderr, flush=True)
     machine = _routes_client_api._client_machine(authorization, request)
-    if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or _release.deployer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
+    if not machine or _vm_github.delivery_key(machine) or _vm_github.job_key(machine) or _review.reviewer_key(machine) or _release.deployer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery or job key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route
     method = "GET" if request.method == "HEAD" else request.method

@@ -49,6 +49,7 @@ from stackshot.service import messaging as _messaging
 from stackshot.service import pr_link as _pr_link
 from stackshot.model.item import meta_of
 from stackshot.service import released_live as _rlive
+from stackshot.service import vm_github as _vm_github
 
 READS = ("keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
 WRITES = ("keys-approve", "client-mint", "delivery-points")
@@ -312,6 +313,8 @@ def _client_mint(machine: str, body: dict[str, Any]) -> dict[str, Any]:
         raise _No(400, f"name = its fleet name, at most {_NAME_MAX} bytes, and not . or ..", "bad_name")
     if name.endswith(_cfg.REVIEW_KEY_SUFFIX):      # a reviewer's key writes what a release trusts: no token over the API may make one
         raise _No(403, "a reviewer's key is minted on the server box only", "reviewer_key", {"name": name})
+    if _vm_github.job_key(name):      # a job account's key fetches GitHub tokens: the same rule
+        raise _No(403, "a job account's key is minted on the server box only", "job_key", {"name": name})
     if name and name == str(_cfg.WEB_PAGE_TOKEN.value() or "").strip():      # that name opens calls of its own (web/member_reach.py): no token over the API may take it
         raise _No(403, "the page token is minted on the server box only", "page_token", {"name": name})
     if name.endswith(_cfg.DEPLOYER_KEY_SUFFIX):      # ... and a deployer's writes what a VM's queue trusts

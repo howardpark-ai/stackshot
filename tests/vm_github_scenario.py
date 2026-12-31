@@ -7,6 +7,7 @@ group's `write` repositories and nothing else, and a wider or misspelt group is 
 permissions, one per owner; `workflows`, `actions` and `checks` are added, each as the group names it, only for a group an entry of the server's pin file names (its one machine and two or three repositories; one entry a VM, and none counts for another; a missing, writable, linked, wrongly owned or malformed file, or one bad or doubled entry,
 refuses those rights alone); a group that cannot be used refuses its own machines alone and is reported as a job alert; and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
+A job account's key gets, by job name, exactly what the job table (a file of root's, held to the pin file's rules) gives that job, for at most an hour: another key, VM or job name, a right or repository no job may have, a call from another address, a row without its VM kind, its private-repository statement or its addresses, a table that cannot be used and a token GitHub gives wider or longer are refused, and a job taken out is off at once.
 
     tests/run-suite vm_github       -> exit 0 / 1"""
 import contextlib, http.client, io, json, os, pathlib, re, subprocess, sys, threading, time, urllib.error, urllib.request
@@ -28,7 +29,7 @@ def check(name, cond, got=None):
 ASKED: list = []            # (method, path, body)
 REVOKED: list = []
 MINTED: list = []
-MODE = {"wider": "", "account": "", "fail": "", "cut": ""}
+MODE = {"wider": "", "account": "", "fail": "", "cut": "", "expires": ""}
 INSTALLS = {11: "acme-org", 22: "acme"}
 
 
@@ -61,7 +62,7 @@ class GH(BaseHTTPRequestHandler):
         perms = dict(body["permissions"])
         if MODE["wider"] == "permissions" or MODE["wider"] == owner: perms["administration"] = "write"
         if MODE["wider"] == "repositories": repos.append({"full_name": f"{owner}/extra"})
-        self._say(201, {"token": tok, "expires_at": "2099-01-01T00:00:00Z", "permissions": perms, "repositories": repos})
+        self._say(201, {"token": tok, "expires_at": MODE["expires"] or "2099-01-01T00:00:00Z", "permissions": perms, "repositories": repos})
 
     do_GET = do_POST = do_DELETE = _go
 
@@ -649,6 +650,136 @@ for name, tok in (("the VM's machine token", VM), ("another machine's token", OT
     check(f"a refusal of {name} leaves the file and says why", rc == 1 and dest.read_bytes() == kept and "[403]" in said, (rc, said))
 rc, said = fetch(KEY)
 check("the default place is the secrets folder", rc == 0 and (T / "secrets/github-tokens.json").stat().st_mode & 0o777 == 0o600, said)
+
+# ---- a job account's key: by job name, what the job table gives that job and nothing else
+client.mint("check-vmjob"); client.mint("other-vmjob")
+JOB, JOB2 = read_token("check-vmjob"), read_token("other-vmjob")
+JOBDIR = T / "jobs-etc"; JOBDIR.mkdir(); JOBDIR.chmod(0o755)
+real_jobs = (_svc.JOBS, _svc.PIN_OWNER, _svc.PIN_TOP)
+check("the job table's place is fixed", str(_svc.JOBS) == "/etc/stackshot-vm-github/jobs.toml", _svc.JOBS)
+_svc.JOBS, _svc.PIN_OWNER, _svc.PIN_TOP = JOBDIR / "jobs.toml", os.getuid(), T
+HOME_ADDR = "192.0.2.10"      # the address the rows name; the test connects from loopback and says it as the proxy in front would, in X-Forwarded-For
+ENTRY = {"vm": "builder-vm", "vm_kind": "review", "private_rules_or_skills": "none", "key": "check-vmjob", "addresses": [HOME_ADDR], "app_dir": str(APP), "repos": ["acme-org/site"], "permissions": {"contents": "read", "statuses": "write"}}
+RIGHTS = {"contents": "read", "statuses": "write", "metadata": "read"}
+JOBCONF = {"machine": two, "token_machines": two}      # no group and no delivery: a job needs neither
+
+
+def table(jobs=None, top=None, mode=0o644):
+    """Write the job table: `jobs` = {name: entry}, `top` = the keys above them."""
+    head = {"withheld": ["acme/rules"], "review_vm": "builder-vm"} if top is None else top
+    text = "".join(f"{k} = {json.dumps(v)}\n" for k, v in head.items())
+    for name, entry in ({"example-job": ENTRY} if jobs is None else jobs).items():
+        text += f"[job.{name}]\n" + "".join(f"{k} = " + ("{ " + ", ".join(f"{a} = {json.dumps(b)}" for a, b in v.items()) + " }" if isinstance(v, dict) else json.dumps(v)) + "\n" for k, v in entry.items())
+    _svc.JOBS.unlink(missing_ok=True); _svc.JOBS.write_text(text); _svc.JOBS.chmod(mode)
+
+
+def ask(token=JOB, job="example-job", body=None, lives=3600, sent=None):
+    """(status, text, the server's lines, what was asked of GitHub)."""
+    MODE["expires"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + lives))
+    lines(); before = len(ASKED)
+    try:
+        st, text, _h = call(token, body=json.dumps({"job": job}).encode() if body is None else body, headers={"X-Forwarded-For": HOME_ADDR} if sent is None else sent)
+    finally:
+        MODE["expires"] = ""
+    return st, text, lines(), ASKED[before:]
+
+
+def refused_job(label, want, **kw):
+    st, text, said, asked = ask(**kw)
+    check(f"job refused: {label}", st == want and "ghs_" not in text and asked == [] and len(said) == 1 and "refused" in said[0], (st, text, said, asked))
+
+
+_cfg.CFG["vm_github"] = dict(JOBCONF)
+table()
+st, text, said, asked = ask()
+doc = json.loads(text)
+check("job: the named account is served", st == 200 and list(doc["tokens"]) == ["acme-org"] and doc["tokens"]["acme-org"]["permissions"] == RIGHTS, (st, text))
+check("job: GitHub is asked exactly the job's repositories and rights", [b for m, _p, b in asked if m == "POST"] == [{"repositories": ["site"], "permissions": RIGHTS}], asked)
+check("job: one line naming job, account, repositories and rights, no token", said == ["vm-github: job=example-job account=check-vmjob granted: repos=acme-org/site rights=contents:read,metadata:read,statuses:write"], said)
+
+refused_job("another account's key", 403, token=JOB2)
+refused_job("the right key from another address", 403, sent={"X-Forwarded-For": "192.0.2.11"})
+refused_job("the job's address written by the caller before the one the proxy saw", 403, sent={"X-Forwarded-For": f"{HOME_ADDR}, 192.0.2.11"})
+refused_job("the job's address in another header", 403, sent={"X-Real-IP": HOME_ADDR, "Forwarded": f"for={HOME_ADDR}"})
+refused_job("no address but loopback", 403, sent={})
+refused_job("a job the table does not have", 403, job="nothing")
+refused_job("a body with no job", 400, body=b"{}")
+refused_job("a body with more than the job", 400, body=json.dumps({"job": "example-job", "repos": ["acme/notes"]}).encode())
+refused_job("a body that is no JSON", 400, body=b"job")
+refused_job("an oversized body", 400, body=json.dumps({"job": "example-job"}).encode() + b" " * 5000)
+refused_job("a job name that is no name", 400, job="a b\nvm-github: forged")
+for name, method, path in ELSEWHERE:
+    lines()
+    st, text = reach(JOB, method, path); said = lines()
+    check(f"the job key is refused on {name}", st == 403 and "job account's key" in text and said == ["vm-github: account=check-vmjob refused: a job key calls its own routes alone"], (st, text[:200], said))
+st, text = reach(JOB, "POST", "/client/vm-release-autonomy")
+check("the job key is refused the delivery key's read", st == 403 and "job account's key" in text, (st, text))
+_cfg.CFG["web"] = {**(web_was or {}), "client_api_under_name": True}
+st, text, _said, _asked = ask()
+check("job: served under client_api_under_name", st == 200, (st, text))
+_cfg.CFG["web"] = web_was if web_was is not None else {}
+
+# the delivery key is served as before, whatever job its body names
+_cfg.CFG["vm_github"] = {**CONF, "machine": two, "token_machines": two}
+st, text, said, asked = ask(token=KEY)
+check("job: a delivery key that names a job gets its own group's tokens", st == 200 and sorted(json.loads(text)["tokens"]) == ["acme", "acme-org"] and "machine=sample-deliver minted for " in said[0], (st, text, said))
+st, text, said, asked = ask(token=VM)
+check("job: the VM's machine token is given nothing by naming a job", st == 403 and asked == [] and said == ["vm-github: machine=builder-vm refused: not a delivery key"], (st, text, said))
+
+_cfg.CFG["vm_github"] = {"machine": two, "token_machines": ["other-box"]}
+refused_job("a VM that token_machines leaves out", 403)
+_cfg.CFG["vm_github"] = {"machine": two}
+refused_job("no token_machines", 404)
+_cfg.CFG["vm_github"] = dict(JOBCONF)
+
+table({})
+refused_job("a job taken out of the table is off at once", 403)
+
+for label, change, want in (("workflows", {"permissions": {"workflows": "write"}}, 503), ("administration", {"permissions": {"administration": "read"}}, 503),
+                            ("a secrets right", {"permissions": {"secrets": "read"}}, 503), ("an organization right", {"permissions": {"organization_administration": "read"}}, 503),
+                            ("checks write", {"permissions": {"checks": "write"}}, 503), ("statuses read", {"permissions": {"statuses": "read"}}, 503),
+                            ("members", {"permissions": {"members": "read"}}, 503), ("metadata write", {"permissions": {"metadata": "write"}}, 503),
+                            ("a right that is not listed", {"permissions": {"environments": "read"}}, 503),
+                            ("statuses on another VM", {"vm": "other-box"}, 503), ("a level that is neither", {"permissions": {"contents": "admin"}}, 503),
+                            ("no rights", {"permissions": {}}, 503), ("a withheld repository", {"repos": ["acme-org/site", "Acme/Rules"]}, 503),
+                            ("a repository that is no owner/name", {"repos": ["site"]}, 503), ("an unknown key", {"also": "x"}, 503),
+                            ("a kind that is neither", {"vm_kind": "other"}, 503), ("statuses for the writing kind", {"vm_kind": "writing"}, 503),
+                            ("a private statement that is not none", {"private_rules_or_skills": "some"}, 503),
+                            ("a loopback address", {"addresses": ["127.0.0.1"]}, 503), ("a mapped loopback address", {"addresses": ["::ffff:127.0.0.1"]}, 503),
+                            ("an address range", {"addresses": ["192.0.2.0/24"]}, 503), ("no address", {"addresses": []}, 503)):
+    table({"example-job": {**ENTRY, **change}})
+    refused_job(label, want)
+for mark in ("vm_kind", "private_rules_or_skills", "addresses"):
+    table({"example-job": {k: v for k, v in ENTRY.items() if k != mark}})
+    refused_job(f"a row without {mark}", 503)
+table({"example-job": ENTRY, "second": {**ENTRY, "vm": "other-box", "permissions": {"contents": "read"}}})
+refused_job("one key written for two VMs", 503)
+
+for label, kw in (("writable by group", {"mode": 0o664}), ("writable by others", {"mode": 0o646}), ("an unknown top key", {"top": {"withheld": [], "also": "x"}}), ("no withheld list", {"top": {}})):
+    table(**kw)
+    refused_job(f"a table that is {label}" if "mode" in kw else f"a table with {label}", 503)
+table(); _svc.PIN_OWNER = 0
+refused_job("a table that is not root's", 503)
+_svc.PIN_OWNER = os.getuid()
+table(); JOBDIR.chmod(0o777)
+refused_job("a table in a folder others can write", 503)
+JOBDIR.chmod(0o755)
+_svc.JOBS.write_text("job =")
+refused_job("a table that is not TOML", 503)
+_svc.JOBS.write_text("#" * (_svc.JOBS_MAX + 1))
+refused_job("a table over the size limit", 503)
+_svc.JOBS.unlink()
+refused_job("no table", 503)
+
+table()
+for label, mode, lives in (("wider rights", "permissions", 3600), ("another repository", "repositories", 3600), ("a life over an hour", "", 7200)):
+    MODE["wider"] = mode; gone, made = len(REVOKED), len(MINTED)
+    st, text, said, _asked = ask(lives=lives)
+    MODE["wider"] = ""
+    check(f"job: {label}: not served, revoked, one line", st == 502 and "ghs_" not in text and len(MINTED) == made + 1 and REVOKED[gone:] == MINTED[made:] and len(said) == 1 and "job=example-job account=check-vmjob refused: " in said[0] and "ghs_" not in said[0], (st, text, said))
+
+_svc.JOBS, _svc.PIN_OWNER, _svc.PIN_TOP = real_jobs
+_cfg.CFG["vm_github"] = dict(CONF); lines()
 
 sock_server.should_exit = True; thread.join(10); gh.shutdown()
 print(f"{len(ran) - len(fails)}/{len(ran)} ok")
