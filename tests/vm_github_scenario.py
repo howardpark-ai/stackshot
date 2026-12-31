@@ -4,7 +4,7 @@ RSA key made with the openssl CLI; no network, no real login, no real key.
 Covers: only the delivery key of a VM [vm_github] token_machines names is served (the VM's own machine token, another machine's, the key of a VM of `machine` alone, another member's VM, a jobs-only token of the same VM, a live pass, a session's key shape, the board's connector token, a web sign-in's cookie and bearer and no
 header at all are refused, with no call to GitHub); the delivery key is refused on the board, a page, a message, another /client route and /mcp, with or without the config; the route is off (404) until it is configured; with no `delivery` a caller gets 401 or 403; `[web] client_api_under_name` leaves it open to a delivery key alone; a token asks contents:write, pull_requests:write and metadata:read on the
 group's `write` repositories and nothing else, and a wider or misspelt group is refused; nothing in the query or body changes what is asked; each token is asked with exactly the listed repositories and
-permissions, one per owner; `workflows` is added only for the group a pin file of the server names (its one machine and two repositories; a missing, writable, linked, wrongly owned or malformed file
+permissions, one per owner; `workflows`, `actions` and `checks` are added, each as the group names it, only for the group a pin file of the server names (its one machine and two or three repositories; a missing, writable, linked, wrongly owned or malformed file
 refuses it alone); a group that cannot be used refuses its own machines alone and is reported as a job alert; and an answer that is wider, names another repository or comes from another account is not served and what was minted is revoked; no token and no key is in a log line, an error or any
 file of the server; each mint and refusal is one line naming the machine; the client writes the file 0600, replaced whole, and leaves it as it was on a failure.
 
@@ -357,6 +357,7 @@ check("the board's own table counts, with nothing of the base's", own == {"machi
 # ---- a config or a key that cannot be used
 for label, conf in (("a repository in read", grouped(read=["third/x"])), *((f"a wider permission ({p})", grouped(permissions={"contents": "write", p: "write"})) for p in ("administration", "organization_administration")),
                     ("a workflows level other than write", grouped(permissions={"contents": "write", "workflows": "read"})),
+                    *((f"{p} = {level}", grouped(permissions={"contents": "write", p: level})) for p, level in (("members", "read"), ("checks", "write"), ("actions", "read"))),
                     ("pull requests without contents", grouped(permissions={"pull_requests": "write"})),
                     ("a wider metadata", grouped(permissions={"contents": "write", "metadata": "write"})), ("a misspelt level", grouped(permissions={"contents": "wrote"})),
                     ("a misspelt permission", grouped(permissions={"content": "write"})), ("no permissions", grouped(permissions=None)), ("a misspelt group key", grouped(permisions={})),
@@ -379,7 +380,7 @@ check("a key openssl cannot use: an error that holds none of it", st == 502 and 
 held = [p for p in T.rglob("*") if p.is_file() and APP not in p.parents and any(s in p.read_bytes().decode("utf-8", "replace") for s in [*MINTED, *KEY_LINES])]
 check("no file of the server holds a token or the key", held == [], held)
 
-# ---- `workflows: write`, for the group the pin file names and no other
+# ---- `workflows`, `actions` and `checks`, for the group the pin file names and no other
 check("the pin's place is fixed", (str(_svc.PIN), _svc.PIN_OWNER, str(_svc.PIN_TOP)) == ("/etc/stackshot-vm-github/workflows-pin.toml", 0, "/"), (_svc.PIN, _svc.PIN_OWNER))
 real_pin = (_svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP)
 PINDIR = T / "etc"; PINDIR.mkdir(); PINDIR.chmod(0o755)
@@ -403,9 +404,9 @@ def asked_with(conf, token=KEY):
     return st, [b["permissions"] for m, _p, b in ASKED[before:] if m == "POST"], lines()
 
 
-def refused_workflows(label, conf=None, token=KEY, n=2):
+def refused_workflows(label, conf=None, token=KEY, n=2, right="workflows"):
     st, perms, said = asked_with(conf or grouped(permissions=WF, write=TWO), token)
-    check(f"workflows refused: {label}", st == 200 and perms == [W] * n and any("workflows refused" in ln for ln in said), (st, perms, said))
+    check(f"{right} refused: {label}", st == 200 and perms == [W] * n and any(f"{right} refused" in ln for ln in said), (st, perms, said))
 
 
 pin()
@@ -451,6 +452,33 @@ _svc.PIN.unlink(); (PINDIR / "real.toml").rename(_svc.PIN)
 refused_workflows("a link to a folder")
 _svc.PIN = PINDIR / "pin.toml"; _svc.PIN.unlink(); os.mkfifo(_svc.PIN, 0o644)
 refused_workflows("a pipe")
+_svc.PIN.unlink()
+
+# the run rights, and a pin of three repositories
+THREE = [*TWO, "acme/tools"]
+PINNED3 = PINNED.replace('"acme/notes"]', '"acme/notes", "acme/tools"]')
+RUN = {**WF, "actions": "write", "checks": "read"}
+pin(PINNED3)
+st, perms, said = asked_with(grouped(permissions=RUN, write=THREE))
+check("the pinned group with three repositories gets all three rights", st == 200 and perms == [{**W, "workflows": "write", "actions": "write", "checks": "read"}] * 2 and len(said) == 1, (st, perms, said))
+st, perms, said = asked_with(grouped(permissions={"contents": "write", "actions": "write"}, write=THREE))
+check("a group naming only actions gets that one", st == 200 and perms == [{**W, "actions": "write"}] * 2 and len(said) == 1, (st, perms, said))
+st, perms, said = asked_with(grouped(write=THREE))
+check("a pinned group naming no extra right gets none, and no line", st == 200 and perms == [W, W] and len(said) == 1, (st, perms, said))
+for right, level in (("actions", "write"), ("checks", "read")):
+    refused_workflows("another VM's group", {**other, "group": {"build": {**GROUP, "machines": ["other-box"], "permissions": {"contents": "write", right: level}, "write": THREE}}}, KEY2, right=right)
+refused_workflows("a repository that is not in the pin", grouped(permissions=RUN, write=[*TWO, "acme-org/app"]), right="workflows, actions, checks")
+for p, level in (("administration", "write"), ("members", "read"), ("organization_administration", "read"), ("checks", "write"), ("actions", "read")):
+    st, perms, said = asked_with(grouped(permissions={**RUN, p: level}, write=THREE))
+    check(f"the pinned group with {p} = {level}: 503, nothing asked", st == 503 and perms == [] and len(said) == 1, (st, perms, said))
+pin(PINNED3.replace('"acme/tools"]', '"acme/tools", "acme-org/app"]'))
+refused_workflows("a pin of four repositories", grouped(permissions=RUN, write=GROUP["write"]), right="workflows, actions, checks")
+for label, named in (("one repository", ["acme-org/site"]), ("one repository twice, in another case", ["acme-org/site", "Acme-Org/Site"])):
+    pin(PINNED.replace('["Acme-Org/site", "acme/notes"]', json.dumps(named)))
+    refused_workflows(f"a pin and group of {label}", grouped(permissions=RUN, write=named), n=1, right="workflows, actions, checks")
+pin()
+st, perms, _said = asked_with(grouped(permissions=RUN, write=TWO))
+check("a pin of two repositories still serves all three rights", st == 200 and perms == [{**W, "workflows": "write", "actions": "write", "checks": "read"}] * 2, (st, perms))
 _svc.PIN.unlink()
 _svc.PIN, _svc.PIN_OWNER, _svc.PIN_TOP = real_pin
 
