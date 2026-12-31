@@ -869,7 +869,7 @@ def _front_pickup_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     errors: list[str] = []
     rows = _fp.pick(_fp.due_all(items, now, front, idle, present, _handoff.ho_same, marks, skip, errors), _handoff.ho_same)
     if left := _vm_unseen("audit: front pick-up", present):
-        print(left, file=sys.stderr, flush=True)
+        _say_pass(left, dry)
     if errors:      # one line however many items could not be read
         print(f"audit: front pick-up: {errors[0]}" + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""), file=sys.stderr, flush=True)
     sent_: list[tuple[str, "threading.Thread | None", "dict[str, Any]", str]] = []      # (item, the sending thread, its result, the agent) of every line that went out
@@ -943,7 +943,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     errors: list[str] = []
     rows = _fh.due_all(items, now, front, idle, present, _handoff.ho_same, skip, errors)
     if left := _vm_unseen("audit: front hand-on", present):
-        print(left, file=sys.stderr, flush=True)
+        _say_pass(left, dry)
     if errors:      # one line however many items could not be read
         print(f"audit: front hand-on: {errors[0]}" + (f" (and {len(errors) - 1} more)" if len(errors) > 1 else ""), file=sys.stderr, flush=True)
     if not rows:

@@ -75,14 +75,18 @@ def _read(folder: Path) -> Board:
                  _cfg.board_kind(doc))      # the same rule as the main board's: a personal board with more than one member is shared
 
 
-def home_beside() -> Board | None:
-    """The home instance as another board's process reads it: the config beside the boards folder, when it has a [frontdoor] table and its store is not this process's. None otherwise."""
+def home_beside(strict: bool = False) -> Board | None:
+    """The home instance as another board's process reads it: the config beside the boards folder, when it has a [frontdoor] table and its store is not this process's. None otherwise. `strict` raises for a config or a board that is there and cannot be read."""
     folder = boards_dir().parent
     try:
         if not isinstance(_cfg.read(folder / "stackshot.toml").get("frontdoor"), dict):
             return None
         b = _read(folder)
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
+        if strict:
+            raise
         return None
     return None if os.path.realpath(b.store) == os.path.realpath(main_board().store) else replace(b, name=MAIN)
 

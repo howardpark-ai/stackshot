@@ -260,16 +260,29 @@ for label, age in (("no stamp", None), ("a fresh stamp", 0.0), ("an old stamp", 
         check(f"{what}: nothing is handed on or started for the VM agent", (meta_(1).get("mover"), meta_(2).get("mover")) == ("vm-idle", "vm-idle") and not {"a1", "a2"} & set(got) and all(to != "vm-idle" for to, _t in sent), (got, sent, err))
         check(f"{what}: the agent on no VM goes on", got == ["a3"], (got, sent, err))
         check(f"{what}: one line names the VM agent", err.count("typing in a VM is not reported: vm-idle") == 1, err)
+        said: list[str] = []
+        quiet(lambda: tick(now0, front=is_front, dry=said))
+        check(f"{what}: the dry reading says it too", sum("typing in a VM is not reported: vm-idle" in line for line in said) == 1, said)
 
 from stackshot.fleet import vm_sessions as VM
-was_of = VM._of
-def unplaced(w, now): raise RuntimeError("the records cannot be read")
-VM._of = unplaced
-try:
-    got, err = quiet(lambda: at._owner_present_reader(now0)("vm-idle"))
-finally:
-    VM._of = was_of
-check("7 an agent whose placement cannot be read is not taken as away", got is True and "not judged" in err, (got, err))
+# one agent placed by its key alone, one by its ownership record alone (on a machine only the report names): the record that places it is then cut short
+keys, owners, stored = (T / "state" / n for n in ("agent-keys.json", "owners.json", "session-state.json"))
+report()
+doc = json.loads(stored.read_text()); doc["machines"]["vm-three"] = {"written": now0, "received": now0, "sessions": {}}
+stored.write_text(json.dumps(doc))
+keys.write_text(json.dumps({"keys": {"vm-keyed": {"vm_token": "x", "machine": "vm-one"}}}))
+owners.write_text(json.dumps({"owners": {"vm-owned": {"state": "owned", "machine": "vm-three"}}}))
+for who, record in (("vm-keyed", keys), ("vm-owned", stored)):
+    whole = record.read_text()
+    placed = VM.of(who, now0) is not None
+    record.write_text(whole[:len(whole) // 2])
+    try:
+        lost = VM.of(who, now0) is None
+        got, err = quiet(lambda: at._owner_present_reader(now0)(who))
+    finally:
+        record.write_text(whole)
+    check(f"7 {who}: with {record.name} cut short it is not taken as away", placed and lost and got is True and "not judged" in err, (placed, lost, got, err))
+keys.unlink(); owners.unlink()
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

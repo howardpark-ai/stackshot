@@ -39,6 +39,7 @@ COPIES_FILE = "vm-copies.json"
 _COPIES_LOCK = _xlock.XLock("vm-copies")      # the server, the job runner and every push.py write the list
 _BUSY = contextvars.ContextVar("vm_sessions_busy", default=False)      # `of` reads things that ask `sessions_registry.retired`, which asks `of`
 _COPYING = contextvars.ContextVar("vm_sessions_copying", default=False)      # a copy is sent once: it is not listed for a copy of its own
+_STRICT = contextvars.ContextVar("vm_sessions_strict", default=False)      # set by `of(strict=True)`: a record or a board that is there and cannot be read raises
 _logged: set[str] = set()
 
 
@@ -54,13 +55,21 @@ class Vm(NamedTuple):
 def _read(path: Path) -> dict[str, Any]:
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        if _STRICT.get():
+            raise
+        return {}
+    return _table(doc)
 
 
 def _table(v: Any) -> dict[str, Any]:
-    return v if isinstance(v, dict) else {}
+    if isinstance(v, dict):
+        return v
+    if v is not None and _STRICT.get():
+        raise ValueError(f"a {type(v).__name__} where a table belongs")
+    return {}
 
 
 def _boards_read() -> Iterator[tuple[bool, Path, dict[str, Any], Path | None]]:
@@ -71,17 +80,30 @@ def _boards_read() -> Iterator[tuple[bool, Path, dict[str, Any], Path | None]]:
     table = _table(_cfg.get("session_state"))
     if own_name and isinstance(table.get("boards"), list) and own_name in table["boards"]:
         yield True, own_state, table, None
+    strict = _STRICT.get()
     try:
-        others = [b for b in _boards.listing()[0] if not b.main]
+        if strict:      # `listing` reads a boards folder that cannot be listed as one with no boards
+            with contextlib.suppress(FileNotFoundError):
+                next(_boards.boards_dir().iterdir(), None)
+        listed, skipped = _boards.listing()
     except OSError:
-        others = []
-    home = _boards.home_beside()
+        if strict:
+            raise
+        listed, skipped = [], []
+    if strict and skipped:
+        raise ValueError(f"board {skipped[0][0]} cannot be read: {skipped[0][1]}")
+    others = [b for b in listed if not b.main]
+    home = _boards.home_beside(strict=strict)
     for b in others + ([home] if home else []):
         if b.state is None or os.path.realpath(b.state) == os.path.realpath(own_state):
             continue
         try:
             doc = _cfg.read(Path(b.config))
+        except FileNotFoundError:
+            continue
         except (OSError, ValueError):
+            if strict:
+                raise
             continue
         table, front = _table(doc.get("session_state")), _table(doc.get("behind_frontdoor")).get("board_name")
         name = front.strip() if isinstance(front, str) and front.strip() else "main" if isinstance(doc.get("frontdoor"), dict) else b.name
@@ -94,11 +116,13 @@ def _records(state: Path, table: dict[str, Any], reports: dict[str, Any]) -> dic
     """Case-folded agent name → the VM a board's records put it on (the rule of session_state.known_vms, read from the files so that another board's can be read too)."""
     named = {str(k).casefold(): v for k, v in _table(table.get("vms")).items() if isinstance(v, str) and v}
     for k, e in _table(_read(state / "agent-keys.json").get("keys")).items():
-        if isinstance(e, dict) and "vm_token" in e and "stopped" not in e and e.get("machine"):
+        e = _table(e)
+        if "vm_token" in e and "stopped" not in e and e.get("machine"):
             named[str(k).casefold()] = str(e["machine"])
     vms = set(named.values()) | set(reports)
     for name, record in _table(_read(state / "owners.json").get("owners")).items():
-        if isinstance(record, dict) and record.get("state") == "owned":
+        record = _table(record)
+        if record.get("state") == "owned":
             named[name.casefold()] = str(record.get("machine") or "")
     return {name: vm for name, vm in named.items() if vm in vms}
 
@@ -151,7 +175,7 @@ def of(who: Any, now: float | None = None, strict: bool = False) -> Vm | None:
     w = str(who or "").strip()
     if not w or w.startswith("cse_") or _BUSY.get():
         return None
-    token = _BUSY.set(True)
+    token, mode = _BUSY.set(True), _STRICT.set(strict)
     try:
         return None if _members.is_member(w) else _of(w, time.time() if now is None else now)
     except Exception as e:  # noqa: BLE001  — a doubt is "as before"
@@ -160,6 +184,7 @@ def of(who: Any, now: float | None = None, strict: bool = False) -> Vm | None:
             raise
         return None
     finally:
+        _STRICT.reset(mode)
         _BUSY.reset(token)
 
 
