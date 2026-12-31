@@ -285,6 +285,8 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None, ski
             tried.append(f"{rung} {_sr.display_name(who) or who}: a front agent takes no work by fallback")
             continue
         ok, why = awake(who, now)
+        if ok and rung != "session" and (v := _vm.of(who)) and v.state != "live":
+            ok, why = False, "its VM has no report of it"      # a fallback is a receiver that is there
         if ok and rung != "session" and not known(who):
             ok, why = False, "no heartbeat or registry knows it"
         if ok and skip and (why := skip(who)):

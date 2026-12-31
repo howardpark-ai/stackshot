@@ -8,7 +8,8 @@ Only that VM's report (service/session_state.py writes it) speaks for the name; 
     no_report   anything else: the line goes to the session first and, when it is not handed over within COPY_AFTER, to today's taker as well
 
 A line for a VM session waits in the inbox of the board the VM is keyed to (`put`), for that VM's puller alone. Each is listed in <paths.state>/vm-copies.json until it is handed over (`sweep`, the job
-runner's clients tick). Sessions on no VM: `of` answers None and every caller goes on as before. Another board's records are read for these files only, and yield the VM's name, state and inbox."""
+runner's clients tick). Sessions on no VM: `of` answers None and every caller goes on as before. A VM of another board takes a name only when it is that board's member's as much as this board says it is this member's (`_claims`):
+one member's line never reaches another member's VM. Another board's records are read for that and yield the VM's name, state and inbox."""
 from __future__ import annotations
 
 import contextlib
@@ -47,6 +48,7 @@ class Vm(NamedTuple):
     since: float | None     # when the report that speaks was made
     inbox: Path             # the inbox of the board the VM is keyed to
     own: bool               # that board is this process's
+    name: str               # the name the VM's puller knows the session by: a line is addressed to it
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -61,14 +63,14 @@ def _table(v: Any) -> dict[str, Any]:
     return v if isinstance(v, dict) else {}
 
 
-def _boards_read() -> Iterator[tuple[bool, Path, dict[str, Any]]]:
-    """(this process's board, its state folder, its `[session_state]` table) of each board that takes reports: this one first."""
+def _boards_read() -> Iterator[tuple[bool, Path, dict[str, Any], Path | None]]:
+    """(this process's board, its state folder, its `[session_state]` table, its secrets folder) of each board that takes reports: this one first."""
     from stackshot.registry import agents as _agents      # at the call: it imports fcntl, and push.py, which imports this module, loads on a client machine with none
     own_name = _agents.own_board() or ("main" if os.path.realpath(_cfg.PATH) == os.path.realpath(os.path.expanduser(_cfg.INSTANCE_CONFIG)) else "")
     own_state = _cfg.state()
     table = _table(_cfg.get("session_state"))
     if own_name and isinstance(table.get("boards"), list) and own_name in table["boards"]:
-        yield True, own_state, table
+        yield True, own_state, table, None
     try:
         others = [b for b in _boards.listing()[0] if not b.main]
     except OSError:
@@ -84,7 +86,8 @@ def _boards_read() -> Iterator[tuple[bool, Path, dict[str, Any]]]:
         table, front = _table(doc.get("session_state")), _table(doc.get("behind_frontdoor")).get("board_name")
         name = front.strip() if isinstance(front, str) and front.strip() else "main" if isinstance(doc.get("frontdoor"), dict) else b.name
         if isinstance(table.get("boards"), list) and name in table["boards"]:
-            yield False, b.state, table
+            secrets = _table(doc.get("paths")).get("secrets")
+            yield False, b.state, table, Path(os.path.expanduser(str(secrets))) if secrets else None
 
 
 def _records(state: Path, table: dict[str, Any], reports: dict[str, Any]) -> dict[str, str]:
@@ -116,6 +119,33 @@ def _retired_mark(refs: set[str]) -> bool:
         return False
 
 
+def _member(m: str) -> str:
+    """A member as one word: the person's name where a name or a sign-in address finds one, else as written."""
+    p = _members.person_of(m) or _members.person_of_email(m)
+    return (p.name if p else m).casefold()
+
+
+def _claims(refs: set[str], names: set[str]) -> set[str]:
+    """Whose this board says the name is: what its members list, its agent keys, its project records and the machines its rows are on say; the first member's when none of them names one."""
+    from stackshot.projects import project_registry as _pr
+    from stackshot.projects import projects as _prj
+    said = [p.name for x in refs if (p := _members.agent_member(x))]
+    said += [str(e.get("member") or "") for k, e in _table(_read(_cfg.state("agent-keys.json")).get("keys")).items() if k.casefold() in names and isinstance(e, dict)]
+    maps = [*(e.get("agents") or {} for e in _pr.entries().values()), *_prj._pending_all().values()]
+    said += [str(a.get("member") or "") for agents in maps for n, a in agents.items() if n.casefold() in names and isinstance(a, dict)]
+    clients, letters = _read(_cfg.secrets("clients.json")), {r.get("machine") for r in _rows(names)}
+    said += [str(_table(clients.get(m)).get("member") or "") for m, row in _clients.load()["machines"].items() if row.get("letter") in letters]
+    return {_member(m) for m in said if m} or {_member(_members.first().name)}
+
+
+def _vm_member(state: Path, secrets: Path | None, names: set[str], vm: str) -> str:
+    """The member of a VM of another board: the key of the name records one, else the VM's token does; the first member's when neither does."""
+    keys = _table(_read(state / "agent-keys.json").get("keys"))
+    said = next((str(e["member"]) for k, e in keys.items() if k.casefold() in names and isinstance(e, dict) and e.get("member")), "")
+    said = said or str(_table(_read(secrets / "clients.json").get(vm) if secrets else None).get("member") or "")
+    return _member(said or _members.first().name)
+
+
 def of(who: Any, now: float | None = None) -> Vm | None:
     """How the session `who` (a name, an alias or a permanent id) stands on its VM, None for a session on no VM and on any read that fails."""
     w = str(who or "").strip()
@@ -137,23 +167,25 @@ def _of(w: str, now: float) -> Vm | None:
         return None
     refs = {x for x in (w, _sr.delivery(w), _sr.display_name(w)) if x}
     names = {x.casefold() for x in refs}
-    found: list[tuple[bool, bool, str, float | None, Path]] = []      # (listed, own, vm, the report's time, state folder)
-    for own, state, table in boards:
+    found: list[tuple[bool, bool, str, float | None, Path, str]] = []      # (listed, own, vm, the report's time, state folder, the name)
+    for own, state, table, secrets in boards:
         reports = _table(_read(state / REPORT_FILE).get("machines"))
         records = _records(state, table, reports)
         hit = next((n for n in sorted(names) if n in records), None)
-        if hit is None:
+        if hit is None or (not own and _claims(refs, names) != {_vm_member(state, secrets, names, records[hit])}):
             continue
         report = _table(reports.get(records[hit]))
         try:
             at: float | None = min(float(report["written"]), float(report["received"]))
         except (KeyError, TypeError, ValueError):
             at = None
-        listed = at is not None and now - at <= STALE_S and bool(names & {str(k).casefold() for k in _table(report.get("sessions"))})
-        found.append((listed, own, records[hit], at, state))
+        said = next((str(k) for k in _table(report.get("sessions")) if str(k).casefold() in names), "")
+        listed = at is not None and now - at <= STALE_S and bool(said)
+        spelt = said or next((r for r in sorted(refs) if r.casefold() == hit), "") or _sr.display_name(w) or w
+        found.append((listed, own, records[hit], at, state, spelt))
     if not found:
         return None
-    listed, own, vm, at, state = max(found, key=lambda f: (f[0], f[1]))
+    listed, own, vm, at, state, spelt = max(found, key=lambda f: (f[0], f[1]))
     letter = _table(_clients.load()["machines"].get(vm)).get("letter") if own else None
     elsewhere = [r for r in _rows(names) if not (letter and r.get("machine") == letter)]
     if (not listed or not own) and any(_lv.running(r) for r in elsewhere):      # running on a machine of this board that is not the VM: no VM session
@@ -164,7 +196,7 @@ def _of(w: str, now: float) -> Vm | None:
     if listed and (mark or elsewhere) and w.casefold() not in _logged:
         _logged.add(w.casefold())
         print(f"vm_sessions: {w} is live in the report of its VM {vm}, despite {'a retired mark' if mark else 'an old row of another machine'}", file=sys.stderr, flush=True)
-    return Vm(status, vm, at, state / "inbox", own)
+    return Vm(status, vm, at, state / "inbox", own, spelt)
 
 
 def stands(who: Any) -> bool:
@@ -205,26 +237,33 @@ def _clock(t: float) -> str:
 
 
 def _copy(line: dict[str, Any], v: Vm | None, deliver: Callable[[str, str, str], int]) -> bool:
-    """One copy to today's taker: the one the wake named, else the router of the name's project, else its sender, else the fleet operator. False = nobody took it: it is tried again."""
+    """One copy to today's taker: the one the wake named, else the keeper the router passes the project's messages to, else the sender, else the fleet operator. False = nobody took it: it is tried again."""
     name, sender = str(line["name"]), str(line["from"])
     why = f"no report since {_clock(v.since if v.since and time.time() - v.since > STALE_S else float(line['at']))}" if v and v.state == "no_report" else "it has not been handed over"
     text = f"[stackshot] A line for {name} is not handed over ({why}); it comes to you as well.\n{line['text']}"
-    same = lambda who: not who or who == name or _sr.same(who, name)
-    if not same(line["taker"]) and deliver(line["taker"], text, sender) in (0, 1):
-        return True
-    from stackshot.anchors import anchors as _anc
-    from stackshot.fleet import retired_recipient as _rr
-    proj = _rr.project_of_name(name, _anc.session_roles())
-    if proj and _rr.takes_other(proj, name) and _anc.pilot_root(proj):
+    from stackshot.fleet import push as _push
+
+    def reaches(who: str) -> bool:
+        """Is `who`, after the front door, a receiver outside a VM that does not report it? A copy is sent once, so it goes nowhere it could wait unseen."""
+        if not who or who == name or _sr.same(who, name):
+            return False
+        v2 = of(_push.door(who, sender) or who)
+        return v2 is None or v2.state == "live"
+
+    def keeper() -> str:
+        from stackshot.anchors import anchors as _anc
+        from stackshot.fleet import retired_recipient as _rr
         from stackshot.router import router_live as _rl
-        from stackshot.router import routing as _routing
-        nid = _routing.record(proj, kind="message", to="", label=f"message to {proj} (for {name})", who=sender or "an unnamed script", text=text, target="project-wide", pilot=True, live=True)
-        if nid:
-            _rl.stash(nid, text)
-            return True
-    back = _rr._sender_session(sender, _rr._view())
-    for who in (back, str(_cfg.get("fleet", "operator_session") or "").strip()):
-        if not same(who) and deliver(who, text, "stackshot") in (0, 1):
+        proj = _rr.project_of_name(name, _anc.session_roles())
+        return _rl.stand_in(proj) if proj else ""
+
+    def back() -> str:
+        from stackshot.fleet import retired_recipient as _rr
+        return _rr._sender_session(sender, _rr._view())
+
+    for pick in (lambda: str(line["taker"]), keeper, back, lambda: str(_cfg.get("fleet", "operator_session") or "").strip()):
+        who = pick()
+        if reaches(who) and deliver(who, text, "stackshot") in (0, 1):
             return True
     return False
 

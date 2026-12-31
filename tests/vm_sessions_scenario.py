@@ -28,6 +28,12 @@ boards = ["testboard"]
 "vm-done" = "vm-one"
 "vm-back" = "vm-one"
 "vm-new" = "vm-one"
+[[members]]
+name = "Pat"
+emails = ["pat@example.org"]
+[[members]]
+name = "Rio"
+emails = ["rio@example.org"]
 '''
 _env.write(tmp, toml, prefixes=True, sessions="sala")
 os.environ.update(PUSH_INBOX_WAIT="0.05", ANCHOR_PUSH_SOURCE="msg")
@@ -41,11 +47,12 @@ old = lambda name: {"name": name, "machine": "a", "url": "", "seen": "x", "gone"
 (T / "fleet/a/sessions.json").write_text(json.dumps({uid(1): {"name": "home-beta", "machine": "a", "url": "", "seen": "x"}, uid(2): old("vm-up"), uid(3): old("vm-quiet"), uid(4): old("vm-done"), uid(5): old("vm-back")}))
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": iso(48)}}))
 (T / "state/clients/state.json").write_text(json.dumps({"machines": {"vm-one": {"letter": "b", "fleet": "box-b"}, "vm-two": {"letter": "c", "fleet": "box-c"}}, "sessions": {}, "released": {}}))
-def reg_row(sid, name, state):
+def reg_row(sid, name, state, tr=()):
     return {"id": sid, "name": name, "aliases": [], "project": None, "project_key": None, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name, "cwd": "/work/example",
-            "state": state, "created": "2026-10-21T21:00:00Z", "retired_at": None if state == "live" else "2026-10-22T01:00:00Z", "transcripts": []}
+            "state": state, "created": "2026-10-21T21:00:00Z", "retired_at": None if state == "live" else "2026-10-22T01:00:00Z",
+            "transcripts": [{"id": t, "machine": "a", "at": "2026-10-21T21:00:00Z", "why": "fresh"} for t in tr]}
 (T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {
-    uid(104): reg_row(uid(104), "vm-done", "retired"), uid(105): reg_row(uid(105), "vm-back", "retired")}}))
+    uid(104): reg_row(uid(104), "vm-done", "retired"), uid(105): reg_row(uid(105), "vm-back", "retired", tr=[uid(77)])}}))
 page = {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-beta", "status": "active", "board": [], "board_row": False, "updated": 1, "mirror": "https://example.invalid/a"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": page}}))
 _stored_roles.backfill(T / "store")
@@ -55,10 +62,12 @@ def reports(state, machines, age=0.0):
     at = time.time() - age
     (state / "session-state.json").write_text(json.dumps({"schema": 1, "machines": {m: {"written": at, "received": at, "sessions": {n: {} for n in names}} for m, names in machines.items()}}))
 FAR = T / "boards/other"
-(FAR / "stackshot.toml").write_text(f'[paths]\nstore = "{FAR}/store"\nstate = "{FAR}/state"\n[session_state]\nboards = ["other"]\n[session_state.vms]\n"vm-far" = "vm-two"\n')
+(FAR / "stackshot.toml").write_text(f'[paths]\nstore = "{FAR}/store"\nstate = "{FAR}/state"\nsecrets = "{FAR}/secrets"\n[session_state]\nboards = ["other"]\n[session_state.vms]\n"vm-far" = "vm-two"\n"vm-theirs" = "vm-three"\n')
+(FAR / "secrets").mkdir()
+(FAR / "secrets/clients.json").write_text(json.dumps({"vm-three": {"member": "Rio"}}))      # another member's VM
 HERE = {"vm-one": ["vm-up", "vm-back"], "vm-two": ["vm-done", "vm-stray"]}      # vm-two names vm-done, which the records put on vm-one, and a name no record holds
 reports(T / "state", HERE)
-reports(FAR / "state", {"vm-two": ["vm-far"]})
+reports(FAR / "state", {"vm-two": ["vm-far"], "vm-three": ["vm-theirs"]})
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -69,7 +78,8 @@ def check(name, cond, got=None):
 from stackshot.fleet import inbox, push, retired_recipient as rr, sessions_registry as _sr, vm_sessions as vm
 from stackshot.model import model_guards as mg
 from stackshot.web import server      # noqa: F401  (installs the hooks)
-from stackshot.service import handoff, messaging
+from stackshot.service import fleet_events, handoff, messaging
+from stackshot.core import config as _cfg
 _env.no_publish()
 _sr.TTL = 0
 
@@ -159,6 +169,32 @@ check("6: …that board hands it to the VM and screens none of it against its ow
 check("6: …listed here for its copy", [x["name"] for x in json.loads((T / "state" / vm.COPIES_FILE).read_text())["lines"].values()] == ["vm-far"])
 reports(FAR / "state", {"vm-two": []})
 check("6: …the other board's report decides there too", vm.of("vm-far").state == "no_report", vm.of("vm-far"))
+
+# a permanent id whose last transcript the index no longer holds: the line is still addressed by the name the VM knows
+reports(T / "state", HERE); clear()
+send(uid(105), "for your permanent id")
+taken = inbox.take({uid(98): "vm-back"}, taker="vm-one")
+check("4: a line addressed to a retired row's permanent id reaches the listed session", len(taken) == 1 and "permanent id" in taken[0]["text"], (lines(), taken))
+
+# a copy goes nowhere it could wait unseen
+reports(T / "state", HERE, age=3600); clear()
+os.environ["ANCHOR_PUSH_TAKER"] = "vm-up"; send("vm-quiet", "a wake for you"); os.environ.pop("ANCHOR_PUSH_TAKER")
+check("4: a taker on the silent VM is passed over for a receiver outside it", sweep(vm.COPY_AFTER + 1) == ["vm-quiet"] and [g[0] for g in got] == ["home-beta"], got)
+clear(); send("vm-quiet", "from a neighbour", "vm-up")
+check("4: …so is a sender there, and the line stays listed until someone outside can take it", sweep(vm.COPY_AFTER + 1) == [] and got == []
+      and len(json.loads((T / "state" / vm.COPIES_FILE).read_text())["lines"]) == 1, got)
+_cfg.CFG.setdefault("fleet", {})["operator_session"] = "vm-up"
+taker_now, tried = fleet_events.wake_taker("", "work-nobody")
+check("5: a silent VM's session is no fallback for another's wake", taker_now != "vm-up" and any("no report" in t for t in tried), (taker_now, tried))
+_cfg.CFG["fleet"].pop("operator_session")
+reports(T / "state", HERE); clear()
+
+# one member's line never reaches another member's VM
+check("6: another board's VM does not take a name this board says is another member's", vm.of("vm-theirs") is None, vm.of("vm-theirs"))
+send("vm-theirs", "for the first member")
+check("6: …its inbox gets nothing", lines(FAR / "state/inbox") == [], lines(FAR / "state/inbox"))
+(T / "state/agent-keys.json").write_text(json.dumps({"keys": {"vm-theirs": {"agent": "vm-theirs", "member": "Rio"}}}))
+check("6: …and does when this board's records say it is that member's", vm.of("vm-theirs") and vm.of("vm-theirs").vm == "vm-three", vm.of("vm-theirs"))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

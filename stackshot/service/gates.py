@@ -38,6 +38,7 @@ from stackshot.core import store as _store
 from stackshot.core.instance import NAME
 from stackshot.fleet import clients as _clients
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import line_forms as _forms
@@ -481,7 +482,7 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
         raise ToolError(f"Refused: {key} is a user-facing agent of {roles[key]['project'] or 'the board'}, and needs names a background agent "
                         f"of any project, or this project's keeper; a user-facing agent's part is its own item, linked with after=[{key}'s item]. "
                         f"For {hub}: {', '.join(x for x in dict.fromkeys([stew, *back]) if x) or 'no background agent named'}" + (f"; {ptr}" if ptr else ""))
-    if key and roles[key].get("retired"):           # the name-line session of a page that lists user-facing agents: its pane is gone, nothing may be sent to it
+    if key and roles[key].get("retired") and not _vm.stands(key):           # the name-line session of a page that lists user-facing agents: its pane is gone, nothing may be sent to it
         raise ToolError(f"Refused: {key} is the retired name-line session of {roles[key]['project']} (its notices go to the project's keeper), and needs names a session that can act. "
                         f"For {hub}: {', '.join(x for x in dict.fromkeys([keeper, *back]) if x) or 'no background agent named'}")
     if key:

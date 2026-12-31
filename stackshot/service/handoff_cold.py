@@ -21,6 +21,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core.lines import append_record
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import cold_call as _cold
@@ -59,7 +60,7 @@ def handoff_agents(project: str) -> list[dict[str, str]]:
         one = _anc.scoped_agents(reg)
         stood_in = _anc.stood_in(project)      # then the board's back agent, listed on no project, is this project's background agent
         for n, r in roles.items():
-            if n in one or r.get("role") != "back" or r.get("retired"):
+            if n in one or r.get("role") != "back" or (r.get("retired") and not _vm.stands(n)):
                 continue
             if not (stood_in if r.get("board_agent") else _anc.hub_of(r.get("project", ""), reg) == hub):
                 continue

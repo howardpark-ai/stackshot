@@ -44,7 +44,6 @@ from stackshot.core import agentbox as _ab, config as _cfg, interp as _interp, l
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
-from stackshot.fleet import vm_sessions as _vm
 from stackshot.fleet.sessions_registry import _session_label, _sessions_index
 from stackshot.github import ghsync as _gh
 from stackshot.model import member_gates as _mgates, model as _model, nextlines as _nl, steps as _steps
@@ -1988,19 +1987,9 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
             told.update((g, h.session_id(owner)) for g in re.split(r"[,\s]+", str(gid)) if g)
     except Exception:  # noqa: BLE001
         pass
-    def vm_taker(to: str) -> str:
-        """Who has a wake for the VM session `to` today, were it not there: push.py lists the line with it (fleet/vm_sessions.py). "" for any other line."""
-        try:
-            if tag not in _wake_route.WAKE_TAGS or _vm.of(to) is None:
-                return ""
-            from stackshot.service import fleet_events as _fe      # noqa: PLC0415 — it imports this module
-            return _fe.wake_taker(_hold_project(to, gid), to, skip=lambda w: "the session itself" if w == to or _sr.same(w, to) else "")[0]
-        except Exception as e:  # noqa: BLE001  — without a name the copy goes the way a message would
-            print(f"{tag}: {gid} the taker of {to} not read ({e.__class__.__name__}: {e})", file=sys.stderr, flush=True)
-            return ""
     def push(to: str, text: str) -> tuple[str, str]:
         r = _proc.run([*_interp.resilient(PUSH), "--from", NAME, to, text], text=True, timeout=110,
-                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open", "ANCHOR_PUSH_TAKER": vm_taker(to)})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+                      env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open", "ANCHOR_PUSH_TAKER": _wake_route.vm_taker(gid, to, tag, lambda: _hold_project(to, gid))})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
         return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:

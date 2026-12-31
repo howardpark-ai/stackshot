@@ -430,7 +430,7 @@ def deliver(name: str, text: str, sender: str = "") -> int:
         sender = caller(); note_fallback(name, sender)
     v = _vm.of(name)
     if v and v.state != "gone":
-        return deliver_vm(v, name, text, sender)
+        return deliver_vm(v, v.name, text, sender)
     if not CSE.match(name) and inbox_serves(name):
         return deliver_inbox(name, text, sender, ref)
     if CSE.match(name) and _ab.withheld():      # before the queue: a line queued here could never be sent
