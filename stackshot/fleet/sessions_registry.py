@@ -279,6 +279,14 @@ def retired_before(pid: str, when: Any) -> bool:
 
 
 def retired(x: Any) -> bool:
+    """`retired_mark`, except for a session its agents VM still stands for (fleet/vm_sessions.py): its report lists it, or says nothing."""
+    if not retired_mark(x):
+        return False
+    from stackshot.fleet import vm_sessions as _vm      # it imports this module
+    return not _vm.stands(x)
+
+
+def retired_mark(x: Any) -> bool:
     """Is the session `x` a retired one: `x` is a name the registry holds only on retired rows (as a name or an alias), or a permanent id, short id or transcript id that resolves to a retired row? False for a
     reference the registry does not know, for a live session and when there is no registry (a doubt is never "gone"). What is sent to a retired session is read by nobody."""
     s = _textlib.text_or_empty(x)

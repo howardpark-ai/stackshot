@@ -45,6 +45,7 @@ from stackshot.fleet import fleet as _fleetstate   # publisher(): the box that r
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import retired_recipient as _rr
 from stackshot.fleet import sessions_registry as _sr
+from stackshot.fleet import vm_sessions as _vm
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
 from stackshot.model import key_card as _key_card
@@ -244,7 +245,7 @@ def _reachable(who: str, idx: dict[str, Any]) -> bool:
     name and still expects (running, or gone for less than the grace; a retired session's identity record is not a pane)."""
     if _CSE_ID.fullmatch(who):
         return not _ab.withheld()
-    return bool((who in idx and _lv.present(idx[who]))
+    return _vm.stands(who) or bool((who in idx and _lv.present(idx[who]))
                 or any(r.get("name") == who and _lv.present(r) for r in idx.values()))
 
 
@@ -326,6 +327,8 @@ def _dead_recipient(to: str, cands: list[dict[str, Any]], idx: dict[str, dict[st
     session only when every row it has is dead (_pane_dead). Never called for a page key. A transcript id whose name has a pane running under
     another id is told to use the name."""
     name = str(next((r.get("name") for r in cands if r.get("name")), "") or to)
+    if _vm.stands(name):
+        return
     try:
         roles = _anc.session_roles()
     except Exception:  # noqa: BLE001
@@ -1864,7 +1867,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if not held and not _CSE_ID.fullmatch(to) and not _AT_DOOR.get():
         named = [r for r in idx.values() if r.get("name") == to]
         rec = idx.get(to) or max(named, key=lambda r: str(r.get("seen", "")), default=None)
-        if not rec and not re.fullmatch(r"[0-9a-f-]{36}", to):
+        if not rec and not re.fullmatch(r"[0-9a-f-]{36}", to) and not _vm.stands(to):
             names = _fleetev.fleet_names()
             alive = [r for r in idx.values() if r.get("name") and _lv.present(r)]        # a retired session's row is no pane to name
             live = sorted(f"{r.get('name')} ({names.get(str(r.get('machine')), r.get('machine'))})" for r in alive)
@@ -1896,7 +1899,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                 raise
             except Exception as e:  # noqa: BLE001  — the check is an extra: a failure in it delivers or queues as before
                 print(f"message: dead-recipient check failed for {to!r}, sending as before: {e!r}", file=sys.stderr, flush=True)
-        if not rec and not _transcript_here(to):
+        if not rec and not _vm.stands(to) and not _transcript_here(to):
             # an id no machine reports and no pane here ever had is refused: a queue "until the session comes back" would never end
             # for a claude.ai chat id
             raise Refused("unknown-transcript-id", f"Refused: {to!r} is not a session stackshot can deliver to — no pane with this transcript id is in any machine's heartbeat, and none "

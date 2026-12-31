@@ -457,7 +457,18 @@ boards = ["main", "example-board"]
 ```
 
 - **Answers.** 200 `{"ok": true, "sessions": N}`, or `{"ok": true, "ignored": "older"}`; 400 for an unknown field or value (the whole body is refused); 413 over 64,000 bytes; 401 for another key; 503 on a standby copy. At most 200 sessions. A name live on another machine is left out without saying so: the answer and its count are as for any name. A row there that is gone or released does not count.
-- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". `window` "startup" is a session held at a window before its first turn. A report older than ten minutes reads "no report since <time>". In a fresh report every session has a row, also one no puller reports (a row of the listing only: it makes no agent, entry or permission), and no row reads "not running" beside it. A session on a reporting VM that its newest report leaves out reads "no report". So does a board agent whose VM the server records (an ownership record, a key issued beside the VM's token, `[session_state.vms]`) while that VM's newest report, if any, leaves it out: it has a listing row even with no puller row. In that view a name with a running session has no second row for one that is gone. It starts no turn, sends no notice and moves no item.
+- **Reading.** `activity` "unknown" is a status the sender does not recognise, shown as it is. `since` null reads "since unknown". `window` "startup" is a session held at a window before its first turn. A report older than ten minutes reads "no report since <time>". In a fresh report every session has a row, also one no puller reports (a row of the listing only: it makes no agent, entry or permission), and no row reads "not running" beside it. A session on a reporting VM that its newest report leaves out reads "no report". So does a board agent whose VM the server records (an ownership record, a key issued beside the VM's token, `[session_state.vms]`) while that VM's newest report, if any, leaves it out: it has a listing row even with no puller row. In that view a name with a running session has no second row for one that is gone. Storing a report starts no turn, sends no notice and moves no item.
+
+### What the report decides
+
+`fleet/vm_sessions.py` reads the report to say whether a session is there. It counts for a name only when the server's own records put that name on that VM (a key issued beside the VM's token, `[session_state.vms]`, an ownership record). Another VM's report changes nothing, and nothing of a report's words is shown by this.
+
+- A name a fresh report lists is live, whatever a retired mark or an old row of another machine says. The server logs that once.
+- A name is gone only when it carries a retired mark and a fresh report leaves it out.
+- Anything else is "no report": wakes, answers, messages and notices go to the session first. A line not handed over within 15 minutes also goes to today's taker, saying since when. The mover of an item stays.
+- Sessions on no VM are judged as before.
+
+A VM session's line waits in the inbox of the board its VM is keyed to, also when another board of the host sent it, and only that VM's puller is handed it. The lines still waiting are listed in `<state>/vm-copies.json`.
 
 ## The machine list the fleet manager posts
 
