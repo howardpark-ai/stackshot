@@ -12,6 +12,7 @@
 #   - For several PRs, queue them: `release.sh queue N [N...]`.
 #   - A PR whose branch is behind main is not touched: the merge queue builds it on main's tip.
 #   - Auto mode also refuses a loop of release.sh runs.
+#   - Where root's /etc/vm-bot-box reads `on`, a release ends at its merge and deploys nothing (THE MERGE-ONLY MODE).
 #
 #   ./release.sh <pr> [--recycle | --no-recycle]   start the release; prints the unit and the log path
 #   ./release.sh --merged <pr>                     release a PR that is merged already, and stop if it is not
@@ -95,6 +96,17 @@ own_state() {   # $1 = a folder: 0 when it is a state folder of the engine's own
     local d; d="$(realpath -m -- "$1")"
     [ "$d" = "$(realpath -m -- "$ENGINE_STATE")" ] || [ "$d" = "$(realpath -m -- "$HOME/.local/state/stackshot/releases")" ]
 }
+# THE MERGE-ONLY MODE (docs/release.md): on a machine that cannot deploy, a release ends at its confirmed merge. Only root's file switches it; both values are set here, so no variable of a session does
+MERGE_ONLY_FILE=/etc/vm-bot-box; MERGE_ONLY_OWNER=0
+merge_only() { [ "$(stat -c %u "$MERGE_ONLY_FILE" 2>/dev/null)" = "$MERGE_ONLY_OWNER" ] && [ "$(cat "$MERGE_ONLY_FILE" 2>/dev/null)" = on ]; }
+db_refusal() {   # merge-only: $1 = the PR. Prints why it cannot be merged from here: it changes a database (tools/deploy_timer.py DB_PATHS), or its files cannot be read; nothing otherwise
+    trace "fn db_refusal"
+    local files f
+    files="$(gh api "repos/$REPO/pulls/$1/files?per_page=100" --paginate --jq '.[] | .filename, .previous_filename // empty')" && [ -n "$files" ] || { echo "the PR's changed files cannot be read, so a database change cannot be ruled out"; return 0; }
+    while IFS= read -r f; do
+        case "$f" in stackshot/registry/migrations/*|stackshot/service/migrations.py|stackshot/service/canvas_migrate.py|stackshot/registry/db.py) echo "the PR changes a database ($f), which is not merged from a machine that cannot deploy"; return 0 ;; esac
+    done <<< "$files"
+}
 cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it
 repo_config() {   # --repo, another repository: every setting is its release.toml's (a RELEASE_* variable still wins), and nothing falls back to what is right for the engine's own repository: a file that cannot be read stops here, and so does one that asks for a step the engine can only do for its own
     local want
@@ -124,6 +136,7 @@ repo_config() {   # --repo, another repository: every setting is its release.tom
     RELEASE_LIVE_CHECK=off   # the live check asks the board's own server whether a change is live
 }
 if [ -n "$OTHER" ]; then repo_config "$@"
+! merge_only || repo_stop "this machine cannot deploy, and only the engine's own repository has a deploy timer: nothing was released" "$LOGDIR" "$@"
 else
 LOGDIR="$(python3 "$ENGINE/stackshot/core/config.py" state releases)"; mkdir -p "$LOGDIR"
 REPORT_TO="$(engine_py -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
@@ -1995,6 +2008,7 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
 mq_host_mode() {   # prints off | shadow | on, or "bad: <why>". No host file is off. The file and the default folder are the ones salamander reads
     trace "fn mq_host_mode"
     [ "${HOST_MQ:-true}" = true ] || { echo off; return 0; }   # another repository ([merge] host_mq = false)
+    ! merge_only || { echo off; return 0; }   # merge-only: a group release deploys
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/mergequeue/${REPO//\//__}.toml"
     [ -e "$f" ] || { echo off; return 0; }
     python3 -c '
@@ -3332,6 +3346,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         [ $lg_rc = 0 ] || fail "language files" "a language file lacks a key of the catalog PR #$pr brings; the language file must get the key, then queue the PR again (nothing was merged)"
         rg_out="$(review_gate "$pr" "$headsha")" || fail "second review" "$rg_out (nothing was merged)"   # on the head about to be enqueued, a regenerated one too
         [ -z "$rg_out" ] || say "$rg_out"
+        if merge_only; then rg_out="$(db_refusal "$pr")"; [ -z "$rg_out" ] || fail "database" "$rg_out (nothing was merged)"; fi
         queued_head="$headsha"
         review_owe "$pr" "$headsha" || fail "second review" "the list of commits that still owe the second review cannot be written (nothing was merged)"
         enqueue_pr
@@ -3366,6 +3381,12 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     # the head branch goes after the merge, never with it: the open PRs based on it are retargeted to main first (one is closed when the PR it was based on merges)
     retarget_and_delete_branch "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("headRefName") or "")')" \
         "$(echo "$view" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("isCrossRepository") is True)')"
+    if merge_only; then   # the release ends here: no deploy, no wait for main's run, nothing claimed live, no pause. "done: merged, " is not the "done: <sha>, " of a deploy, which the stage and speed readers take as live
+        say "done: merged, not deployed from here: the server's deploy timer deploys ${mergeoid:0:7} once a person allows that commit (docs/deploy-timer.md)$merge_note"
+        stage_event merged_not_deployed "" "$mergeoid"
+        tell "[release] PR #$pr merged as ${mergeoid:0:7}, not deployed and not live: the server's deploy timer deploys it once a person allows $mergeoid; main's run is not watched from here · log $log"
+        exit 0
+    fi
     fetch_retry || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but main cannot be fetched from origin to deploy it (merged, not deployed; $(deploy_by_hand "by hand"))"
     git cat-file -e "$mergeoid^{commit}" 2>/dev/null || fail "deploy" "the PR is merged as ${mergeoid:0:7}, but that commit is not among the commits fetched from main (merged, not deployed; look at main by hand)"
     # 4. the deploy takes the deploy lock, so two releases never deploy at once; the waits above are outside it. fd 9 is closed for every

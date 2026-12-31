@@ -760,6 +760,13 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.get("marker"): (d / "releases").mkdir(exist_ok=True); (d / "releases" / f"pr-{pr}.rolledback").write_text(env.pop("marker") + "\n")   # another release's failure rolled this one back
     if env.get("pre_lockdir"): (d / "releases/last-good.lock").mkdir(parents=True); env.pop("pre_lockdir")                                 # the record's lock file is unusable
     shutil.copy(os.path.join(STACK, "release.sh"), box / "release.sh")
+    if env.get("merge_only") is not None:   # root's merge-only file is the scenario's own, owned by this account: the copy is told both (no variable can)
+        (d / "marker").write_text(env["merge_only"] + "\n")
+        text = (box / "release.sh").read_text()
+        line = "MERGE_ONLY_FILE=/etc/vm-bot-box; MERGE_ONLY_OWNER=0\n"
+        assert text.count(line) == 1
+        (box / "release.sh").write_text(text.replace(line, f"MERGE_ONLY_FILE={shlex.quote(str(d / 'marker'))}; MERGE_ONLY_OWNER={env.pop('merge_only_owner', os.getuid())}\n"))
+        env.pop("merge_only")
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
     (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
     shutil.copy(os.path.join(STACK, "tools/check_rows.py"), box / "tools/check_rows.py")
