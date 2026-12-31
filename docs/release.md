@@ -27,7 +27,7 @@ GitHub tests and merges; release.sh enqueues, deploys main and watches main's fu
 
 ## By hand
 
-`tools/deploy_by_hand.sh <ssh host> <40-hex commit>` deploys one commit on the server box. It refuses unless the `tests` run of the commit's push to main is green, and on the box it runs under the deploy lock: a commit of origin/main only, `DEPLOY_TO=<commit> ./deploy.sh`, then `/healthz`. When either fails and HEAD moved, it runs deploy.sh's rollback to the commit the box was on. The result and the live commit are one line, also added to `<state>/releases/deploy-by-hand.log`. A lost connection does not stop it.
+`tools/deploy_by_hand.sh <ssh host> <40-hex commit>` deploys one commit on the server box. It refuses unless the `tests` run of the commit's push to main is green (asked of GitHub's API with no sign-in; no readable answer is a refusal) and while the deploys are paused. On the box it runs under the deploy lock: a commit of origin/main only, `DEPLOY_TO=<commit> ./deploy.sh`, then `/healthz`. deploy.sh is told which extra boards were down already (`DEPLOY_BOARDS_DOWN_BEFORE`). When either fails and HEAD moved, it runs deploy.sh's rollback to the commit the box was on and pauses the deploys (`release.sh deploy --resume`). A deploy with every board answering becomes the last-good commit. The result and the live commit are one line, also added to `<state>/releases/deploy-by-hand.log`. A lost connection does not stop it.
 
 ## Commands
 

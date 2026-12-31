@@ -1,10 +1,10 @@
 """tools/deploy_by_hand.sh: one commit deployed on the server box by hand.
 
-Fake `ssh` (runs the script here, with the server's HOME), `gh` and `curl` on PATH; the server's checkout is a clone of a
+Fake `ssh` (runs the script here, with the server's HOME), `gh` (never to be called) and `curl` on PATH; the server's checkout is a clone of a
 throwaway origin with a fake deploy.sh and config reader. Checks: what is refused before the server is reached (arguments, CI
 not green, CI not checkable), what is refused there (not on origin/main, the lock held), a good deploy, the rollback after a
 failed deploy.sh and after a silent /healthz (with the exact environment), no rollback when HEAD did not move, a failed
-rollback, and a lost connection (the deploy runs to its end).
+rollback, the extra boards, the deploy pause and the last-good record, and a lost connection (the deploy runs to its end).
 """
 import fcntl
 import os
@@ -43,7 +43,7 @@ def read(path):
 
 
 env = dict(os.environ, HOME=os.path.join(tmp, "home"), PATH=fakes + os.pathsep + os.environ["PATH"], FAKE_SERVER=server,
-           DEPLOY_BY_HAND_HEALTH_TRIES="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
+           DEPLOY_BY_HAND_HEALTH_TRIES="1", DEPLOY_BY_HAND_BOARD_WAIT="0", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
            GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 for key in ("DEPLOY_BY_HAND_CHECKOUT", "DEPLOY_LOCK_FILE"):
     env.pop(key, None)
@@ -62,10 +62,18 @@ if [ -e "$FAKE_SERVER/drop" ]; then HOME="$FAKE_SERVER" "$@" > >(true) 2>&1; exi
 HOME="$FAKE_SERVER" exec "$@"
 """)
 write(os.path.join(fakes, "gh"), """#!/bin/bash
-[ -z "${FAKE_GH_FAIL:-}" ] || exit 1
-echo "${FAKE_CI-completed success}"
+echo "gh $*" >> "$FAKE_SERVER/../gh-calls"
+exit 4
 """)
+# GitHub's API for the CI question (FAKE_CI: "status conclusion", "" for no run), and the server's /healthz
 write(os.path.join(fakes, "curl"), """#!/bin/bash
+url="${!#}"
+if [[ $url == https://api.github.com/* ]]; then
+    [ -z "${FAKE_OFFLINE:-}" ] || exit 6
+    sha=${url#*head_sha=}; sha=${sha%%&*}; ci="${FAKE_CI-completed success}"; run=""
+    [ -z "$ci" ] || run="{\\"head_sha\\": \\"$sha\\", \\"status\\": \\"${ci% *}\\", \\"conclusion\\": \\"${ci#* }\\"}"
+    printf '%s\\n%s' "${FAKE_BODY-{\\"workflow_runs\\": [$run]\\}}" "${FAKE_HTTP:-200}"; exit
+fi
 echo "$*" >> "$FAKE_SERVER/curls"
 [ ! -e BAD_HEALTH ]
 """)
@@ -83,11 +91,21 @@ if [ "${DEPLOY_ROLLBACK:-}" = 1 ]; then
     git reset -q --hard "$DEPLOY_TO"; exit
 fi
 echo "deploy to=$DEPLOY_TO" >> "$HOME/calls"
+echo "${DEPLOY_BOARDS_DOWN_BEFORE-unset}" >> "$HOME/boards-told"
 [ ! -e "$HOME/refuses" ] || { echo "deploy refused: not today"; exit 1; }
 sleep 0.3
 echo "deploying"
 git reset -q --hard "$DEPLOY_TO"
 [ ! -e "$HOME/fails" ] || { echo "a step failed"; exit 1; }
+""")
+write(os.path.join(work, "tools", "board_health.py"), """import os, sys
+home = os.environ["HOME"]
+if os.path.exists(os.path.join(home, "boards-unknown")):
+    sys.exit(2)
+if os.path.exists(os.path.join(home, "board-down")):
+    print("FAIL stackshot-board-x.service: no answer")
+    sys.exit(1)
+print("all answer")
 """)
 git(work, "add", "-A")
 git(work, "commit", "-qm", "base")
@@ -142,10 +160,13 @@ for name, sha, host, extra, words in (
         ("CI failed", new, "box", {"FAKE_CI": "completed failure"}, "CI on main is not green"),
         ("CI running", new, "box", {"FAKE_CI": "in_progress "}, "CI on main is not green"),
         ("no CI run", new, "box", {"FAKE_CI": ""}, "could not check CI"),
-        ("gh fails", new, "box", {"FAKE_GH_FAIL": "1"}, "could not check CI")):
+        ("GitHub's rate limit", new, "box", {"FAKE_HTTP": "403"}, "could not check CI: GitHub answered 403"),
+        ("an unreadable answer", new, "box", {"FAKE_BODY": "<html>"}, "GitHub's answer cannot be read"),
+        ("GitHub not reached", new, "box", {"FAKE_OFFLINE": "1"}, "GitHub was not reached")):
     r = run(sha, host, **extra)
     check(name, r.returncode == 1 and words in r.stderr, r.stderr)
 check("the server was not reached", not os.path.exists(os.path.join(server, "reached")))
+check("gh is never called", not read(os.path.join(tmp, "gh-calls")), read(os.path.join(tmp, "gh-calls")))
 
 print("== refused on the server")
 r = run(side)
@@ -170,18 +191,55 @@ fresh("fails")
 r = run(new)
 check("deploy.sh fails after it moved: rolled back under the lock",
       r.returncode == 1 and head() == old and calls() == [f"deploy to={new}", rollback]
-      and f"failed (deploy.sh exit 1), rolled back; live {old}" in r.stdout and "a step failed" in r.stdout, r.stdout)
+      and f"failed (deploy.sh exit 1), rolled back, deploys paused; live {old}" in r.stdout and "a step failed" in r.stdout, r.stdout)
 fresh()
 r = run(unhealthy)
 check("/healthz silent: rolled back", r.returncode == 1 and head() == old and calls()[-1:] == [rollback]
-      and f"failed (/healthz did not answer), rolled back; live {old}" in r.stdout, r.stdout)
+      and f"failed (/healthz did not answer), rolled back, deploys paused; live {old}" in r.stdout, r.stdout)
 fresh("refuses")
 r = run(new)
 check("HEAD did not move: no rollback", r.returncode == 1 and calls() == [f"deploy to={new}"]
       and f"checkout not moved; live {old}" in r.stdout, r.stdout)
 fresh("fails", "norollback")
 r = run(new)
-check("a failed rollback is said", r.returncode == 1 and f"rollback failed; live {new}" in r.stdout, r.stdout)
+check("a failed rollback is said", r.returncode == 1 and f"rollback failed, deploys paused; live {new}" in r.stdout, r.stdout)
+
+print("== the boards, the pause and the last-good record, as release.sh keeps them")
+
+
+def record(name):
+    return read(os.path.join(state, name)).strip()
+
+
+def told():
+    return read(os.path.join(server, "boards-told")).splitlines()
+
+
+fresh()
+r = run(new)
+check("every board answers: none named to deploy.sh, last-good recorded", told() == [""] and record("last-good") == new,
+      f"{told()} {record('last-good')} {r.stdout}")
+r = run(old)
+check("last-good never moves back", r.returncode == 0 and record("last-good") == new, record("last-good") + r.stdout)
+write(os.path.join(state, "last-good"), "not a commit\n", 0o644)
+r = run(new)
+check("an unreadable record is left alone and said", record("last-good") == "not a commit" and "last-good not recorded" in r.stdout, r.stdout)
+for fault, word in (("board-down", "stackshot-board-x.service"), ("boards-unknown", "unknown")):
+    fresh(fault)
+    r = run(new)
+    check(f"{fault}: deploy.sh is told, no last-good", r.returncode == 0 and told() == [word] and not record("last-good")
+          and "last-good not recorded" in r.stdout, f"{told()} {r.stdout}")
+fresh("fails")
+r = run(new)
+check("a failed deploy that moved pauses the deploys", "deploys paused" in r.stdout and new[:7] in record("deploy.paused")
+      and not record("last-good"), r.stdout)
+os.remove(os.path.join(server, "fails"))
+r = run(new)
+check("paused: refused", r.returncode == 1 and "deploys are paused" in r.stderr and "deploy --resume" in r.stderr and len(calls()) == 2,
+      r.stderr + str(calls()))
+fresh("refuses")
+run(new)
+check("a failure that moved nothing pauses nothing", not record("deploy.paused"), record("deploy.paused"))
 
 print("== the connection drops")
 fresh("drop")
