@@ -103,7 +103,7 @@ INSTANCE_TABLES = (                                        # read from the insta
     "consent",               # the days from which the consent rules apply
     "session_state",         # the boards whose agents VM may report its sessions' state (service/session_state.py)
 )
-BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
+BOARD_FILE_ONLY = ("vm_github", "slack_post", "review_verdicts", "release_state")   # read from the board's own file alone, never from an included base (service/vm_github.py, service/slack_post.py, core/review_verdicts.py)
 INSTANCE_KEYS = (("ui", "locale_dir"), ("router", "command"))      # the same rule for one key of a table whose other keys are the board's own: the language files, the signed-in model call
 INSTANCE_DEFAULTS = (                                      # (table, ..., key): a key a board may set for itself; unset in its file, the instance config's holds
     ("released", "repos"),
@@ -1340,6 +1340,8 @@ REVIEW_VERDICTS_KEY: Setting[Any] = Setting("review_verdicts", "key", "", _as_is
 REVIEW_VERDICTS_REPOS: Setting[Any] = Setting("review_verdicts", "repos", [], _as_is)      # the repositories where only the server's verdicts count
 REVIEW_VERDICTS_ALERT_TO: Setting[Any] = Setting("review_verdicts", "alert_to", "", _as_is)
 REVIEW_KEY_SUFFIX = "-verdict"      # a client name that ends so is a reviewer's key, held to its own route (web/delivery_gate.py)
+RELEASE_STATE_KEY: Setting[Any] = Setting("release_state", "key", "", _as_is)      # the deployer's client name; judged by service/release_state.py
+DEPLOYER_KEY_SUFFIX = "-deployer"      # a client name that ends so is a deployer's key, held to its own route (web/delivery_gate.py)
 CROSSING_REPORT_ENABLED = Setting("crossing_report", "enabled", True, _yes)
 CROSSING_REPORT_TO = Setting("crossing_report", "to", "", _text)              # "" = [audit] summary_to
 CROSSING_REPORT_SENDER = Setting("crossing_report", "sender", "", _text)      # "" = the report's own name, here and in the two below
