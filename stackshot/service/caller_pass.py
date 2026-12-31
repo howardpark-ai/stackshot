@@ -469,20 +469,21 @@ def _b64(s: str) -> bytes | None:
         return None
 
 
+BY_NAME_AUD = "/client/answer"      # what a claim sent at the board's own name adds to the board's address: the one call its pass opens
+
+
 def _audiences(by_name: bool = False) -> set[str]:
     """What a claim's aud may be: the board's address ([instance] board_url) as written without a closing slash, and its origin (scheme, host and port) -- an empty set when no address is set.
-    A board with a page token ([web] page_token) keeps its address with its name for claims sent there (`by_name`): that claim takes no other aud, and no claim sent to the root may name it."""
+    A claim sent at the board's own name (`by_name`, the page token's) takes one aud of its own, `<board address with its name>/client/answer`, which the root never takes."""
     url = str(_cfg.get("instance", "board_url") or "").strip().rstrip("/")
     u = urlsplit(url)
     if not (u.scheme and u.netloc):
         return set()
     from stackshot.github import ghsync as _gh
     origin, named = f"{u.scheme.lower()}://{u.netloc.lower()}", _gh.board_base(url)
-    own = {named} if _gh.board_name(url) else set()
     if by_name:
-        return own
-    auds = {url, origin, named}      # the address as written, the origin, and the board's address with its name (the old board_url form): a claim signed with any of them holds
-    return auds - own if _cfg.web_page_token() else auds
+        return {named + BY_NAME_AUD} if _gh.board_name(url) else set()
+    return {url, origin, named}      # the address as written, the origin, and the board's address with its name (the old board_url form): a claim signed with any of them holds
 
 
 def _refuse(why: str, status: int = 401) -> tuple[int, dict[str, Any]]:

@@ -343,6 +343,13 @@ def _row(gid: str, item: dict[str, Any], names: dict[str, str], words: _words.Wo
     }
 
 
+def shown_to(item: dict[str, Any], member: str) -> bool:
+    """Is the item `member`'s, alone or with others (member_gates.theirs)? An item filed from a message is judged by the agents it came from and went to as well."""
+    meta = meta_of(item)
+    rec = meta.get(KEY) if isinstance(meta.get(KEY), dict) else {}
+    return _mgates.theirs(meta, member, (str(rec.get("to") or ""), str(rec.get("by") or "")))
+
+
 def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None, viewer: str = "") -> dict[str, Any]:
     """{"items": [...]}: the open items filed from a message and those closed within `done_hours` (at most DONE_HOURS_MAX), newest request first. An item moved to another board is that board's to list. `words` puts the title, outcome and progress in the asked language (Korean where stored, else English; none is English). With a `viewer` (a member's name) no row that is another member's alone (member_gates.theirs)."""
     now = time.time()
@@ -355,8 +362,7 @@ def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None, vie
             continue
         if not is_open(item) and (_model.is_moved_stub(item) or _closed_at(item) < since):
             continue
-        rec = item["metadata"][KEY]
-        if viewer and not _mgates.theirs(meta_of(item), viewer, (str(rec.get("to") or ""), str(rec.get("by") or ""))):
+        if viewer and not shown_to(item, viewer):
             continue
         rows.append(_row(gid, item, names, words))
     return {"items": sorted(rows, key=lambda r: (r["asked_at"], r["number"]), reverse=True)}

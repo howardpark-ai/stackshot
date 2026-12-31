@@ -19,6 +19,7 @@ from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, member_reach as _reach, uiprefs as _uiprefs
 from stackshot.service import caller_pass as _caller_pass, member_scope as _scope, review_verdicts as _review, vm_github as _vm_github
+from stackshot.web import client_answer as _client_answer
 from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import admin as _admin, oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
@@ -288,7 +289,10 @@ def _vm_token_refusal(request, route: str):
     """The 403 for a board-held machine token on a /client route not named for it (web/member_reach.py `VM_TOKEN_ROUTES`), else None. A pass of a key is not one: it opens its own verbs."""
     if not route.startswith("/client/"):
         return None
-    machine = _routes_client_api._client_machine(request.headers.get("authorization", ""), request)
+    authorization = request.headers.get("authorization", "")
+    if _caller_pass.by_name_pass(authorization) and not (_scope.BY_NAME.get() and request.method == "POST" and request.path_params.get("what") == _client_answer.VERB):      # the route's own 401 follows
+        print(f"page pass refused: it opens /client/{_client_answer.VERB} at the board's name alone: {request.method} {route}", file=sys.stderr, flush=True)
+    machine = _routes_client_api._client_machine(authorization, request)
     if not machine or _vm_github.delivery_key(machine) or _review.reviewer_key(machine) or not _scope._board_only(_scope.MACHINE + machine):      # a delivery key: web/delivery_gate.py has held it to its own routes
         return None
     what = str(request.path_params.get("what", "")) if route == "/client/{what}" else route

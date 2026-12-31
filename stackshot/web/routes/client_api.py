@@ -36,6 +36,7 @@ from stackshot.fleet import clients as _clients, inbox as _inbox, inbox_holds as
 from stackshot.fleet.client import TOKEN_SHAPE as _TOKEN_SHAPE
 from stackshot.fleet.clients import POLL_MAX as _POLL_MAX
 from stackshot.github import ghsync as _gh
+from stackshot.model import member_gates as _mgates
 from stackshot.model.ids import _norm_id
 from stackshot.projects import brains as _brains
 from stackshot.router import page_debt as _page_debt
@@ -160,6 +161,11 @@ def _token_gone(authorization: str) -> bool:
 def _page_token(machine: str) -> bool:
     """Whether `machine`, the name the presented token's own hash is filed under, is the page token on a call that came in at the board's own name. Nothing the caller sends names it."""
     return _scope.BY_NAME.get() and bool(machine) and machine == _cfg.web_page_token()
+
+
+def _page_viewer(machine: str) -> str:
+    """The member whose items and canvases alone the page token reads: the first one, on a board of several; "" for every other caller, who is not narrowed."""
+    return _members.first_name() if _page_token(machine) and _mgates.many() else ""
 
 
 def _client_caller(request: Any, verb_ok: bool = True, sign_in: bool = False) -> tuple[str, str]:
@@ -823,8 +829,6 @@ async def client_write(request: Request):
         machine, refused, signed_in = tap, "", request.headers.getlist(_client_answer.SIGNED_IN)
         _requestlog.note(request, caller="key " + tap[len(_caller_pass.MACHINE_PREFIX):][:16])
     else:
-        if tap:
-            print(f"page pass refused: it opens /client/{_client_answer.VERB} alone", file=sys.stderr, flush=True)
         machine, refused = _client_caller(request, what in _PASS_VERBS, sign_in=what == _sign_in_check.VERB)
     if refused:
         if what in _outside.ACCESS:
@@ -985,7 +989,7 @@ async def client_item(request: Request):
     locale = _client_words.asked(request.query_params)
     if locale is None:
         return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
-    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")), locale)
+    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")), locale, _page_viewer(machine))
     if _page_token(machine):
         out = _vm_reads.clean(out)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
@@ -1002,7 +1006,7 @@ async def client_canvas(request: Request):
     locale = _client_words.asked(request.query_params)
     if locale is None:
         return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
-    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")), locale)
+    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")), locale, _page_viewer(machine))
     if _page_token(machine):
         out = _vm_reads.clean(out)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})

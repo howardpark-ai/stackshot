@@ -1,6 +1,8 @@
 """Scenario test for the page token ([web] page_token with client_api_under_name; web/member_reach.py `PAGE_TOKEN_ROUTES`): a page on another server reads this board at its own name and records the taps of
 its signed-in member. A board of two members with made-up data, a temp folder, the routes through Starlette's test client; no live store, no network.
 
+One item or canvas that is only the other member's is answered as one that is not there.
+
 Covers: with the setting unset, naming another token, or with the client API not served by name, the token is refused as any other; with it, that token alone (found by its own hash) reads your-move,
 requests, one item and one canvas, the lists hold no row that is only the other member's, and every other client route stays closed; `POST /bd/keys/pass` is open to that token alone and takes the
 address with the name as its only `aud`; the pass it gives opens `POST /bd/client/answer` alone, only with one X-Sala-Signed-In header of the member the tap is recorded as; a pass minted at the root
@@ -15,6 +17,7 @@ sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="page-token-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
 NAMED = BOARD + "/bd"
+AUD = NAMED + "/client/answer"      # the aud of a claim sent by the name
 ADA, BEA = "member-a@example.org", "member-b@example.org"
 PAGE, OTHER = "sample-page", "box-w"
 TOKEN, TOKEN_W = "p" * 40, "w" * 40
@@ -56,6 +59,22 @@ item(4, needs=["decision"], ask=ASK, options=OPTS, mover="member-a")
 item(5, mover="alpha-main", next="alpha-main: build it", request=req())
 item(6, mover="member-b", next="member-b: look at it", request=req())
 item(7, mover="member-a", next="member-a: look at it", request=req())
+# closed: no mover and no next left, only the steps or the answers say whose they were
+item(8, steps=[{"text": "member-b: sign it", "status": "done", "by": "member-b", "at": now - 100}])
+item(9, answers=[{"kind": "decision", "choice": "Ship it", "by": "member-b", "ts": now - 100}])
+item(10, answers=[{"kind": "decision", "choice": "Ship it", "ts": now - 100}])
+for i in (8, 9, 10):
+    d = json.loads((T / f"store/a/{i}.json").read_text()); d["status"] = "completed"; (T / f"store/a/{i}.json").write_text(json.dumps(d))
+
+
+def canvas(n, gid, also=()):
+    d = T / f"state/canvas/{n}"; d.mkdir(parents=True)
+    html = f"<p>canvas {n}</p>".encode(); sha = hashlib.sha256(html).hexdigest()
+    (d / f"{sha}.html").write_bytes(html)
+    (d / "canvas.json").write_text(json.dumps({"schema": 1, "number": n, "title": f"canvas {n}", "item": gid, "also": list(also), "current": {"sha256": sha, "modified": now}, "versions": []}))
+
+
+canvas(1, "a1"); canvas(2, "a2"); canvas(3, None); canvas(4, "a2", ["a1"])
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 logging.disable(logging.INFO)
 fails, ran = [], []
@@ -121,7 +140,7 @@ try:
         def get(path, token=TOKEN):
             return c.get(path, headers=bearer(token), follow_redirects=False)
 
-        def mint(who=SALA, token=TOKEN, aud=NAMED, path="/bd/keys/pass"):
+        def mint(who=SALA, token=TOKEN, aud=AUD, path="/bd/keys/pass"):
             return c.post(path, json=claim(who, aud), headers=bearer(token), follow_redirects=False)
 
         def tap(i, pas, address=ADA, path="/bd/client/answer", **fields):
@@ -135,7 +154,7 @@ try:
         check("the named reads are these four", _reach.PAGE_TOKEN_ROUTES == {("GET", "your-move"), ("GET", "requests"), ("GET", "/client/items/{key}"), ("GET", "/client/canvases/{n}")}, _reach.PAGE_TOKEN_ROUTES)
         for read in READS:
             r = get(f"/bd/client/{read}")
-            check(f"the page token reads {read}", r.status_code == 200 or read == "canvases/1" and r.status_code == 404 and "no canvas 1" in r.text, (r.status_code, r.text[:200]))
+            check(f"the page token reads {read}", r.status_code == 200, (r.status_code, r.text[:200]))
             r = get(f"/bd/client/{read}", TOKEN_W)
             check(f"another token is refused {read}", r.status_code == 403 and _reach.VM_TOKEN_CLOSED in r.text, (r.status_code, r.text[:200]))
         mine = [r["shown"] for r in get("/bd/client/your-move").json()["items"]]
@@ -163,10 +182,16 @@ try:
         check("…and the refusal leaves a line", "page token refused: POST /keys/pass by machine:box-w" in logged.getvalue() and "by no token of this board" in logged.getvalue(), logged.getvalue()[-500:])
         r = c.post("/bd/keys/enroll", json={}, headers=bearer(TOKEN))
         check("enrolment stays at the root", r.status_code == 404, (r.status_code, r.text[:200]))
-        r = mint(aud=BOARD)
-        check("a claim sent by the name takes no other aud (the origin)", r.status_code == 401 and "aud" in r.text, (r.status_code, r.text))
-        r = mint(path="/keys/pass", token="", aud=NAMED)
-        check("a claim sent to the root may not name the board's address with its name", r.status_code == 401 and "aud" in r.text, (r.status_code, r.text))
+        for aud in (BOARD, NAMED):
+            r = mint(aud=aud)
+            check(f"a claim sent by the name takes no other aud ({aud})", r.status_code == 401 and "aud" in r.text, (r.status_code, r.text))
+        r = mint(path="/keys/pass", token="", aud=AUD)
+        check("a claim sent by the name cannot be traded at the root", r.status_code == 401 and "aud" in r.text, (r.status_code, r.text))
+        for on in (PAGE, ""):
+            _cfg.CFG["web"]["page_token"] = on
+            r = mint(path="/keys/pass", token="", aud=NAMED)
+            check(f"the root still trades a claim for the board's address with its name (page_token {on or 'unset'})", r.status_code == 200, (r.status_code, r.text))
+        _cfg.CFG["web"]["page_token"] = PAGE
         r = mint(path="/keys/pass", token="", aud=BOARD)
         check("control: the root still trades a claim for the origin", r.status_code == 200, (r.status_code, r.text))
         minted_root = r.json()["pass"]
@@ -183,10 +208,12 @@ try:
 
         # ---- the pass opens the answer alone
         for path in ("/bd/client/your-move", f"/bd/client/{READS[2]}", "/bd/client/canvases/1", "/client/your-move", f"/client/{READS[2]}"):
+            seen = len(logged.getvalue())
             r = get(path, PASS)
             check(f"the by-name pass does not read {path}", r.status_code == 401, (r.status_code, r.text[:200]))
+            check(f"…and {path} leaves a line", logged.getvalue()[seen:].count("page pass refused") == 1, logged.getvalue()[seen:])
         r = c.post("/bd/client/message", json={}, headers=bearer(PASS))
-        check("…nor write another verb", r.status_code == 401 and "page pass refused" in logged.getvalue(), (r.status_code, r.text))
+        check("…nor write another verb", r.status_code == 401 and "page pass refused: it opens /client/answer at the board's name alone: POST" in logged.getvalue(), (r.status_code, r.text))
 
         # ---- the tap
         before = raw(1)
@@ -202,7 +229,7 @@ try:
         check("a by-name pass does not answer at the root", r.status_code == 401 and raw(1) == before, (r.status_code, r.text))
         r = tap(1, mint(TOOL).json()["pass"])
         check("a by-name pass of a key that is not sala's does not answer", r.status_code == 403 and raw(1) == before, (r.status_code, r.text))
-        r = tap(2, PASS)
+        r = tap(2, PASS, ref="drawn-before")
         check("the other member's question is not answered", r.status_code == 403 and "another member" in r.json()["error"], (r.status_code, r.text))
         _cfg.CFG["members"] = [{**p, "admin": True} for p in TWO]
         r = tap(1, PASS)
@@ -233,6 +260,34 @@ try:
         _outside._admin_member = lambda machine: "member-a"
         status, out = _outside.write("client-mint", OTHER, {"name": PAGE})
         check("client-mint refuses the page token's name", status == 403 and "server box" in out.get("error", ""), (status, out))
+        _cfg.CFG["web"]["client_api_under_name"] = False
+        status, out = _outside.write("client-mint", OTHER, {"name": PAGE})
+        check("…and with the client API not served by the name", status == 403 and "server box" in out.get("error", ""), (status, out))
+        _cfg.CFG["web"]["client_api_under_name"] = True
+
+        # ---- one item and one canvas: what the lists would show, else as one that is not there
+        def one(i): return get(f"/bd/client/items/{_gh.shown(f'a{i}').replace('#', '%23')}")
+
+        listed = [r["shown"] for r in get("/bd/client/your-move").json()["items"]] + [r["shown"] for r in get("/bd/client/requests").json()["items"]]
+        for shown_id in listed:
+            r = get(f"/bd/client/items/{shown_id.replace('#', '%23')}")
+            check(f"every listed row is readable: {shown_id}", r.status_code == 200, (r.status_code, r.text[:200]))
+        missing = get("/bd/client/items/bd%23999999")
+        for i, what in ((2, "a question asked of the other member"), (3, "the other member's step"), (6, "the other member's request"), (8, "the other member's closed item"), (9, "an item the other member decided, now closed")):
+            r = one(i)
+            check(f"{what} is answered as a missing one", r.status_code == 404 and r.json()["error"].split("'")[0] == missing.json()["error"].split("'")[0], (r.status_code, r.text[:300]))
+        for i in (5, 7, 10):
+            r = one(i)
+            check(f"control: a{i} is the first member's to read", r.status_code == 200, (r.status_code, r.text[:300]))
+        status, gone = 404, get("/bd/client/canvases/99")
+        for n, ok, what in ((1, True, "the first member's item"), (2, False, "the other member's item"), (3, False, "no item"), (4, True, "both members' items")):
+            r = get(f"/bd/client/canvases/{n}")
+            check(f"a canvas of {what} is {'read' if ok else 'answered as a missing one'}",
+                  r.status_code == 200 if ok else r.status_code == 404 and r.json()["error"] == gone.json()["error"].replace("99", str(n)), (r.status_code, r.text[:300]))
+        _cfg.CFG["web"]["page_token"] = ""
+        r = c.get("/client/canvases/2", headers=bearer(TOKEN_W))
+        check("control: at the root nothing is narrowed", r.status_code == 200 and c.get(f"/client/items/{_gh.shown('a2').replace('#', '%23')}", headers=bearer(TOKEN_W)).status_code == 200, (r.status_code, r.text[:200]))
+        _cfg.CFG["web"]["page_token"] = PAGE
 finally:
     sys.stderr = real_err
 
