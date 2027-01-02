@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 
 from stackshot.model import canvas_field as _cf
 from stackshot.model import draft as _draft
+from stackshot.model import ask_leaves as _askl
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import faults as _faults
 from stackshot.model import ref_links as _ref_links
@@ -28,6 +29,7 @@ class Attached(NamedTuple):
     head_set: dict[str, Any] | None                 # None: left as it is; {}: cleared
     canvas_set: int | None                          # None: left as it is; 0: cleared
     links_set: list[dict[str, str]] | None          # None: left as it is; []: cleared
+    rows_set: list[dict[str, str]] | None           # None: left as it is; []: cleared
 
 
 def read(call: UpdateArgs, happened: Any) -> Attached:
@@ -39,13 +41,16 @@ def read(call: UpdateArgs, happened: Any) -> Attached:
     head_set = fc.call(_gates.gate_draft_head_arg, call.draft_head, default=None)      # the draft's header facts (draft_head.py): None leaves them, {} clears
     canvas_set = fc.call(_canvas_arg.gate, call.canvas, call.clear_canvas, default=None)      # the decision's canvas (canvas_field.py): None leaves it, 0 clears; a number the board has no canvas for is refused before anything is written
     links_set = fc.call(_gates.gate_links_arg, call.links, default=None)      # the reference links (ref_links.py): None leaves them, [] clears
-    return Attached(brief_set, clear_brief, happened_set, draft_set, clear_draft, head_set, canvas_set, links_set)
+    rows_set = fc.call(_gates.gate_ask_rows_arg, call.ask_rows, default=None)      # the rows under the question (ask_rows.py): None leaves them, [] clears
+    return Attached(brief_set, clear_brief, happened_set, draft_set, clear_draft, head_set, canvas_set, links_set, rows_set)
 
 
 def check(att: Attached, item: dict[str, Any], status: str) -> None:
     """The faults that need the item: a completed item keeps none of the draft fields, and a draft or a head that is written is judged against the links the item will hold."""
     fc = _faults.current()
     draft_set, clear_draft, head_set, links_set = att.draft_set, att.clear_draft, att.head_set, att.links_set
+    if att.rows_set and (status or item.get("status")) == "completed":
+        fc.add("Refused: a completed item keeps no ask_rows (a close drops them); they go with an open question")
     if draft_set and (status or item.get("status")) == "completed":
         fc.add("Refused: a completed item keeps no draft (a close drops it); draft goes with an open item")
     if links_set and (status or item.get("status")) == "completed":
@@ -62,7 +67,7 @@ def check(att: Attached, item: dict[str, Any], status: str) -> None:
 
 def store(att: Attached, meta: dict[str, Any], item_was: dict[str, Any], timeline_by: str) -> None:
     """Put them into `meta`, the metadata this write saves."""
-    brief_set, clear_brief, happened_set, draft_set, clear_draft, head_set, canvas_set, links_set = att
+    brief_set, clear_brief, happened_set, draft_set, clear_draft, head_set, canvas_set, links_set, rows_set = att
     if clear_brief:                                                            # the item's brief: a filing edit, no clock moves; a later write that passes none keeps it
         meta.pop("brief", None)
     elif brief_set:
@@ -81,6 +86,11 @@ def store(att: Attached, meta: dict[str, Any], item_was: dict[str, Any], timelin
             meta[_draft_head.KEY] = head_set
         else:
             meta.pop(_draft_head.KEY, None)
+    new_ask = _askl.one_line(meta.get("ask")) != _askl.one_line(meta_of(item_was).get("ask"))
+    if rows_set:
+        meta["ask_rows"] = rows_set
+    elif rows_set is not None or new_ask:      # cleared, or a new question written without rows: the old list is not about it
+        meta.pop("ask_rows", None)
     if links_set is not None:                                                  # the reference links: a filing edit like the draft; a change counts as the ask's own fields changing (ask_leaves.fields_changed), except links added to an ask that had none (ask_leaves.moves_ask)
         if links_set:
             meta["links"] = links_set

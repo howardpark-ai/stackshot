@@ -20,6 +20,7 @@ from typing import Any
 from stackshot.web import page_title as _pt
 from stackshot.core import config as _cfg, members as _members
 from stackshot.core.keep_span import unkeep
+from stackshot.model import ask_rows as _askrows
 from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, draft as _draft, draft_head as _dhead, draft_links as _dlinks, member_gates as _mgates, model as _model, option_labels as _ol, ref_links as _reflinks
 from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
@@ -155,7 +156,7 @@ def _answered_html(board: Any, r: dict[str, Any], a: dict[str, Any]) -> str:
     # the item no longer holds the ask he answered: it is drawn as the item that asked it, so that the question's stored Korean is found
     with _words.drawing({**r, "metadata": {**meta_of(r), "ask": word("ask")}}):
         if word("ask"):
-            out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}</span></div>')
+            out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}{_r.rows_html(_askrows.valid(a.get("ask_rows")))}</span></div>')
         ts = _when_ts(a)
         out.append(f'<p class="afwho">{esc(_t("frame.answered_by", who=_members.recorded_by(a), when=board.when(ts) if ts > 0 else ""))}</p>')
         if word("choice"):

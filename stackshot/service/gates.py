@@ -51,6 +51,7 @@ from stackshot.model import live_read as _live_read
 from stackshot.model import brief_text as _brief_text, draft as _draft, timeline as _timeline
 from stackshot.model import canvas_field as _cf
 from stackshot.model import faults as _faults
+from stackshot.model import ask_rows as _ask_rows
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import draft_links as _draft_links
 from stackshot.model import ref_links as _ref_links
@@ -585,6 +586,14 @@ def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
 def gate_links_arg(links: Any) -> list[dict[str, str]] | None:
     """create/update(links=...): the reference links as they are to be stored, [] to clear, None when not passed (ref_links.parse). A bad value is refused with every fault, each naming links and the fix."""
     got, faults = _ref_links.parse(links)
+    if faults:
+        raise _faults.refusals(faults)
+    return got
+
+
+def gate_ask_rows_arg(rows: Any) -> list[dict[str, str]] | None:
+    """create/update(ask_rows=...): the rows as they are to be stored, [] to clear, None when not passed (ask_rows.parse)."""
+    got, faults = _ask_rows.parse(rows)
     if faults:
         raise _faults.refusals(faults)
     return got
@@ -1867,7 +1876,7 @@ def _ask_pre_read(gid: str, item: dict[str, Any]) -> "dict[str, Any]":
     for k in _ASK_HELD_TEXT_KEYS:
         v = meta.get(k)
         held += [e.get("text") if isinstance(e, dict) else e for e in (v if isinstance(v, list) else [v])]
-    return {"gid": gid, "ask": _asks._ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "draft_head", "options", "links")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
+    return {"gid": gid, "ask": _asks._ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "draft_head", "options", "links", "ask_rows")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
 
 
 def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:

@@ -42,7 +42,7 @@ RULE = "vm-held"      # the `reason` of the access-log line
 WITHDRAWN = "ask_withdrawn"      # metadata: {at, by} of a question such a key took down that nobody outside the VM has acted on since
 _STOOD_WITH = ("options", "draft", "draft_head", "links")      # what a taken-down question leaves on its item
 
-_ITEM_ARGS = frozenset("""after anchors ask ask_by brief canvas check contact description draft draft_head due goal happened links mover needs next observers options priority project sender step_proof subject
+_ITEM_ARGS = frozenset("""after anchors ask ask_by ask_rows brief canvas check contact description draft draft_head due goal happened links mover needs next observers options priority project sender step_proof subject
     then until wait_anchor wait_event wait_kind wait_mode wait_reason waits""".split()) - {"anchors"}      # what `create` and `update` both take
 ALLOWED: dict[str, frozenset[str] | None] = {      # None: a tool that only reads, whatever it is asked
     "brief": None, "get": None, "get_file": None, "sessions": None, "rules": None, "autonomy": None, "start": None,
@@ -60,7 +60,7 @@ _CANVAS_READS = ("read", "history", "list")
 _CANVAS_PAGES = ("add", "update")      # the writes it may make, on its own pages alone (service/vm_canvas.py)
 _HEAD_WORDS = {"from": "sender", "to": "recipients", "cc": "recipients", "subject": "subject", "attachments": "attachments", "in_gmail_draft": "Gmail draft"}      # a draft_head key as the member reads it
 _SERVER_WORDS = re.compile(r"^(?:Changed: [^.]*\.|Nothing changed\.) ")      # what `_say_changed` puts before the writer's sentence
-_QUESTION = frozenset({"ask", "options", "draft", "draft_head", "links"})      # what of an open decision its raiser may write again
+_QUESTION = frozenset({"ask", "ask_rows", "options", "draft", "draft_head", "links"})      # what of an open decision its raiser may write again
 _REVISION = _QUESTION | {"happened", "item_id", "sender", "agent"}      # …and every argument such a call may carry
 _WITHDRAW = frozenset({"clear_ask", "happened", "item_id", "sender"})      # every argument a call that takes its question down may carry
 _UNSENT = {f.name: f.default for f in dataclasses.fields(UpdateArgs) if f.default is not dataclasses.MISSING}      # what `update` reads as not passed; any other value, an empty one too, is acted on or may be
@@ -308,6 +308,7 @@ def _changed_parts(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     head, was = after.get("draft_head") or {}, before.get("draft_head") or {}
     parts = [("question", one_line(after.get("ask")) != one_line(before.get("ask"))), ("choices", after.get("options") != before.get("options")),
              ("message text", after.get("draft") != before.get("draft")),      # as stored: a line break moved is a change too
+             ("list", (after.get("ask_rows") or []) != (before.get("ask_rows") or [])),
              *((word, head.get(key) != was.get(key)) for key, word in _HEAD_WORDS.items()), ("links", (after.get("links") or []) != (before.get("links") or []))]
     return list(dict.fromkeys(word for word, moved in parts if moved))
 

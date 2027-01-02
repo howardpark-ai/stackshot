@@ -943,7 +943,7 @@ def update_unlocked(call: UpdateArgs) -> str:
         for k in ("outcome", "outcome_text", "reason", "superseded_by", _model.OUTCOME_SERVER_KEY):
             meta.pop(k, None)
     if clear_ask:
-        meta.pop("ask", None); meta.pop("links", None)      # the reference links stood beside that ask: they go with it (the canvas is the item's and stays)
+        meta.pop("ask", None); meta.pop("links", None); meta.pop("ask_rows", None)      # the reference links and the rows stood beside that ask: they go with it (the canvas is the item's and stays)
     if clear_needs and not needs_set and not call.agent.strip():
         meta.pop("needs", None)
     if clear_due and not due:     # a postponement with no new date (an item with a due date had no way off)
@@ -958,6 +958,8 @@ def update_unlocked(call: UpdateArgs) -> str:
         meta["said"] = [*(meta.get("said") if isinstance(meta.get("said"), list) else []), *said_l]
         work_note += _owner_words._said_note(said_l)
     _attached.store(att, meta, item_was, timeline_by)
+    if att.rows_set and not meta.get("ask"):
+        fc.add("Refused: ask_rows are listed under a question and this item holds none: send ask with them")
     if (needs_set or call.agent.strip()) and "mover" not in model_set and "mover" not in model_drop and _old_holder_goes(meta):    # a hand-off by needs moves the item: a stored mover that is not among the sessions now named is the old holder, so it goes
         meta.pop("mover", None)
     needs_replaced: list[str] = []      # the session this write put into `needs` in place of the mover it came from: it hears the hand-off notice, not a second "now needs you"

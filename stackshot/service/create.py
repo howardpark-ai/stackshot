@@ -307,6 +307,7 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     canvas_txt = fc.call(_canvas_arg.gate, call.canvas, default=None)      # the decision's canvas (canvas_field.py): the number of a canvas of this board, never a link in the ask
     links_txt = fc.call(_gates.gate_links_arg, call.links, default=None)                               # the reference links (ref_links.py), drawn beside the ask; never in the draft
     head_txt = fc.call(_gates.gate_draft_head_arg, call.draft_head, default=None)                      # the draft's header facts (draft_head.py), drawn above the box; never in the draft
+    rows_in = fc.call(_gates.gate_ask_rows_arg, call.ask_rows, default=None)      # the rows under the question (ask_rows.py)
     for why in _gates.draft_head_faults(head_txt, bool(draft_txt), links_txt or []):
         fc.add(why)
     for why in _gates.draft_link_faults(draft_txt, "", links_txt or []):      # a link line in the draft: the link goes in links (draft_links.py)
@@ -355,6 +356,8 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
         meta["canvas"] = canvas_txt
     if head_txt:
         meta["draft_head"] = head_txt
+    if rows_in:
+        meta["ask_rows"] = rows_in
     if brief_txt:
         meta["brief"] = brief_txt
     _timeline.add(meta, _shown_ids(happened_txt), _session_label(call.by or owner) or call.by or owner, time.time())
@@ -362,6 +365,8 @@ def create_item(call: CreateArgs) -> tuple[str, str]:
     lifted = "" if ask else _asks._lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
     if lifted and not _writes.question():                  # the ask taken from the first line of next is judged as an ask given as a parameter is (a script's question is not)
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
+    if rows_in and not meta.get("ask") and not ask_bad:
+        fc.add("Refused: ask_rows are listed under a question and this call writes none: send ask with them")
     asked = lifted + ("" if ask_bad else _asks._ask_owed(meta))       # needs=decision without an ask: a nag line, or refused from [ask] refuse_after (an ask that was sent but is not in the form is that fault already)
     if ask_bad:           # the checks that read the ask's parts (one decision, an open question, the Recommend part, his own action) cannot be judged on an ask that is not in the form: the alternatives, the design link and the mockup read its words and still run
         fc.skip("the checks of the ask's parts (one decision, an open question, the Recommend part, his own action)", "they read the parts of the ask, which is not in the form (above)")

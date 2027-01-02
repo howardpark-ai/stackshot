@@ -16,7 +16,7 @@ import json
 from typing import Any
 
 MARK = "caller_key"      # metadata: the fingerprint of the key the item asks about; only the server writes it (caller_pass._raise_item)
-_TEXTS = ("ask", "options", "links", "draft", "draft_head", "canvas", "consent", "brief", "goal", "step", "step_lines", "next", "check", "work", "reason", "wait_reason", "outcome_text")
+_TEXTS = ("ask", "ask_rows", "options", "links", "draft", "draft_head", "canvas", "consent", "brief", "goal", "step", "step_lines", "next", "check", "work", "reason", "wait_reason", "outcome_text")
 
 
 def asks_about(item: Any) -> str:

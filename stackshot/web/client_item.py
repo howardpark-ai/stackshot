@@ -29,6 +29,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import instance as _inst
 from stackshot.github import ghsync as _gh
+from stackshot.model import ask_rows as _ask_rows
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import option_labels as _ol
 from stackshot.model import states as _states
@@ -96,6 +97,7 @@ def payload(key: str, locale: str = "", viewer: str = "") -> tuple[int, dict[str
         "mover": "" if closed else _cr._item_mover_label(item, _anc.names()),
         "needs": [] if closed else _shown_needs(_needs_of(m)),
         "ask": w(gid, _rmod.open_ask(item)), "ask_ref": _web_answers._question_ref(item),
+        "ask_rows": [] if closed else [{k: w(gid, v) for k, v in r.items()} for r in _ask_rows.of(m)],
         "step": "" if closed else _states.clean(w(gid, m.get("step"))),
         "brief": w(gid, _brief_text.kept(item)), "description": w(gid, str(item.get("description") or "")),
         "options": [] if closed else _options(w, gid, m.get("options")),

@@ -15,7 +15,7 @@ from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _w
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note, _owner_param
-from stackshot.web.tools.text import _CHECK_PARAM, _DESCRIPTION_PARAM, _MODEL_PAGE, _MOVER_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _HAPPENED_NEW_PARAM, _OPTIONS_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _NEXT_PARAM, _ASK_PARAM, _UNTIL_PARAM, _NEEDS_PARAM, _BRIEF_PARAM, _WAIT_ANCHOR_PARAM, _PRIORITY_PARAM, _DUE_PARAM, _lead, load_text, _ADDS
+from stackshot.web.tools.text import _CHECK_PARAM, _DESCRIPTION_PARAM, _MODEL_PAGE, _MOVER_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _ASK_ROWS_PARAM, _HAPPENED_NEW_PARAM, _OPTIONS_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _NEXT_PARAM, _ASK_PARAM, _UNTIL_PARAM, _NEEDS_PARAM, _BRIEF_PARAM, _WAIT_ANCHOR_PARAM, _PRIORITY_PARAM, _DUE_PARAM, _lead, load_text, _ADDS
 
 _evwait_preread = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -61,6 +61,7 @@ def stackshot_create(
     links: _LINKS_PARAM = None,
     canvas: _CANVAS_PARAM = None,
     draft_head: _DRAFT_HEAD_PARAM = None,
+    ask_rows: _ASK_ROWS_PARAM = None,
     brief: _BRIEF_PARAM = "",
     happened: _HAPPENED_NEW_PARAM = "",
     step_proof: _STEP_PROOF_PARAM = None,

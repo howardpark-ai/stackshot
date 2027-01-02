@@ -26,6 +26,7 @@ import json
 from typing import Any
 
 from stackshot.model import consent as _consent
+from stackshot.model import ask_rows as _ask_rows
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import ref_links as _ref_links
 from stackshot.core.text import one_line as _words
@@ -45,6 +46,8 @@ def ref_of(meta: dict[str, Any], mockup: str) -> str:
              mockup]
     if head := _draft_head.of(meta):      # appended only when there is one, as the links are
         asked.append(["head", sorted(head.items())])
+    if rows := _ask_rows.of(meta):      # appended only when there are some
+        asked.append(["rows", [sorted(r.items()) for r in rows]])
     links = _ref_links.of(meta)
     if links:      # appended only when there are some: an item without links keeps the reference it had before the field existed (an open form is not made stale by the upgrade)
         asked.append([[x["label"], x["url"]] for x in links])

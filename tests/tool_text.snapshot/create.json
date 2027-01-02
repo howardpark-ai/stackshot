@@ -87,6 +87,12 @@
       "required": false,
       "type": "string"
     },
+    "ask_rows": {
+      "default": null,
+      "description": "With `ask`, when the question is about several things: 2 to 8 rows of {\"name\" (80),\"value\" (120),\"note\" (160, optional)}, one line each, drawn under it. name is plain words, value the address or other exact value; option lines use the plain names and repeat no address. A new ask without rows drops them; [] clears.",
+      "required": false,
+      "type": "array | string | null"
+    },
     "brief": {
       "default": "",
       "description": "Lines \"Question:\", \"Recommendation:\", \"Next:\", \"Risk:\" (if real), \"Searched:\". \"Answer:\" your reply to a question asked on the item.",

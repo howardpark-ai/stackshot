@@ -20,7 +20,7 @@ from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.web.tools.notes import _off_map_note_item, _owner_param, _sender_required
-from stackshot.web.tools.text import _CHECK_PARAM, _DESCRIPTION_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _HAPPENED_NEW_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _NEXT_PARAM, _ASK_PARAM, _UNTIL_PARAM, _NEEDS_PARAM, _BRIEF_PARAM, _WAIT_ANCHOR_PARAM, _PRIORITY_PARAM, _DUE_PARAM, _lead, load_text, _CHANGES
+from stackshot.web.tools.text import _CHECK_PARAM, _DESCRIPTION_PARAM, _LINKS_PARAM, _CANVAS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _ASK_ROWS_PARAM, _HAPPENED_NEW_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _NEXT_PARAM, _ASK_PARAM, _UNTIL_PARAM, _NEEDS_PARAM, _BRIEF_PARAM, _WAIT_ANCHOR_PARAM, _PRIORITY_PARAM, _DUE_PARAM, _lead, load_text, _CHANGES
 
 _ask_after_write = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -49,7 +49,7 @@ RANK_RETIRED = _T.piece("RANK_RETIRED")
 # The update parameters whose text is read as the write's new text (ask_leaves.author_says_wrong): the sentence that takes an ask off his move must be ALL the new text of the call, so every
 # parameter that can carry free text is listed here, and every other parameter says why it carries none, or why its text is not read (_ASK_RECORD_PARAMS). A test keeps the three lists equal to
 # the update signature, so a parameter added later has to be placed in one of them.
-_ASK_TEXT_PARAMS = ("subject", "description", "next", "options", "said", "work", "check", "wait_basis", "reason", "expected_reason", "step", "supplies", "goal", "wait_event", "draft", "draft_head", "links", "brief", "watch_reason",
+_ASK_TEXT_PARAMS = ("subject", "description", "next", "options", "said", "work", "check", "wait_basis", "reason", "expected_reason", "step", "supplies", "goal", "wait_event", "draft", "draft_head", "ask_rows", "links", "brief", "watch_reason",
                     "outcome_text", "wait_reason", "reword", "waits",                                         # free text (a list's lines carry anchors, events and item ids)
                     "owner_name", "owner", "agent", "observers", "tell_him", "step_proof",                                # stored as written, with no check against a closed set: counted as text too
                     "wait_anchor", "then")                                                                    # a stored string a session names, accepted as written (found by a real update call with a hedge in it)
@@ -155,6 +155,7 @@ def stackshot_update(
     canvas: _CANVAS_PARAM = None,
     clear_canvas: bool = False,
     draft_head: _DRAFT_HEAD_PARAM = None,
+    ask_rows: _ASK_ROWS_PARAM = None,
     brief: _BRIEF_PARAM = "",
     clear_brief: bool = False,
     happened: _HAPPENED_NEW_PARAM = "",

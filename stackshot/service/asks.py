@@ -154,6 +154,8 @@ def _lift_ask(meta: dict[str, Any], refresh: bool = False, writer: str | None = 
     if not line:
         return ""
     meta["ask"] = line
+    if line != had:
+        meta.pop("ask_rows", None)
     if valid and line == had:
         return "\n(note: the first line of next repeated the ask line, so it was taken out of next.)"
     if valid:
@@ -254,7 +256,7 @@ def _ask_withdraw(gid: str, agent: str, said: str) -> str:
 
 def _drop_question(meta: dict[str, Any]) -> None:
     """Take the stored question off `meta`: the ask, its options and the reference links that stood beside it (the draft and the canvas are the item's and stay)."""
-    meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None)
+    meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None); meta.pop("ask_rows", None)
 
 
 def _decision_left(item_was: dict[str, Any], item: dict[str, Any], meta: dict[str, Any], asking: bool, dropping: bool) -> str:

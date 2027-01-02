@@ -73,6 +73,7 @@ class UpdateArgs(CallArgs):
     canvas: Any = None
     clear_canvas: bool = False
     draft_head: Any = None
+    ask_rows: Any = None
     brief: str = ""
     clear_brief: bool = False
     happened: str = ""

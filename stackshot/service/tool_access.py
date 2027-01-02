@@ -44,7 +44,7 @@ ARGS: dict[str, dict[str, str]] = {
         WRITER: "sender owner owner_name",
         TARGET: "agent contact mover needs next observers then said[].session",
         CONTENT: "after anchors ask ask_by brief canvas check description draft due goal happened priority project request_id subject test until wait_anchor wait_event wait_kind wait_mode wait_reason "
-                 "draft_head.from draft_head.to draft_head.cc draft_head.subject draft_head.attachments draft_head.in_gmail_draft links[].label links[].url options[].label options[].line options[].recommended "
+                 "ask_rows[].name ask_rows[].value ask_rows[].note draft_head.from draft_head.to draft_head.cc draft_head.subject draft_head.attachments draft_head.in_gmail_draft links[].label links[].url options[].label options[].line options[].recommended "
                  "said[].tag said[].quote said[].msg said[].kind step_proof[].step step_proof[].proof waits[].kind waits[].until waits[].anchor waits[].event waits[].after",
     },
     "update": {
@@ -53,7 +53,7 @@ ARGS: dict[str, dict[str, str]] = {
         CONTENT: "after anchors ask ask_by brief canvas check clear_after clear_ask clear_brief clear_canvas clear_check clear_draft clear_due clear_goal clear_hold clear_mover clear_needs clear_next clear_options "
                  "clear_rank clear_recycle clear_then clear_wait clear_wait_basis clear_wake description done draft dropped due expected_by expected_reason goal happened hold item_id outcome outcome_text priority "
                  "project rank reason recycle status step subject superseded_by supplies until wait_anchor wait_basis wait_event wait_kind wait_mode wait_reason wake watch_reason "
-                 "draft_head.from draft_head.to draft_head.cc draft_head.subject draft_head.attachments draft_head.in_gmail_draft links[].label links[].url options[].label options[].line options[].recommended "
+                 "ask_rows[].name ask_rows[].value ask_rows[].note draft_head.from draft_head.to draft_head.cc draft_head.subject draft_head.attachments draft_head.in_gmail_draft links[].label links[].url options[].label options[].line options[].recommended "
                  "said[].tag said[].quote said[].msg said[].kind step_proof[].step step_proof[].proof waits[].kind waits[].until waits[].anchor waits[].event waits[].after work.text work.state work.remove",
     },
     "complete": {WRITER: "sender", TARGET: "said[].session", CONTENT: "description happened item_id outcome outcome_text reason superseded_by said[].tag said[].quote said[].msg said[].kind"},
