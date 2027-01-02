@@ -329,6 +329,13 @@ runs on every box.
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
                                 is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
+  client.py post outside-agent put <name> [--product <text>] [--board <name>]
+  client.py post outside-agent end <name> [--board <name>]
+  client.py get outside-agents [--json] [--board <name>]
+                                the agents you bring from outside the instance, such as a chat app you signed in to the board from: put registers one under a name of your choice (one word, unique on the instance; --product
+                                says what it is and is needed the first time), or takes an ended one up again. That app then writes with sender=<name>, and the write records the agent and you. end stops the name; it
+                                does not disconnect the app. The machine's token must be a member's (`mint --member`), and that member is whose agent it is. get lists yours, one line each, tab-separated (name,
+                                product, member, state); an --operations token of an admin lists everyone's and may end any. Exit 0 · 1 and the reason on stderr when refused, not reached or misused.
   client.py post job put <name> [--class user|operations|server] [--trigger repeating|on-demand|one-off] [--job-board <board>] [--author <member>] [--member <member>] [--runs-as <agent>]
                             [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]
                             [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]

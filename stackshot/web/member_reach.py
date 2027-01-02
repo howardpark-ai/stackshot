@@ -14,13 +14,13 @@ TOOLS = frozenset({
 CLIENT_WRITES = frozenset({
     "ack", "anchor-add", "answer", "bare-board-id", "catch", "client-mint", "consent-stop", "consent-twin", "consent-twin-end", "consent-verdict",
     "delivery-points", "drain", "event", "held", "inbox-hold", "inbox-release", "item-open", "job", "job-failed", "job-gap", "job-ok",
-    "keys-approve", "may-sign-in", "message", "migrate", "orphan-handover", "poll", "project", "project-agent", "project-agent-mandate", "project-agent-move",
+    "keys-approve", "may-sign-in", "message", "migrate", "orphan-handover", "outside-agent", "poll", "project", "project-agent", "project-agent-mandate", "project-agent-move",
     "project-agent-rename", "project-agent-retire", "project-list", "question", "question-close", "rebullet", "recycle-due", "recycled", "register",
     "said-vouch", "seen", "setup-result", "state", "terminal-prompt",
 })
 CLIENT_READS = frozenset({
     "agent-listed", "agent-name", "anchors-record", "answer", "asks-named", "background-wanted", "brief", "config", "consents", "decision-time", "for-you",
-    "holds", "inbox-holds", "inbox-waiting", "involved", "item-facts", "item-record", "items", "jobs", "notice", "open-records", "page-ts", "project",
+    "holds", "inbox-holds", "inbox-waiting", "involved", "item-facts", "item-record", "items", "jobs", "notice", "open-records", "outside-agents", "page-ts", "project",
     "project-activity", "project-fields", "projects", "projects-record", "puller-lag", "recycle-wanted", "registry", "requests", "roles", "roster", "rules",
     "search", "state-files", "test-items", "whoami", "your-move",
 })

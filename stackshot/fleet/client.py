@@ -329,6 +329,13 @@ runs on every box.
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
                                 is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
+  client.py post outside-agent put <name> [--product <text>] [--board <name>]
+  client.py post outside-agent end <name> [--board <name>]
+  client.py get outside-agents [--json] [--board <name>]
+                                the agents you bring from outside the instance, such as a chat app you signed in to the board from: put registers one under a name of your choice (one word, unique on the instance; --product
+                                says what it is and is needed the first time), or takes an ended one up again. That app then writes with sender=<name>, and the write records the agent and you. end stops the name; it
+                                does not disconnect the app. The machine's token must be a member's (`mint --member`), and that member is whose agent it is. get lists yours, one line each, tab-separated (name,
+                                product, member, state); an --operations token of an admin lists everyone's and may end any. Exit 0 · 1 and the reason on stderr when refused, not reached or misused.
   client.py post job put <name> [--class user|operations|server] [--trigger repeating|on-demand|one-off] [--job-board <board>] [--author <member>] [--member <member>] [--runs-as <agent>]
                             [--schedule <expr> ...] [--description <text>] [--description-ko <text>] [--lane <lane>] [--project <page>] [--repo <dir>] [--script <path>] [--args <text>] [--sign-in <name> ...]
                             [--archived yes|no] [--machine <host>] [--scope user|system | --account <user>] [--enabled yes|no [--switched-by <name>]] [--board <name>]
@@ -669,7 +676,7 @@ TOKEN = os.path.join(SECRETS, "client.token")
 TOKEN_BYTES = 32                                                                       # the random bytes of a token `mint` makes
 TOKEN_SHAPE = re.compile(rf"[A-Za-z0-9_-]{{{len(secrets.token_urlsafe(TOKEN_BYTES))}}}")      # and its exact shape as text
 URLF = os.path.join(SECRETS, "client.url")
-READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "owners", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs", "decision-time",
+READS = ("registry", "rules", "brief", "page-ts", "items", "involved", "item-facts", "asks-named", "item-record", "open-records", "consents", "anchors-record", "projects-record", "project-fields", "agent-listed", "roster", "holds", "whoami", "owners", "config", "recycle-wanted", "puller-lag", "background-wanted", "project-activity", "roles", "state-files", "project", "projects", "agent-name", "answer", "notice", "for-you", "your-move", "test-items", "inbox-holds", "inbox-waiting", "search", "jobs", "outside-agents", "decision-time",
          "keys-list", "events", "message-log", "routing-log", "delivery", "brains", "boards", "item-ids", "panel-status", "item-lock", "autonomy")
 
 
@@ -2173,6 +2180,40 @@ def jobs_list(argv: list[str]) -> int:
     return 0
 
 
+OUTSIDE_USAGE = ('usage: client.py post outside-agent put <name> [--product <text>] [--board <name>]\n'
+                 '       client.py post outside-agent end <name> [--board <name>]\n'
+                 '       client.py get outside-agents [--json] [--board <name>]')
+
+
+def outside_agent(argv: list[str], timeout: float = 20.0) -> int:
+    """`post outside-agent put|end <name>`: register an agent the token's member brings from outside the instance, or end it (the server's rules: registry/outside_agents.py) -> exit 0; 1 and the reason on stderr when refused, not reached or misused."""
+    verb, name, rest = (argv[0], argv[1], argv[2:]) if len(argv) > 1 else ("", "", [])
+    if verb not in ("put", "end") or name.startswith("--") or rest and (verb == "end" or len(rest) != 2 or rest[0] != "--product"): print(OUTSIDE_USAGE, file=sys.stderr); return 1
+    status, d = post("outside-agent", {"action": verb, "name": name, **({"product": rest[1]} if rest else {})}, timeout)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: outside agent not {'registered' if verb == 'put' else 'ended'} [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    if verb == "end":
+        print(f"ended {name}" if d.get("ended") else f"{name} was ended already"); return 0
+    r = d.get("agent") or {}
+    print(f"{'registered' if d.get('created') else 'updated'} {r.get('name')}: {r.get('product')}, acts for {r.get('member')}")
+    return 0
+
+
+def outside_agents_list(argv: list[str]) -> int:
+    """`get outside-agents [--json]`: the outside agents the token's member may see, one tab-separated line each (name, product, member, in use | ended | the name is an agent's of this instance)."""
+    if argv not in ([], ["--json"]): print(OUTSIDE_USAGE, file=sys.stderr); return 1
+    status, body = get("outside-agents")
+    if status != 200: print(f"stackshot: outside agents not read [{status}] {body}"[:1200], file=sys.stderr); return 1
+    try: rows = list(json.loads(body)["agents"])
+    except (ValueError, KeyError, TypeError): print("stackshot: the server's answer is not the record of outside agents", file=sys.stderr); return 1
+    if argv: print(json.dumps({"agents": rows}, ensure_ascii=False)); return 0
+    for r in rows:
+        state = "ended" if r["ended"] else "no effect: an agent of this instance has the name" if r.get("taken_inside") else "in use" if r.get("taken_inside") is False else "in use (not checked against the names of this instance)"
+        print("\t".join((r["name"], r["product"], r["member"], state)))
+    if not rows: print("no outside agent is registered")
+    return 0
+
+
 def job_drift_check(argv: list[str]) -> int:
     """`get job-drift [--json]`: this machine's installed timers (the caller's account and the system's) against the record -> exit 0 none, 3 drift (one line each), 1 not checked.
     A job this machine cannot check (`not-checked`) is listed and is not drift."""
@@ -2975,6 +3016,12 @@ def main(argv: list[str]) -> int:
     if cmd == "get" and len(argv) > 2 and argv[2] in ("jobs", "job-drift"):
         try: return (jobs_list if argv[2] == "jobs" else job_drift_check)(argv[3:])
         except Exception as e: print(f"stackshot: jobs not read ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "outside-agent":
+        try: return outside_agent(argv[3:])
+        except Exception as e: print(f"stackshot: outside agent not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "get" and len(argv) > 2 and argv[2] == "outside-agents":
+        try: return outside_agents_list(argv[3:])
+        except Exception as e: print(f"stackshot: outside agents not read ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "catch":
         try: return catch(argv[3:])
         except Exception as e: print(f"stackshot: catch not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1

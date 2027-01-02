@@ -1081,7 +1081,7 @@ def part_client():
     # the writes of /client/{what} are the table web/routes/client_api.py `_VERBS`: what the route and the held-caller check read off it is pinned here
     def _named(flag): return [n for n, v in _rt_client._VERBS.items() if getattr(v, flag)]
     _verbs = ("keys-approve client-mint delivery-points message handover held inbox-hold inbox-release project-agent project-agent-mandate project-agent-rename project-agent-retire project-agent-move "
-              "project project-list question question-close terminal-prompt job-gap job catch anchor-add consent-verdict consent-twin consent-stop consent-twin-end item-open item-sync job-failed job-ok "
+              "project project-list question question-close terminal-prompt job-gap job outside-agent catch anchor-add consent-verdict consent-twin consent-stop consent-twin-end item-open item-sync job-failed job-ok "
               "stale-wait-close cap-words state rebullet bare-board-id migrate register seen poll ack drain recycled recycle-due released sweep-released sweep-step-proof page-debt orphan-handover "
               "backfill-contact decision-canvas repoint event setup-result agent-state machines owner canvas-import said-vouch answer may-sign-in").split()
     check("client_post: the table holds these writes, and the 404 names every one in this order", list(_rt_client._VERBS) == _verbs

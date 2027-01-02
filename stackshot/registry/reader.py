@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from stackshot.core import timing as _timing
 from stackshot.core import registry_snapshot as _snapshot
 from stackshot.registry import connect as _connect
+from stackshot.registry import outside_agents as _outside
 from stackshot.registry.store import BOARDS_SCHEMA, boards_of, entry_of
 
 log = logging.getLogger("stackshot.registry")
@@ -35,12 +36,14 @@ class Read:
     extras: dict[str, dict] | None = None        # member -> the other fields of its entry (an `invited` object), whole; None when the database is below the migration that holds them
     kinds: dict[str, str] | None = None          # board -> "personal" | "shared" from `boards`; None when the database is below schema 3 (the migration that holds them)
     roles: dict[tuple[str, str], str] | None = None   # (member, board) -> "owner" | "member"; None as `kinds`
+    outside: dict[str, _outside.Entry] | None = None      # name -> the outside agent a member registered; None when the database has no such table (migration 0011) or it cannot be read, and for a last-good copy, which holds none
     quiet: bool = False                          # "down" in a way that is expected on this box (`_quiet`): a tool that does not serve says it below the warning level
 
 
 _lock = threading.Lock()
 _cached: tuple[float, Read] | None = None
 _failing = False
+_outside_failing = False
 _now = time.monotonic
 
 
@@ -48,6 +51,21 @@ def reset() -> None:
     global _cached, _failing
     with _lock:
         _cached, _failing = None, False
+
+
+def _outside_agents(conn) -> dict[str, _outside.Entry] | None:
+    """The record of outside agents, None without one. Read in a savepoint: a table that cannot be read costs its own record only, never the members' sign-in."""
+    global _outside_failing
+    try:
+        with conn.transaction():
+            got = _outside.table(conn) if _outside.has_table(conn) else None
+    except Exception as e:      # noqa: BLE001
+        if not _outside_failing:
+            log.warning("registry database: the record of outside agents is not readable (%s): every name in it counts as unregistered", type(e).__name__)
+        _outside_failing = True
+        return None
+    _outside_failing = False
+    return got
 
 
 def _load(conn) -> Read:
@@ -68,7 +86,7 @@ def _load(conn) -> Read:
         extras = {n: dict(x or {}) for _i, n, x in members} if has_extra else None
         has_boards = row[1] is not None and int(row[1]) >= BOARDS_SCHEMA
         kinds, roles = boards_of(conn) if has_boards else (None, None)
-        return Read("database", [(n, entry_of(lists[i]["boards"], lists[i]["aliases"], lists[i]["emails"], dict(x or {}))) for i, n, x in members], addresses, extras, kinds, roles)
+        return Read("database", [(n, entry_of(lists[i]["boards"], lists[i]["aliases"], lists[i]["emails"], dict(x or {}))) for i, n, x in members], addresses, extras, kinds, roles, _outside_agents(conn))
 
 
 def kind_notes(config_kinds: list[tuple[str, str]], registry_kinds: dict[str, str] | None) -> list[str]:

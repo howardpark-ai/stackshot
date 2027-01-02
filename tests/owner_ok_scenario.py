@@ -256,7 +256,7 @@ CARD = "the server's own card (owner_ok.card_write)"
 VERBS = {"text": "question question-close item-open item-sync consent-twin consent-stop consent-twin-end consent-verdict rebullet bare-board-id migrate cap-words state recycle-due recycled released sweep-released "
                  "sweep-step-proof orphan-handover backfill-contact decision-canvas repoint event answer stale-wait-close page-debt",
          CARD: "terminal-prompt job-gap job-failed job-ok",
-         "no item text": "message handover held inbox-hold inbox-release catch anchor-add job keys-approve client-mint delivery-points project project-list project-agent project-agent-mandate project-agent-rename "
+         "no item text": "message handover held inbox-hold inbox-release catch anchor-add job outside-agent keys-approve client-mint delivery-points project project-list project-agent project-agent-mandate project-agent-rename "
                          "project-agent-retire project-agent-move register seen poll ack drain setup-result agent-state machines owner canvas-import said-vouch may-sign-in"}
 judged = {v for names in VERBS.values() for v in names.split()}
 check("every client verb is judged for the hold", set(_client_api._VERBS) <= judged, sorted(set(_client_api._VERBS) - judged))

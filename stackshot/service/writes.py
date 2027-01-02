@@ -53,6 +53,7 @@ from stackshot.router import routing as _routing
 from stackshot.service import agent_keys as _agent_keys
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import measure_stamps as _measures
+from stackshot.service import outside_agents as _outside_agents
 from stackshot.service import recheck as _recheck
 from stackshot.service import vm_held as _vm
 from stackshot.service.store import _path
@@ -245,7 +246,8 @@ def record_writer(item: dict[str, Any], writer: str, author: tuple[str, str] | N
     script's label; a server save (no writer: a wake, an idle mark, a migration) leaves the item untouched, so the hand-off clock reads the last real writer; `written_by_id` is the session's transcript or permanent id when the writer
     is one (the owner's board answer: `board`), absent otherwise, so a later step compares by id and shows by name. A revision with no field predates this.
     `written_by_verified` is the agent the call's agent key proves (stage four of the agent key plan), whatever sender it wrote: present only for a write made with a key the store knows, absent for any other (so a later
-    unkeyed write clears it, as it clears `written_by_id`); it is recorded, never compared, and nothing is refused for it."""
+    unkeyed write clears it, as it clears `written_by_id`); it is recorded, never compared, and nothing is refused for it.
+    `written_by_outside` and `written_by_for` are the outside agent the write came through and the member it acts for (service/outside_agents.py): both or neither, set and cleared the same way."""
     if not author and not writer:      # the server's own bookkeeping (a wake, an idle mark, a check close, a migration): the item is left exactly as it is, the last real writer stays
         return
     if author:
@@ -263,6 +265,12 @@ def record_writer(item: dict[str, Any], writer: str, author: tuple[str, str] | N
         item["written_by_verified"] = proven
     else:
         item.pop("written_by_verified", None)
+    via = _outside_agents.via()
+    if via:
+        item["written_by_outside"], item["written_by_for"] = via.name, via.member
+    else:
+        item.pop("written_by_outside", None)
+        item.pop("written_by_for", None)
 
 
 def audit_writer_names() -> set[str]:

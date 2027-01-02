@@ -210,6 +210,8 @@ class Item(TypedDict, total=False):
     written_by: Annotated[str, _C, "who wrote this revision"]
     written_by_id: Annotated[str, _C, "that writer's permanent id"]
     written_by_verified: Annotated[str, _C, "the agent the call's key proves"]
+    written_by_outside: Annotated[str, _C, "the outside agent the write came through"]
+    written_by_for: Annotated[str, _C, "the member that outside agent acts for"]
     written_at: Annotated[float, _C, "when the writer stamp was written"]
     mover_wrote_at: Annotated[float, _C, "when the mover last wrote"]
     gid: Annotated[str, _C, "the store id, set in memory only"]
