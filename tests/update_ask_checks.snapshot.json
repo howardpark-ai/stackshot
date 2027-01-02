@@ -1,6 +1,7 @@
 {
  "alone/ask adds the decision need": [
   "updated a200.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "(added the decision need; the question is on his move now)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
@@ -11,6 +12,7 @@
  ],
  "alone/options add the decision need to a stored ask": [
   "updated a201.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "(added the decision need; the question is on his move now)",
   "(note: the ask's Recommend part does not name the recommended option, “Now”; name it there so the two agree.)",
@@ -18,11 +20,13 @@
  ],
  "alone/parked item keeps the ask without the need": [
   "updated a204.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(the ask and its options are stored, but Oliver does not have the question: a204 is parked, so no decision need was added and it does not reach his move while it is parked; unpark it with clear_wait=true (and clear_hold=true if it holds) and needs=decision in one write)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"next\": \"home-front: do the thing\"}"
  ],
  "alone/status open still counts as alone": [
   "updated a202.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "(added the decision need; the question is on his move now)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
@@ -37,23 +41,27 @@
  ],
  "lift/first line of next is taken as the ask": [
   "updated a206.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "(note: this call passed no ask, so the first line of next, which has the ask's form, was taken as the ask line.)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
  ],
  "notes/ask alone on a decision": [
   "updated a226.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: ship the export now\"}"
  ],
  "notes/options": [
   "updated a225.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "(note: the ask's Recommend part does not name the recommended option, “Now”; name it there so the two agree.)",
   "stored: {\"ask\": \"Decide: which export do we ship · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: which export do we ship\", \"options\": [{\"label\": \"Now\", \"line\": \"Ship it today.\", \"recommended\": true}, {\"label\": \"Later\", \"line\": \"Ship it next week.\", \"recommended\": false}]}"
  ],
  "one/a write that reads none of it": [
   "updated a223.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: which vendor do we use · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\"}"
  ],
@@ -91,6 +99,7 @@
  ],
  "one/own action in next only": [
   "updated a219.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: ship the export now · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nOliver: decide whether to sign the form\\nOliver: ship the export now\"}"
  ],
@@ -100,6 +109,7 @@
  ],
  "one/own action stored, next alone written": [
   "updated a220.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "stored: {\"ask\": \"Decide: did Oliver already sign the form at the bank · Recommend: yes · Stakes: a week of delay · By: no date\", \"needs\": [\"decision\"], \"next\": \"home-front: do the thing\\nhome-front: do the next thing\\nOliver: did Oliver already sign the form at the bank\"}"
  ],
@@ -171,6 +181,7 @@
  ],
  "owed/needs decision without an ask": [
   "updated a208.",
+  "(the lines this write left as they were are not shown: get shows the whole item)",
   "(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> so he can decide from its panel; this is the item's brief, not the `brief` tool)",
   "[ask] a needs=decision item carries an ask line: ask=\"Decide: … · Recommend: … · Stakes: … · By: …\" (≤ 240 chars)",
   "[ask] A client whose tool has no ask parameter writes the line as the first line of next instead.",

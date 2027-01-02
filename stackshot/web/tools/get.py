@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import sys
 import time
 from typing import Any
 from urllib.parse import quote
@@ -132,7 +133,8 @@ def stall_lines(m: dict[str, Any], now: float) -> list[str]:
     return out
 
 
-def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
+def _entries(item: dict[str, Any], brief: bool = False, reply: bool = False, anchors: bool = True) -> list[str]:
+    """What `_fmt` prints, one string per field in its order: a field of several lines (the description, the timeline, the checklist) is one entry. `anchors=False` leaves the anchors unread (an update's reply, which shows none)."""
     m = meta_of(item)
     out = [f"{_gh.shown(item.get('gid') or item['id'])} [{item.get('status')}{' · parked' if _item_read._is_parked(item) else ''}] {_anc.notice_title(item)}"]
     mt = m.get("moved_to")
@@ -294,7 +296,7 @@ def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
     if m.get("next"):
         out.append("next:\n" + _steps.shown(m["next"]))
         if is_open(item) and not brief:
-            out.extend(_next_names_lines(item))      # the live state of each item next names, so nobody relays a stale status
+            out.extend(["\n".join(named)] if (named := _next_names_lines(item)) else [])      # the live state of each item next names, so nobody relays a stale status
     try:                                     # the whole checklist with its positions (done=[…], dropped=[…] and reword={n: …} take them); the brief, which loads into every session, only once a step is done or dropped
         cl = _drawn_steps(m, closed=is_completed(item))
         if cl and (not brief or any(x["status"] != _steps.OPEN for x in cl)):
@@ -305,6 +307,8 @@ def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
             out.append("checklist:\n" + "\n".join(_cl_line(x["n"], x) for x in cl))
     except Exception:  # noqa: BLE001  — a reading that fails never fails the get
         pass
+    if not anchors:
+        return out
     try:                                     # the anchors that count for this item: those scoped to it on any project's page (a page other than the item's own project is named) + its project's project-wide ones
         project = str(m.get("project") or "")
         pa = _ascope.anchor_scope(_anc.load(), str(item.get("gid") or item.get("id")), project, wide=True)
@@ -317,12 +321,89 @@ def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
             out.append("anchors (any project): " + " · ".join(words))
     except Exception:
         pass
-    return "\n".join(out)
+    return out
+
+
+def _fmt(item: dict[str, Any], brief: bool = False, reply: bool = False) -> str:
+    return "\n".join(_entries(item, brief, reply))
 
 
 def fmt_reply(item: dict[str, Any]) -> str:
-    """`_fmt` as a create, update, complete or confirm reply carries it: the project-wide anchors of the item's page are counted, not listed (get lists them)."""
+    """`_fmt` as a create, complete or confirm reply carries it: the project-wide anchors of the item's page are counted, not listed (get lists them). An update's reply is `fmt_change`."""
     return _fmt(item, reply=True)
+
+
+# The lines an update's reply always carries, changed or not: who moves the item, what it waits for and what it asks, so a session goes on without reading the item again, and the facts a server pass or another item changes between two writes
+# (a wait that failed or that nobody watches, a met check, a dead step proof, the items next names), which no comparison of this write would show. The page rule's hook reads `project:` (`projects/pages.py` `reply_project`).
+_CHANGE_ALWAYS = frozenset({"project", "mover", "then", "state", "model", "model conflict", "needs", "ask", "wake", "until", "after", "recycle", "matches", "check", "step proof", "named in next", "wait failed", "undelivered notices"})
+# Never in it: the same on every write, or said by the steps below (`_change_steps`).
+_CHANGE_NEVER = frozenset({"next", "checklist", "confirmed", "pr ref"})
+_FIELD_LABEL = re.compile(r"[a-z][a-z _]{1,24}")      # the label of a field's line, as in `wait reason: …` (a heading in the owner's name is no such label)
+_ANSWERS_HEAD = re.compile(r"(?:.*'s )?answers on the board(?: \(last 3 of \d+\))?:")
+CHANGE_END = "(the lines this write left as they were are not shown: get shows the whole item)"
+
+
+def _size_line(head: str, text: str) -> str:
+    return f"{head}: {len(text.splitlines())} lines, {len(text)} characters (get shows it)"
+
+
+def _change_steps(item: dict[str, Any], was: dict[str, Any]) -> str:
+    """The checklist of an update's reply: every open step in full under its stored number (what done=[…], dropped=[…] and reword={n: …} take), then each finished step this write changed, clipped; "" with none of either."""
+    before = {x["n"]: (x["status"], x["text"]) for x in _drawn_steps(meta_of(was))}
+    opened, changed = [], []
+    for x in _drawn_steps(meta_of(item)):
+        if x["status"] == _steps.OPEN:
+            opened.append(f"{x['n']}. [open] {_steps.shown(x['text'])}")
+        elif before.get(x["n"]) != (x["status"], x["text"]):
+            changed.append(f"{x['n']}. [{x['status']}] {_clip_line(_steps.quoted(x['text']), 110)}")
+    return "checklist:\n" + "\n".join(opened + changed) if opened or changed else ""
+
+
+def _change_line(entry: str, seen_lines: set[str]) -> str:
+    """One entry of `_entries` the write changed, as an update's reply carries it: of a block that only grows (the timeline, the owner's answers) the new lines, of a long text the caller sent (the brief, the draft) its size,
+    any other entry as it is; "" when nothing of it is new."""
+    first, _, rest = entry.partition("\n")
+    if rest and first.partition(":")[0] in ("brief", "draft"):
+        return _size_line(first.rstrip(":"), rest)
+    if rest and (first == "timeline:" or _ANSWERS_HEAD.fullmatch(first)):
+        new = [ln for ln in rest.split("\n") if ln not in seen_lines]
+        return "\n".join([first, *new]) if new else ""
+    return entry
+
+
+def fmt_change(item: dict[str, Any], was: dict[str, Any]) -> str:
+    """The item as an update's reply carries it: its first line, its project, the other lines of _CHANGE_ALWAYS, each other line the write changed (found by comparing what `_entries` prints of the item before, `was`, and after the write),
+    the labels of the lines it no longer prints, and the steps. The whole item, as `fmt_reply` prints it, when the write closed or reopened it, and when the comparison fails: the write is saved by then, so a fault here never fails it."""
+    if not (is_open(item) and is_open(was)):
+        return fmt_reply(item)
+    try:
+        after, before = _entries(item, anchors=False), _entries({**was, "gid": item.get("gid")}, anchors=False)
+        for entries, it in ((after, item), (before, was)):
+            if it.get("description") in entries:
+                entries.remove(it["description"])      # compared apart, below: its first line may read as a field's label
+        seen, seen_lines = set(before), {ln for e in before for ln in e.split("\n")}
+        notes = set(_mover_steps._state_check_notes(item))      # what is wrong with the item as it stands: said until it is put right
+        label = lambda e: e.partition("\n")[0].partition(":")[0]
+        out = [after[0]] + [e for e in after[1:] if label(e) == "project"]      # the project before any text a caller wrote: the hook takes the first `project:` of the reply
+        if item.get("description") and item["description"] != was.get("description"):
+            out.append(_size_line("description", item["description"]))
+        for e in after[1:]:
+            if label(e) == "project":
+                continue
+            if e in notes or label(e) in _CHANGE_ALWAYS:
+                out.append(e)
+            elif e not in seen and label(e) not in _CHANGE_NEVER and (line := _change_line(e, seen_lines)):
+                out.append(line)
+        kept = {label(e) for e in after} | _CHANGE_NEVER | {"note"}
+        gone = [x for x in dict.fromkeys(label(e) for e in before[1:] if ":" in e.partition("\n")[0]) if x not in kept and _FIELD_LABEL.fullmatch(x)]
+        if gone:      # not "removed": an ask its need was taken from stays stored and is only not printed
+            out.append("no longer shown: " + ", ".join(gone))
+        if steps := _change_steps(item, was):
+            out.append(steps)
+        return "\n".join([*out, CHANGE_END])
+    except Exception as err:  # noqa: BLE001
+        print(f"update reply: {item.get('gid') or item.get('id')} shown whole: {err.__class__.__name__}: {err}", file=sys.stderr, flush=True)
+        return fmt_reply(item)
 
 
 def _drawn_steps(m: dict[str, Any], closed: bool = False, keeper: str = "") -> list[dict[str, Any]]:

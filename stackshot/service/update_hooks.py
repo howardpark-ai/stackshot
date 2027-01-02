@@ -12,7 +12,8 @@ from typing import Any, Callable
 class Hooks:
     """What an update reaches in web/, which the service cannot import: the reply's text of the item and its notes, the page debt, the renderer's rules for a hold, an option, a link and a time, the session id of a name, the
     publish and the board's time zone, in the names they have there without the leading underscore; web/wiring.py builds one and gives it to `install`. What sits in service/ or below is imported and called."""
-    fmt: Callable[..., Any]
+    fmt: Callable[..., Any]                # the whole item: a confirm's reply
+    fmt_change: Callable[..., Any]         # the item as an update's reply carries it: what the write changed and what the next step needs
     form_notes: Callable[..., Any]
     pr_anchor_note: Callable[..., Any]
     nag: Callable[..., Any]

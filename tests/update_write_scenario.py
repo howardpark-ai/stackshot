@@ -56,7 +56,7 @@ RAISE = {}                                                   # a hook that refus
 SEEN = {}                                                    # what a hook saw when it ran (the lock, a thread's view)
 BORED = {"ask_owed": "", "gate_options": None, "gate_needs": [], "gate_observers": [], "gate_after": [], "gate_said": [], "gate_state_args": ("", {}, False), "gate_brief_args": ("", False), "gate_draft_args": ("", False),
          "gate_model_args": ({}, {}), "gate_close": "", "contact_alive": True, "date_parked": False, "is_held": False, "marks_given": False, "name_on_write": None,
-         "fmt": "<item>", "nag": "", "holder": "wr3-mover", "session_id": None, "model_guards_on": True, "form_notes": "", "machine_note": "", "pr_anchor_note": "", "watch_on_write": "", "release_after": "",
+         "fmt": "<item>", "fmt_change": "<item>", "nag": "", "holder": "wr3-mover", "session_id": None, "model_guards_on": True, "form_notes": "", "machine_note": "", "pr_anchor_note": "", "watch_on_write": "", "release_after": "",
          "quiet": "", "main_agent": "", "page_keeper": "", "pilot_charge": ("", ""), "writer_owes": False, "pilot_relay": "", "tell_needed": "", "handoff_notify": "", "tell_owner": "",
          "tell_owner_change": "", "tell_owner_close": "", "tell_observers": "", "tell_decided": "", "tell_handback": "", "mentions_reply": "", "owner_then_default": "", "options_note": "",
          "actor_note": "", "wake_window_note": "", "wake_step_note": "", "wake_park_line": "", "render_when_words": "", "render_hold_at": "", "render_option_lines": "", "render_same_ref": False,

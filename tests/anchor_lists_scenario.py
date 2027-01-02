@@ -740,8 +740,9 @@ A create or an update that leaves a full GitHub pull URL in an open step or in i
     count = '360 project-wide not listed (anchors(project="projects/alpha") lists them)'
     got = _get_tool._fmt({**rd(60), "gid": "a60"})
     check("many: get still lists every anchor", all(u in got for u in wide) and mine in got and other in got and "not listed" not in got, len(got))
-    for name, r in (("update", nxt("a60", "team-back: do the other thing")),
-                    ("confirm", _update_svc.confirm_item("a60", FRONT)),
+    r = nxt("a60", "team-back: do the other thing")
+    check("many: the update reply lists no anchor (get does) and stays short", r.startswith("updated ") and not any(u in r for u in (mine, other, *wide)) and len(r) < 3000, (len(r), r[-900:]))
+    for name, r in (("confirm", _update_svc.confirm_item("a60", FRONT)),
                     ("complete", _update_svc.complete_item(item_id="a60", sender=FRONT, outcome="done", reason="the thing is done", outcome_text="- it is done", dropped=[2]))):
         if name != "complete":      # the close ends the item's own anchors, so its reply has none left to list
             check(f"many: the {name} reply lists the item's own anchors, one held by another page named", f"{mine} [items: a60]" in r and f"{other} [items: a60; held by projects/beta]" in r, r[-900:])

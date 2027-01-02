@@ -101,8 +101,8 @@ def text_files_at(root: Path, rev: str) -> list[str]:
 # The output helpers: the functions the lines a tool returns come from, (file, function name) by tool. The labels of a tool are the labels found in its helpers; the
 # `touched` gate watches every one of them (and every function registered with @mcp.tool, found by itself) for a changed body. A new helper that builds a returned line
 # goes in here, in the same PR: this is the one list.
-_ITEM_LINES = [   # the item as get shows it, which create, update and complete return after their own first line, and the brief returns one per open item
-    ("stackshot/web/tools/get.py", "_fmt"), ("stackshot/web/tools/get.py", "fmt_reply"), ("stackshot/web/tools/get.py", "stall_lines"), ("stackshot/web/tools/notes.py", "_mover_lines"), ("stackshot/web/tools/notes.py", "_model_lines"), ("stackshot/service/handoff.py", "handoff_lines"),
+_ITEM_LINES = [   # the item as get shows it, which create, complete and confirm return after their own first line, and the brief returns one per open item
+    ("stackshot/web/tools/get.py", "_entries"), ("stackshot/web/tools/get.py", "_fmt"), ("stackshot/web/tools/get.py", "fmt_reply"), ("stackshot/web/tools/get.py", "stall_lines"), ("stackshot/web/tools/notes.py", "_mover_lines"), ("stackshot/web/tools/notes.py", "_model_lines"), ("stackshot/service/handoff.py", "handoff_lines"),
     ("stackshot/service/mover_steps.py", "_state_check_notes"), ("stackshot/web/tools/get.py", "_next_names_lines"), ("stackshot/service/checks.py", "check_words"), ("stackshot/web/answers.py", "_answer_words"), ("stackshot/web/page_debts.py", "_nag"),
     ("stackshot/model/states.py", "words"), ("stackshot/model/states.py", "carry_of"), ("stackshot/model/model.py", "words"), ("stackshot/waits/handoff.py", "words"), ("stackshot/waits/watchers.py", "woke_line"),
     ("stackshot/waits/watchers.py", "chases_line"), ("stackshot/waits/watchers.py", "matches_line"), ("stackshot/model/work.py", "words"),
@@ -111,6 +111,7 @@ _WRITE_NOTES = [   # the notes a create or an update reply ends with
     ("stackshot/web/tools/notes.py", "_form_notes"), ("stackshot/service/owner_words.py", "_said_note"), ("stackshot/model/decision_gates.py", "_options_note"), ("stackshot/web/tools/notes.py", "_owner_param"),
     ("stackshot/service/mover_steps.py", "_owner_then_default"), ("stackshot/model/owner_steps.py", "second_open_note"),
 ]
+_CHANGE_LINES = [("stackshot/web/tools/get.py", "fmt_change"), ("stackshot/web/tools/get.py", "_change_steps"), ("stackshot/web/tools/get.py", "_change_line")]     # the item as the reply of an update that leaves it open carries it
 _GET_ONLY = [("stackshot/web/tools/get.py", "stackshot_get"), ("stackshot/web/tools/get.py", "_notice_report"), ("stackshot/web/tools/get.py", "times_line")]     # lines only get returns: a notice's ruling (get with a notice id)
 HELPERS: dict[str, list[tuple[str, str]]] = {
     "get": _GET_ONLY + _ITEM_LINES,
@@ -118,11 +119,11 @@ HELPERS: dict[str, list[tuple[str, str]]] = {
               ("stackshot/service/handoff.py", "handoff_brief"), ("stackshot/web/whatschanged.py", "lines"), ("stackshot/model/model_guards.py", "brief_line"), ("stackshot/waits/handoff.py", "brief_lines")] + _ITEM_LINES,
     "create": [("stackshot/service/ask_page_note.py", "note"), ("stackshot/service/elsewhere_address_note.py", "note"), ("stackshot/web/tools/create.py", "stackshot_create"), ("stackshot/web/tools/create.py", "_create"), ("stackshot/service/create.py", "create_item"), ("stackshot/model/similar.py", "_similar_note")] + _WRITE_NOTES + _ITEM_LINES,
     "update": [("stackshot/service/ask_page_note.py", "note"), ("stackshot/service/elsewhere_address_note.py", "note"), ("stackshot/web/tools/update.py", "stackshot_update"), ("stackshot/service/update.py", "update_item"), ("stackshot/service/update.py", "update_unlocked"), ("stackshot/service/update_input.py", "read"), ("stackshot/service/update_attached.py", "check"), ("stackshot/service/update_ask_checks.py", "lone_ask"), ("stackshot/service/update_ask_checks.py", "ask_checks"), ("stackshot/service/update_tell.py", "charge_page"), ("stackshot/service/update_tell.py", "notify"), ("stackshot/web/tools/notes.py", "_report_note"),
-               ("stackshot/web/tools/notes.py", "_command_note"), ("stackshot/service/wait_gates.py", "_watch_on_write"), ("stackshot/service/telling.py", "mentions_reply"), ("stackshot/anchors/anchor_sweep.py", "close_note"), ("stackshot/anchors/anchor_sweep.py", "reopen_note")] + _WRITE_NOTES + _ITEM_LINES,
+               ("stackshot/web/tools/notes.py", "_command_note"), ("stackshot/service/wait_gates.py", "_watch_on_write"), ("stackshot/service/telling.py", "mentions_reply"), ("stackshot/anchors/anchor_sweep.py", "close_note"), ("stackshot/anchors/anchor_sweep.py", "reopen_note")] + _WRITE_NOTES + _CHANGE_LINES + _ITEM_LINES,
     "message": [("stackshot/web/tools/message.py", "stackshot_message"), ("stackshot/service/messaging.py", "_message")],
     "confirm": [("stackshot/web/tools/complete.py", "stackshot_confirm"), ("stackshot/service/update.py", "confirm_item")],      # not labelled in the snapshot (its reply has no label), but watched: the gate sees a changed body
     "complete": [("stackshot/web/tools/complete.py", "stackshot_complete"), ("stackshot/service/update.py", "complete_item"), ("stackshot/service/update.py", "update_item"), ("stackshot/service/update.py", "update_unlocked"), ("stackshot/service/update_input.py", "read"), ("stackshot/service/update_attached.py", "check"), ("stackshot/service/update_ask_checks.py", "lone_ask"), ("stackshot/service/update_ask_checks.py", "ask_checks"), ("stackshot/service/update_tell.py", "charge_page"), ("stackshot/service/update_tell.py", "notify"), ("stackshot/service/telling.py", "mentions_reply"), ("stackshot/anchors/anchor_sweep.py", "close_note")]
-                + _WRITE_NOTES + _ITEM_LINES,
+                + _WRITE_NOTES + _CHANGE_LINES + _ITEM_LINES,
 }
 ALL_HELPERS = sorted({h for hs in HELPERS.values() for h in hs})
 

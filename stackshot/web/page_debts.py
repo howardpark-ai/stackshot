@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -360,8 +361,27 @@ def _debt_mover(project: str = "", keeper: str = "") -> str:
     return "the router, which passes the page update to the agent that keeps the page"
 
 
-def _nag(owner: str = "") -> str:
-    """Appended to replies: the caller's own debts in full (when the call names its owner), everyone else's as one line of page keys."""
+_NAG_HOW_S = 3600      # how long a session that was told how to settle a page debt is only reminded of it, in an update's reply
+_nag_told: dict[str, tuple[float, frozenset[Any]]] = {}      # session -> when it was last told how, and the debts it had then, each with how it is settled (this process only: a restart tells it once more)
+_nag_told_lock = threading.Lock()
+
+
+def _nag_how_due(owner: str, keys: frozenset[Any]) -> bool:
+    """Whether an update's reply tells `owner` how a page debt is settled: the first time, when it owes a page it did not owe then or one that is now settled another way, and once an hour."""
+    now = time.time()
+    with _nag_told_lock:
+        for who in [w for w, (at, _k) in _nag_told.items() if now - at >= _NAG_HOW_S]:
+            del _nag_told[who]
+        at, told = _nag_told.get(owner, (0.0, frozenset()))
+        if at and keys <= told:
+            return False
+        _nag_told[owner] = (now, keys)
+        return True
+
+
+def _nag(owner: str = "", short: bool = False) -> str:
+    """Appended to replies: the caller's own debts in full (when the call names its owner), everyone else's as one line of page keys. `short` (an update's reply, which a session gets many times an hour):
+    no line of the others' debts (they are not its to settle; a create's and a confirm's reply list them), and the caller's own debts by key alone once it was told how to settle them (`_nag_how_due`)."""
     d = _owed_readable(_owed_settle())
     if not d:
         return ""
@@ -369,6 +389,10 @@ def _nag(owner: str = "") -> str:
     mine = [(k, e) for k, os_ in d.items() for o, e in os_.items() if owner and _same_sess(o, owner) and not e.get("moves")]
     moving = [(k, e) for k, os_ in d.items() for o, e in os_.items() if owner and _same_sess(o, owner) and e.get("moves")]
     others = [(k, o, e) for k, os_ in d.items() for o, e in os_.items() if not (owner and _same_sess(o, owner))]
+    if short:
+        others = []
+        if (mine or moving) and not _nag_how_due(owner, frozenset((k, bool(e.get("moves")), bool(_debt_strict(owner, e))) for k, e in mine + moving)):
+            return "\n\n[nag] PROJECT PAGE owed by you: " + ", ".join(f"{k} ({e.get('item') or 'item'}, {_age(e['ts'])} ago)" for k, e in moving + mine) + "."
     out = []
     if moving:                    # a writer's pilot debt is never refused; past the grace it moves to the keeper
         out.append("[nag] PROJECT PAGE owed by you: " + ", ".join(f"{k} ({e.get('item') or 'item'}, {_age(e['ts'])} ago; "
