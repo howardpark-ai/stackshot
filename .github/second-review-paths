@@ -33,6 +33,7 @@ stackshot/core/invites.py
 stackshot/core/registry_snapshot.py
 stackshot/service/agent_key*.py
 stackshot/service/member_*.py
+stackshot/service/outside_agents.py
 stackshot/service/sign_in_check.py
 stackshot/service/caller_pass.py
 stackshot/service/tool_access.py

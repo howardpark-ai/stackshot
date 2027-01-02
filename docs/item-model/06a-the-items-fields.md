@@ -18,6 +18,8 @@
   | `written_by` | str | current | who wrote this revision |
   | `written_by_id` | str | current | that writer's permanent id |
   | `written_by_verified` | str | current | the agent the call's key proves |
+  | `written_by_outside` | str | current | the outside agent the write came through |
+  | `written_by_for` | str | current | the member that outside agent acts for |
   | `written_at` | float | current | when the writer stamp was written |
   | `mover_wrote_at` | float | current | when the mover last wrote |
   | `gid` | str | current | the store id, set in memory only |

@@ -146,7 +146,7 @@ try:
     code, out = run("brains", "list")
     check("below 0010 the listing names the command", code == 1 and "registry_provision.py --migrate" in out, out)
 
-    p = provision()
+    p = provision("--through", "10")
     check("--migrate applies 10", p.returncode == 0 and "10" in p.stdout and sql("SELECT schema_version FROM registry_state") == [(10,)], (p.stdout, p.stderr[-300:]))
 
     code, out = run("brains", "seed")

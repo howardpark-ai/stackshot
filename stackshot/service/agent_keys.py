@@ -503,6 +503,15 @@ def _work_of(value: Any, agent: str) -> dict[str, Any]:
 _NESTED = {"work.agent": (_work_agent, _work_of)}      # how a writer argument that is a key of a structured one is read and written; `sign` fails on a nested writer path with no entry
 
 
+def writers(tool: str, args: Any) -> dict[str, str]:
+    """{writer argument (`tool_access.writer_args`): the name this write gives in it}, the ones it names nobody in left out. Empty for a read."""
+    a = args if isinstance(args, dict) else {}
+    if not _tools.is_write(tool, a):
+        return {}
+    named = {path: (_NESTED[path][0] if "." in path else _words)(a.get(path.partition(".")[0])) for path in _tools.writer_args(tool)}
+    return {path: name for path, name in named.items() if name}
+
+
 def sign_member(tool: str, args: Any, label: str) -> Any:
     """The arguments of a write by a signed-in member who does not run the board, as the tool gets them: every argument that names the writer (`tool_access.writer_args`) is that member's `label`, whatever the
     call named. `sender` is always set, the agent of `work` is replaced where the call named one, and the other writer inputs are left out. A read is as it was."""

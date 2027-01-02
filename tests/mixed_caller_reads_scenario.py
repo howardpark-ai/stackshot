@@ -181,7 +181,7 @@ READS = ["registry", "roles", "roster", "projects-record", "project-fields?all=1
          "project?key=projects/alpha", "project?key=projects/moved", "project?key=projects/ferry", "agent-name?key=projects/alpha&names=home-sparrow-next", "agent-listed?key=" + OWN, "page-ts?key=projects/alpha",
          "items?key=" + OWN, "involved?key=" + OWN, "open-records?key=" + OWN, "item-facts?key=" + OWN + "&ids=a1,a2", "item-record?key=a1", "asks-named?key=" + OWN + "&since=1000000000", "anchors-record",
          "answer?key=a3", "notice?key=" + notice, "for-you", "your-move", "test-items", "requests", "holds", "inbox-holds", "inbox-waiting?key=" + OWN, "inbox-waiting?key=" + THEIRS, "consents?member=Sam%20Example",
-         "background-wanted", "project-activity", "recycle-wanted", "puller-lag", "config", "whoami", "search?q=fixture-item", "jobs", "decision-time", "owners", *_outside.READS]
+         "background-wanted", "project-activity", "recycle-wanted", "puller-lag", "config", "whoami", "search?q=fixture-item", "jobs", "outside-agents", "decision-time", "owners", *_outside.READS]
 VM_OPEN = {what for method, what in _reach.VM_TOKEN_ROUTES if method == "GET"}
 named = {r.split("?")[0] for r in READS}
 check("every client read is asked", _reach.CLIENT_READS | set(_outside.READS) <= named, sorted((_reach.CLIENT_READS | set(_outside.READS)) - named))
@@ -206,7 +206,7 @@ OWN_ROWS = {"registry": ["projects/alpha"], "roles": [OWN], "roster": [OWN], "pr
 NO_ROWS = {"asks-named?key=" + OWN + "&since=1000000000", "consents?member=Sam%20Example", "message-log", "owners"}
 # the answers that are not 200, apart from the 403 refusals `wrong` names
 NOT_200 = {(OWNER, "project?key=projects/ferry"): 404, (MEMBER, "project?key=projects/ferry"): 404, (VM, "project?key=projects/ferry"): 404, (MEMBER, "project-fields?key=projects/ferry"): 404,
-           (OWNER, "jobs"): 503, (MEMBER, "jobs"): 503, (OWNER, "decision-time"): 503, (OWNER, "events"): 404, (OWNER, "delivery"): 503, (OWNER, "brains"): 503}
+           (OWNER, "jobs"): 503, (MEMBER, "jobs"): 503, (OWNER, "outside-agents"): 503, (MEMBER, "outside-agents"): 503, (OWNER, "decision-time"): 503, (OWNER, "events"): 404, (OWNER, "delivery"): 503, (OWNER, "brains"): 503}
 # the reads whose rows carry an item's text: the VM's answer has no address and no key-shaped value in them, the others have the address as written
 TEXT_READS = ["items?key=" + OWN, "open-records?key=" + OWN, "item-record?key=a1"]
 # the reads whose records hold the planted field

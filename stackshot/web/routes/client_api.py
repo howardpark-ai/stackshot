@@ -69,6 +69,7 @@ from stackshot.service import job_gap as _job_gap
 from stackshot.service import jobs as _jobs_svc
 from stackshot.service import machines_list as _machines_svc
 from stackshot.service import member_scope as _scope
+from stackshot.service import outside_agents as _outside_agents
 from stackshot.service import outside_reads as _outside
 from stackshot.service import member_sources as _member_sources
 from stackshot.service import messaging as _messaging
@@ -666,6 +667,7 @@ _VERBS: dict[str, _Verb] = {
     "terminal-prompt": _Verb(lambda m, b: _terminal_prompt_svc._terminal_prompt(m, b), labels=(_PROMPT_LABEL,)),   # sala: a pane waiting in its terminal is a row in the owner's Your move list (client.py post terminal-prompt open | clear)
     "job-gap": _Verb(lambda m, b: _job_gap._jobgap_post(m, b), labels=("sala-unit-gaps",)),       # sala: a gap in a scheduled job is one item per (timer, code), moved by the owning repo's builder (client.py post job-gap open | clear)
     "job": _Verb(lambda m, b: _jobs_svc.post(m, b)),           # the jobs record: one scheduled job created, changed or removed (client.py post job put | remove)
+    "outside-agent": _Verb(lambda m, b: _outside_agents.post(m, b)),      # a member registers or ends an agent they bring from outside the instance (client.py post outside-agent put | end)
     "catch": _Verb(lambda m, b: _catches._catch_post(m, b)),         # a front agent's hook: a turn that signed off with a no-ask phrase after a trigger-started turn is one line of the catch log (client.py post catch)
     "anchor-add": _Verb(lambda m, b: _client_anchor_add(m, b), sources=True),    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
     "consent-verdict": _Verb(lambda m, b: _consent_cross.cross(m, b, _say)),     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
@@ -1063,6 +1065,10 @@ async def _client_api_read(request: Request, machine: str, what: str):
         from starlette.concurrency import run_in_threadpool
         status, ctype, body = await run_in_threadpool(_jobs_svc.listing, dict(request.query_params), machine)
         return PlainTextResponse(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
+    if what == "outside-agents":     # a member's agents from outside the instance (client.py get outside-agents); whose, by the token's member (registry/outside_agents.py)
+        from starlette.concurrency import run_in_threadpool
+        status, ctype, body = await run_in_threadpool(_outside_agents.listing, machine)
+        return Response(body, status_code=status, media_type=ctype, headers={"Cache-Control": "no-store"})
     if what == "decision-time":    # the decision-to-live figure the server last counted (client.py get decision-time; the weekly release-speed report reads it)
         from starlette.concurrency import run_in_threadpool
         status, ctype, body = await run_in_threadpool(_decision_figure.client_read, machine)

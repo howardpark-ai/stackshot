@@ -26,6 +26,7 @@ from stackshot.core.text import one_line
 from stackshot.model import model as _model
 from stackshot.github import ghsync as _gh
 from stackshot.service import agent_keys as _agent_keys
+from stackshot.service import outside_agents as _outside_agents
 from stackshot.service import member_scope as _scope
 from stackshot.service import member_sources as _member_sources
 from stackshot.service import slack_post as _slack_post
@@ -307,30 +308,48 @@ def _member_label(tool: str, args: Any) -> str:
     return _members.write_label(p)
 
 
+def _signed_in() -> str:
+    """`oauth._who`, "" for a caller it refuses: one of those gets no further than `_MembersOnly`, which runs outside this and has refused the call."""
+    try:
+        return _oauth._who()
+    except ToolError:
+        return ""
+
+
 class _AgentKeys(_MW):
     """The one call of the shadow check (service/agent_keys.py `check`): `[agent_keys] mode` off does nothing, observe logs a write the board-boundary rule would refuse for the sender the call claims, enforce refuses it. An agent signed in by
     its key (`oauth._agent`) is the one `VERIFIED` holds and the writer of its call (`sign`: an argument that names another writer refuses the call), and the rule refuses its write in observe as in enforce. It also
     reads the agent key header (`verify`): the agent it proves is held in `agent_keys.VERIFIED` for the call and a mismatch with the claimed sender is logged; `verify` refuses nothing, and `check` refuses for a key only past the days a dated key rule logs. After _ArgShape, so
     the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal.
     A write `_member_label` gives a label (a signed-in member who does not run the board, or one who runs their own board but not the instance and names no writer they may use) goes on under it (`sign_member`), and the board-boundary and key rules have nothing to judge there. For every other caller a writer's name
-    only loses its line breaks and control characters (`one_line`)."""
+    only loses its line breaks and control characters (`one_line`).
+    A write by (as `sender`, or with none in another argument that names the writer) an agent the signed-in member brought from outside the instance (service/outside_agents.py `writer`, which refuses one that is another member's or was ended) is proven by that sign-in: the rules have
+    nothing to judge there either, and the agent is held in `outside_agents.VIA` for the call, beside a member's label too. Apart from a write under such a label, a call that carries an agent key is the key's, never an outside agent's."""
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
         name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
         agent = signed = ""
+        outside = None
         if _tool_access.is_write(name, args if isinstance(args, dict) else {}):
-            if label := _member_label(name, args):
-                msg.arguments = _agent_keys.sign_member(name, args, label)
-                return await call_next(context)
-            clean = _agent_keys.one_line(name, args)
+            clean = _agent_keys.one_line(name, args)      # first: a name is judged as it will be stored, so no invisible character makes a registered name look like another
             if clean is not args:
                 args = msg.arguments = clean
+            label = _member_label(name, args)
+            outside = _outside_agents.writer(name, args, _signed_in(), labelled=bool(label))
+            if label:
+                msg.arguments = _agent_keys.sign_member(name, args, label)
+                with _outside_agents.written_by(outside):
+                    return await call_next(context)
         written = args      # as the caller wrote them (on one line): `sign` puts the agent's name over a session id
         if _agent_keys.mode() != _agent_keys.OFF:
             signed = _oauth._agent()      # an agent that signed in by its key (the bearer, or the identity the front door signed): that key is the proof, and what it writes is written as that agent
             if signed:
                 args = msg.arguments = _agent_keys.sign(name, args, signed)
             agent = signed or _agent_keys.verify(name, args, get_http_headers(include={_agent_keys.HEADER}))
+        if outside is not None and not agent and agent is not _agent_keys.UNCHECKED:
+            msg.arguments = {**args, "sender": outside.name}
+            with _outside_agents.written_by(outside):
+                return await call_next(context)
         _agent_keys.check(name, args, signed=signed, proven=agent)
         _agent_keys.log_bridged(name, written, signed=signed, proven=agent)
         held = None      # set for a key the issuing side marked VM-held (service/vm_held.py): refused here, or limited by what the write finds
