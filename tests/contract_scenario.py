@@ -7,7 +7,7 @@ push.py and the reboot queue; the client API's writes over HTTP, the long poll i
 fake CLI inbox socket; the hooks' verbs; the pane gate off the server box, the server away included; the board's own sign-in.
 
     tests/run-suite contract        → exit 0 / 1"""
-import contextlib, hashlib, io, json, os, re, socket, subprocess, sys, pathlib, tempfile, logging, threading, time
+import contextlib, datetime, hashlib, io, json, os, re, socket, subprocess, sys, pathlib, tempfile, logging, threading, time
 BID_A = 9158
 BID_B = 9159
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -634,12 +634,14 @@ with TestClient(app) as c:
            {"what": "claude code", "from": "2.1.1", "to": "2.1.2", "ok": False, "at": 1790780400}, {"what": "claude code", "from": "2.1.1", "to": "2.1.2", "ok": True, "at": 1790780460},
            {"what": "no verdict", "to": "1"}, "junk", {"ok": False}]
     r = c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "facts": {"updates": UPD}, "wait": 0}, headers=HB)
+    upd_at = datetime.datetime.fromisoformat(UPD[0]["at"].replace("Z", "+00:00")).astimezone(cfg.tz())      # the day is drawn with its year once that is not the current one
+    upd_day = f"{upd_at:%m-%d}" if upd_at.year == datetime.datetime.now(cfg.tz()).year else f"{upd_at:%Y-%m-%d}"
     ub = rd(V / "b/machine.json").get("updates") or []; col = mcol("b")
     check("updates: the poll's list is kept, cleaned (entries without a what dropped, ok only when a boolean)", r.status_code == 200 and [u["what"] for u in ub] == ["stackshot puller", "claude code", "claude code", "no verdict"]
           and ub[3]["ok"] is None and ub[1]["at"] == 1790780400, ub)
     check("updates: the latest failed attempt per package shows on the machine's column, the reason and time in the tooltip; a retried-ok one and one with no verdict do not",
           col.count('class="mf"') == 1 and '<span class="lbl bad">update failed ✗</span> <span class="val">stackshot puller 6</span>' in col
-          and "stackshot puller update 5 → 6 failed" in col and "(10-15 04:00 +04): git pull: could not resolve host" in col and "claude code 2.1.2" not in col and "no verdict" not in col, col)
+          and "stackshot puller update 5 → 6 failed" in col and f"({upd_day} 04:00 +04): git pull: could not resolve host" in col and "claude code 2.1.2" not in col and "no verdict" not in col, col)
     c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "facts": {"claude": "2.3.0"}, "wait": 0}, headers=HB)
     check("updates: a poll without the key leaves the last list", len(rd(V / "b/machine.json").get("updates") or []) == 4)
     c.post("/client/poll", json={"sessions": [{"uuid": U(10), "name": "work-http"}], "facts": {"updates": []}, "wait": 0}, headers=HB)

@@ -249,6 +249,29 @@ process.stdout.write(JSON.stringify(vm.runInContext('out',ctx)));"""
 else:
     print("note: node is not installed; the audit card's script was not run")
 
+# ---- a date written without a year, on both sides of New Year: every reader takes the nearest one, or the next where only a time to come fits
+from stackshot.model import note_read, states, step_moment
+from stackshot.waits import wait_end
+
+JAN = at(2027, 1, 2, 10, 0)                            # early January
+DEC = at(2026, 12, 30, 10, 0)                          # late December
+for now_, word, ko, day in ((JAN, "Dec 30th", "12\uC6D4 30\uC77C", D(JAN.year - 1, 12, 30)), (DEC, "Jan 5th", "1\uC6D4 5\uC77C", D(DEC.year + 1, 1, 5))):
+    today, side = now_.date(), f"{now_:%b %d}"
+    got = states.named_dates(f"team-back: look on {word}", today)
+    check(f"{side}: a step's {word} is the nearest one", got == [(word, day)], got)
+    got = [step_moment.named_moment(f"{w} 17:00 call", now_) for w in (word, ko)] + [step_moment.step_moment(f"after 17:00 {ko} call", now_)]
+    check(f"{side}: a step's opening and inner moment, English and Korean, are of that day", [g and g[1].date() for g in got] == [day] * 3, got)
+    got = [wait_end.dated_wait(t, now_.timestamp(), KST, 3650) for t in (f"parked until {word}", f"{ko}\uAE4C\uC9C0 \uB300\uAE30", f"7 days after the change ({word})")]
+    check(f"{side}: a stated park until {word} is a wait only while the day is ahead", all((f'until="{day}"' in g) if day > today else g == "" for g in got), got)
+got = [states.named_dates("since Mar 1st", D(2026, 10, 10)), states.named_dates("look on Mar 1st", D(2026, 10, 10))]
+check("after 'since' only a past day fits, which wins over the nearest", [g[0][1] for g in got] == [D(2026, 3, 1), D(2027, 3, 1)], got)
+got = [watchers.parse_date("Dec 30th", JAN.date()), watchers.parse_date("Jan 5th", DEC.date()), watchers.parse_date("Dec 30th", DEC.date()),
+       note_read._until_ko("12\uC6D4 30\uC77C\uAE4C\uC9C0 \uBCF4\uB958", JAN), note_read._until_ko("1\uC6D4 5\uC77C\uAE4C\uC9C0 \uBCF4\uB958", DEC)]
+check("a date the owner gives and a Korean park note name a time to come, however near the past one is",
+      got == [f"{JAN.year}-12-30", f"{DEC.year + 1}-01-05", f"{DEC.year + 1}-12-30", f"{JAN.year}-12-30T09:00", f"{DEC.year + 1}-01-05T09:00"], got)
+got = [datewords.yearless_day(12, 30, JAN.date()), datewords.yearless_day(1, 5, DEC.date()), datewords.yearless_day(12, 30, JAN.date(), not_before=JAN.date()), datewords.yearless_day(1, 5, DEC.date(), not_after=DEC.date())]
+check("the shared reading: nearest, and a bound wins over it", got == [D(2026, 12, 30), D(2027, 1, 5), D(2027, 12, 30), D(2026, 1, 5)], got)
+
 n_bad = len(fails)
 print(f"{len(ran) - n_bad}/{len(ran)} checks passed")
 sys.exit(1 if n_bad else 0)

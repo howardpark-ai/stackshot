@@ -25,6 +25,7 @@ import datetime as dt
 import hashlib
 import re
 from typing import Any, Callable, Iterable
+from stackshot.core import datewords as _datewords
 from stackshot.core.text import one_line
 
 ASK_MARKS = ("?", chr(0xFF1F))      # the question mark and its full-width form (the router reads a notice that asks something by the same two)
@@ -103,15 +104,10 @@ def _until_ko(t: str, now: dt.datetime) -> str:
     for m in _KO_REL_RX.finditer(t):
         cues.append(today + dt.timedelta(days=_KO_REL_DAYS[m[0]]))
     for m in _KO_DATE_RX.finditer(t):
-        cand = None
-        for year in (today.year, today.year + 1):
-            try:
-                d = dt.date(year, int(m[1]), int(m[2]))
-            except ValueError:
-                continue
-            if at(d) > now:
-                cand = d
-                break
+        try:      # a park note names a time to come: today's date counts only while its hour is ahead
+            cand = _datewords.yearless_day(int(m[1]), int(m[2]), today, not_before=today if at(today) > now else today + dt.timedelta(days=1))
+        except ValueError:
+            cand = None
         cues.append(cand)
     for m in _KO_WEEKDAY_RX.finditer(t):
         wd = _KO_WEEKDAYS.index(m[2])

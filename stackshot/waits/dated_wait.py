@@ -21,7 +21,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.model.item import is_open
 
 
-MAX_AHEAD_DAYS = 60          # a date further than this past the wake's day is no wait (a yearless date that rolled a year ahead: "Dec 28th the run finished" read in January)
+MAX_AHEAD_DAYS = 60          # a date further than this past the wake's day is no wait (a day written without a year and read months ahead is no wait)
 _AFTER_WORDS = frozenset({"after", "once", "until", "till", "when", "following"})
 _WAIT_WORDS = _AFTER_WORDS | {"wait", "waits", "waiting", "waited"}
 _OPENER_RX = re.compile(r"^\s*(?:[-*]\s*)?(?:([\w.#@-]+):)?\s*$")      # what may stand before a date that opens the step: a bullet and the `<name>:` opener

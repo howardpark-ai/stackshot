@@ -349,7 +349,10 @@ finally:
 
 # 12 key rules  `no_key_log_from` and `wrong_key_log_from`: three full days of logging after the day each names, then refusal
 ZONE = zoneinfo.ZoneInfo("Asia/Dubai")
-def at(day, hour=12, minute=0): return dt.datetime(2026, 12, day, hour, minute, tzinfo=ZONE).timestamp()
+# the faked days are of the month after the real one: the log is a file per month and `lines_of` counts through them in name order, so a faked month never sorts before the lines already written
+BASE = (dt.datetime.now(ZONE).replace(day=1) + dt.timedelta(days=32)).replace(day=1)
+def day_of(day): return (BASE + dt.timedelta(days=day - 1)).date().isoformat()
+def at(day, hour=12, minute=0): return (BASE + dt.timedelta(days=day - 1)).replace(hour=hour, minute=minute, second=0, microsecond=0).timestamp()
 def set_rules(m, no_key=None, wrong_key=None):
     tab = {"mode": m, "no_key_log_from": no_key, "wrong_key_log_from": wrong_key}
     _cfg.CFG["agent_keys"] = {k: v for k, v in tab.items() if v is not None}
@@ -365,14 +368,14 @@ def judged(args, proven="", tool="update", signed="", world=WORLD):
 
 KEYLESS = {"sender": "home-front", "item_id": "1", "subject": SECRET}
 WRONG = {"sender": "team-back", "item_id": "1", "subject": SECRET}
-UNTIL = {"refused_from": "2026-12-14"}
+UNTIL = {"refused_from": day_of(14)}
 _real_time = ak.time.time
 try:
     ak.time.time = lambda: at(30)
     for m in (ak.OBSERVE, ak.ENFORCE):
         set_rules(m)
         check(f"{m}, no date: a write with no key and one with another agent's key pass with no line, as before", judged(KEYLESS) == ("", []) and judged(WRONG, proven="home-front") == ("", []))
-        set_rules(m, "2026-12-10", "2026-12-10")
+        set_rules(m, day_of(10), day_of(10))
         for when, label in ((at(10), "the day named"), (at(13, 23, 59), "the end of the third full day")):
             ak.time.time = lambda: when
             got = judged(KEYLESS)
@@ -398,25 +401,25 @@ try:
                 ("a call with no sender", {"item_id": "1"}, "", "update", "")):
             e, got = judged(args, proven=proven, tool=tool, signed=signed)
             check(f"{m}, after the three days: {label} is not held to the key rules", e == "" and not [x for x in got if x[3] in (ak.NO_KEY, ak.SENDER_DIFFERS)], (e, got))
-        set_rules(m, no_key="2026-12-10")
+        set_rules(m, no_key=day_of(10))
         check(f"{m}: the no-key date alone leaves a write with another agent's key alone", judged(WRONG, proven="home-front") == ("", []) and "no agent key" in judged(KEYLESS)[0])
-        set_rules(m, wrong_key="2026-12-10")
+        set_rules(m, wrong_key=day_of(10))
         check(f"{m}: the wrong-key date alone leaves a write with no key alone", judged(KEYLESS) == ("", []) and "belongs to" in judged(WRONG, proven="home-front")[0])
-    set_rules(ak.OFF, "2026-12-10", "2026-12-10")
+    set_rules(ak.OFF, day_of(10), day_of(10))
     check("off: the dates do nothing", judged(KEYLESS) == ("", []) and judged(WRONG, proven="home-front") == ("", []))
     for bad in ("2026-13-01", "soon", "20261210", 20261210, ""):
         set_rules(ak.OBSERVE, bad, bad)
         said = [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n]
         check(f"a value {bad!r} that is no date switches no rule on and each key is named by a config note",
               judged(KEYLESS) == ("", []) and len(said) == 2 and "no_key_log_from" in said[0] and "wrong_key_log_from" in said[1], said)
-    set_rules(ak.ENFORCE, "2026-12-10")
+    set_rules(ak.ENFORCE, day_of(10))
     _zone = _cfg.CFG["instance"]["timezone"]; _cfg.CFG["instance"]["timezone"] = "No/Where"
     try:
         check("a fault of a key rule lets the write through, and the sender rule still refuses",
               judged(KEYLESS) == ("", []) and "another board" in judged({"sender": "other-bot"})[0])
     finally:
         _cfg.CFG["instance"]["timezone"] = _zone
-    set_rules(ak.OBSERVE, "2026-12-10", "2026-12-10")
+    set_rules(ak.OBSERVE, day_of(10), day_of(10))
     class _NoStore:
         def get(self, *_): raise RuntimeError("the key store cannot be read")
     with contextlib.redirect_stderr(io.StringIO()): unread = ak.verify("update", {"sender": "team-back"}, _NoStore())
@@ -455,7 +458,7 @@ _clients.register("example-box", report(FRESH, CSE["fresh"]))
 _clients.checkin("example-box", [report(OWN, None), report(THEIRS, ""), report(FRESH, "")])      # a later report with no bridge
 try:
     ak.time.time = lambda: at(14, 0, 0)
-    set_rules(ak.OBSERVE, wrong_key="2026-12-10")
+    set_rules(ak.OBSERVE, wrong_key=day_of(10))
     for label, sender in (("a transcript id the registry holds", OWN), ("a transcript id only the fleet view holds", FRESH),
                           ("its cloud session id", CSE["own"]), ("the cloud session id of a pane only the fleet view holds", CSE["fresh"])):
         got = judged({"sender": sender}, proven="home-front", world=IDS)
@@ -476,7 +479,7 @@ try:
         e, got = judged({"sender": bridge}, proven="home-front", world=IDS)
         check(f"a cloud session id: {label}: " + ("the agent's" if ok else "refused"), (e, got) == ("", []) if ok else "belongs to home-front" in e, (e, got))
     set_rules(ak.OBSERVE)
-    for text, on in (("2026-12-10", True), ("2026-12-10T00:00:00", False)):
+    for text, on in ((day_of(10), True), (day_of(10) + "T00:00:00", False)):
         _cfg.CFG["agent_keys"]["no_key_log_from"] = tomllib.loads(f"d = {text}")["d"]
         e, got = judged(KEYLESS)
         said = [n for n in _notes.notes(_cfg.CFG) if "[agent_keys]" in n]

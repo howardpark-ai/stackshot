@@ -326,10 +326,10 @@ check("5b: …a bare day that ends the phrase or is followed by a comma or a ful
 check("5b: …a bare day before at/by/until or a time is a date; before a noun it is not",
       [w_ for w_, d_ in states.named_dates("Oct 5 at 18:00 and Oct 6 by noon and Oct 7 18:00", datetime.date(2026, 10, 24))] == ["Oct 5", "Oct 6", "Oct 7"]
       and states.named_dates("May 5 items, Mar 12 tests and May 5 reviewers", datetime.date(2026, 10, 24)) == [], None)
-check("5b: a yearless date rolls into next year only when more than 90 days past",
-      states.passed_dates("Aug 1st", datetime.date(2026, 10, 24)) != [] and states.passed_dates("Jul 1st", datetime.date(2026, 10, 24)) == []
-      and states.passed_dates("Jan 5th", datetime.date(2026, 10, 24)) == [] and states.passed_dates("Dec 24th", datetime.date(2026, 3, 1)) == []
-      and states.passed_dates("Dec 24th", datetime.date(2026, 10, 24)) == [] and states.passed_dates("Jan 5th", datetime.date(2026, 12, 20)) == [], None)
+check("5b: a yearless date is the nearest one: last year's, this year's or next year's",
+      [d for w_, t_ in (("Aug 1st", (2026, 10, 24)), ("Jul 1st", (2026, 10, 24)), ("Jan 5th", (2026, 10, 24)), ("Dec 24th", (2026, 3, 1)), ("Dec 24th", (2026, 10, 24)), ("Jan 5th", (2026, 12, 20)))
+       for _, d in states.named_dates(w_, datetime.date(*t_))]
+      == [datetime.date(*t_) for t_ in ((2026, 8, 1), (2026, 7, 1), (2027, 1, 5), (2025, 12, 24), (2026, 12, 24), (2027, 1, 5))], None)
 check("5b: the end of an inner line ends a bare day (re.M)",
       [d for _, d in states.named_dates("reply by Oct 5\nsecond line", datetime.date(2026, 10, 24))] == [datetime.date(2026, 10, 5)], None)
 b = _wt_brief.stackshot_brief()

@@ -22,6 +22,7 @@ import datetime as dt
 import re
 from typing import Any
 
+from stackshot.core import datewords as _datewords
 from stackshot.model import states as _states
 
 _WD_EN = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -84,9 +85,7 @@ def named_moment(text: Any, now: dt.datetime) -> tuple[str, dt.datetime] | None:
         if not hm:
             return None
         try:
-            day = dt.date(now.year, int(m["mo"]), int(m["d"]))
-            if (now.date() - day).days > _states.YEARLESS_ROLL_DAYS:
-                day = dt.date(now.year + 1, int(m["mo"]), int(m["d"]))
+            day = _datewords.yearless_day(int(m["mo"]), int(m["d"]), now.date())
         except ValueError:
             return None
         return first[:m.end()], dt.datetime.combine(day, dt.time(*hm), tz)
@@ -178,7 +177,7 @@ def _day_before(t: str, s: int, now: dt.datetime) -> tuple[int, Any, bool] | Non
     core = re.sub(r"[\s,@]*(?:\bat\b)?[\s,@]*$", "", b, flags=re.I)
     if m := _B_KO_DATE_RX.search(b):
         try:
-            return lo + m.start(), _ko_day(now, int(m["mo"]), int(m["d"])), False
+            return lo + m.start(), _datewords.yearless_day(int(m["mo"]), int(m["d"]), now.date()), False
         except ValueError:
             raise _Ambiguous from None
     nd = _states.named_dates(core[-40:], now.date())
@@ -207,17 +206,12 @@ def _day_after(t: str, e: int, now: dt.datetime) -> tuple[int, Any, bool] | None
         return e + m.end(), _wd_index(m["wd"]), True
     if m := _A_KO_DATE_RX.match(a):
         try:
-            return e + m.end(), _ko_day(now, int(m["mo"]), int(m["d"])), False
+            return e + m.end(), _datewords.yearless_day(int(m["mo"]), int(m["d"]), now.date()), False
         except ValueError:
             raise _Ambiguous from None
     if m := _A_KO_WD_RX.match(a):
         return e + m.end(), _WD_KO.index(m["wd"]), False
     return None
-
-
-def _ko_day(now: dt.datetime, mo: int, d: int) -> dt.date:
-    day = dt.date(now.year, mo, d)
-    return dt.date(now.year + 1, mo, d) if (now.date() - day).days > _states.YEARLESS_ROLL_DAYS else day
 
 
 def moments_in(text: Any, now: dt.datetime) -> list[Moment]:
