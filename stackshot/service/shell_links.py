@@ -23,7 +23,7 @@ from stackshot.core import sessions_proxy_config as _spc
 
 # The parameters of the item write that hold text a writer composed.
 FIELDS = frozenset({"subject", "description", "next", "ask", "options", "draft", "draft_head", "brief", "happened", "step", "work", "goal", "check", "reason", "outcome_text",
-                    "supplies", "wait_reason", "wait_basis", "watch_reason", "expected_reason", "step_proof", "links", "contact", "reword", "waits", "busy_note", "route_record"})
+                    "ask_rows", "supplies", "wait_reason", "wait_basis", "watch_reason", "expected_reason", "step_proof", "links", "contact", "reword", "waits", "busy_note", "route_record"})
 _PAGE = re.compile(r"(?:/sessions)?/(?:s/(?P<name>[^/]+)|terminal|shell|tty(?:/.*)?|chat)")
 _TAIL = ".,;:!?*_~&"      # punctuation of the sentence or the markup around a link, not of the link
 

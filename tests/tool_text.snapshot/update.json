@@ -2,6 +2,7 @@
   "description": "Without the owner's standing rulebook, call the rules tool first. Change an item; only what you pass changes. item_id=\"<board>#N\", sender=your session. Right call: update(item_id=\"<board>#N\", sender=\"my-x\", done=[1], next=\"my-x: open the PR\", happened=\"Tests pass\") Changes that bite without a refusal: - next replaces your own lines only; one left out unmarked stays open. Mark done=[n] or dropped=[n] (n from get). - description and needs replace the whole value: get first, resend what stays. - A new draft, changed links, options or ask, or work \"in progress\", takes an ask off the owner's move unless the same call writes ask and options. - A date is a wait: the item stops reading as work in hand. To park: until=\"YYYY-MM-DD\" plus wait_reason. On another item: after=[\"<board>#N\"]. To unpark: clear_wait=true alone. For a step or decision needed from the owner: step= or needs=\"decision\" with ask and options, plus brief and happened. A VM-held key takes down an unanswered decision it raised with clear_ask=true and happened, nothing else. Close with complete.",
   "labels": [
     "after:",
+    "ask rows:",
     "ask:",
     "audit:",
     "brief:",
@@ -89,6 +90,12 @@
       "description": "",
       "required": false,
       "type": "string"
+    },
+    "ask_rows": {
+      "default": null,
+      "description": "With `ask`, when the question is about several things: 2 to 8 rows of {\"name\" (80),\"value\" (120),\"note\" (160, optional)}, one line each, drawn under it. name is plain words, value the address or other exact value; option lines use the plain names and repeat no address. A new ask without rows drops them; [] clears.",
+      "required": false,
+      "type": "array<object> | string | null"
     },
     "brief": {
       "default": "",

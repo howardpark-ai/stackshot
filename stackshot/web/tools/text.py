@@ -85,6 +85,7 @@ _LINKS_PARAM = list[dict[str, str]] | str | None
 _CANVAS_PARAM = int | str | None
 _DRAFT_PARAM = Annotated[str, Field(description=_T.param("DRAFT"))]
 _DRAFT_HEAD_PARAM = dict[str, Any] | str | None
+_ASK_ROWS_PARAM = Annotated[list[dict[str, str]] | str | None, Field(description=_T.param("ASK_ROWS"))]
 _CHECK_PARAM = str
 _STEP_PROOF_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("STEP_PROOF"))]
 _WAIT_KIND_PARAM = Annotated[str, Field(description=_T.param("WAIT_KIND"))]

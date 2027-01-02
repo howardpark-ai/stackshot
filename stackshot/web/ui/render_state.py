@@ -11,6 +11,7 @@ from stackshot.model import consent_step as _cstep
 from stackshot.web import consent_words as _cwords   # the consent step's question and options, drawn for a waiting item (consent_step.py)
 from stackshot.model import canvas_field as _cfield   # the canvas of a decision, drawn on one line under its question (canvas_field.py)
 from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
+from stackshot.model import ask_rows as _askrows
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
 from stackshot.web.ui import kit as _ui   # the one item system: the state words and tags, the one row every list draws, the type scale
 from stackshot.web.ui import under
@@ -161,6 +162,16 @@ def ref_links(r):
     if own: ls = [x for x in ls if (_cfield.first_link(x["url"]) or ("", 0))[1] != own]      # a link to the item's own canvas is the canvas line (canvas_line) already: drawn once
     if not ls: return ""
     return ' <span class="reflinks">' + "".join(f'<a class="reflink" href="{esc(x["url"])}" target="_blank" rel="noopener">{esc(_iw.tr(x["label"]))} ↗</a>' for x in ls) + "</span>"
+def rows_html(rows):
+    """The rows under a question as one list of spans (valid inside the <p>, <dd> and <span> a question is drawn in), each row its plain name, its exact value and its note. Escaped; nothing is cut. "" with none."""
+    if not rows: return ""
+    cell = lambda tag, cls, v: f'<{tag} class="{cls}">{esc(_iw.unkeep(_iw.tr(v)))}</{tag}>' if v else ""
+    return ('<span class="askrows" role="list">' + "".join('<span class="askrow" role="listitem">' + cell("b", "arname", x["name"]) + cell("span", "arvalue", x["value"]) + cell("small", "arnote", x.get("note"))
+                                                         + "</span>" for x in rows) + "</span>")
+def ask_rows_html(r):
+    """The rows of an open decision (metadata.ask_rows, model/ask_rows.py). Every place the question is drawn calls this."""
+    if is_completed(r) or needs_kind(r) != "call": return ""
+    return rows_html(_askrows.of(r.get("metadata")))
 def canvas_line(r, record=False):
     """The item's canvas (metadata.canvas, model/canvas_field.py) as one line, under its question while it asks and on its page and brief afterwards: "Canvas <n> · <title>" in the reader's language, a link to the canvas. The words come from the catalog and
     the title from the canvas record (in Korean where the translator has it and the page is read so), never from the ask, so the line is the same on every page that draws the ask (the home row, the panel, the item page, the brief). "" when the item holds no canvas

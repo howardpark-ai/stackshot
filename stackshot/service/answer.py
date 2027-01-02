@@ -605,8 +605,11 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
                 _hs.drop_open(meta, str(meta.get("owner") or ""), NAME, now, also=_holders._owner_want(meta))
             _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))
             if meta.get("ask"):
+                if meta.get("ask_rows"):
+                    rec["ask_rows"] = meta["ask_rows"]
                 rec["ask"] = str(meta["ask"])   # the ask he answered stays with his answer: the item drops it, and a decision asked again within an hour with that same ask is refused (gates.gate_decision_again)
             meta.pop("ask", None)
+            meta.pop("ask_rows", None)
             meta.pop("links", None)         # the reference links stood beside that ask: they go with it (his answer keeps the ask's words)
             meta.pop(_askl.LEFT, None)      # an answered ask leaves no "taken off" record: a late pick on an older ask reads stale
             _holders._state_end(meta, "your-call")   # the call is made: a stored your-call no longer stands (a park picked below reads as derived)

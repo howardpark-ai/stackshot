@@ -98,6 +98,7 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
     ask = one_line(meta.get("ask"))
     if not ask:
         meta.pop(REC, None)
+        meta.pop("ask_rows", None)      # the rows are the question's: none without one
         return
     if changed(meta, before_meta) and not rec_of(meta):      # an ask stored before this record stays without one: its author is not guessed from a later save
         meta[REC] = {"by": who, "at": now, "text": ask}
@@ -133,6 +134,8 @@ def fields_changed(meta: dict[str, Any] | None, before_meta: dict[str, Any] | No
         out.append("draft")
     if ((meta or {}).get("options") or None) != ((before_meta or {}).get("options") or None):
         out.append("options")
+    if ((meta or {}).get("ask_rows") or None) != ((before_meta or {}).get("ask_rows") or None):
+        out.append("ask_rows")
     if _head_of(meta) != _head_of(before_meta):
         out.append("draft_head")
     if _links_of(meta) != _links_of(before_meta):

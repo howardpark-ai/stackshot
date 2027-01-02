@@ -505,6 +505,8 @@ def item_strings(item: dict[str, Any]) -> list[str]:
     found += _shown_labels(item)
     found += [o.get("line") for o in _all_options(item)]
     found += _link_labels(item)
+    for r in [*rows("ask_rows"), *(r for a in rows("answers") if isinstance(a.get("ask_rows"), list) for r in a["ask_rows"] if isinstance(r, dict))]:
+        found += [r.get("name"), r.get("value"), r.get("note")]
     for s in rows("steps"):
         found += [s.get("text"), s["tag"].get("text") if isinstance(s.get("tag"), dict) else None]
     found += [x.get("text") for k in ("work", "answers", "timeline") for x in rows(k)]
@@ -545,7 +547,7 @@ def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None, lan
 def _decision_view(item: dict[str, Any]) -> dict[str, Any]:
     """The part of an item a decision is read from: subject, ask, step, brief, options and reference links."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options", "links")}}
+    return {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "ask_rows", "step", "brief", "options", "links")}}
 
 
 def missing_shown(gid: str, item: dict[str, Any], have: dict[str, str] | None = None, lang: str = LANG) -> list[str]:

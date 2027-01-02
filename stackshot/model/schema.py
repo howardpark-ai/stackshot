@@ -70,6 +70,7 @@ class Metadata(TypedDict, total=False):
     ask_withdrawn: Annotated[Dict, _C, "a question a VM-held key took down that nobody outside the VM has acted on"]
     draft: Annotated[str | Dict, _C, "a text for him to read, edit or post"]
     draft_head: Annotated[Dict, _C, "the heading of the draft"]
+    ask_rows: Annotated[Rows, _C, "the rows under the question: name, value, note"]
     draft_closed: Annotated[Any, _C, "the record of a draft whose step closed"]
     draft_retired: Annotated[Any, _C, "the record of a draft that no step serves any more"]
     draft_answered: Annotated[Any, _C, "the record of a draft his answer settled"]

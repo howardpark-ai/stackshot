@@ -31,7 +31,7 @@ from stackshot.service import store as _svcstore
 
 MARK = "owner_ok"
 OK, REJECT = "OK", "Reject"
-_PRIOR = ("needs", "ask", "options", "links", "draft", "draft_head", "brief", "mover", "then")      # the question and whose move it was: given back when the hold ends
+_PRIOR = ("needs", "ask", "ask_rows", "options", "links", "draft", "draft_head", "brief", "mover", "then")      # the question and whose move it was: given back when the hold ends
 _WAS = ("next", "next_by", "steps", "step", "step_lines", "state", "outcome", "outcome_text", "reason", "superseded_by")      # what Reject puts back, with the title, description and status
 _MOVED = ("mover", "then", "step", "step_lines", "brief")      # what the member's own write sets that OK keeps
 _SHOWN = 300      # characters of one side of a change on the card

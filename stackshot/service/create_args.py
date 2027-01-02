@@ -44,6 +44,7 @@ class CreateArgs(CallArgs):
     links: Any = None
     canvas: Any = None
     draft_head: Any = None
+    ask_rows: Any = None
     brief: str = ""
     happened: str = ""
     step_proof: list[dict[str, Any]] | str | None = None

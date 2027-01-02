@@ -2228,5 +2228,31 @@ body{margin:0;background:var(--bg);color:var(--fg);font:14px system-ui}main{padd
                 if os.environ.get("PHONE_WIDTH_SHOTS") and (w, scheme) == (390, "dark"):
                     pg.screenshot(path=os.path.join(os.environ["PHONE_WIDTH_SHOTS"], f"mail-drawer-{gid}-390-dark.png"))
                 ctx.close()
+    # ---- the rows under a decision's question (metadata.ask_rows): no address is cut, they stack on a phone and take three columns where wide. Made-up addresses.
+    AROWS = [{"name": "Event list", "value": "news.and.a.very.long.local.part.without.breaks@events.long-made-up-domain.example.org", "note": "1 mail"},
+             {"name": "Fund", "value": "jo@fund.example.org", "note": "3 mails since October, one reply"}]
+    item(97, A, "projects/alpha", "[home] a decision about two senders", age=1 * H, needs=["decision"], contact=CLX, next="Oliver: decide", ask_rows=AROWS,
+         ask="Decide: which senders go to the newsletter label · Recommend: the first · Stakes: mail is missed · By: Fri",
+         options=[{"label": "First", "line": "Only the event mail.", "recommended": True}, {"label": "Both", "line": "Both senders.", "recommended": False}])
+    b4 = render.Board(str(T / "store"), now=now)
+    box = {"action": "/items/a97/answer", "token": "T", "sent": ""}
+    CUT = """() => [...document.querySelectorAll('.askrows')].filter(d => d.getClientRects().length).map(d => { const c = d.getBoundingClientRect(), o = [];
+      if (c.left < -0.5 || c.right > innerWidth + 0.5) o.push('off the screen');
+      for (const v of d.querySelectorAll('.askrow>*')) { const r = v.getBoundingClientRect(), s = getComputedStyle(v);
+        if (r.right > c.right + 0.5 || v.scrollWidth > v.clientWidth + 1 || v.scrollHeight > v.clientHeight + 1 || s.textOverflow === 'ellipsis') o.push('cut: ' + v.textContent.slice(0, 30)); }
+      const a = d.querySelector('.arname').getBoundingClientRect(), b = d.querySelector('.arvalue').getBoundingClientRect();
+      return {faults: o, stacked: b.top >= a.bottom - 0.5, width: c.width}; })"""
+    for nm, html_ in {"home": b4.html(), "item page": b4.item_html("a97", answer=box), "panel": ui_brief.page(b4, "a97", box)}.items():
+        f = OUT / "items" / ("rows-" + nm.replace(" ", "-") + ".html"); f.write_text(html_, encoding="utf-8")
+        for w in (390, 1100):
+            for scheme in ("light", "dark"):
+                ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme); pg = ctx.new_page()
+                pg.goto(f.as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(50)
+                got = pg.evaluate(CUT); sw, vw, wide = pg.evaluate(WIDE)
+                check(f"rows {nm} {w} {scheme}: drawn, and no address is cut", bool(got) and all(g["faults"] == [] for g in got), got)
+                check(f"rows {nm} {w} {scheme}: stacked when narrow, side by side when wide", bool(got) and all(g["stacked"] == (g["width"] < 560) for g in got), got)
+                if w == 390:
+                    check(f"rows {nm} {w} {scheme}: the page is the screen's width", sw == vw == w, (sw, vw, wide))
+                ctx.close()
     br.close()
 print(f"ok: phone width check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)

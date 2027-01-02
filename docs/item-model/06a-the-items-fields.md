@@ -64,6 +64,7 @@
   | `ask_left` | dict | current | what the last ask left when it came off |
   | `ask_withdrawn` | dict | current | a question a VM-held key took down that nobody outside the VM has acted on |
   | `draft` | str \| dict | current | a text for him to read, edit or post |
+  | `ask_rows` | list | current | the rows under the question: name, value, note |
   | `draft_head` | dict | current | the heading of the draft |
   | `draft_closed` | Any | current | the record of a draft whose step closed |
   | `draft_retired` | Any | current | the record of a draft that no step serves any more |

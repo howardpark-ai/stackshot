@@ -21,7 +21,7 @@ from stackshot.service import member_scope as _scope
 from stackshot.service import released_live as _live
 from stackshot.model.item import meta_of
 
-PROSE = ("description", "links", "draft", "draft_head", "said", "happened", "brief", "outcome_text")      # no server pass reads a source out of these
+PROSE = ("description", "ask_rows", "links", "draft", "draft_head", "said", "happened", "brief", "outcome_text")      # no server pass reads a source out of these
 NAMES_SOURCES = ("create", "update", "anchors")      # the tools whose arguments the server reads repositories and pages from
 _REPO = re.compile(r"(?:github\.com[:/]+|github:)([\w.-]+/[\w.-]+)|(?<![\w/.-])([\w.-]+/[\w.-]+?)(?=(?:#|/pull/|/issues/)\d)", re.I)
 _LINK = re.compile(r"(?:https?://|(?<![\w/])(?:slack|drive|gmail|notion):)[^\s<>()\[\]\"'`,]+", re.I)

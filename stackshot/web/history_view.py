@@ -194,6 +194,8 @@ class HistoryViews:
                     ev.append(("edit", "draft cleared" if not m.get("draft") else "draft edited" if pm.get("draft") else "draft set"))
                 if s_ != "completed" and (pm.get("draft_head") or None) != (m.get("draft_head") or None):   # the draft's header facts, drawn above its box
                     ev.append(("edit", "draft head cleared" if not m.get("draft_head") else "draft head edited" if pm.get("draft_head") else "draft head set"))
+                if s_ != "completed" and (pm.get("ask_rows") or None) != (m.get("ask_rows") or None):   # the rows under the question
+                    ev.append(("edit", "ask rows cleared" if not m.get("ask_rows") else "ask rows: " + e("; ".join(" | ".join(r.values()) for r in m["ask_rows"]))))
                 if s_ != "completed" and (pm.get("links") or None) != (m.get("links") or None):   # the reference links beside the ask
                     ev.append(("edit", "links cleared" if not m.get("links") else "links edited" if pm.get("links") else "links set"))
                 if s_ != "completed" and pm.get("rank") != m.get("rank"):   # the builder's queue order

@@ -21,6 +21,9 @@ outcome>`; no steps or commands.
 ## param DRAFT
 The exact text to post or send; links go in `links`.
 
+## param ASK_ROWS
+With `ask`, when the question is about several things: 2 to 8 rows of {"name" (80),"value" (120),"note" (160, optional)}, one line each, drawn under it. name is plain words, value the address or other exact value; option lines use the plain names and repeat no address. A new ask without rows drops them; [] clears.
+
 ## param OPTIONS
 {{OPTIONS_MIN}}-{{OPTIONS_MAX}} of {"label","line" ({{OPTION_LINE_MAX}}),"recommended"}, one recommended. Say what happens; never "I", "you",
 "we" or "{{OWNER}} to …".

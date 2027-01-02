@@ -29,6 +29,7 @@ from stackshot.web.ui import asset
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
 from stackshot.web.ui import canvas as _ui_canvas, fragment as _fragment, item_words as _words, kit as _ui, panel_timeline as _tl
 from stackshot.web.ui.render_chrome import _STICK_JS, _back_to_panel
+from stackshot.web.ui.render_state import ask_rows_html
 
 esc = _r.esc
 
@@ -101,7 +102,7 @@ def _question(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, 
         words = _lines(board, gid, mine["question"]) if "question" in mine else ""
     beside = _r.ref_links(r) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the reference links always sit beside the question; the mockup chip is for an item that has no canvas to show
     why = mine.get("recommendation") or (pa["recommend"].strip() if pa else "")
-    return (f'<p class="bq nq"><span>{words}{beside}</span>{_r.canvas_line(r)}</p>' if words else ""), _para("breco nr", _lines(board, gid, why) if why else "", _t("item.ask.recommend"))
+    return (f'<p class="bq nq"><span>{words}{beside}{ask_rows_html(r) if raw else ""}</span>{_r.canvas_line(r)}</p>' if words else ""), _para("breco nr", _lines(board, gid, why) if why else "", _t("item.ask.recommend"))
 
 
 def _result(board: Any, r: dict[str, Any], p: dict[str, Any], canvas: str) -> str:
@@ -166,7 +167,7 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
         label, cls = _t("brief.box.decide"), " you"
         if "ianswer cvcarried" in p["box"]:      # the item's canvas carries the decision (ui/canvas.py carries): its block holds the question, the options, the memo and the send, so nothing of them is drawn again
             links = _r.ref_links(r).strip()
-            body = (f'<p class="breflinks">{links}</p>' if links else "") + (f'<p class="bq nq">{_r.canvas_line(r)}</p>' if _r.canvas_line(r) else "") + canvas + p["draft"]
+            body = (f'<p class="breflinks">{links}</p>' if links else "") + (f'<p class="bq nq">{_r.canvas_line(r)}</p>' if _r.canvas_line(r) else "") + ask_rows_html(r) + canvas + p["draft"]
         else:
             question, reco = _question(board, r, p, mine, mockup=not has_canvas)
             listed = "" if " data-cards " in p["box"] else p["ol"]      # where no cards are drawn the options are listed, as on the item's page
