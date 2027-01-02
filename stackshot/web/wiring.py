@@ -369,6 +369,7 @@ def install_late() -> None:
     # and the time zone.
     _update_svc.install(_update_svc.Hooks(
         fmt=_late_in(_tool_get, "fmt_reply"),
+        fmt_change=_late_in(_tool_get, "fmt_change"),
         form_notes=_late_in(_tool_notes, "_form_notes"),
         pr_anchor_note=_late_in(_tool_anchors, "_pr_anchor_note"),
         nag=lambda *a, **k: _pdebts._nag(*a, **k),      # the owner module's own function, looked up at each call: a suite that replaces it in page_debts reaches the create and the update

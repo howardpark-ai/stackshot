@@ -66,6 +66,17 @@ not know, the answer is HTTP 401; with `[auth] mode = "off"` everyone is answere
 | `autonomy` | A person's autonomy profile, read only: `autonomy(person, kind)` gives the level of one kind of action (auto, when-told, ask-first, hand-on), and with no kind every kind of the person; a missing entry reads hand-on ([Autonomy profile](configuration.md#autonomy-profile)). |
 | `bump_versions` | Refresh the latest-version lookups and republish now. |
 
+**An update's reply carries what the write changed and what the next step needs, not the whole item** (`fmt_change` in `stackshot/web/tools/get.py`;
+`tests/update_reply_scenario.py`). A session writes to one item many times, and its description, history and anchors would come back on each write.
+
+- *Always there:* the first line, `project:` (the page rule's hook reads it), `mover:` and `then:`, the state, the `model:` line, `needs:`, `ask:`, what the item waits for (`wake:`, `until:`, `after:`, `recycle:`), what changes
+  between two writes (`matches:`, `check:`, `step proof:`, the items `next` names, a failed wait, an undelivered notice) and the notes on what the item still gets wrong; then every open step in full, with the number `done=[…]`, `dropped=[…]` and `reword={…}` take.
+- *When this write changed it:* any other line `get` prints but the anchors, `pr ref:` and `confirmed:`, found by comparing the item before and after the write; of the history and of the owner's answers, the new lines; the description, the brief and the draft by their size; a step it
+  finished or dropped. A field it took away or hid is named under `no longer shown:`.
+- *The whole item:* the reply of a write that closes or reopens the item, and of `create` and `confirm`. `get` shows it at any time, which is why no parameter asks for it.
+- *A page the writer owes:* how the debt is settled is said the first time, when a page is newly owed or its debt is settled another way, and once an hour; in between one line names the page (`_nag` with `short` in `stackshot/web/page_debts.py`). The pages other sessions owe are
+  left out: they are not the writer's to settle, and the replies of `create` and `confirm` list them.
+
 **A new tool or parameter** (`work` on `update`, say) reaches a running session's cached tool list only after about a day:
 claude.ai keeps its own copy of a connector's tools, and a pane recycle does not refresh it. Until then a session calls the
 new form through the MCP Portal's Code Mode, which reads the live schema: `portal_codemode_execute` with
