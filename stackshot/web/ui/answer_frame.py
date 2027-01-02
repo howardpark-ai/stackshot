@@ -26,6 +26,7 @@ from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import asset, item_words as _words, render as _r
+from stackshot.web.ui.render_state import rows_html
 from stackshot.model.item import meta_of
 from stackshot.model.answer_code import AnswerKind
 
@@ -156,7 +157,7 @@ def _answered_html(board: Any, r: dict[str, Any], a: dict[str, Any]) -> str:
     # the item no longer holds the ask he answered: it is drawn as the item that asked it, so that the question's stored Korean is found
     with _words.drawing({**r, "metadata": {**meta_of(r), "ask": word("ask")}}):
         if word("ask"):
-            out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}{_r.rows_html(_askrows.valid(a.get("ask_rows")))}</span></div>')
+            out.append(f'<div class="ir-det"><span class="hnext hq">{board.question_html(_r.decide_words(word("ask")), r["gid"])}{rows_html(_askrows.valid(a.get("ask_rows")))}</span></div>')
         ts = _when_ts(a)
         out.append(f'<p class="afwho">{esc(_t("frame.answered_by", who=_members.recorded_by(a), when=board.when(ts) if ts > 0 else ""))}</p>')
         if word("choice"):

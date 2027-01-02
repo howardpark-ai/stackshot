@@ -2,6 +2,7 @@
   "description": "Without the owner's standing rulebook, call the rules tool first. New item: a deliverable a session owns, a decision needed from the owner, or a blocker outside; never a working step. Check brief for a duplicate first. Right call: create(project=\"projects/x\", sender=\"my-x\", mover=\"my-x\", subject=\"Make the export finish in a minute\", description=\"- Goal: the export finishes in under a minute\", next=\"my-x: profile the run\") For a decision: no mover; needs=\"decision\", then=\"my-x\", ask, options, brief, happened. subject is a task, not a symptom or a question. next needs an open step. With no mover the project's builder moves it. Waiting on an item: after=[\"<board>#N\"], until=\"YYYY-MM-DD\".",
   "labels": [
     "after:",
+    "ask rows:",
     "ask:",
     "audit:",
     "brief:",
@@ -91,7 +92,7 @@
       "default": null,
       "description": "With `ask`, when the question is about several things: 2 to 8 rows of {\"name\" (80),\"value\" (120),\"note\" (160, optional)}, one line each, drawn under it. name is plain words, value the address or other exact value; option lines use the plain names and repeat no address. A new ask without rows drops them; [] clears.",
       "required": false,
-      "type": "array | string | null"
+      "type": "array<object> | string | null"
     },
     "brief": {
       "default": "",
