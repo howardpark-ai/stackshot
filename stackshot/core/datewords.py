@@ -21,6 +21,22 @@ def other_year(d: dt.date, today: dt.date | None = None) -> bool:
     return d.year != today.year
 
 
+def yearless_day(month: int, day: int, today: dt.date, not_before: dt.date | None = None, not_after: dt.date | None = None) -> dt.date:
+    """The day a month and day written without a year names, the one reading for every reader of such a date: of last year's, this year's and next year's, the one nearest to `today` ("Dec 30th" on Jan 2nd is
+    last week, "Jan 5th" on Dec 30th next week). Where the text or the field can only mean the past or the future, `not_after` / `not_before` bound it, and that wins over nearest. ValueError when no year gives such a day."""
+    found: list[dt.date] = []
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            d = dt.date(year, month, day)
+        except ValueError:
+            continue
+        if (not_before is None or d >= not_before) and (not_after is None or d <= not_after):
+            found.append(d)
+    if not found:
+        raise ValueError(f"no day for month {month}, day {day}")
+    return min(found, key=lambda d: (abs((d - today).days), d < today))
+
+
 def ordinal(n: int) -> str:
     return "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
 

@@ -738,14 +738,10 @@ def parse_date(text: Any, today: dt.date | None = None, base: dt.date | None = N
     mo_s, dy_s, wk_s, lat_s = (_cfg.kw_alt("dates", k) for k in ("month_suffix", "day_suffix", "week_suffix", "later_words"))      # the instance's own date words, "" for none
 
     def nxt(month: int, day: int) -> dt.date | None:
-        for year in (today.year, today.year + 1):
-            try:
-                cand = dt.date(year, month, day)
-            except ValueError:
-                continue
-            if cand > today:
-                return cand
-        return None
+        try:
+            return _datewords.yearless_day(month, day, today, not_before=today + dt.timedelta(days=1))
+        except ValueError:
+            return None
     m = re.search(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", t)
     if m:
         try:

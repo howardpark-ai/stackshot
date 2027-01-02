@@ -9,6 +9,7 @@ import re
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import members as _members
 from stackshot.model import line_forms as _forms
 from stackshot.waits import waiting as _wt
@@ -267,13 +268,13 @@ _MD_RX = re.compile(r"\b((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\.?,?\s+)?(Jan(?:u
 _URL_RX = re.compile(r"\]\([^)\s]*\)|https?://\S+")
 _PATH_RX = re.compile(r"\S*/\S*|\S+\.(?:md|py|json|toml|txt|sh|ya?ml|html?|js|ts|log|csv|lock)\b")      # a path or a file name: its date-like parts are not dates
 _BARE_OK_RX = re.compile(r"\s*(?:$|[,.;:)\]]|[-\u2013\u2014]|(?:at|by|before|until|and|or|to|through)\b|\d{1,2}:\d{2})", re.M)      # what may follow a day with no ordinal, weekday or year: "May 5 items" is a count
-YEARLESS_ROLL_DAYS = 90         # a yearless date more than this many days past is read as next year's
+_SINCE_RX = re.compile(r"\bsince\s+$", re.I)      # "since <day>": a day without a year there can only be a past one
 
 
 def named_dates(text: Any, today: dt.date) -> list[tuple[str, dt.date]]:
     """The dates a next names, [(as written, the date)], in the order they appear: YYYY-MM-DD, and "Mar 26th" / "March 26" / "Thu Mar 26th" (a capitalised month name
     and a day). A day with no ordinal, weekday or year must end the phrase or be followed by a punctuation mark, a time or a word like at/by/until ("May 5 items" and "Mar 12 tests"
-    are counts). A date written without a year is taken in this year, or in the next when this year's would be more than YEARLESS_ROLL_DAYS (90) past. A link's URL, a path
+    are counts). A date written without a year is read by datewords.yearless_day (the nearest one; after "since", a past one). A link's URL, a path
     and a file name are cut out first. Not real calendar dates are skipped."""
     t = _PATH_RX.sub(" ", _URL_RX.sub(" ", str(text or "")))
     out: list[tuple[int, str, dt.date]] = []
@@ -287,9 +288,7 @@ def named_dates(text: Any, today: dt.date) -> list[tuple[str, dt.date]]:
             continue
         mon, day = _MONTHS[m[2][:3]], int(m[3])
         try:
-            d = dt.date(int(m[5]), mon, day) if m[5] else dt.date(today.year, mon, day)
-            if not m[5] and (today - d).days > YEARLESS_ROLL_DAYS:
-                d = dt.date(today.year + 1, mon, day)
+            d = dt.date(int(m[5]), mon, day) if m[5] else _datewords.yearless_day(mon, day, today, not_after=today if _SINCE_RX.search(t[:m.start()]) else None)
         except ValueError:
             continue
         out.append((m.start(), m.group(0), d))

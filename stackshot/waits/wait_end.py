@@ -32,6 +32,7 @@ import re
 from typing import Any, Callable, NamedTuple
 
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.github import ghsync as _gh
 from stackshot.waits import event_waits as _ew
 from stackshot.model import model_guards as _mg
@@ -769,7 +770,7 @@ def _after_phrase_days(plain: str, today: dt.date) -> "list[tuple[int, int, int,
 
 def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
     """The park a line of words states with a date still ahead ("until Dec 21", "<m> month <d> day until", "until 2026-12-21", "7 days after the change (Dec 21)") as the update call that sets it, "" when it names none. A date beyond the wait cap's days is a
-    time wait with its basis; a nearer one a bare until with its reason. Only "until" / "till" (and the Korean forms), or a day alone in brackets after "<N> days after <X>" (Korean "<N> day(s) later", also "(12/21)"), state a park: "by Dec 20" is a deadline and "on Mar 3" a day it happened. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
+    time wait with its basis; a nearer one a bare until with its reason. Only "until" / "till" (and the Korean forms), or a day alone in brackets after "<N> days after <X>" (Korean "<N> day(s) later", also "(12/21)"), state a park: "by Dec 20" is a deadline and "on Mar 3" a day it happened. A day without a year is the nearest one (datewords.yearless_day); a day that is today or past is no wait."""
     plain = _mg._plain(str(text or ""))
     today = dt.datetime.fromtimestamp(now, zone).date()
     found: list[tuple[int, int, int, bool]] = []      # (year, month, day, written without a year)
@@ -783,9 +784,7 @@ def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
     found.extend(_after_phrase_days(plain, today))
     for y, mo, d, yearless in found:
         try:
-            day = dt.date(y, mo, d)
-            if yearless and (today - day).days > 183:
-                day = dt.date(y + 1, mo, d)      # a day without a year that went by over half a year ago is the next one's ("until Jan 13" said in December); one that went by less is past
+            day = _datewords.yearless_day(mo, d, today) if yearless else dt.date(y, mo, d)
         except ValueError:
             continue
         if day <= today:
